@@ -35,7 +35,8 @@ import {pathToFileURL} from 'node:url';
 
 import {RecallHost} from '../main/recall.js';
 
-import type {McpServer} from '@marimo/protocol';
+import {MODEL_PROVIDERS} from '@marimo/protocol';
+import type {McpServer, ModelProviderId} from '@marimo/protocol';
 import {
   AgentRuntime,
   createJobRunner,
@@ -47,10 +48,11 @@ import {
   McpManager,
   ModelServer,
   modelDir,
+  modelSecretFile,
   resolveAppPaths,
   secretReaderFor,
 } from '@marimo/runtime';
-import type {AppPaths} from '@marimo/runtime';
+import type {AppPaths, SecretRead} from '@marimo/runtime';
 import type {McpResolvedSecrets} from '@marimo/agent';
 
 import {
@@ -116,8 +118,8 @@ export function resolveRunnerPaths(
  * file puts in the report, rather than the runner dialling without a credential
  * and earning a `401` from a server that never saw one.
  *
- * The store is built here rather than in `@marimo/runtime` for the reason the
- * provider reader below is: the cipher is the one thing only the calling process
+ * The store is built here rather than in `@marimo/runtime` for the reason
+ * `modelKeyReader` is: the cipher is the one thing only the calling process
  * knows, and this one has none to give.
  */
 export function connectorSecrets(
@@ -127,6 +129,25 @@ export function connectorSecrets(
     paths,
     (file, label) => new FileSecretStore(file, label),
   );
+}
+
+/**
+ * The hosted-provider keys this process can read.
+ *
+ * The same half of invariant 16 from the model's side: a key the person let the
+ * runner read comes back present, and an encrypted one comes back `unreadable`
+ * with the store's sentence. The probe turns that into the job's recorded
+ * failure, so the person is told to re-enter the key rather than reading a bare
+ * `401` from a provider that never saw a credential.
+ */
+export function modelKeyReader(
+  paths: AppPaths,
+): (provider: ModelProviderId) => Promise<SecretRead> {
+  return async (provider) =>
+    await new FileSecretStore(
+      modelSecretFile(paths, provider),
+      `${MODEL_PROVIDERS[provider].label} API key`,
+    ).read();
 }
 
 /**
@@ -280,6 +301,7 @@ export async function runDue(options: {
   models = new ModelServer({
     modelRoot: modelDir({userData: paths.userData}),
     readSettings: async () => await agent.settings(),
+    readKey: modelKeyReader(paths),
     log: (line) => {
       console.log(line);
     },

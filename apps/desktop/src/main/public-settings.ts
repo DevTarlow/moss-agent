@@ -13,12 +13,18 @@
  * rather than a copy of what it thinks this returns.
  *
  * Readiness is derived from the one probe result rather than passed beside it.
- * There used to be a second function deciding whether a file was on disk; a
- * server either answered or it did not, and a boolean computed from the same
+ * There used to be a second function deciding whether a file was on disk; an
+ * endpoint either answered or it did not, and a boolean computed from the same
  * status is one fewer thing that can disagree with the card.
+ *
+ * The key is the one credential this payload has an opinion about, and it is an
+ * opinion rather than a value: the card needs to know whether the field is
+ * already filled and whether this process can read what is there, never what it
+ * is.
  */
 import type {
   AgentProfile,
+  ModelKeyState,
   ModelServerStatus,
   PublicSettings,
   StoredSettings,
@@ -28,9 +34,11 @@ import type {
 export interface SettingsFacts {
   /** The stored document. */
   settings: StoredSettings;
-  /** Whether this machine can encrypt a connector's secret at rest. */
+  /** Whether this machine can encrypt a secret at rest. */
   encryptionAvailable: boolean;
-  /** The live model server, as the probe found it. */
+  /** Whether the active endpoint's key is stored, and whether it is readable. */
+  modelKey: {state: ModelKeyState; reason?: string};
+  /** The live model endpoint, as the probe found it. */
   modelServer: ModelServerStatus;
   profiles: AgentProfile[];
   activeProfileId: string;
@@ -49,6 +57,10 @@ export function settingsForWindow(facts: SettingsFacts): PublicSettings {
             'The model server is not answering. Open Settings → Model server.',
         }),
     encryptionAvailable: facts.encryptionAvailable,
+    modelKeyState: facts.modelKey.state,
+    ...(facts.modelKey.reason === undefined
+      ? {}
+      : {modelKeyReason: facts.modelKey.reason}),
     modelServerStatus: facts.modelServer,
     profiles: facts.profiles,
     activeProfileId: facts.activeProfileId,

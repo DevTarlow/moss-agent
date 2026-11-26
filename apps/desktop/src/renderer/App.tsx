@@ -13,7 +13,12 @@
  */
 import {useCallback, useEffect, useRef, useState} from 'react';
 
-import {COMMAND_IDS, COMMANDS, defaultListenSettings} from '@marimo/protocol';
+import {
+  activeModelEndpoint,
+  COMMAND_IDS,
+  COMMANDS,
+  defaultListenSettings,
+} from '@marimo/protocol';
 import type {
   AppInfo,
   ProfileCatalog,
@@ -492,7 +497,8 @@ export function App(): React.JSX.Element {
     shortModelName(modelStatus?.model) ??
     (settings === null
       ? undefined
-      : shortModelName(settings.modelServer.model) || 'No server');
+      : shortModelName(activeModelEndpoint(settings.modelServer).model) ||
+        'No server');
 
   /*
    * The dot says the process is answering; this says whether an answer can do

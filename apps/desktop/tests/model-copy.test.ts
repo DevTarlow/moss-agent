@@ -22,6 +22,7 @@ import {
 function status(overrides: Partial<ModelServerStatus> = {}): ModelServerStatus {
   return {
     state: 'ready',
+    provider: 'local',
     url: 'http://127.0.0.1:8080/v1',
     model: 'some-model.gguf',
     models: ['some-model.gguf'],

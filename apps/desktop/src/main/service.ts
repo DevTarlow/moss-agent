@@ -17,6 +17,11 @@ import {
 } from '@marimo/runtime';
 import type {AppPaths, ServiceSpec} from '@marimo/runtime';
 
+import {
+  activeModelEndpoint,
+  LOCAL_PROVIDER_ID,
+  MODEL_PROVIDERS,
+} from '@marimo/protocol';
 import type {
   ServiceChange,
   ServiceStatus,
@@ -56,19 +61,27 @@ export interface ServiceContext {
 /**
  * Whether a process with no keychain could run this install's jobs.
  *
- * The model needs no key any more — it is a server on this machine. What is left
- * is the connectors: a scheduled turn may use the tools its agent was granted,
- * and the runner dials them without a window. A
- * connector with no secrets needs none; one the user let the runner read is
- * readable; an encrypted one is a connector the job dials without, which is a
- * turn that does less than it was asked to, or a `401` from a server that never
- * saw a credential.
+ * Two things can need a secret: the active model endpoint and every enabled
+ * connector. A local server needs none; a hosted provider needs a key unless its
+ * keyless custom entry is in use, and the key has to be readable by a process
+ * with no keychain. A connector with no secrets needs none; one the user let the
+ * runner read is readable; an encrypted one is a connector the job dials
+ * without, which is a turn that does less than it was asked to, or a `401` from
+ * a server that never saw a credential.
  *
  * Anything else is a job that would be refused or degraded at the first turn,
  * which is what the card has to say beforehand rather than after somebody has
  * relied on it overnight.
  */
 export function keysReadableIn(settings: StoredSettings): boolean {
+  const endpoint = activeModelEndpoint(settings.modelServer);
+  const modelReadable =
+    endpoint.provider === LOCAL_PROVIDER_ID ||
+    !MODEL_PROVIDERS[endpoint.provider].requiresApiKey ||
+    endpoint.keyStorage === 'plaintext';
+  if (!modelReadable) {
+    return false;
+  }
   return settings.mcpServers.every(
     (server) =>
       !server.enabled ||

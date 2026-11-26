@@ -123,10 +123,12 @@ export function registerIpcHandler(dependencies: IpcDependencies): void {
   /**
    * The settings a window may see.
    *
-   * No credential is here and none can be: the model server is on this computer
-   * and takes no key. What crosses is the live model situation — what answered,
-   * what model it named and what window it has — plus the one connector fact the
-   * form needs before it asks somebody to type a secret.
+   * No credential value is here and none can be: a hosted provider's key is a
+   * file in this process's secrets directory, and the payload carries only
+   * whether one is stored and whether this process can read it. What else
+   * crosses is the live model situation — what answered, what model it named and
+   * what window it has — plus the connector facts the forms need before they ask
+   * somebody to type a secret.
    */
   async function publicSettings(): Promise<PublicSettings> {
     const service = dependencies.agent();
@@ -136,15 +138,18 @@ export function registerIpcHandler(dependencies: IpcDependencies): void {
     const settings = await service.settings();
     const profiles = await service.profiles();
     const modelServer = await service.modelServerStatus();
+    const modelKey = await service.modelKeyState();
 
     return settingsForWindow({
       settings,
       /*
        * Asked every time rather than cached: on Linux a keyring that was locked
-       * at launch can become usable later in the session, and the connector form
-       * has to know before it offers a field whose storage will refuse it.
+       * at launch can become usable later in the session, and the connector and
+       * model-key forms have to know before they offer a field whose storage
+       * will refuse it.
        */
       encryptionAvailable: safeStorageCipher.available(),
+      modelKey,
       modelServer,
       profiles: profiles.profiles,
       activeProfileId: profiles.activeProfileId,
@@ -510,6 +515,15 @@ export function registerIpcHandler(dependencies: IpcDependencies): void {
      */
     'modelServer.status': async () => await agent().modelServerStatus(),
     'modelServer.test': async () => await agent().testModelServer(),
+    /*
+     * The key is written, never read back. An empty string clears it, and the
+     * settings payload that comes back has a fresh probe in it, so the card can
+     * draw what the key made possible without a second round trip.
+     */
+    'modelServer.setKey': async (params) => {
+      await agent().setModelKey(params.key);
+      return {settings: await publicSettings()};
+    },
     'modelServer.removeLeftOver': async (params) =>
       await agent().removeLeftOverModel(params.id),
 

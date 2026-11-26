@@ -7,9 +7,9 @@
  * is the same class the headless job runner hosts — this file is the part that
  * is specific to being inside Electron, which is three things:
  *
- * - **Where secrets come from.** Connector secrets are decrypted with
- *   `safeStorage`, which only exists here. The runner passes the plain-text
- *   reader instead.
+ * - **Where secrets come from.** Connector secrets and hosted model keys are
+ *   decrypted with `safeStorage`, which only exists here. The runner passes the
+ *   plain-text reader instead.
  * - **Where web search comes from.** `web_search` needs a browser engine, and
  *   Electron ships one; without it the tool is simply not offered, which is why
  *   this is allowed to be absent.
@@ -42,6 +42,10 @@ import type {
   MediaKind,
 } from '@marimo/runtime';
 
+import {
+  activeModelEndpoint,
+  LOCAL_PROVIDER_ID,
+} from '@marimo/protocol';
 import type {
   AgentProfile,
   AgentUiEvent,
@@ -61,6 +65,8 @@ import type {
   ListenSurface,
   ListenTranscription,
   McpServer,
+  ModelKeyState,
+  ModelProviderId,
   ModelServerStatus,
   McpStatus,
   PendingGate,
@@ -83,7 +89,7 @@ import type {
 } from '@marimo/protocol';
 import type {JobService} from '@marimo/agent';
 
-import {secretStore} from './secrets.js';
+import {modelSecretStore, secretStore} from './secrets.js';
 import {shouldUseV2} from './harness-route.js';
 import {BrowserSearchProvider} from './search/search-window.js';
 import {RecallHost} from './recall.js';
@@ -342,6 +348,13 @@ export class AgentService {
     this.models = new ModelServer({
       modelRoot: modelDir({userData: paths.userData}),
       readSettings: async () => await this.runtime.settings(),
+      /*
+       * One provider's key, decrypted by this process's keychain. The runner
+       * supplies a store with no cipher, which is the whole point of the
+       * per-provider `keyStorage` consent.
+       */
+      readKey: async (provider: ModelProviderId) =>
+        await modelSecretStore(paths, provider).read(),
       log: (line) => {
         console.log(line);
       },
@@ -1250,6 +1263,61 @@ export class AgentService {
     return status;
   }
 
+  /**
+   * Stores the active hosted provider's key, or clears it with an empty string.
+   *
+   * Written the way that provider's own settings say to write it: the headless
+   * runner has no keychain, so a key a scheduled job is meant to use has to be
+   * readable. A provider left on `keychain` refuses to write at all on a machine
+   * with no keychain rather than quietly putting a secret in the clear.
+   *
+   * The local endpoint has no key, so asking it to store one is a sentence
+   * rather than a silent no-op.
+   */
+  async setModelKey(key: string): Promise<void> {
+    const settings = await this.runtime.settings();
+    const endpoint = activeModelEndpoint(settings.modelServer);
+    if (endpoint.provider === LOCAL_PROVIDER_ID) {
+      throw new Error(
+        'The local server takes no API key. Choose a hosted provider first.',
+      );
+    }
+    await modelSecretStore(this.options.paths, endpoint.provider).set(key, {
+      allowPlaintext: endpoint.keyStorage === 'plaintext',
+    });
+    // The status the card is showing was produced without this key.
+    this.models.invalidate();
+  }
+
+  /**
+   * Which of the active endpoint's key is stored, never what it is.
+   *
+   * The local endpoint answers `absent`; a hosted provider answers from the
+   * three-valued store, so "no key yet" and "a key this process cannot decrypt"
+   * stay two facts with two fixes.
+   */
+  async modelKeyState(): Promise<{
+    state: ModelKeyState;
+    reason?: string;
+  }> {
+    const settings = await this.runtime.settings();
+    const endpoint = activeModelEndpoint(settings.modelServer);
+    if (endpoint.provider === LOCAL_PROVIDER_ID) {
+      return {state: 'absent'};
+    }
+    const read = await modelSecretStore(
+      this.options.paths,
+      endpoint.provider,
+    ).read();
+    if (read.state === 'present') {
+      return {state: 'set'};
+    }
+    if (read.state === 'unreadable') {
+      return {state: 'unreadable', reason: read.reason};
+    }
+    return {state: 'absent'};
+  }
+
   /** Deletes one old chat download the card listed. */
   async removeLeftOverModel(id: LeftOverModelId): Promise<ModelServerStatus> {
     const status = await this.models.removeLeftOver(id);
@@ -1266,7 +1334,13 @@ export class AgentService {
    */
   private async watchModelServer(): Promise<void> {
     try {
-      this.emitModelStatus(await this.models.refresh());
+      /*
+       * `poll()` refreshes a local server, because its coming and going is what
+       * the badge is for, and returns the cached answer for a hosted provider.
+       * Taking a status nobody asked for from somebody else's API every twenty
+       * seconds is traffic the person did not choose.
+       */
+      this.emitModelStatus(await this.models.poll());
     } catch (failure) {
       console.log(
         `[marimo] the model server watch failed: ${
@@ -1279,6 +1353,7 @@ export class AgentService {
   private emitModelStatus(status: ModelServerStatus): void {
     const signature = [
       status.state,
+      status.provider,
       status.url,
       status.model ?? '',
       status.models.join(','),
@@ -1640,11 +1715,13 @@ export class AgentService {
       this.listen.cancel();
     }
     /*
-     * The cached probe belonged to the old address. The response to the write
-     * carries a fresh one, so this is only about the next reader: a turn must
-     * not be answered from a status for a server the person has just replaced.
+     * The cached probe belonged to the old endpoint. Only a model patch changes
+     * the endpoint; invalidating on every preference write would turn a theme
+     * change into a request to a hosted provider.
      */
-    this.models.invalidate();
+    if (patch.modelServer !== undefined) {
+      this.models.invalidate();
+    }
   }
 
   /** The voice model's files and session, as the Settings card draws them. */

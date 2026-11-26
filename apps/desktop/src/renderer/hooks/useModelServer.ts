@@ -15,8 +15,12 @@
  */
 import {useCallback, useEffect, useState} from 'react';
 
-import {readModelServerUrl} from '@marimo/protocol';
-import type {ModelServerStatus, PublicSettings} from '@marimo/protocol';
+import {activeModelEndpoint, readModelServerUrl} from '@marimo/protocol';
+import type {
+  ModelProviderId,
+  ModelServerStatus,
+  PublicSettings,
+} from '@marimo/protocol';
 
 import {describe} from '../describe.js';
 
@@ -46,11 +50,10 @@ export function useModelServer(
   settings: PublicSettings,
   onSettings: (next: PublicSettings) => void,
 ): ModelServerEditor {
-  const [url, setUrl] = useState(settings.modelServer.url);
-  const [model, setModel] = useState(settings.modelServer.model);
-  const [context, setContext] = useState(
-    String(settings.modelServer.contextTokens),
-  );
+  const endpoint = activeModelEndpoint(settings.modelServer);
+  const [url, setUrl] = useState(endpoint.url);
+  const [model, setModel] = useState(endpoint.model);
+  const [context, setContext] = useState(String(endpoint.contextTokens));
   const [testing, setTesting] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
 
@@ -61,23 +64,25 @@ export function useModelServer(
    * under somebody halfway through typing an address.
    */
   useEffect(() => {
-    setUrl(settings.modelServer.url);
-    setModel(settings.modelServer.model);
-    setContext(String(settings.modelServer.contextTokens));
-  }, [
-    settings.modelServer.url,
-    settings.modelServer.model,
-    settings.modelServer.contextTokens,
-  ]);
+    setUrl(endpoint.url);
+    setModel(endpoint.model);
+    setContext(String(endpoint.contextTokens));
+  }, [endpoint.url, endpoint.model, endpoint.contextTokens]);
 
   const dirty =
-    url !== settings.modelServer.url ||
-    model !== settings.modelServer.model ||
-    context !== String(settings.modelServer.contextTokens);
+    url !== endpoint.url ||
+    model !== endpoint.model ||
+    context !== String(endpoint.contextTokens);
 
   /** The fields as a patch, or the sentence that refuses them. */
   const read = useCallback(():
-    | {ok: true; patch: {url: string; model: string; contextTokens: number}}
+    | {
+        ok: true;
+        patch: {
+          provider: ModelProviderId;
+          config: {url: string; model: string; contextTokens: number};
+        };
+      }
     | {ok: false; problem: string} => {
     const address = readModelServerUrl(url);
     if (!address.ok) {
@@ -98,9 +103,12 @@ export function useModelServer(
     }
     return {
       ok: true,
-      patch: {url: address.url, model: model.trim(), contextTokens},
+      patch: {
+        provider: endpoint.provider,
+        config: {url: address.url, model: model.trim(), contextTokens},
+      },
     };
-  }, [url, model, context]);
+  }, [context, endpoint.provider, model, url]);
 
   const save = useCallback(async (): Promise<boolean> => {
     if (!dirty) {
@@ -114,7 +122,11 @@ export function useModelServer(
     setProblem(null);
     try {
       const {settings: saved} = await window.marimo.call('settings.set', {
-        patch: {modelServer: fields.patch},
+        patch: {
+          modelServer: {
+            configs: {[fields.patch.provider]: fields.patch.config},
+          },
+        },
       });
       onSettings(saved);
       return true;
@@ -136,7 +148,11 @@ export function useModelServer(
           return false;
         }
         const {settings: saved} = await window.marimo.call('settings.set', {
-          patch: {modelServer: fields.patch},
+          patch: {
+            modelServer: {
+              configs: {[fields.patch.provider]: fields.patch.config},
+            },
+          },
         });
         current = saved;
         onSettings(saved);

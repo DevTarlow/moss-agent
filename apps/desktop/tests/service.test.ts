@@ -8,17 +8,21 @@
  * nothing due, and exits 0.
  *
  * The third answer here is the one that decides whether switching the service on
- * is honest: whether the provider a scheduled job would use is one a process with
- * no keychain can read. It is a fact about two documents — the catalogue and the
- * user's settings — and getting it wrong is a job that fails at nine in the
- * morning with nobody watching.
+ * is honest: whether the model endpoint and every enabled connector a scheduled
+ * job would use are ones a process with no keychain can read. It is a fact about
+ * the catalogue and the user's settings, and getting it wrong is a job that fails
+ * at nine in the morning with nobody watching.
  */
 import {mkdtemp, rm} from 'node:fs/promises';
 import {join} from 'node:path';
 
 import {afterEach, beforeEach, describe, expect, it} from 'vitest';
 
-import type {StoredSettings} from '@marimo/protocol';
+import type {
+  ModelProviderId,
+  SecretStorage,
+  StoredSettings,
+} from '@marimo/protocol';
 import {defaultStoredSettings, resolveAppPaths} from '@marimo/runtime';
 import type {AppPaths} from '@marimo/runtime';
 
@@ -80,9 +84,10 @@ describe('the service definition', () => {
 
   it('asks the app for the settings it is actually running under', async () => {
     /*
-     * A model needs no key, so a fresh install with no connectors can run its
-     * jobs while the window is closed. The flag is still read from the document
-     * the app is actually running under rather than from a default here.
+     * The local endpoint needs no key, so a fresh install with no connectors can
+     * run its jobs while the window is closed. The flag is still read from the
+     * document the app is actually running under rather than from a default
+     * here.
      */
     const settings = defaultStoredSettings();
     context.readSettings = async () => settings;
@@ -92,6 +97,22 @@ describe('the service definition', () => {
 });
 
 describe('keysReadableIn', () => {
+  function withModel(
+    provider: ModelProviderId,
+    keyStorage: SecretStorage,
+  ): StoredSettings {
+    const settings = defaultStoredSettings();
+    settings.modelServer = {
+      ...settings.modelServer,
+      active: provider,
+      configs: {
+        ...settings.modelServer.configs,
+        [provider]: {...settings.modelServer.configs[provider], keyStorage},
+      },
+    };
+    return settings;
+  }
+
   function withConnector(
     overrides: Partial<StoredSettings['mcpServers'][number]> = {},
   ): StoredSettings {
@@ -113,9 +134,27 @@ describe('keysReadableIn', () => {
   }
 
   it('is true when there are no connectors at all', () => {
-    // The model runs from local files and needs no key. A job on a fresh install
-    // has nothing to decrypt.
+    // The local endpoint needs no key. A job on a fresh install has nothing to
+    // decrypt.
     expect(keysReadableIn(defaultStoredSettings())).toBe(true);
+  });
+
+  it('is false when a hosted provider needs a key a keychain guards', () => {
+    expect(keysReadableIn(withModel('openai', 'keychain'))).toBe(false);
+  });
+
+  it('is true when the hosted provider’s key was let be read', () => {
+    expect(keysReadableIn(withModel('openai', 'plaintext'))).toBe(true);
+  });
+
+  it('is true for the custom endpoint, which may take no key', () => {
+    expect(keysReadableIn(withModel('openai_completions', 'keychain'))).toBe(
+      true,
+    );
+  });
+
+  it('is true for the local endpoint whatever its unused storage says', () => {
+    expect(keysReadableIn(withModel('local', 'keychain'))).toBe(true);
   });
 
   it('is false when an enabled connector has a secret only a keychain could read', () => {

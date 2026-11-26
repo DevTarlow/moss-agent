@@ -16,6 +16,7 @@
  */
 import {useEffect, useState} from 'react';
 
+import {activeModelEndpoint} from '@marimo/protocol';
 import type {
   AgentProfile,
   PublicSettings,
@@ -71,9 +72,10 @@ export function SetupFinish({
   }, [wantsJobs]);
 
   const wantsPictures = effects.pictures;
+  const endpoint = activeModelEndpoint(settings.modelServer);
   const serverName =
-    settings.modelServer.model.length > 0
-      ? settings.modelServer.model
+    endpoint.model.length > 0
+      ? endpoint.model
       : (settings.modelServerStatus.model ?? 'The server’s default model');
 
   const jobsValue =
@@ -109,7 +111,7 @@ export function SetupFinish({
         </div>
         <div className="setup-summary-row">
           <dt>Server</dt>
-          <dd>{settings.modelServer.url}</dd>
+          <dd>{endpoint.url}</dd>
         </div>
         <div className="setup-summary-row">
           <dt>Space</dt>

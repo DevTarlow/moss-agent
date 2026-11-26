@@ -7,10 +7,10 @@
  * adds a field.
  *
  * So this asserts the *shape* rather than one call site: whatever a settings
- * payload grows into, no secret may appear in it. The model server is local and
- * needs no key at all, but the payload still carries connector entries and a
- * Discord block, and those are the fields a hurried change would be tempted to
- * fill in "because the window already has a box for it".
+ * payload grows into, no secret may appear in it. The payload now carries the
+ * *state* of a hosted provider's key — set, absent, unreadable — and never its
+ * value, which is the field a hurried change would be tempted to fill in
+ * "because the window already has a box for it".
  *
  * The shape is not a copy of what the window gets. It is what
  * `settingsForWindow` — the function `settings.get` builds its answer with —
@@ -20,6 +20,7 @@
 import {describe, expect, it} from 'vitest';
 
 import {defaultStoredSettings} from '@marimo/runtime';
+import {activeModelEndpoint} from '@marimo/protocol';
 import type {ModelServerStatus, PublicSettings} from '@marimo/protocol';
 
 import {settingsForWindow} from '../src/main/public-settings.js';
@@ -62,6 +63,7 @@ function credentialFieldsIn(value: unknown, path = ''): string[] {
 function modelServer(): ModelServerStatus {
   return {
     state: 'ready',
+    provider: 'local',
     url: 'http://127.0.0.1:8080/v1',
     model: 'qwen3-8b',
     models: ['qwen3-8b'],
@@ -78,6 +80,7 @@ describe('a settings payload', () => {
     return settingsForWindow({
       settings: defaultStoredSettings(),
       encryptionAvailable: true,
+      modelKey: {state: 'absent'},
       modelServer: modelServer(),
       profiles: [],
       activeProfileId: 'p1',
@@ -88,9 +91,26 @@ describe('a settings payload', () => {
     const settings = payload();
     expect(settings.modelServerStatus.state).toBe('ready');
     expect(settings.modelServerStatus.model).toBe('qwen3-8b');
-    expect(settings.modelServer.url).toBe('http://127.0.0.1:8080/v1');
+    expect(activeModelEndpoint(settings.modelServer).url).toBe(
+      'http://127.0.0.1:8080/v1',
+    );
     expect(settings.modelReady).toBe(true);
     expect(settings.modelProblem).toBeUndefined();
+    expect(settings.modelKeyState).toBe('absent');
+  });
+
+  it('carries the key’s state and never its value', () => {
+    const settings = settingsForWindow({
+      settings: defaultStoredSettings(),
+      encryptionAvailable: true,
+      modelKey: {state: 'unreadable', reason: 'The key cannot be decrypted.'},
+      modelServer: modelServer(),
+      profiles: [],
+      activeProfileId: 'p1',
+    });
+    expect(settings.modelKeyState).toBe('unreadable');
+    expect(settings.modelKeyReason).toBe('The key cannot be decrypted.');
+    expect(JSON.stringify(settings)).not.toContain('sk-test');
   });
 
   it('carries no credential field anywhere in it', () => {
