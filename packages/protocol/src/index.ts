@@ -197,21 +197,27 @@ import type {McpServer} from './mcp.js';
  * a block of settings with its own rules and its own tests, and because this
  * file is the IPC contract rather than a place for model prose.
  *
- * The provider id module sits beside it and is deliberately tiny: `local` is
- * the only id this build writes, and the old names survive only so yesterday's
- * conversation can still be read.
+ * The provider id module sits beside it: `local` is the default, the hosted
+ * names are the ones Settings offers, and the historical ids survive only so
+ * yesterday's conversation and harness file can still be read.
  */
 export {
+  activeModelEndpoint,
   DEFAULT_MODEL_SERVER_CONTEXT,
   DEFAULT_MODEL_SERVER_URL,
   defaultModelServerSettings,
+  hostedModelServerUrlSchema,
   LEFT_OVER_MODEL_IDS,
   LEFT_OVER_MODEL_LABELS,
   leftOverModelIdSchema,
   MODEL_SERVER_RESERVE_TOKENS,
+  modelServerConfigPatchSchema,
+  modelServerConfigSchema,
   modelServerPatchSchema,
   modelServerSettingsSchema,
   modelServerUrlSchema,
+  readHostedModelServerUrl,
+  readModelEndpointUrl,
   readModelServerUrl,
   RETIRED_MODEL_IDS,
   RETIRED_MODEL_LABELS,
@@ -219,7 +225,10 @@ export {
   workContextTokens,
 } from './model-server.js';
 export type {
+  ActiveModelEndpoint,
   LeftOverModelId,
+  ModelAddressRead,
+  ModelServerConfig,
   ModelServerPatch,
   ModelServerSettings,
   ModelServerState,
@@ -235,13 +244,25 @@ export {
 export type {Attachment, AttachmentKind} from './attachments.js';
 export {
   agentModelSchema,
-  isLegacyProviderId,
-  LEGACY_PROVIDER_IDS,
+  HISTORICAL_PROVIDER_IDS,
+  isModelProviderId,
   LOCAL_PROVIDER_ID,
+  MODEL_PROVIDER_IDS,
+  MODEL_PROVIDERS,
+  modelProvider,
+  modelProviderIdSchema,
+  OPENAI_COMPLETIONS_PROVIDER_ID,
   PROVIDER_IDS,
   providerIdSchema,
+  streamUsageFor,
 } from './providers.js';
-export type {AgentModel, ProviderId} from './providers.js';
+export type {
+  AgentModel,
+  HistoricalProviderId,
+  ModelProviderDescriptor,
+  ModelProviderId,
+  ProviderId,
+} from './providers.js';
 
 /**
  * The things the window can do to a conversation, as opposed to things said
@@ -859,11 +880,11 @@ export const settingsSchema = z.object({
   /** Background, accent and text size: how the app looks, not what it does. */
   appearance: appearanceSchema,
   /**
-   * The model server this install talks to.
+   * The model endpoint this install talks to.
    *
    * A preference rather than a fact about a download: the app owns no chat
-   * weights any more, so the address and the model name are things the person
-   * chose. Whether the server is running, and what it reports, is the live
+   * weights any more, so the endpoint, the address and the model name are things
+   * the person chose. Whether it is answering, and what it reports, is the live
    * status read from it.
    */
   modelServer: modelServerSettingsSchema,
@@ -1688,24 +1709,38 @@ export type PublicSettings = Settings & {
    */
   modelProblem?: string;
   /**
-   * Whether this machine can encrypt a connector's secret at rest.
+   * Whether this machine can encrypt a secret at rest.
    *
-   * Unrelated to models, which need no key, and still needed by the connector
-   * form: a secret typed into a box whose storage is about to refuse it should
-   * say so before it is typed.
+   * Needed by the connector form and by the hosted-provider key field: a secret
+   * typed into a box whose storage is about to refuse it should say so before it
+   * is typed.
    */
   encryptionAvailable: boolean;
   /**
-   * The live model server, for the card and the composer badge.
+   * Whether the active endpoint has a key, and whether this process can read it.
+   *
+   * The value itself never crosses to the window — the card needs to know
+   * whether the field is already filled, and "a key this machine cannot decrypt"
+   * is a different fact from "no key yet" with a different fix.
+   */
+  modelKeyState: ModelKeyState;
+  /** The secret store's sentence when the state is `unreadable`. No secret. */
+  modelKeyReason?: string;
+  /**
+   * The live model endpoint, for the card and the composer badge.
    *
    * Separate from the stored `modelServer` block because it is a fact about a
-   * process rather than a preference: it changes when the person starts or stops
-   * their server, and the window draws that without a settings write.
+   * process or a provider rather than a preference: it changes when the person
+   * starts or stops their server, and the window draws that without a settings
+   * write.
    */
   modelServerStatus: ModelServerStatus;
   profiles: AgentProfile[];
   activeProfileId: string;
 };
+
+/** Whether the active endpoint's key is absent, present, or unreadable here. */
+export type ModelKeyState = 'absent' | 'set' | 'unreadable';
 
 /* -------------------------------------------------------------------------- */
 /* Sessions and transcripts                                                    */
@@ -3685,15 +3720,19 @@ export const agentCallSchemas = {
   'jobs.remove': z.object({jobId: z.string().min(1)}),
 
   /*
-   * The model server.
+   * The model endpoint.
    *
    * `status` reads the live situation; `test` forces a fresh probe, which is
    * what the card's button and the first run use after the person starts their
-   * server. `removeLeftOver` deletes one old download, named by the fixed enum
-   * the status reports — never a path a window could invent.
+   * server or enters a key. `setKey` stores the active hosted provider's key and
+   * answers the settings payload again, so the card redraws from the probe that
+   * the new key makes possible. An empty string clears it. `removeLeftOver`
+   * deletes one old download, named by the fixed enum the status reports — never
+   * a path a window could invent.
    */
   'modelServer.status': z.object({}),
   'modelServer.test': z.object({}),
+  'modelServer.setKey': z.object({key: z.string().max(8192)}),
   'modelServer.removeLeftOver': z.object({id: leftOverModelIdSchema}),
 
   /*
@@ -3979,6 +4018,7 @@ export interface AgentCallResults {
   'jobs.remove': {jobs: JobSummary[]; removed: boolean; problem?: string};
   'modelServer.status': ModelServerStatus;
   'modelServer.test': ModelServerStatus;
+  'modelServer.setKey': {settings: PublicSettings};
   'modelServer.removeLeftOver': ModelServerStatus;
   'sessions.setParticipants': {session: SessionSummary};
   /*

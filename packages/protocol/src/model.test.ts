@@ -29,12 +29,13 @@ import {
 } from './index.js';
 
 /**
- * The model server block, and the rule that makes a hand-edited file safe.
+ * The model endpoint block, and the rule that makes a hand-edited file safe.
  *
- * The address is the one place a conversation is sent, so the schema refuses
- * anything that is not loopback. The URL rules themselves are tested in
- * `model-server.test.ts`; what is asserted here is that the block is part of the
- * settings document and that a patch can move one field without the others.
+ * The address is the one place a conversation is sent, so the local endpoint
+ * refuses anything that is not loopback and a hosted one refuses plain http off
+ * this computer. The URL rules themselves are tested in `model-server.test.ts`;
+ * what is asserted here is that the block is part of the settings document and
+ * that a patch can move one endpoint's field without the others.
  */
 describe('the model server in a settings file', () => {
   it('is a block of the settings document, not a separate store', () => {
@@ -48,28 +49,44 @@ describe('the model server in a settings file', () => {
       return;
     }
     expect(parsed.data.modelServer).toEqual(defaultModelServerSettings());
-    expect(parsed.data.modelServer.url).toBe(DEFAULT_MODEL_SERVER_URL);
+    expect(parsed.data.modelServer.active).toBe('local');
+    expect(parsed.data.modelServer.configs.local.url).toBe(
+      DEFAULT_MODEL_SERVER_URL,
+    );
     // Blank means "the model the server reports", not a name the app invented.
-    expect(parsed.data.modelServer.model).toBe('');
-    expect(parsed.data.modelServer.contextTokens).toBe(32_768);
+    expect(parsed.data.modelServer.configs.local.model).toBe('');
+    expect(parsed.data.modelServer.configs.local.contextTokens).toBe(32_768);
   });
 
   it('accepts a patch that sets the address and leaves the model out', () => {
     const parsed = settingsPatchSchema.safeParse({
-      modelServer: {url: 'http://localhost:8080/v1'},
+      modelServer: {configs: {local: {url: 'http://localhost:8080/v1'}}},
     });
     expect(parsed.success).toBe(true);
     expect(parsed.success && parsed.data.modelServer).toEqual({
-      url: 'http://localhost:8080/v1',
+      configs: {local: {url: 'http://localhost:8080/v1'}},
     });
   });
 
-  it('refuses a patch that points off this computer', () => {
+  it('refuses a local patch that points off this computer', () => {
     expect(
       settingsPatchSchema.safeParse({
-        modelServer: {url: 'https://api.example.com/v1'},
+        modelServer: {
+          configs: {local: {url: 'https://api.example.com/v1'}},
+        },
       }).success,
     ).toBe(false);
+  });
+
+  it('accepts a hosted patch over https, and one that changes endpoint', () => {
+    expect(
+      settingsPatchSchema.safeParse({
+        modelServer: {
+          active: 'openai',
+          configs: {openai: {url: 'https://api.openai.com/v1'}},
+        },
+      }).success,
+    ).toBe(true);
   });
 });
 

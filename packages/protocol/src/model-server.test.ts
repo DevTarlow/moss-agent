@@ -1,64 +1,74 @@
 /**
- * The model server block: the address, the window and the leftovers.
+ * The model endpoint block: where a turn goes, and the rules about it.
  *
  * The address is the one place a conversation is sent, so most of this file is
- * about what is refused. The rule is deliberately syntactic — `localhost`, a
- * `127.*` literal and `[::1]` — because a promise that depends on what a
- * hostname resolves to today is not a promise about where the words went.
+ * about what is refused. There are two readers now, and the difference between
+ * them is the whole privacy story: the local endpoint accepts only `localhost`,
+ * a `127.*` literal or `[::1]`, while a hosted provider accepts https anywhere
+ * and plain http only on this computer.
  */
 import {describe, expect, it} from 'vitest';
 
 import {
+  activeModelEndpoint,
   DEFAULT_MODEL_SERVER_CONTEXT,
   DEFAULT_MODEL_SERVER_URL,
   defaultModelServerSettings,
   LEFT_OVER_MODEL_IDS,
+  MODEL_PROVIDER_IDS,
+  MODEL_PROVIDERS,
   modelServerPatchSchema,
   modelServerSettingsSchema,
+  readHostedModelServerUrl,
+  readModelEndpointUrl,
   readModelServerUrl,
   RETIRED_MODEL_IDS,
   workContextTokens,
 } from './index.js';
 
-function read(value: string) {
+function local(value: string) {
   return readModelServerUrl(value);
 }
 
-describe('the model server address', () => {
+function hosted(value: string) {
+  return readHostedModelServerUrl(value);
+}
+
+describe('the local model server address', () => {
   it('answers llama.cpp’s own address as it was written', () => {
-    expect(read('http://127.0.0.1:8080/v1')).toEqual({
+    expect(local('http://127.0.0.1:8080/v1')).toEqual({
       ok: true,
       url: 'http://127.0.0.1:8080/v1',
     });
   });
 
   it('adds the scheme a person leaves out, and the /v1 a server needs', () => {
-    expect(read('localhost:8080')).toEqual({
+    expect(local('localhost:8080')).toEqual({
       ok: true,
       url: 'http://localhost:8080/v1',
     });
-    expect(read('http://127.0.0.1:8080/')).toEqual({
+    expect(local('http://127.0.0.1:8080/')).toEqual({
       ok: true,
       url: 'http://127.0.0.1:8080/v1',
     });
   });
 
   it('keeps a path the server actually uses', () => {
-    expect(read('http://localhost:8080/openai/v1')).toEqual({
+    expect(local('http://localhost:8080/openai/v1')).toEqual({
       ok: true,
       url: 'http://localhost:8080/openai/v1',
     });
   });
 
   it('reads the IPv6 loopback', () => {
-    expect(read('http://[::1]:8080')).toEqual({
+    expect(local('http://[::1]:8080')).toEqual({
       ok: true,
       url: 'http://[::1]:8080/v1',
     });
   });
 
   it('accepts a localhost subdomain', () => {
-    expect(read('http://llama.localhost:8080/v1').ok).toBe(true);
+    expect(local('http://llama.localhost:8080/v1').ok).toBe(true);
   });
 
   it('refuses every address that is not on this computer', () => {
@@ -70,7 +80,7 @@ describe('the model server address', () => {
       'http://0.0.0.0:8080/v1',
       'http://[::]:8080/v1',
     ]) {
-      const result = read(address);
+      const result = local(address);
       expect(result.ok, address).toBe(false);
       if (!result.ok) {
         expect(result.problem).toMatch(/this computer/u);
@@ -79,14 +89,14 @@ describe('the model server address', () => {
   });
 
   it('refuses credentials, a query, a fragment and the wrong scheme', () => {
-    expect(read('http://user:key@localhost:8080/v1').ok).toBe(false);
-    expect(read('http://localhost:8080/v1?key=1').ok).toBe(false);
-    expect(read('http://localhost:8080/v1#top').ok).toBe(false);
-    expect(read('ftp://localhost:8080/v1').ok).toBe(false);
+    expect(local('http://user:key@localhost:8080/v1').ok).toBe(false);
+    expect(local('http://localhost:8080/v1?key=1').ok).toBe(false);
+    expect(local('http://localhost:8080/v1#top').ok).toBe(false);
+    expect(local('ftp://localhost:8080/v1').ok).toBe(false);
   });
 
   it('refuses the completions path rather than appending to it twice', () => {
-    const result = read('http://localhost:8080/v1/chat/completions');
+    const result = local('http://localhost:8080/v1/chat/completions');
     expect(result.ok).toBe(false);
     if (!result.ok) {
       expect(result.problem).toMatch(/ending at \/v1/u);
@@ -94,48 +104,268 @@ describe('the model server address', () => {
   });
 
   it('refuses an empty address and something that is not an address', () => {
-    expect(read('   ').ok).toBe(false);
-    expect(read('http://').ok).toBe(false);
+    expect(local('   ').ok).toBe(false);
+    expect(local('http://').ok).toBe(false);
+  });
+});
+
+describe('a hosted provider address', () => {
+  it('accepts https anywhere', () => {
+    expect(hosted('https://api.openai.com/v1')).toEqual({
+      ok: true,
+      url: 'https://api.openai.com/v1',
+    });
+  });
+
+  it('adds https when the scheme is missing, and /v1 when the path is', () => {
+    expect(hosted('api.openai.com/v1')).toEqual({
+      ok: true,
+      url: 'https://api.openai.com/v1',
+    });
+    expect(hosted('https://api.example.com/')).toEqual({
+      ok: true,
+      url: 'https://api.example.com/v1',
+    });
+  });
+
+  it('keeps the path a provider documents', () => {
+    expect(hosted('https://generativelanguage.googleapis.com/v1beta/openai/')).toEqual(
+      {
+        ok: true,
+        url: 'https://generativelanguage.googleapis.com/v1beta/openai',
+      },
+    );
+  });
+
+  it('accepts plain http on this computer', () => {
+    expect(hosted('http://127.0.0.1:11434/v1')).toEqual({
+      ok: true,
+      url: 'http://127.0.0.1:11434/v1',
+    });
+  });
+
+  it('refuses plain http off this computer', () => {
+    for (const address of [
+      'http://192.168.1.5:8080/v1',
+      'http://example.com/v1',
+      'http://10.0.0.2:8080/v1',
+    ]) {
+      const result = hosted(address);
+      expect(result.ok, address).toBe(false);
+      if (!result.ok) {
+        expect(result.problem).toMatch(/https:\/\//u);
+      }
+    }
+  });
+
+  it('refuses an empty address and a query string', () => {
+    expect(hosted('   ').ok).toBe(false);
+    expect(hosted('https://api.example.com/v1?version=2').ok).toBe(false);
+  });
+
+  it('names the key field rather than the address for credentials', () => {
+    const result = hosted('https://user:key@api.example.com/v1');
+    expect(result.ok).toBe(false);
+    if (!result.ok) {
+      expect(result.problem).toMatch(/API key field/u);
+    }
+  });
+});
+
+describe('the endpoint reader', () => {
+  it('uses the local rule for the local endpoint', () => {
+    expect(readModelEndpointUrl('http://127.0.0.1:8080/', 'local')).toEqual({
+      ok: true,
+      url: 'http://127.0.0.1:8080/v1',
+    });
+    expect(readModelEndpointUrl('https://api.example.com/v1', 'local').ok).toBe(
+      false,
+    );
+  });
+
+  it('allows the custom entry to be blank until it is configured', () => {
+    expect(readModelEndpointUrl('', 'openai_completions')).toEqual({
+      ok: true,
+      url: '',
+    });
+    expect(readModelEndpointUrl('  ', 'openai_completions').ok).toBe(true);
+  });
+
+  it('still refuses blanks for a provider with a known address', () => {
+    expect(readModelEndpointUrl('', 'openai').ok).toBe(false);
+    expect(readModelEndpointUrl('', 'local').ok).toBe(false);
   });
 });
 
 describe('the settings block', () => {
-  it('defaults to the address a fresh llama-server listens on', () => {
-    expect(defaultModelServerSettings()).toEqual({
-      url: DEFAULT_MODEL_SERVER_URL,
-      model: '',
-      contextTokens: DEFAULT_MODEL_SERVER_CONTEXT,
-    });
-  });
-
-  it('normalises the address when it is stored', () => {
-    const parsed = modelServerSettingsSchema.safeParse({
-      url: 'localhost:8080/',
-    });
-    expect(parsed.success).toBe(true);
-    expect(parsed.success && parsed.data.url).toBe(
-      'http://localhost:8080/v1',
-    );
-    // The name and the window are filled rather than required.
-    expect(parsed.success && parsed.data.model).toBe('');
-    expect(parsed.success && parsed.data.contextTokens).toBe(
+  it('starts a fresh install on the local endpoint', () => {
+    const settings = defaultModelServerSettings();
+    expect(settings.active).toBe('local');
+    expect(settings.configs.local.url).toBe(DEFAULT_MODEL_SERVER_URL);
+    expect(settings.configs.local.model).toBe('');
+    expect(settings.configs.local.contextTokens).toBe(
       DEFAULT_MODEL_SERVER_CONTEXT,
     );
+    expect(settings.configs.local.keyStorage).toBe('keychain');
+    expect(settings.configs.openai_completions.url).toBe('');
   });
 
-  it('takes a partial patch of one field', () => {
-    const parsed = modelServerPatchSchema.safeParse({model: 'qwen3-8b'});
+  it('has an entry for every endpoint the picker can choose', () => {
+    expect(Object.keys(defaultModelServerSettings().configs)).toEqual([
+      ...MODEL_PROVIDER_IDS,
+    ]);
+    for (const provider of MODEL_PROVIDER_IDS) {
+      expect(MODEL_PROVIDERS[provider].label.length).toBeGreaterThan(0);
+    }
+  });
+
+  it('normalises the local address when it is stored', () => {
+    const defaults = defaultModelServerSettings();
+    const parsed = modelServerSettingsSchema.safeParse({
+      ...defaults,
+      configs: {
+        ...defaults.configs,
+        local: {...defaults.configs.local, url: 'localhost:8080/'},
+      },
+    });
     expect(parsed.success).toBe(true);
-    expect(parsed.success && parsed.data).toEqual({model: 'qwen3-8b'});
+    expect(parsed.success && parsed.data.configs.local.url).toBe(
+      'http://localhost:8080/v1',
+    );
+  });
+
+  it('refuses a local address off this computer', () => {
+    const defaults = defaultModelServerSettings();
+    const parsed = modelServerSettingsSchema.safeParse({
+      ...defaults,
+      configs: {
+        ...defaults.configs,
+        local: {...defaults.configs.local, url: 'https://api.example.com/v1'},
+      },
+    });
+    expect(parsed.success).toBe(false);
+  });
+
+  it('accepts a hosted https address and stores its normal form', () => {
+    const defaults = defaultModelServerSettings();
+    const parsed = modelServerSettingsSchema.safeParse({
+      ...defaults,
+      active: 'openai',
+      configs: {
+        ...defaults.configs,
+        openai: {...defaults.configs.openai, url: 'https://api.openai.com/v1/'},
+      },
+    });
+    expect(parsed.success).toBe(true);
+    expect(parsed.success && parsed.data.active).toBe('openai');
+    expect(parsed.success && parsed.data.configs.openai.url).toBe(
+      'https://api.openai.com/v1',
+    );
+  });
+
+  it('refuses a hosted address over plain http off this computer', () => {
+    const defaults = defaultModelServerSettings();
+    const parsed = modelServerSettingsSchema.safeParse({
+      ...defaults,
+      active: 'openai_completions',
+      configs: {
+        ...defaults.configs,
+        openai_completions: {
+          ...defaults.configs.openai_completions,
+          url: 'http://192.168.1.5:8080/v1',
+        },
+      },
+    });
+    expect(parsed.success).toBe(false);
+  });
+
+  it('accepts a blank custom address and a loopback http one', () => {
+    const defaults = defaultModelServerSettings();
+    expect(modelServerSettingsSchema.safeParse(defaults).success).toBe(true);
+    const parsed = modelServerSettingsSchema.safeParse({
+      ...defaults,
+      active: 'openai_completions',
+      configs: {
+        ...defaults.configs,
+        openai_completions: {
+          ...defaults.configs.openai_completions,
+          url: 'http://127.0.0.1:11434/v1',
+        },
+      },
+    });
+    expect(parsed.success).toBe(true);
   });
 
   it('refuses a window below the smallest a harness can use', () => {
+    const defaults = defaultModelServerSettings();
     expect(
       modelServerSettingsSchema.safeParse({
-        url: DEFAULT_MODEL_SERVER_URL,
-        contextTokens: 512,
+        ...defaults,
+        configs: {
+          ...defaults.configs,
+          local: {...defaults.configs.local, contextTokens: 512},
+        },
       }).success,
     ).toBe(false);
+  });
+
+  it('names the endpoint a turn will use', () => {
+    const settings = {
+      ...defaultModelServerSettings(),
+      active: 'groq' as const,
+    };
+    settings.configs.groq = {
+      ...settings.configs.groq,
+      model: 'llama-3.3-70b-versatile',
+    };
+    expect(activeModelEndpoint(settings)).toMatchObject({
+      provider: 'groq',
+      url: 'https://api.groq.com/openai/v1',
+      model: 'llama-3.3-70b-versatile',
+      keyStorage: 'keychain',
+    });
+  });
+});
+
+describe('a patch of the block', () => {
+  it('takes one endpoint’s field without the others', () => {
+    const parsed = modelServerPatchSchema.safeParse({
+      configs: {openai: {model: 'gpt-5-mini'}},
+    });
+    expect(parsed.success).toBe(true);
+    expect(parsed.success && parsed.data).toEqual({
+      configs: {openai: {model: 'gpt-5-mini'}},
+    });
+  });
+
+  it('takes a change of endpoint', () => {
+    const parsed = modelServerPatchSchema.safeParse({active: 'openrouter'});
+    expect(parsed.success).toBe(true);
+    expect(parsed.success && parsed.data.active).toBe('openrouter');
+  });
+
+  it('refuses a local address off this computer', () => {
+    expect(
+      modelServerPatchSchema.safeParse({
+        configs: {local: {url: 'https://api.example.com/v1'}},
+      }).success,
+    ).toBe(false);
+  });
+
+  it('refuses a hosted address over plain http off this computer', () => {
+    expect(
+      modelServerPatchSchema.safeParse({
+        configs: {openai: {url: 'http://192.168.1.5:8080/v1'}},
+      }).success,
+    ).toBe(false);
+  });
+
+  it('allows the custom address to be blank', () => {
+    expect(
+      modelServerPatchSchema.safeParse({
+        configs: {openai_completions: {url: ''}},
+      }).success,
+    ).toBe(true);
   });
 });
 

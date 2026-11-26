@@ -1,32 +1,45 @@
 /**
- * The model server: the one endpoint that answers, and the rules about it.
+ * The model endpoint: where a turn is sent, and the rules about it.
  *
- * This app no longer ships or downloads a chat model. It talks to an
- * OpenAI-compatible server the person runs on their own computer — llama.cpp on
- * `127.0.0.1:8080`, or any server that speaks the same dialect — so the model is
- * whatever that server loaded rather than a name baked into the build.
+ * The default is still an OpenAI-compatible server the person runs on their own
+ * computer — llama.cpp on `127.0.0.1:8080`, or anything else that speaks the
+ * dialect — so the model is whatever that server loaded rather than a name
+ * baked into the build. Settings can now choose a hosted provider instead, with
+ * an API key, which is why this file carries a catalogue of endpoints rather
+ * than one address.
  *
- * That changes what a "model" is in this codebase. It is not a catalogue entry
- * with a licence, a size and a digest; it is a **base URL**, a **model name the
- * server reports**, and the **window the server says it has**. The three are
- * stored as preferences, because the app needs them before it can ask anything,
- * and the live status is a separate value read from the running server.
+ * **Two address rules, not one.**
  *
- * **Only this computer.** The address is the one place the app chooses where a
- * conversation goes. A public host, a public IP or a server on the local network
- * would make the app's promise — "nothing you type is sent to a model service"
- * — false, so the schema refuses them at the door and the probe never dials
- * one. The check is syntactic rather than a DNS lookup: `localhost`, a `127.*`
- * literal and `[::1]` are the whole allowed set, which is also the only set a
- * person starting llama.cpp on their own machine needs.
+ * - The local endpoint is loopback-only: `localhost`, a `127.*` literal and
+ *   `[::1]`. A public host there would make the promise — "nothing you type is
+ *   sent to a model service" — false, so the schema refuses it at the door.
+ * - A hosted endpoint is any `https` host. Plain `http` is allowed only on
+ *   loopback, because a bearer token sent over the open internet in the clear is
+ *   a mistake the app can prevent without asking. The generic
+ *   `openai_completions` entry follows the same rule, so a self-hosted server on
+ *   the LAN is not reachable in this build.
  *
- * **The server is not the app's process.** It is started, stopped and upgraded
- * by the person. The app probes it, names its model and hands the address to
- * the transport; it never downloads weights, picks a port, spawns an engine or
- * waits for one to load. A scheduled job needs the server running at that
- * moment, and says so rather than starting one.
+ * **Each endpoint keeps its own settings.** The `configs` record means switching
+ * from the local server to a provider and back does not cost the address or
+ * model of the one left behind. `active` is the only choice, and every config is
+ * filled by the store so the block is always complete.
+ *
+ * **The key is not here.** The settings document holds whether each key is
+ * stored encrypted or readable (the consent the headless runner needs); the key
+ * itself is one file per provider under `secrets/`, written and read by the
+ * process that owns the keychain.
  */
 import {z} from 'zod';
+
+import {secretStorageSchema} from './mcp.js';
+import {
+  LOCAL_PROVIDER_ID,
+  MODEL_PROVIDER_IDS,
+  MODEL_PROVIDERS,
+  OPENAI_COMPLETIONS_PROVIDER_ID,
+  modelProviderIdSchema,
+} from './providers.js';
+import type {ModelProviderId} from './providers.js';
 
 /**
  * The part of the URL parser this module reads.
@@ -59,7 +72,8 @@ export const DEFAULT_MODEL_SERVER_URL = 'http://127.0.0.1:8080/v1';
  *
  * 32K is what the app was pinned at before, so a machine that upgrades sees the
  * same budget until it points at a server whose `/props` says otherwise. A
- * server that reports its window always wins over this.
+ * server that reports its window always wins over this, and a hosted provider
+ * that lists a context length does too.
  */
 export const DEFAULT_MODEL_SERVER_CONTEXT = 32_768;
 
@@ -80,63 +94,65 @@ export const MODEL_SERVER_RESERVE_TOKENS = 8192;
  * normaliser in the renderer would be a second set of rules, and the one that
  * disagreed would be the one that let an address through.
  */
-export function readModelServerUrl(
-  value: string,
-):
+export type ModelAddressRead =
   | {ok: true; url: string}
-  | {ok: false; problem: string} {
+  | {ok: false; problem: string};
+
+/** The reason a string is not an address, before the endpoint's host rule. */
+type AddressFailure =
+  | 'empty'
+  | 'invalid'
+  | 'scheme'
+  | 'credentials'
+  | 'query'
+  | 'completions';
+
+interface ParsedAddress {
+  protocol: string;
+  hostname: string;
+  /** The protocol-relative normal form, before the host policy is applied. */
+  url: string;
+}
+
+/**
+ * The address a person typed, before deciding whether this endpoint may use it.
+ *
+ * The scheme default is the one difference between the two kinds of endpoint: a
+ * pasted `localhost:8080` means http, and a pasted `api.openai.com/v1` means
+ * https. Everything after that is the same normalisation, so the two readers
+ * cannot disagree about what a trailing slash or a path ending in
+ * `/chat/completions` means.
+ */
+function parseModelAddress(
+  value: string,
+  defaultScheme: 'http' | 'https',
+):
+  | {ok: true; parsed: ParsedAddress}
+  | {ok: false; failure: AddressFailure; trimmed: string} {
   const trimmed = value.trim();
   if (trimmed.length === 0) {
-    return {
-      ok: false,
-      problem:
-        'Enter the address of your model server, for example http://127.0.0.1:8080/v1.',
-    };
+    return {ok: false, failure: 'empty', trimmed};
   }
 
-  // A pasted `localhost:8080` is a host and a port rather than a URL with a
-  // scheme, and requiring the scheme is a rule about syntax rather than about
-  // the server. Prefixing it keeps the common paste working.
   const withScheme = /^[a-z][a-z0-9+.-]*:\/\//iu.test(trimmed)
     ? trimmed
-    : `http://${trimmed}`;
+    : `${defaultScheme}://${trimmed}`;
 
   let url: UrlParts;
   try {
     url = new Url(withScheme);
   } catch {
-    return {
-      ok: false,
-      problem: `“${trimmed}” is not an address a browser could reach.`,
-    };
+    return {ok: false, failure: 'invalid', trimmed};
   }
 
   if (url.protocol !== 'http:' && url.protocol !== 'https:') {
-    return {
-      ok: false,
-      problem: 'The address has to start with http:// or https://.',
-    };
+    return {ok: false, failure: 'scheme', trimmed};
   }
   if (url.username.length > 0 || url.password.length > 0) {
-    return {
-      ok: false,
-      problem:
-        'Remove the username or password from the address. This build sends no key.',
-    };
+    return {ok: false, failure: 'credentials', trimmed};
   }
   if (url.search.length > 0 || url.hash.length > 0) {
-    return {
-      ok: false,
-      problem: 'Use a plain address: remove the query string and the fragment.',
-    };
-  }
-  if (!isLoopbackHost(url.hostname)) {
-    return {
-      ok: false,
-      problem:
-        'Use a server on this computer: localhost, 127.0.0.1 or ::1. ' +
-        'Marimo Bot does not talk to a model service.',
-    };
+    return {ok: false, failure: 'query', trimmed};
   }
 
   let path = url.pathname.replace(/\/+$/u, '');
@@ -144,14 +160,124 @@ export function readModelServerUrl(
     path = '/v1';
   }
   if (/\/chat\/completions$/u.test(path)) {
+    return {ok: false, failure: 'completions', trimmed};
+  }
+
+  return {
+    ok: true,
+    parsed: {
+      protocol: url.protocol,
+      hostname: url.hostname,
+      url: `${url.protocol}//${url.host}${path}`,
+    },
+  };
+}
+
+/** The sentence for a failure that does not depend on the endpoint's host rule. */
+function failureParagraph(
+  failure: AddressFailure,
+  trimmed: string,
+  hosted: boolean,
+): string {
+  switch (failure) {
+    case 'empty':
+      return hosted
+        ? 'Enter the address of the provider, for example https://api.openai.com/v1.'
+        : 'Enter the address of your model server, for example http://127.0.0.1:8080/v1.';
+    case 'invalid':
+      return `“${trimmed}” is not an address a browser could reach.`;
+    case 'scheme':
+      return 'The address has to start with http:// or https://.';
+    case 'credentials':
+      return hosted
+        ? 'Remove the username or password from the address. Put the key in the API key field instead.'
+        : 'Remove the username or password from the address. This build sends no key.';
+    case 'query':
+      return 'Use a plain address: remove the query string and the fragment.';
+    case 'completions':
+      return 'Use the base address ending at /v1, not the chat completions path.';
+  }
+}
+
+/**
+ * The local endpoint's reader.
+ *
+ * Loopback only. The check is syntactic rather than a DNS lookup: `localhost`,
+ * a `127.*` literal and `[::1]` are the whole allowed set, which is also the
+ * only set a person starting llama.cpp on their own machine needs.
+ */
+export function readModelServerUrl(value: string): ModelAddressRead {
+  const read = parseModelAddress(value, 'http');
+  if (!read.ok) {
+    return {
+      ok: false,
+      problem: failureParagraph(read.failure, read.trimmed, false),
+    };
+  }
+  if (!isLoopbackHost(read.parsed.hostname)) {
     return {
       ok: false,
       problem:
-        'Use the base address ending at /v1, not the chat completions path.',
+        'Use a server on this computer: localhost, 127.0.0.1 or ::1. ' +
+        'Marimo Bot does not talk to a model service in the local setup.',
     };
   }
+  return {ok: true, url: read.parsed.url};
+}
 
-  return {ok: true, url: `${url.protocol}//${url.host}${path}`};
+/**
+ * A hosted provider's reader.
+ *
+ * `https` on any host; `http` only when the host is this computer. The second
+ * half is what keeps a key from being sent in the clear to a gateway somebody
+ * typed by accident, and it is why a self-hosted server on the LAN is refused
+ * in this build.
+ */
+export function readHostedModelServerUrl(value: string): ModelAddressRead {
+  const read = parseModelAddress(value, 'https');
+  if (!read.ok) {
+    return {
+      ok: false,
+      problem: failureParagraph(read.failure, read.trimmed, true),
+    };
+  }
+  if (
+    read.parsed.protocol === 'http:' &&
+    !isLoopbackHost(read.parsed.hostname)
+  ) {
+    return {
+      ok: false,
+      problem:
+        'Use https:// for a provider off this computer. Plain http is ' +
+        'accepted only for localhost, 127.0.0.1 and ::1, so a key is never ' +
+        'sent over the network in the clear.',
+    };
+  }
+  return {ok: true, url: read.parsed.url};
+}
+
+/**
+ * The address for one endpoint, by the rules that endpoint has.
+ *
+ * A blank `openai_completions` address is a real state: the person has chosen
+ * the generic entry and not typed where it points yet. It is allowed to be
+ * stored so the choice survives, and the probe refuses it with a sentence
+ * rather than letting the whole block fall back to the local default.
+ */
+export function readModelEndpointUrl(
+  value: string,
+  provider: ModelProviderId,
+): ModelAddressRead {
+  if (provider === LOCAL_PROVIDER_ID) {
+    return readModelServerUrl(value);
+  }
+  if (
+    provider === OPENAI_COMPLETIONS_PROVIDER_ID &&
+    value.trim().length === 0
+  ) {
+    return {ok: true, url: ''};
+  }
+  return readHostedModelServerUrl(value);
 }
 
 /**
@@ -189,7 +315,7 @@ function isLoopbackHost(hostname: string): boolean {
 }
 
 /**
- * The address schema.
+ * The local address schema.
  *
  * `superRefine` for the sentence and `transform` for the normal form: the
  * settings document stores the address a request will use, so a pasted
@@ -198,8 +324,6 @@ function isLoopbackHost(hostname: string): boolean {
  */
 export const modelServerUrlSchema = z
   .string()
-  .trim()
-  .min(1)
   .superRefine((value, context) => {
     const read = readModelServerUrl(value);
     if (!read.ok) {
@@ -211,14 +335,35 @@ export const modelServerUrlSchema = z
     return read.ok ? read.url : value;
   });
 
-export const modelServerSettingsSchema = z.object({
-  url: modelServerUrlSchema,
+/** The hosted address schema, with the same normalisation and its own rule. */
+export const hostedModelServerUrlSchema = z
+  .string()
+  .superRefine((value, context) => {
+    const read = readHostedModelServerUrl(value);
+    if (!read.ok) {
+      context.addIssue({code: 'custom', message: read.problem});
+    }
+  })
+  .transform((value) => {
+    const read = readHostedModelServerUrl(value);
+    return read.ok ? read.url : value;
+  });
+
+/** One endpoint's preferences. The key itself is never in this document. */
+export const modelServerConfigSchema = z.object({
+  /**
+   * The base address requests go to, normalised by the endpoint's rule.
+   *
+   * Blank only for `openai_completions`, which is a question the person answers
+   * rather than a provider with one known address.
+   */
+  url: z.string(),
   /**
    * The model a request names.
    *
-   * Blank is a real answer rather than a missing one: the server reports what it
-   * has, and a person with one loaded model should not have to type its file
-   * name. The probe fills it from `/v1/models`.
+   * Blank is a real answer rather than a missing one: the server or provider
+   * reports what it has, and a person with one loaded model should not have to
+   * type its file name. The probe fills it from `/v1/models`.
    */
   model: z.string().trim().max(200).default(''),
   contextTokens: z
@@ -227,25 +372,132 @@ export const modelServerSettingsSchema = z.object({
     .min(2048)
     .max(1_048_576)
     .default(DEFAULT_MODEL_SERVER_CONTEXT),
+  /**
+   * How the key is stored on disk.
+   *
+   * `keychain` is the default and the only thing the app writes unless it is
+   * asked otherwise. `plaintext` is the per-endpoint consent that lets the
+   * headless runner read it, because the runner has no `app` object and
+   * therefore no keychain. The local endpoint has no key and ignores this.
+   */
+  keyStorage: secretStorageSchema.default('keychain'),
 });
+
+export type ModelServerConfig = z.infer<typeof modelServerConfigSchema>;
+
+/**
+ * The model server block: which endpoint answers, and what each one holds.
+ *
+ * A record rather than one flat set of fields, because every endpoint keeps its
+ * own address and model: trying a provider and coming back must not cost the
+ * local address somebody typed. `active` is the only choice; the rest is memory.
+ */
+export const modelServerSettingsSchema = z
+  .object({
+    active: modelProviderIdSchema.default(LOCAL_PROVIDER_ID),
+    configs: z.record(modelProviderIdSchema, modelServerConfigSchema),
+  })
+  .superRefine((value, context) => {
+    for (const provider of MODEL_PROVIDER_IDS) {
+      const read = readModelEndpointUrl(value.configs[provider].url, provider);
+      if (!read.ok) {
+        context.addIssue({
+          code: 'custom',
+          path: ['configs', provider, 'url'],
+          message: read.problem,
+        });
+      }
+    }
+  })
+  .transform((value) => ({
+    ...value,
+    configs: Object.fromEntries(
+      MODEL_PROVIDER_IDS.map((provider) => {
+        const config = value.configs[provider];
+        const read = readModelEndpointUrl(config.url, provider);
+        return [
+          provider,
+          {...config, url: read.ok ? read.url : config.url},
+        ];
+      }),
+    ) as Record<ModelProviderId, ModelServerConfig>,
+  }));
 
 export type ModelServerSettings = z.infer<typeof modelServerSettingsSchema>;
 
-/** A patch of the block: any subset, merged over what is stored. */
-export const modelServerPatchSchema = z.object({
-  url: modelServerUrlSchema.optional(),
+/** A patch of one endpoint's fields: any subset, merged over what is stored. */
+export const modelServerConfigPatchSchema = z.object({
+  url: z.string().optional(),
   model: z.string().trim().max(200).optional(),
   contextTokens: z.number().int().min(2048).max(1_048_576).optional(),
+  keyStorage: secretStorageSchema.optional(),
 });
+
+/**
+ * A patch of the block.
+ *
+ * `configs` is a partial record, so choosing a provider sends one entry rather
+ * than all ten, and a stale window's copy of the others cannot win. The URL of
+ * any entry that carries one is checked here, against that entry's own endpoint,
+ * so the IPC refusal is a sentence rather than a whole-block parse error.
+ */
+export const modelServerPatchSchema = z
+  .object({
+    active: modelProviderIdSchema.optional(),
+    configs: z
+      .partialRecord(modelProviderIdSchema, modelServerConfigPatchSchema)
+      .optional(),
+  })
+  .superRefine((value, context) => {
+    const configs = value.configs;
+    if (configs === undefined) {
+      return;
+    }
+    for (const provider of MODEL_PROVIDER_IDS) {
+      const config = configs[provider];
+      if (config?.url === undefined) {
+        continue;
+      }
+      const read = readModelEndpointUrl(config.url, provider);
+      if (!read.ok) {
+        context.addIssue({
+          code: 'custom',
+          path: ['configs', provider, 'url'],
+          message: read.problem,
+        });
+      }
+    }
+  });
 
 export type ModelServerPatch = z.infer<typeof modelServerPatchSchema>;
 
 export function defaultModelServerSettings(): ModelServerSettings {
   return {
-    url: DEFAULT_MODEL_SERVER_URL,
-    model: '',
-    contextTokens: DEFAULT_MODEL_SERVER_CONTEXT,
+    active: LOCAL_PROVIDER_ID,
+    configs: Object.fromEntries(
+      MODEL_PROVIDER_IDS.map((provider) => [
+        provider,
+        {
+          url: MODEL_PROVIDERS[provider].defaultBaseUrl,
+          model: '',
+          contextTokens: DEFAULT_MODEL_SERVER_CONTEXT,
+          keyStorage: 'keychain',
+        } satisfies ModelServerConfig,
+      ]),
+    ) as Record<ModelProviderId, ModelServerConfig>,
   };
+}
+
+/** One endpoint's stored settings, plus the id that says which rule applies. */
+export interface ActiveModelEndpoint extends ModelServerConfig {
+  provider: ModelProviderId;
+}
+
+/** The endpoint a turn will use, from the one choice the block holds. */
+export function activeModelEndpoint(
+  settings: ModelServerSettings,
+): ActiveModelEndpoint {
+  return {provider: settings.active, ...settings.configs[settings.active]};
 }
 
 /** Whether the server answered, and how. */
@@ -254,39 +506,41 @@ export type ModelServerState = 'off' | 'ready' | 'failed';
 /**
  * The model situation, as the card and the badge draw it.
  *
- * `state` is about the server, not a process this app owns: `off` is nothing
- * answering, `ready` is a server that named a model, and `failed` is a server
- * that answered but not with something this app can use. The distinction
- * matters because the fixes differ — start it, check the address, or start it
- * with a model loaded.
+ * `state` is about the endpoint, not a process this app owns: `off` is nothing
+ * answering, `ready` is an endpoint that named a model, and `failed` is an
+ * endpoint that answered but not with something this app can use. The
+ * distinction matters because the fixes differ — start the server, check the
+ * address, add a key, or start the server with a model loaded.
  */
 export interface ModelServerStatus {
   state: ModelServerState;
+  /** Which endpoint this status is about. */
+  provider: ModelProviderId;
   /** The normalised address that was probed. */
   url: string;
-  /** The model a request will name, when the server named one. */
+  /** The model a request will name, when the endpoint named one. */
   model?: string;
-  /** Every model the server reported, in its own order. */
+  /** Every model the endpoint reported, in its own order. */
   models: string[];
   /** The window a turn will be given. */
   contextTokens?: number;
-  /** Whether that number came from the server or from the settings. */
+  /** Whether that number came from the endpoint or from the settings. */
   contextSource?: 'server' | 'settings';
   /**
-   * Whether the server's chat template looks tool-capable.
+   * Whether the local server's chat template looks tool-capable.
    *
-   * Absent when the server does not report a template (a server without
-   * `/props`), `false` when it reports one with no tools block. A false here is
-   * a warning rather than a refusal: the turn can still run, it will just get
-   * prose where a tool call was wanted.
+   * Absent when the endpoint does not report a template (every hosted provider,
+   * and a local server without `/props`), `false` when it reports one with no
+   * tools block. A false here is a warning rather than a refusal: the turn can
+   * still run, it will just get prose where a tool call was wanted.
    */
   tools?: boolean;
   /**
-   * Whether the server says it can read pictures.
+   * Whether the endpoint says it can read pictures.
    *
-   * Absent when the server does not report its modalities. `false` is a warning:
-   * a picture sent to it will be the server's error rather than an answer. The
-   * app cannot add a projector to a process it did not start.
+   * Absent when the endpoint does not report its modalities — which is every
+   * hosted provider. `false` is a warning: a picture sent to it will be the
+   * endpoint's error rather than an answer.
    */
   vision?: boolean;
   /** The sentence a person reads when the state is not `ready`. */
@@ -345,8 +599,8 @@ export const LEFT_OVER_MODEL_LABELS: Record<LeftOverModelId, string> = {
  *
  * The reserve is capped at a quarter of the window rather than applied whole:
  * an 8K server would otherwise be told to compact at 0 tokens, and a 4K one at
- * less than that. The floor keeps the harness able to hold a short
- * conversation even on a server someone started with a tiny context.
+ * less than that. The floor keeps the harness able to hold a short conversation
+ * even on a server someone started with a tiny context.
  */
 export function workContextTokens(contextTokens: number): number {
   const reserve = Math.min(
