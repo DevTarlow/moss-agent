@@ -64,9 +64,9 @@ pnpm build:web   # the renderer bundle — `build` alone leaves it stale
 
 | State       | Feature                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
 | ----------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Done        | The chat model is an OpenAI-compatible server the person runs on this computer. The app discovers the model and window from `/v1/models` and `/props`, refuses any address that is not loopback, and starts nothing; Settings → Model server owns the address, the model name, the fallback window and the old files                                                                                                                                                                                                         |
+| Done        | The model endpoint is chosen in Settings: by default an OpenAI-compatible server on this computer, or a hosted provider with an API key. A local server's model and window come from `/v1/models` and `/props`, and its address must be loopback; a provider is reached over https and its key is encrypted beside the connector secrets. The app starts and downloads nothing; Settings → Model server owns the source, the address, the model, the window, the key and the old files |
 | Done        | Vision: an image attached to a message becomes an `image_url` part for the server, not a path the file tools would refuse, and the chat draws it as a thumbnail that opens larger. A picture reaches the model only when the server was started with an image projector                                                                                                                                                                                                                                                      |
-| Done        | The app downloads no chat model. The first run connects a server, tests the address and names the model; Settings → Model server owns that connection and lists any Qwen, engine or LFM3 files an older install left behind for removal                                                                                                                                                                                                                                                                                      |
+| Done        | The app downloads no chat model. The first run connects an endpoint — a local server or a hosted provider — tests it and names the model; Settings → Model server owns that connection and lists any Qwen, engine or LFM3 files an older install left behind for removal                                                                                                                                                                                                                                                    |
 | Done        | The chat: streamed answers rendered as markdown, tool calls that fold away, copy buttons, a rail of Spaces with the conversations filed under the one they work in, light and dark following the OS or chosen                                                                                                                                                                                                                                                                                                                |
 | Done        | Spaces: a folder that holds its own chats, its agents and its documents — the files in it, listed in a library and editable in the window when they are UTF-8 text, with a revision on every write so a stale tab cannot clobber what an agent wrote                                                                                                                                                                                                                                                                         |
 | Done        | A chat with more than one agent: the lead answers and `@` addresses a member on the v2 engine; `ask_agent` asks another bot a tool-less question in the same thread, and `start_task` gives another bot a real turn in its own conversation and posts the result back. The old same-conversation helper with its own gate still serves v1 conversations                                                                                                                                                                      |
@@ -76,7 +76,7 @@ pnpm build:web   # the renderer bundle — `build` alone leaves it stale
 | Done        | MCP connectors: add one from either settings screen, test it from the same form, and choose whether to trust it — untrusted servers ask before every call. An agent uses the ones it was granted, and a scheduled job dials them too                                                                                                                                                                                                                                                                                         |
 | Done        | Per-agent capabilities: every tool is a switch, and a tool that is off is not offered to the model at all                                                                                                                                                                                                                                                                                                                                                                                                                    |
 | Done        | The stores: jobs, profiles, settings, skills, memory proposals — with format versioning that refuses to overwrite a document it cannot read                                                                                                                                                                                                                                                                                                                                                                                  |
-| Done        | Connector secrets: one file per connector secret, encrypted in the OS keychain, stored readable only when the user asks for that one to be readable by the background runner, and a machine with no keychain told so rather than written to in the clear. The model server needs no key                                                                                                                                                                                                                                      |
+| Done        | Secrets: one file per connector secret and per hosted provider key, encrypted in the OS keychain, stored readable only when the user asks for that one to be readable by the background runner, and a machine with no keychain told so rather than written to in the clear. The local endpoint needs no key                                                                                                                                                                                                                  |
 | Done        | Scheduled jobs while the app is open, and a headless runner plus an OS service that keeps them going while it is closed                                                                                                                                                                                                                                                                                                                                                                                                      |
 | Done        | The desktop companion: a frameless, transparent, click-through moss ball that answers in bubbles above itself, with its own chat bar underneath and its own settings for how long it answers, how much it shows, and whether it floats                                                                                                                                                                                                                                                                                       |
 | Done        | A first run as a step graph: choose Regular or Power setup, say what you want to do, then only the steps that need it — the model server, a Space, a bot when a goal calls for one, its Persona, the jobs service for Power with scheduling, and a review. Continue on the server step waits for a test that answers, and one flag makes it a first run rather than a screen that comes back                                                                                                                                 |
@@ -115,14 +115,16 @@ that path in.
 
 ### What answers, and what stays running
 
-**The app answers with a server the person runs, and owns no chat process.** The
-build before this one downloaded a Qwen2.5 VL 7B, started a pinned llama.cpp on
-loopback, and stopped it after a quiet spell. That was the right answer to "no
+**The app answers with an endpoint the person chose, and owns no chat process.**
+The build before this one downloaded a Qwen2.5 VL 7B, started a pinned llama.cpp
+on loopback, and stopped it after a quiet spell. That was the right answer to "no
 provider account" and the wrong answer to "any model": the app chose the weights,
 the quantization and the GPU backend, and a first run paid about six gigabytes
-for them. Now the app starts nothing. It talks to an OpenAI-compatible server on
-the same computer — llama.cpp on `127.0.0.1:8080`, or anything else that speaks
-the API — and the model is whatever that server loaded.
+for them. Now the app starts nothing. The default endpoint is an
+OpenAI-compatible server on the same computer — llama.cpp on `127.0.0.1:8080`,
+or anything else that speaks the API — and the model is whatever that server
+loaded. The other endpoint is a hosted provider with an API key; that is the
+person's choice, and choosing it means the conversation goes there.
 
 **The reference configuration is documentation, not a catalogue.** The build is
 developed and tested against llama.cpp with the Gemma 4 12B IT QAT `UD-Q4_K_XL`
@@ -135,51 +137,73 @@ stays welcome. The other models the app downloads are the voice model for
 spoken replies and the voice-input model for speech-to-text; neither is a chat
 model and neither is ever sent a turn.
 
-**One endpoint, and it is on this computer.** `packages/protocol/src/model-server.ts`
-holds the block and the rules: a base URL, a model name and a fallback window.
-The URL schema accepts only `localhost`, a `127.*` literal or `[::1]`, normalises
-a missing scheme to `http://` and a blank path to `/v1`, and refuses credentials,
-a query, a fragment and the completions path. That check is the privacy promise
-in code: there is no provider key, no provider address and no provider catalogue
-in this build, and a hand-edited file cannot smuggle a public address through,
-because a block that does not validate is replaced with the default rather than
-merged.
+**One endpoint per install, and two rules for its address.**
+`packages/protocol/src/model-server.ts` holds the block and the rules. It is
+`{active, configs}`: the endpoint a turn uses, and one `{url, model,
+contextTokens, keyStorage}` per endpoint, so switching does not lose the address
+of the one left behind. The local endpoint's schema accepts only `localhost`, a
+`127.*` literal or `[::1]`, normalises a missing scheme to `http://` and a blank
+path to `/v1`, and refuses credentials, a query, a fragment and the completions
+path. That check is the privacy promise in code: a hand-edited block cannot
+smuggle a public address into the local endpoint. A hosted endpoint accepts
+`https` anywhere and plain `http` only on loopback, so a bearer token is never
+sent over the network in the clear. The generic `openai_completions` entry may be
+stored blank, and the probe refuses it with a sentence rather than letting the
+block fall back to the local default.
 
-**The server names the model and the window.** `ModelServer` in
-`packages/runtime/src/model-server.ts` probes `GET /v1/models`, listens for a
-401 or a 404 rather than a bare transport error, and picks the model the settings
-name or the first one the server reports. When the server has `/props`, it reads
-`default_generation_settings.n_ctx` and the chat template; a model listing with
-`max_model_len` is the second source, and the settings' Context window is the
-fallback. The status carries which source won, so the card can say "from the
-server" rather than presenting the fallback as a fact.
+**The endpoint names the model and the window.** `ModelServer` in
+`packages/runtime/src/model-server.ts` probes `GET /models`, listens for a 401 or
+a 404 rather than a bare transport error, and picks the model the settings name
+or the first one the endpoint reports. For the local server, when `/props` is
+there, it reads `default_generation_settings.n_ctx` and the chat template; a
+model listing with `max_model_len` is the second source, and the settings'
+Context window is the fallback. A hosted provider has no `/props`: the model
+listing is the source for the model and, when the provider includes a context
+length, for the window. The status carries which endpoint it is about and which
+source won, so the card can say "from the server" rather than presenting the
+fallback as a fact.
 
 **A turn resolves the endpoint; a badge caches it.** `resolveModel` is the seam
 between the turn path and the probe. It is called in `HarnessRuntime.prepare`,
-per turn and per resume, because the address is a preference the person can
-change while the window is open and a cached success would send a request to a
-server they have since stopped. `status()` is the other half: an eight-second
-cache for the card and the composer, refreshed by a twenty-second watcher that
-emits `model.status` only when something the person can see changed. Neither
-half starts a process.
+per turn and per resume. A local turn probes every time, because a cached success
+would send a request to a server the person has since stopped. A hosted turn
+reads its address, model and key from settings — the address does not move, and a
+`GET /models` before every answer is traffic nobody asked for — and probes only
+when the model name is blank. The key is read every turn, so a rotated key
+applies without a restart. `status()` is the other half: an eight-second cache
+for the card and the composer, refreshed by a twenty-second watcher via `poll()`,
+which refreshes a local server and returns the cached status for a provider.
+Neither half starts a process.
 
-**A model is still a pair, and the live server settles it.**
-`{provider: 'local', model: '<the name the server reported>'}` is what a turn
-records and what a harness version freezes. A resume probes again rather than
+**A model is still a pair, and the live endpoint settles it.** `{provider, model}`
+is what a turn records and what a harness version freezes; the provider is
+`local` or one of the hosted catalogue's ids. A resume resolves again rather than
 replaying the stored pair: the turn is answered by the endpoint the person has
 configured now, and the stored pair is history. That is the opposite of the old
 rule, and the old rule existed because the app was the one starting a specific
-model; when the server is the authority, freezing yesterday's address would be a
-request to a process that may not exist.
+model; when the endpoint is the authority, freezing yesterday's address would be
+a request to a process that may not exist.
 
-**Tool calls depend on the server's chat template.** The app no longer starts
+**The key is a file, not a setting.** The catalogue in
+`packages/protocol/src/providers.ts` carries `requiresApiKey` and `streamUsage`,
+because the transport must not invent either. Each provider's key is
+`secrets/model-<provider>.bin` through `modelSecretFile`, read by the main
+process with `safeStorage` and by the runner without it. The config records only
+`keyStorage`; the value never reaches the renderer, and the payload carries
+`modelKeyState` so a card can distinguish absent, stored and unreadable. The
+transport's stream-usage choice is set from the descriptor, which is why Gemini,
+Anthropic and the generic entry can skip a field their compatibility layer might
+reject.
+
+**Tool calls depend on the local server's chat template.** The app does not start
 llama.cpp, so it cannot pass a template of its own. `--jinja` makes llama.cpp use
 the model's tools-aware template; a model whose template renders no `tool_calls`
 answers in prose. The probe reads `/props.chat_template` when it can and sets
 `tools: false` on a template with no tools block, which is a warning on the card
 rather than a refusal: the turn can still run, it just will not get the call it
-asked for. A server without `/props` leaves the answer unknown rather than
-guessing.
+asked for. A local server without `/props` leaves the answer unknown rather than
+guessing. A hosted provider's tool support is the provider's and the model's; the
+card does not pretend to know.
 
 **Installation is recall's, and the old chat files are cleaned up explicitly.**
 `installEngine` and `installEmbeddingPiece` still verify, resume and mark every
@@ -507,8 +531,8 @@ comparing that grant against the lists, and the profile remains the one source o
 truth for what an agent may do.
 
 The Model server card is not tuning: a fresh install cannot answer until the
-address answers, and the card is where that address, the model name, the fallback
-window and the live status are visible. Older installs may still have the Qwen,
+endpoint answers, and the card is where the source, the address, the key, the
+model name, the fallback window and the live status are visible. Older installs may still have the Qwen,
 engine or LFM3 files; the card lists those leftovers for removal rather than
 offering them as a task choice. The connector list is on the same screen
 for the reason from the other end — a capability nobody can see is one nobody
@@ -1154,7 +1178,11 @@ and 118 voices; this build ships the 11 English voices and the English front end
 Another language is a per-language G2P and a voice pack, not a line in the
 picker; the card names the 11 it can actually speak.
 
-**Settings move to version 7.** The spoken-replies block is
+**Settings move to version 8.** The model block is `{active, configs}`, one
+config per endpoint; `7 -> 8` moves the old flat address into the `local`
+config and leaves every provider at its catalogue default, so an existing
+install still opens on its own server. The rest of the block is merged endpoint
+by endpoint. The spoken-replies block is
 `{enabled, voice, answerLength, speed}`; it is filled block by block like the
 companion's, merged field by field on a patch, and `4 -> 5` adds it off, on the
 first English voice, with the brief length, while `5 -> 6` adds speed 1.0. The
@@ -1260,8 +1288,8 @@ which is how development, the tests and the smoke check keep their state out of
 yours.
 
 ```
-secrets/                one file per connector secret,
-                        encrypted unless the user asked for that one to be
+secrets/                one file per connector secret and per hosted provider
+                        key, encrypted unless the user asked for that one to be
                         readable by the background runner; without that ask, a
                         machine with no keychain is refused rather than written
                         readable
@@ -1394,9 +1422,9 @@ All four are plain builds. They used to fetch the model first and copy ~1.1 GB o
 weights into the app's resources, with `MARIMO_SKIP_MODEL=1` as the escape hatch
 CI needed; then a first run downloaded a pinned model instead. Now there is no
 chat model anywhere in the chain, so there is nothing to fetch and no variable to
-remember. A packaged app ships an app that asks for the address of a model server,
-which is also the state a checkout is in and the state the smoke check runs in
-against a stand-in server.
+remember. A packaged app ships an app that asks where the model answers — a local
+server's address, or a hosted provider and its key — which is also the state a
+checkout is in and the state the smoke check runs in against a stand-in server.
 
 Each is built on its own platform in the normal way. What has actually been
 verified, and where:

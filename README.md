@@ -4,18 +4,18 @@
 
 <h1 align="center">Marimo Bot</h1>
 
-<p align="center">A desktop helper that works inside a folder you choose, with an AI model you run on the same computer.</p>
+<p align="center">A desktop helper that works inside a folder you choose, with an AI model on the same computer or a hosted provider you bring a key for.</p>
 
 > [!WARNING]
 > Marimo Bot is under construction. It changes often, and some changes are breaking. Keep your own copies of anything you care about.
 
 I built Marimo Bot to sit on your computer and work inside a folder you choose. It reads and writes the files there, remembers what matters, and keeps a few helpers, called bots, for work you repeat.
 
-The part that writes the answers is not built in. You run a model server on the same computer, and Marimo Bot talks to it there. There is no account, no key to paste, and no hosted service in the middle. The app does not download the model that answers you, start the server, or send your conversation anywhere else.
+The part that writes the answers is not built in. By default you run a model server on the same computer, and Marimo Bot talks to it there: no account, no key to paste, and nothing sent anywhere else. You can also point it at a hosted provider with your own API key, and then the conversation goes to that provider instead. The app does not download the model that answers you, and it does not start your local server.
 
 If you turn spoken replies on, the app downloads a small voice model and runs it here. If you turn voice input on, it downloads a second small model and runs that on your processor. Both are optional.
 
-The conversation goes from this window to the server on this computer, and no further. The app can search the web and talk to connectors when you ask.
+With the local server, the conversation goes from this window to that server and no further. With a hosted provider, it goes to the provider you chose. The app can search the web and talk to connectors when you ask.
 
 Marimo Bot keeps a conversation's full history and the instructions it was running under, so reopening a chat does not start it over. The chat window and the moss ball share one conversation. A question you ask from the corner of the screen is waiting in the window when you open it. The folder you were working in comes back with it.
 
@@ -37,7 +37,7 @@ Marimo Bot keeps a conversation's full history and the instructions it was runni
 ## The short version
 
 - Work in a folder, not a chat that forgets where it is.
-- Use a model server on this computer. This guide uses llama.cpp with Gemma 4 12B because that is what the build is tested with. Another local server works too.
+- Use a model server on this computer. This guide uses llama.cpp with Gemma 4 12B because that is what the build is tested with. Another local server works too, and so does a hosted provider you have a key for.
 - Attach a picture and a model that can see pictures can read it.
 - Search the web when the answer is not on this machine.
 - Make bots for writing, research, code or whatever you repeat.
@@ -54,7 +54,7 @@ Marimo Bot keeps a conversation's full history and the instructions it was runni
 ### What you need first
 
 - A computer running Linux, Windows or macOS. The Linux build is the one that has been run end to end.
-- A model server on the same computer, with a model loaded. The app does not include one. [Model server](#model-server) has the setup this guide uses.
+- A model server on the same computer, with a model loaded, or an API key for a hosted provider. The app does not include a model. [Model server](#model-server) has the setup this guide uses.
 - About 6.5 GB of disk for the tested model and its image reader, and about 10 GB of memory or graphics memory to run it.
 - A microphone if you want to talk instead of type. Everything else works without one.
 
@@ -73,7 +73,7 @@ Ready to try it? Jump to [Getting started](#getting-started).
 | Tool | An action a bot can take, such as reading a file or searching the web. |
 | Connector | A server you add in Settings to give a bot more tools. |
 | Skill | A saved set of steps a bot can follow. |
-| API | The common way two programs talk. The app needs a local server that speaks the same API as OpenAI's chat service. llama.cpp does. The app does not contact OpenAI. |
+| API | The common way two programs talk. The app needs a local server, or a hosted provider, that speaks the same API as OpenAI's chat service. llama.cpp does. If you choose a hosted provider, the app contacts only that provider. |
 | MCP | The Model Context Protocol, the standard connectors use to describe their tools. |
 | GGUF | The model file format llama.cpp uses. |
 | UTF-8 | The common plain-text format. The file editor opens these files. |
@@ -105,11 +105,11 @@ The file is gone, and the app asks before every delete. Moving a file onto an ex
 
 Attach a picture with the `+` beside the message box. If you name a picture in your Space and ask about it ("what is in Ladybug.png?"), the app attaches that picture to the message. The picker is for pictures from elsewhere, or for attaching one without naming it.
 
-A model that can see pictures reads the image itself, so you can ask what is in a screenshot, a diagram or a page you photographed. Start the server with its image reader, as [Model server](#model-server) shows.
+A model that can see pictures reads the image itself, so you can ask what is in a screenshot, a diagram or a page you photographed. With the local server, start it with its image reader, as [Model server](#model-server) shows. A hosted provider's model decides for itself whether it reads pictures.
 
 The chat shows the picture at a size that fits the message. Click it for a larger view. Escape, the close button or a click outside closes it.
 
-The picture is attached to that one message. Attaching it does not copy or index it, and it goes no further than the model server on this computer. Recall indexes a Space's pictures, audio and video only if you turned media search on.
+The picture is attached to that one message. Attaching it does not copy or index it, and it goes no further than the model endpoint you chose — the server on this computer, or the hosted provider. Recall indexes a Space's pictures, audio and video only if you turned media search on.
 
 ### The web
 
@@ -175,7 +175,7 @@ Every conversation keeps a record of what was said and the instructions the bot 
 
 Restoring an earlier version puts back the bot's name, Role, Persona, tools, skills, connectors and how it runs: how memory is recalled, how much room a turn has before it is summarised, and how many tools a turn may use.
 
-It leaves the model server setting, the Space, the icon and memory alone. The server is an app-wide choice, and undoing a choice the person did not make in that dialog would be a surprise.
+It leaves the model endpoint setting, the Space, the icon and memory alone. The endpoint is an app-wide choice, and undoing a choice the person did not make in that dialog would be a surprise.
 
 ### Skills
 
@@ -257,7 +257,7 @@ The same card lists every job any bot has scheduled: the bot that owns it, the w
 
 The worker is a small copy of the app that runs due jobs while the window is closed. It takes turns with the app so the two never write to one chat at the same time.
 
-A job needs your model server running. The worker connects to it for the turn. It never starts or stops that program. If nothing is answering, the job records that as its result instead of running without a model.
+A job needs the model endpoint to answer. With the local setup, that means your server is running; the worker connects to it for the turn and never starts or stops it. With a hosted provider, the worker needs the key, and the key has to be readable by a process with no keychain — see **Let the background runner read this key** on the Model server card. If nothing answers, the job records that as its result instead of running without a model.
 
 Then it goes back to sleep until the next job is due. To quit, use the tray menu.
 
@@ -297,11 +297,21 @@ A clip stops at 60 seconds so a microphone left open cannot use too much memory,
 
 No model comes inside the app, and the app does not download the model that answers you.
 
-The app talks to a model server on this computer. The server has to speak the same API as OpenAI's chat service, which is the common way these programs talk. [llama.cpp](https://github.com/ggml-org/llama.cpp) is the one this guide uses, because it is what the app was built and tested against. Another local server that speaks the same API works too.
+The app talks to a model endpoint you choose in Settings. The default is a server on this computer. The endpoint has to speak the same API as OpenAI's chat service, which is the common way these programs talk. [llama.cpp](https://github.com/ggml-org/llama.cpp) is the one this guide uses, because it is what the app was built and tested against. Another local server that speaks the same API works too, and so does a hosted provider.
 
-The app never starts, stops, sleeps or upgrades the server. That process, its memory, its graphics card settings and its own idle behaviour are yours. Settings → **Model server** only says whether it answers, what it calls its model, and how much text it can hold.
+The app never starts, stops, sleeps or upgrades your local server. That process, its memory, its graphics card settings and its own idle behaviour are yours. Settings → **Model server** says which endpoint answers, whether it is reachable, what it calls its model, and how much text it can hold.
 
-### The tested setup
+### Two ways to connect
+
+**This computer** is the default. You run an OpenAI-compatible server on the same machine — llama.cpp, LM Studio, Ollama, or another one — and nothing you type leaves the computer. It takes no account and no key. The app refuses an address that is not this computer, so the local setup cannot send the conversation elsewhere even by accident.
+
+**A hosted provider** is the other choice. Settings lists OpenAI, Anthropic, Google Gemini, DeepSeek, OpenRouter, Groq, Mistral, xAI and an **OpenAI-compatible (openai-completions)** entry for anything else. Pick one, paste its API key, and press **Test connection**. The provider receives the conversation; that is the trade you are making. The address is filled in for each provider, and you can change it. A provider is reached over `https`; plain `http` is accepted only for `localhost`, `127.0.0.1` and `::1`, so your key is never sent over the network in the clear. The generic **openai-completions** entry is for a gateway, a proxy or a server on this computer; it may need no key, and it can be left blank while you are still deciding where it points. It follows the same rule as the named providers: `https` anywhere, plain `http` only on this computer.
+
+Every endpoint keeps its own address, model and window, so trying a provider and coming back does not cost the local address you typed. Only one answers at a time.
+
+**Keys are stored on this computer.** A key is encrypted with the system keychain. If you want scheduled jobs to use that provider while the window is closed, tick **Let the background runner read this key**: the worker has no keychain, so it can only read a key stored readable. Anything that can open the file can then read the key, so leave it off unless jobs need it. The card can tell you whether a key is stored; it never shows the key back to you.
+
+### The tested local setup
 
 The setup this build is developed and tested against is **Gemma 4 12B IT** at **UD-Q4_K_XL** (about 6.3 GB), with its image reader, served by llama.cpp:
 
@@ -334,19 +344,19 @@ Any local server that uses the same API works, and any model works if it knows h
 
 ### Connecting the app
 
-Start the server, then put `http://127.0.0.1:8080/v1` in the first run or in Settings → **Model server**. The address is tidied up: `localhost:8080` becomes `http://localhost:8080/v1`, and a trailing slash is ignored.
+For the local setup, start the server, then choose **This computer** as the source and put `http://127.0.0.1:8080/v1` in the address in the first run or in Settings → **Model server**. The address is tidied up: `localhost:8080` becomes `http://localhost:8080/v1`, and a trailing slash is ignored. Only this computer is allowed: the app accepts `localhost`, `127.0.0.1` and `::1`. A public address, a public IP or a server on your network is refused with a sentence in the local setup, so the conversation cannot leave this computer.
 
-Only this computer is allowed. The app accepts `localhost`, `127.0.0.1` and `::1`. A public address, a public IP or a server on your network is refused with a sentence, so the conversation cannot leave this computer.
+For a hosted provider, choose it under **Source**, paste the key into **API key** and press **Save key**, then **Test connection**. The base URL is filled in; leave it unless the provider gave you a different one. The key field is empty every time you open the card, because the app never sends a stored key back to the window.
 
-The model is whatever the server loaded. **Test connection** asks the server what it reports and fills the model list. Leave the model field blank to use the first one. If the server has several models loaded, you can point the app at one by name.
+The model is whatever the endpoint reports. **Test connection** asks it and fills the model list. Leave the model field blank to use the first one. If the endpoint lists several models, you can point the app at one by name.
 
-How much text it can hold comes from the server. The app asks for that number and uses it when it answers. If the server does not report one, the **Context window** field is the fallback. The app keeps a quarter back for the reply and the descriptions of the tools it may use, so the tested 16,000-token server gives a turn about 12,000 tokens.
+How much text it can hold comes from the endpoint when it reports a number — the local server's `/props`, or a provider's model list. If it does not, the **Context window** field is the fallback. The app keeps a quarter back for the reply and the descriptions of the tools it may use, so the tested 16,000-token local server gives a turn about 12,000 tokens.
 
-The model has to know how to use tools. The tested model knows how to ask for tools, and `--jinja` is what makes llama.cpp use the model's own instructions. If a server reports that its model does not know how to ask for tools, the turn still runs, but the bot can only talk. It cannot read your files, run jobs or use connectors, and it may describe work it did not do. The first run warns you before you continue and the button reads **Continue without tools**. The Model server card and the composer's **no tools** badge keep saying it afterwards. The fix is a model that knows how to ask for tools.
+With the local server, the model has to know how to use tools. The tested model knows how to ask for tools, and `--jinja` is what makes llama.cpp use the model's own instructions. If a server reports that its model does not know how to ask for tools, the turn still runs, but the bot can only talk. It cannot read your files, run jobs or use connectors, and it may describe work it did not do. The first run warns you before you continue and the button reads **Continue without tools**. The Model server card and the composer's **no tools** badge keep saying it afterwards. The fix is a model that knows how to ask for tools. A hosted provider's tool support is the provider's and its model's; this build does not inspect it.
 
-The badge shows the state. The composer's badge says whether the server is connected, not answering, or failed. It also says **no tools** when the server answers but its model does not know how to ask for tools. Click it to open the Model server card. A server that is off when the window opens does not send you back to setup. The chat opens with a notice naming the address, and **Try again** checks it immediately. The app checks again on its own every twenty seconds.
+The badge shows the state. The composer's badge says whether the endpoint is connected, not answering, or failed, and **no tools** when a local server answers but its model does not know how to ask for tools. Click it to open the Model server card. An endpoint that is off when the window opens does not send you back to setup. The chat opens with a notice naming the address, and **Try again** checks it immediately. The app checks a local server again on its own every twenty seconds; it does not poll a hosted provider, so it calls that provider only when you press **Test connection**, when the window opens, or when a turn needs the model name.
 
-Pictures need the image reader. A model that can see pictures still answers text without its image reader, but it cannot read an attachment. The tested command points `--mmproj` at the image reader. A different model that can see pictures needs its own file.
+With the local server, pictures need the image reader. A model that can see pictures still answers text without its image reader, but it cannot read an attachment. The tested command points `--mmproj` at the image reader. A different model that can see pictures needs its own file. A hosted provider decides for itself whether its model reads a picture.
 
 ### Old model files
 
@@ -364,12 +374,13 @@ A connector's password or access key is stored like any other secret. The backgr
 
 ## Privacy and control
 
-Your conversations, files and memory stay on this computer. The model server is on this computer too. The app refuses a server address that is not on this computer, and an attached picture goes no further than that server.
+Your conversations, files and memory stay on this computer. With the local setup, the model server is on this computer too: the app refuses an address that is not `localhost`, `127.0.0.1` or `::1`, and an attached picture goes no further than that server. With a hosted provider, the conversation and any picture you attach go to the provider you chose, and nowhere else.
 
-The chat is a request to the server at the address in Settings. The app cannot send it to a public address: `localhost`, `127.0.0.1` and `::1` are the only hosts it accepts.
+The chat is a request to the endpoint in Settings. In the local setup the app cannot send it to a public address. A hosted provider is reached over `https` (plain `http` only on this computer), and only when you chose it.
 
 The app reaches the network only for things you ask for:
 
+- A hosted provider receives the conversation when it is the chosen endpoint.
 - A web search sends the query to DuckDuckGo.
 - A page fetch goes to the address the bot was given, once you have turned that tool on.
 - A connector talks to the server you set up.
@@ -378,7 +389,7 @@ The app reaches the network only for things you ask for:
 - Voice input downloads its model from Hugging Face once, only when you press the button. The audio is transcribed on this computer and never sent anywhere.
 - **Check for updates** asks GitHub for the latest release only when you press it.
 
-The app keeps its own data in one folder. On Linux that is `~/.config/Marimo Bot`. Your chats, the Spaces you loaded, the old chat files and your settings are there. Recall's model is under `model/recall/`, the voice model under `model/tts/` and the voice-input model under `model/listen/`. If you set `MARIMO_MODEL_DIR`, those models live wherever that points instead.
+The app keeps its own data in one folder. On Linux that is `~/.config/Marimo Bot`. Your chats, the Spaces you loaded, the old chat files, your settings and any hosted provider keys are there. A provider key is encrypted unless you let the background runner read it. Recall's model is under `model/recall/`, the voice model under `model/tts/` and the voice-input model under `model/listen/`. If you set `MARIMO_MODEL_DIR`, those models live wherever that points instead.
 
 A connector's secret is in your computer's secure password store, except one you let a background job read. That one is stored in the app's data folder so the worker can read it.
 
@@ -392,7 +403,7 @@ Above those switches, Settings offers the same two grants the first run writes: 
 
 Recall is off until you turn it on. After that, it runs on this computer and sends nothing about your files anywhere.
 
-Reset Marimo Bot, at the bottom of Settings, erases the app's folder, switches off start-at-login and the timer that runs jobs, and quits. It does not delete a Space. It deletes any old chat model files in that folder, Recall's model and search program, the voice model and the voice-input model, unless `MARIMO_MODEL_DIR` points them somewhere else. Your model server's files are yours and are not touched. There is no undo.
+Reset Marimo Bot, at the bottom of Settings, erases the app's folder, switches off start-at-login and the timer that runs jobs, and quits. It does not delete a Space. It deletes any old chat model files in that folder, Recall's model and search program, the voice model, the voice-input model and any hosted provider keys, unless `MARIMO_MODEL_DIR` points the downloads somewhere else. Your model server's files are yours and are not touched. There is no undo.
 
 ## Getting started
 
@@ -402,19 +413,19 @@ If you have the app, the first run asks a few questions and then shows only the 
 
 1. Choose a setup style. **Regular** gives Marimo Bot the everyday tools. **Power setup** gives it every tool, including writing files, running commands, scheduling jobs and handing work to other bots. Anything that changes something still asks first. You can change this later.
 2. Say what you want to do. Pick any goals that fit: files, the web, writing, code, bots, pictures or jobs. They choose which steps appear and which starter bot is suggested. They do not give Marimo Bot any tools. Scheduling is part of Power setup. A writing or coding goal suggests a bot with its own tools.
-3. Connect your model server. Start it first. The command in [Model server](#model-server) is the tested setup. The step offers `http://127.0.0.1:8080/v1` and a **Test connection** button. **Continue** stays disabled until the address answers. If the model does not know how to ask for tools, it warns you and the button says **Continue without tools**. **Set this up later** closes the flow, and Settings → **Model server** connects it afterwards. Pictures need the server's image reader.
+3. Connect a model. Choose **This computer** and start your server first, or choose a hosted provider and paste its key. The command in [Model server](#model-server) is the tested local setup. The step offers `http://127.0.0.1:8080/v1` and a **Test connection** button. **Continue** stays disabled until the endpoint answers. For a local server that cannot ask for tools, it warns you and the button says **Continue without tools**. **Set this up later** closes the flow, and Settings → **Model server** connects it afterwards. Pictures need the local server's image reader, or a provider model that reads them.
 4. Choose a Space. Marimo starts you in `Marimo`, a folder it creates in your home folder. Pick another folder if your work already lives there. The app can read and write there, and nowhere else. You can skip this.
 5. Make a bot, if a goal calls for one. Start from the suggested role, build it step by step, or talk it through with Marimo. Some goals, such as files or pictures on their own, skip this step. The `+` beside Bots makes one later.
 6. Make it yours. Pick an icon and write its Persona. The starter Persona is there to change or keep. The Role is shown greyed out. It is the app's brief for the bot, it shapes how the bot works with the others, and Settings is where you change it.
 7. Add more bots, or move on.
 8. Jobs, if Power and scheduling were chosen. Turn on **Keep jobs running when the app is closed**. A job that hits an approval stays paused. This is optional, and the same switch is in the Jobs card.
-9. Review and start. The last step says what was configured: the server, its model, the Space, the bots, and any pictures or jobs. Then it opens a new chat in the Space you picked, so the first thing you type lands in the folder you meant. If you kept the starting folder, it leaves you in the chat that folder already had.
+9. Review and start. The last step says what was configured: the endpoint, its model, the Space, the bots, and any pictures or jobs. Then it opens a new chat in the Space you picked, so the first thing you type lands in the folder you meant. If you kept the starting folder, it leaves you in the chat that folder already had.
 
 Every step has a Back button, so you can change an earlier answer without starting over.
 
 The setup style comes first because it is about access. The goals come next because they are what make the flow shorter for someone who only wants to chat and longer for someone who wants pictures, bots or scheduled work.
 
-The server connection is the one required step because the app cannot answer without it. The rest is optional and can be changed afterwards, including the address.
+The model connection is the one required step because the app cannot answer without it. The rest is optional and can be changed afterwards, including the source and the address.
 
 After setup, Settings is one screen, and the bots and Spaces are in the sidebar. The `+` beside Bots makes another bot, and the one beside Spaces starts a chat. `Ctrl+K` opens Recall. The app stays in the tray until you quit it from there.
 
@@ -424,11 +435,11 @@ One bot is enough for most days.
 
 ### Do I need an account?
 
-No. The model runs in a server you start on your own computer. There is no account and no key to paste.
+Not for the local setup. The model runs in a server you start on your own computer, with no account and no key to paste. A hosted provider needs the account and key that provider gives you.
 
 ### How big is the download?
 
-The app downloads no chat model. It downloads Recall's search model (310 MB, or 865 MB with media search) only if you turn Recall on, the voice model (about 92 MB) only if you turn spoken replies on, and the voice-input model (about 158 MB) only if you turn voice input on. The chat model is whatever you loaded in your server.
+The app downloads no chat model. It downloads Recall's search model (310 MB, or 865 MB with media search) only if you turn Recall on, the voice model (about 92 MB) only if you turn spoken replies on, and the voice-input model (about 158 MB) only if you turn voice input on. The chat model is whatever you loaded in your server, or whatever model you name at a hosted provider.
 
 Settings → **Model server** lists any old chat files from an earlier version so you can remove them.
 
@@ -438,11 +449,11 @@ Yes. Marimo Bot is useful on its own, and bots are for work you repeat. The setu
 
 ### Does it work offline?
 
-Yes, when the server and the model are on this computer. No network is needed for a conversation, your files, memory, spoken replies after the voice model is downloaded, or voice input after its model is downloaded. A web search, a page fetch, a connector and the update check need one.
+Yes, with the local setup, when the server and the model are on this computer. No network is needed for a conversation, your files, memory, spoken replies after the voice model is downloaded, or voice input after its model is downloaded. A hosted provider needs a network connection. A web search, a page fetch, a connector and the update check need one too.
 
 ### Do I need a graphics card?
 
-The app leaves that to the server. It sends the request and the server decides. llama.cpp runs on the processor when it has no usable card, and uses one when it does. That is the server's setting, not this app's. The tested command uses `-ngl 99` to put every layer on the card. With no usable card, change it to `-ngl 0` and expect it to be slower. Recall and voice input always run on the processor.
+With the local setup, the app leaves that to the server. It sends the request and the server decides. llama.cpp runs on the processor when it has no usable card, and uses one when it does. That is the server's setting, not this app's. The tested command uses `-ngl 99` to put every layer on the card. With no usable card, change it to `-ngl 0` and expect it to be slower. Recall and voice input always run on the processor.
 
 ### How much memory does it need?
 
@@ -450,11 +461,11 @@ Whatever the model you loaded needs, plus what the server needs to run. The setu
 
 ### Where are my files?
 
-Your Space files stay in the folder you chose. The app's own data is in its data folder, which on Linux is `~/.config/Marimo Bot`. Old chat files, Recall's model, the voice model and the voice-input model are under `model/` inside that folder unless `MARIMO_MODEL_DIR` points somewhere else. The model your server loaded is wherever you keep it. The app never copies it.
+Your Space files stay in the folder you chose. The app's own data is in its data folder, which on Linux is `~/.config/Marimo Bot`. Old chat files, Recall's model, the voice model and the voice-input model are under `model/` inside that folder unless `MARIMO_MODEL_DIR` points somewhere else. A hosted provider's key is under `secrets/` in that folder. The model your server loaded is wherever you keep it. The app never copies it.
 
 ### What happens when I close the window?
 
-The app stays in the tray and a scheduled job keeps going, if **Keep jobs running when the app is closed** is on and your model server is running. You quit from the tray menu when you want it to stop.
+The app stays in the tray and a scheduled job keeps going, if **Keep jobs running when the app is closed** is on and the endpoint can answer: your local server is running, or the provider's key is readable by the background runner. You quit from the tray menu when you want it to stop.
 
 ### Can I change a bot later?
 
@@ -462,7 +473,7 @@ Yes. Settings has its Role, Persona, tools, Space and icon. The bot's history ca
 
 ### Does it send my work anywhere?
 
-Only where you ask it to. A web search sends the query, a page fetch goes to the address it was given, and a connector receives what it is asked to do. The conversation itself goes to the model server at the address in Settings, and that address has to be this computer. A spoken reply is made on this computer. Voice input records only while the microphone button is on, transcribes the audio on this computer, and sends only the finished text, and only if you send it.
+Only where you ask it to. A web search sends the query, a page fetch goes to the address it was given, and a connector receives what it is asked to do. The conversation itself goes to the model endpoint in Settings: a server on this computer in the local setup, or the hosted provider you chose. A spoken reply is made on this computer. Voice input records only while the microphone button is on, transcribes the audio on this computer, and sends only the finished text, and only if you send it.
 
 Recall's download contacts Hugging Face for its model and GitHub for its search program. The voice model and the voice-input model each contact Hugging Face once, when you press their buttons. The update check contacts GitHub only when you press the button.
 
@@ -474,9 +485,11 @@ The next section lists what is missing.
 
 - The Windows and macOS installers are written but not built. The model server runs independently, so the installer has no chat model to download or start. Only the Linux AppImage has been run end to end.
 - There is no automatic updater. Settings can check for a newer release and open its notes, but downloading and installing is still a manual step, and releases are not signed yet.
-- There is no field for a server password. Some servers can require a password. A local server started with `--api-key` is refused with a sentence instead of being sent an empty key.
-- A server on another machine is refused. This build accepts only addresses on this computer, so a llama.cpp on your network is not reachable from here yet.
-- Tool use depends on the model knowing how to ask for tools. A model that does not know how to ask for tools answers in prose and cannot use files or jobs. The first run, the Model server card and the composer badge all say so.
+- The local setup has no field for a server password. A local server started with `--api-key` is refused with a sentence instead of being sent an empty key; use the provider route if your server needs a credential.
+- In the local setup, a server on another machine is refused. This build accepts only addresses on this computer. A hosted provider is reached over `https`, and plain `http` is still refused off this computer, so a llama.cpp on your network is not reachable from here yet.
+- A hosted provider has to speak the OpenAI-compatible chat-completions dialect. Azure's query-string endpoints and the Responses API are refused by the address rule. Anthropic and Gemini are used through their OpenAI-compatible endpoints, and a provider that needs a different dialect is not supported.
+- Tool use depends on the model knowing how to ask for tools. A local server that does not report tools answers in prose and cannot use files or jobs; the first run, the Model server card and the composer badge all say so. A hosted provider's tool support is the provider's and its model's, and this build does not inspect it.
+- A scheduled job that uses a hosted provider needs the key to be readable by the background runner. The card's storage switch is the only way to arrange that, and the Jobs card warns when it is not.
 - The background worker has no browser, so a scheduled job that needs a web search runs only while the app is open.
 - A job repeats on a schedule, in your local time. There is no one-off reminder that fires once and stops. "In two minutes" has to be expressed as a repeating schedule, and the Jobs card shows the schedule that was actually stored.
 - Discord and the notes and to-do lists are partly built, but nothing in the window turns them on yet.
@@ -492,9 +505,9 @@ Will it run on my machine?
 - Room for whatever model you run. The tested model and its image reader take about 6.5 GB. The app adds nothing to that.
 - About 310 MB of disk for Recall, or 865 MB with media search, about 92 MB if you turn spoken replies on, and about 158 MB if you turn voice input on. A working microphone is the only extra hardware voice input needs, and it asks nothing of the graphics card. An upgrade from an old version needs room for its leftover chat files until you remove them from Settings → **Model server**.
 - Enough memory for your model and the amount of text it holds. The tested Gemma 4 12B, compressed to 4 bits, with a 16,000-token window is about 10 GB of graphics or system memory. A 7B model compressed to 4 bits with a 32,000-token window is about 8 GB.
-- No account and no key. A graphics card is not required. Your server decides whether to use one.
+- No account and no key for the local setup. A hosted provider needs your account and its key, and a network connection. A graphics card is not required for the local setup; your server decides whether to use one.
 
-The app carries no hosted service. It answers from a server on this computer, and Recall, spoken replies and voice input download their own small models.
+The app carries no hosted service of its own. It answers from a server on this computer, or from the provider you choose and pay for, and Recall, spoken replies and voice input download their own small models.
 
 Go build your next thing with it.
 

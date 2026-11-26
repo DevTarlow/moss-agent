@@ -9,14 +9,16 @@ easy to get wrong and expensive to discover.
 
 A standalone, always-on desktop agent. A chat window and a floating companion,
 an agent harness whose capabilities are opt-in, and a headless runner that keeps
-scheduled jobs going while the app is closed. It answers with **an
+scheduled jobs going while the app is closed. By default it answers with **an
 OpenAI-compatible model server the person runs on the same computer** — llama.cpp
 on `127.0.0.1:8080`, or anything else that speaks the API. The app does not ship,
 download, start or stop that server; it probes it, discovers the model and window,
-and sends each turn there. There is no hosted provider, no account and no API key
-for the model. The folder it works in is what the user calls a **Space**. Marimo
-Bot is the agent the person talks to; they also make **bots**, each with its own
-name, instructions, tools and permissions. A chat can hold more than one of them,
+and sends each turn there. Settings → Model server can instead point a turn at a
+**hosted provider** with an API key, and then that provider receives the
+conversation; the local setup remains the default and the one with no account.
+The folder it works in is what the user calls a **Space**. Marimo Bot is the
+agent the person talks to; they also make **bots**, each with its own name,
+instructions, tools and permissions. A chat can hold more than one of them,
 and Marimo Bot can hand work to one. Recall downloads its own small embedding
 model, spoken replies download a small voice model, and voice input downloads
 a small speech-to-text model; nothing else does.
@@ -25,7 +27,7 @@ a small speech-to-text model; nothing else does.
 
 ```
 packages/protocol   The typed contract: zod schemas for every IPC call, the
-                    AgentUiEvent union, the model server block and status,
+                    AgentUiEvent union, the model endpoint block and status,
                     cron, the profile and job documents, and the Role/Persona
                     seeds. No Electron, no Node, no React.
 packages/agent      Everything ADK: the OpenAI-compatible client, tool set,
@@ -77,8 +79,8 @@ Each of these is silent when it breaks. That is the whole reason they are listed
 7. **Truncation is visible.** A capped tool result says so, so the model knows
    there is more rather than believing it read everything.
 8. **Secrets never cross to the renderer.** Settings report whether a connector's
-   secret is _set_, never its value — and there is a test that walks the payload
-   rather than trusting one call site.
+   secret or a hosted provider's key is _set_, never its value — and there is a
+   test that walks the payload rather than trusting one call site.
 9. **A capability the user turned off is absent, not discouraged.** An ungranted
    connector is missing from the tool list rather than refused when the model
    proposes it.
@@ -92,8 +94,8 @@ Each of these is silent when it breaks. That is the whole reason they are listed
     another, finds nothing due, and exits 0. Recall's model directory is the
     second half of the same fact and is resolved by the same `modelDir` helper:
     under `userData/model/`, or wherever `MARIMO_MODEL_DIR` points. The chat
-    model is not a directory any more; it is the address in settings. The folder was
-    `Marimo Agent` for the whole life of the app called Marimo, so the rename is
+    model is not a directory any more; it is the endpoint in settings. The folder
+    was `Marimo Agent` for the whole life of the app called Marimo, so the rename is
     `adoptFormerUserDataDir` in `shared/product.ts`, called by both entry points.
 14. **An MCP server's tools cannot take a built-in name.** The reserved set is
     every built-in name _before_ the profile filter — a tool the profile has
@@ -103,21 +105,25 @@ Each of these is silent when it breaks. That is the whole reason they are listed
     `drive` treats a turn with no visible text and no pending gate as broken: it
     asks once more with the model's own reasoning handed back, stores the reply,
     and reports `turn.failed` if that is empty too.
-16. **The only secret left belongs to a connector, and the runner must be able to
-    read it.** The headless runner has no `app`, therefore no `safeStorage`, so a
-    connector's secret is stored readable only when the user ticks that
-    connector's "let the background runner read it" box. `keysReadableIn` answers
-    for every enabled connector together. There is no provider key, no hosted
-    provider address and no model key in this build; the model server is a
-    loopback address the settings schema validates.
-17. **A model is a pair, and the live server settles it.**
-    `{provider: 'local', model: '<the name the server reported>'}` is what a turn
-    records and what a harness version freezes. The app no longer chooses a
-    model: `resolveModel` probes the address in settings and returns the model and
-    window, and `HarnessRuntime.prepare` uses them per turn and per resume. A
-    stored pair is history; a resume re-probes rather than replaying an address
-    that may be dead. A picture is still an `image_url` part on the same request;
-    whether the server can see it depends on the projector it was started with.
+16. **The secrets are a connector's and a hosted provider's key, and the runner
+    must be able to read each one.** The headless runner has no `app`, therefore
+    no `safeStorage`, so a secret is stored readable only when the user ticks that
+    connector's or that provider's "let the background runner read it" box.
+    `keysReadableIn` answers for the active model endpoint and every enabled
+    connector together. The local endpoint is still a loopback address the
+    settings schema validates and takes no key; a hosted provider's key is one
+    file under `secrets/`, and its value never crosses to the renderer.
+17. **A model is a pair, and the live endpoint settles it.**
+    `{provider, model}` is what a turn records and what a harness version
+    freezes; the provider is `local` or one of the hosted catalogue's ids. A local
+    turn probes the address in settings per turn and gets the model and window
+    back. A hosted turn reads the address, model and key from settings, because
+    the address is stable and a `GET /models` before every answer is traffic
+    nobody asked for; it probes only when the model name is blank. A stored pair
+    is history; a resume resolves again rather than replaying an address that may
+    be dead. A picture is still an `image_url` part on the same request; whether
+    the endpoint can see it depends on the local projector, or on the provider's
+    model.
 18. **A delegation is a tool call in the same conversation.** `ask_agent` builds
     the helper over the parent's session service and session id — never
     `this.host(childProfileId)`. Depth is one by construction. A helper's gate is
@@ -159,15 +165,18 @@ Each of these is silent when it breaks. That is the whole reason they are listed
     exists, not when the profile lists `load_skill`: there is no such switch, and
     requiring one made the reader unreachable while the prompt kept advertising
     the skill. A grant change is not a reason to drop a host.
-24. **The app starts no chat model.** The server is the person's process.
-    `ModelServer` in `packages/runtime/src/model-server.ts` probes it and answers
+24. **The app starts no chat model.** The local server is the person's process,
+    and a hosted provider is somebody else's. `ModelServer` in
+    `packages/runtime/src/model-server.ts` probes the chosen endpoint and answers
     where a turn goes; nothing downloads weights, picks a port, spawns an engine,
     sleeps it or writes a pid file. The only child process left is recall's own
-    engine under `LocalModelService`. A probe is a read: `resolve()` per turn,
-    `status()` cached for the badge, and a watcher that emits only when something
-    the person can see changed. Speech is not a chat model: the voice and
-    voice-input models are downloaded, verified and run inside the main process,
-    and no turn is ever sent to either.
+    engine under `LocalModelService`. A probe is a read: `resolve()` for a local
+    turn, `status()` cached for the badge, and a watcher that emits only when
+    something the person can see changed. `poll()` refreshes a local server and
+    returns the cached answer for a hosted one, so the app does not call a
+    provider every twenty seconds for a status nobody requested. Speech is not a
+    chat model: the voice and voice-input models are downloaded, verified and run
+    inside the main process, and no turn is ever sent to either.
 25. **A download is verified before it is used, and a marker is not a hint.**
     Recall's installer, the voice model's installer and the voice-input model's
     installer check every file against a pinned SHA-256 and write their marker
@@ -183,9 +192,11 @@ Each of these is silent when it breaks. That is the whole reason they are listed
     (where the button reads **Continue without tools**) and on the composer
     badge, because a green dot over a bot that cannot touch a file is the failure
     this warning exists to prevent. The app's old template asset and
-    `localModelArgs` are gone with the engine they configured. A turn that gets
-    prose where a call was wanted is a model choice to fix, not a prompt bug: use
-    a model whose template renders tools.
+    `localModelArgs` are gone with the engine they configured. The warning is
+    local-only: `/props` is llama.cpp's endpoint, and a hosted provider's tool
+    support is the provider's and the model's. A turn that gets prose where a
+    call was wanted is a model choice to fix, not a prompt bug: use a model whose
+    template renders tools.
 27. **A false file-tool denial is corrected in the prompt, never in the log.** A
     replayed assistant message that says it cannot edit files is replaced with a
     user-role correction when the turn actually offers `write_file`; the stored
@@ -215,8 +226,9 @@ Each of these is silent when it breaks. That is the whole reason they are listed
     files only while speech is off. The text front end is the pure-TypeScript
     misaki port plus CMU and the rule fallback — **not espeak-ng**, which is
     GPLv3. This build speaks English (11 of the model's 118 voices); another
-    language is a frontend, not a label. Settings is version 7: version 6 added
-    `speed`, and version 7 added the `listen` block for voice input.
+    language is a frontend, not a label. Settings is version 8: version 6 added
+    `speed`, version 7 added the `listen` block for voice input, and version 8
+    added hosted providers and one config per endpoint.
 
 29. **Voice input is CPU-only, one surface owns the microphone, and the model is
     a verified download.** The five pinned graphs live under
@@ -326,27 +338,45 @@ silently changing the grant.
 
 ## Models
 
-There is no chat model catalogue any more. The contract is
-`packages/protocol/src/model-server.ts` — the settings block, the loopback URL
-rule, the status the card draws and the leftover enum — and the probe is
+The contract is `packages/protocol/src/model-server.ts` — the settings block, the
+two URL rules, the status the card draws and the leftover enum — the catalogue is
+`packages/protocol/src/providers.ts`, and the probe is
 `packages/runtime/src/model-server.ts`.
 
-The block is `{url, model, contextTokens}`. `url` is normalised and loopback-only:
-`localhost`, a `127.*` literal or `[::1]`, with a blank path becoming `/v1` and a
-missing scheme becoming `http://`. `model` blank means the first model the server
-reports. `contextTokens` is the fallback window when `/props` does not say.
+The block is `{active, configs}`. `active` names the endpoint a turn uses;
+`configs` holds one `{url, model, contextTokens, keyStorage}` per endpoint, so
+trying a provider and coming back does not cost the local address somebody typed.
+`local` is first and is what a fresh install and a version 7 file migrate to.
+`model` blank means the first model the endpoint reports; `contextTokens` is the
+fallback window.
 
-The probe reads `GET /v1/models`, then `/props` (`default_generation_settings.n_ctx`,
-`chat_template`, `chat_template_caps` and `modalities`). The status says which
-source supplied the window, whether the template can render tool calls, and
-whether the server reports vision. A model listing's `max_model_len` is the second
-source for the window. `workContextTokens` keeps a quarter back for the reply and
-the tool schemas.
+There are two address rules. The local endpoint is loopback-only: `localhost`, a
+`127.*` literal or `[::1]`, a blank path becoming `/v1` and a missing scheme
+becoming `http://`. A hosted endpoint accepts `https` anywhere and plain `http`
+only on loopback, so a bearer token is never sent over the network in the clear.
+The generic `openai_completions` entry may be saved blank — the choice survives
+until a person types where it points — and the probe refuses it with a sentence
+rather than switching the block back to local.
 
-There is no API key, no hosted provider and no provider address. A server started
-with `--api-key` is refused with a sentence rather than sent an empty credential.
-A server on another machine is refused by the URL schema; that is the privacy
-promise in code, not a preference.
+The probe reads `GET /models` and, for the local endpoint only, `/props`
+(`default_generation_settings.n_ctx`, `chat_template`, `chat_template_caps` and
+`modalities`). The status says which endpoint it is about, which source supplied
+the window, whether the local template can render tool calls, and whether the
+server reports vision. A model listing's `max_model_len` is the second source for
+the window. A hosted provider has no `/props`: its model list is the source for
+the model and, when it reports one, the window. `workContextTokens` keeps a
+quarter back for the reply and the tool schemas.
+
+The catalogue carries the facts the transport must not invent: `requiresApiKey`,
+and `streamUsage`, because Gemini's and Anthropic's compatibility layers may
+reject `stream_options.include_usage` rather than ignore it. The local endpoint
+takes no key. A server started with `--api-key` is refused with a sentence rather
+than sent an empty credential; that is a local-only gap. A provider's key is one
+file per provider under `secrets/`, written encrypted unless the person lets the
+background runner read that key, and read by the main process with `safeStorage`
+and by the runner without it. The payload carries the key's state, never its
+value. The app polls a hosted provider only at launch, from **Test connection**,
+or from a turn with no model named.
 
 The configuration the guide recommends — and the one a manual live check runs — is
 llama.cpp with the Gemma 4 12B IT QAT `UD-Q4_K_XL` GGUF and its projector, at a 16K
@@ -356,11 +386,13 @@ chat model. The recommendation lives in four README places — Model server, Get
 started, Questions and Requirements — and in the Model server card's command;
 changing it is one commit across all of them.
 
-Settings → Model server owns the address, the model, the fallback window, **Test
-connection** and the cleanup list for the old Qwen, engine and LFM3 directories.
-The composer's badge reports the state and opens that card. The first run owns the
-required connection: Continue waits for a test that answers. Do not bring back a
-model catalogue, a task picker, a download, a sleep button or an engine switch.
+Settings → Model server owns the source, the address, the model, the fallback
+window, the key and its storage consent, **Test connection** and the cleanup list
+for the old Qwen, engine and LFM3 directories. The composer's badge reports the
+state and opens that card. The first run owns the required connection: Continue
+waits for a test that answers. Do not bring back a downloaded chat-model
+catalogue, a task picker, a download, a sleep button or an engine switch. The
+endpoint catalogue is a list of addresses and keys, not weights.
 
 Recall, the spoken-replies voice model and the voice-input model are the models
 the app downloads. Recall's pins are in
@@ -466,9 +498,10 @@ paragraph between them is not an update.
 
 What counts, and where it goes:
 
-- **The model server** — its address, the model it reports, the window, what the
-  first run requires and what the app does not download — lives in _Model
-  server_, _Getting started_, _Questions_ and _Requirements_. Recall's download,
+- **The model endpoint** — the local server and the hosted providers, their
+  addresses and keys, the model they report, the window, what the first run
+  requires and what the app does not download — lives in _Model server_,
+  _Getting started_, _Questions_ and _Requirements_. Recall's download,
   its size and its licence stay in the same four places.
 - **A capability, tool, permission or shortcut** gets a line in the short list
   and a place under _What it can do_, plus a bullet under _Privacy and control_
@@ -658,6 +691,10 @@ else does.
   capability works: `pnpm --filter @marimo/desktop e2e --only chat --shot <dir>`.
   A failing journey is an app bug or a model limit to record, not a check to
   weaken.
+- The hosted-provider path has no live check, and it is not in CI. Its tests
+  inject `fetch` and the key reader, so they prove the request's URL, header and
+  stream-usage body, the absent/unreadable-key refusals, and that a provider is
+  not polled, without an account or a network.
 - The voice model's live check is `scripts/tts-check.mjs`. It needs the five
   pinned files under `model/tts/` (or `--download`) and asserts a WAV's header,
   its rate and that it is not silent, that an OOV/code-shaped sentence drops no

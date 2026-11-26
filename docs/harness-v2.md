@@ -43,7 +43,7 @@ invariants have a named test in the new engine. See
 | Tool policy and the built-in tool set                               | New                                                  |
 | Delegation and group collaboration                                  | New                                                  |
 | Learning: traces, proposals, versions, rollback                     | New                                                  |
-| OpenAI-compatible transport, local model server                       | Ported                                               |
+| OpenAI-compatible transport, local server or hosted provider          | Ported                                               |
 | MCP client and wire format                                          | Ported                                               |
 | Profiles, Spaces, documents, jobs, text recall, secrets, OS service | Kept, adapted                                        |
 | Electron shell, preload, tray, companion window                     | Kept                                                 |
@@ -116,7 +116,7 @@ interface HarnessSpec {
     delegates: string[];
     maxDepth: 1;
   };
-  model: {provider: 'local'; model: string; maxOutputTokens?: number};
+  model: {provider: ProviderId; model: string; maxOutputTokens?: number};
   plugins: string[];
   learning: {mode: 'propose' | 'off'; retainTraces: boolean};
 }
