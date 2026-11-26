@@ -159,7 +159,7 @@ Pick a starter role when one fits. Build it step by step when you want to choose
 
 Bots sit at the top of the sidebar, and picking one shows its chats. Settings has its Role, Persona, tools and Space. The icon can be one of five shipped pictures, or one you upload.
 
-A line separates the bots from the Spaces below them. The `+` beside Spaces starts a new chat in the Space you have open, and the folder button on a space opens it in your file manager.
+A line separates the bots from the Spaces below them. Each space's row has a `+` that starts a new chat in that space, and a folder button that opens it in your file manager.
 
 Drag the sidebar's right edge to widen it. The width is remembered.
 
@@ -427,7 +427,7 @@ The setup style comes first because it is about access. The goals come next beca
 
 The model connection is the one required step because the app cannot answer without it. The rest is optional and can be changed afterwards, including the source and the address.
 
-After setup, Settings is one screen, and the bots and Spaces are in the sidebar. The `+` beside Bots makes another bot, and the one beside Spaces starts a chat. `Ctrl+K` opens Recall. The app stays in the tray until you quit it from there.
+After setup, Settings is one screen, and the bots and Spaces are in the sidebar. The `+` beside Bots makes another bot, and the one on a space's row starts a chat in that space. `Ctrl+K` opens Recall. The app stays in the tray until you quit it from there.
 
 One bot is enough for most days.
 

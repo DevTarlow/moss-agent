@@ -11,8 +11,10 @@
  * The Bots heading is both a switcher and a door: the avatars below it change
  * whose conversations the tree shows, and the `+` beside the heading makes
  * another bot without a trip through Settings. A rule separates that group from
- * the Spaces below it, where the `+` starts a chat in the space on screen and a
- * space's folder button opens it in the file manager.
+ * the Spaces below it, where each space's row carries the two doors to it: the
+ * `+` starts a chat inside that space and the folder opens it in the file
+ * manager. The `+` sits on the row rather than beside the Spaces heading because
+ * a chat has to land in a named place, and a heading cannot say which one.
  *
  * Every agent shares the list, so this is navigation over places, not over
  * agents. The conversation on screen is always under the space it belongs to,
@@ -442,22 +444,6 @@ export function WorkspaceRail({
 
         <div className="rail-spaces-head">
           <h2 className="rail-group-head">Spaces</h2>
-          {/*
-            Beside Spaces rather than under each one: a chat is started far more
-            often than a space is loaded, and it goes where the rail is pointed.
-          */}
-          <button
-            type="button"
-            className="rail-spaces-new"
-            title="New chat"
-            aria-label="New chat"
-            disabled={disabled}
-            onClick={() => {
-              onNewSession(activeWorkspaceId ?? undefined);
-            }}
-          >
-            +
-          </button>
           <button
             type="button"
             className="button button-quiet button-small"
@@ -538,6 +524,26 @@ export function WorkspaceRail({
                       }}
                     >
                       <FolderIcon />
+                    </button>
+                    {/*
+                      On the row, beside the folder, so the space a chat will
+                      land in is the row being pointed at. It stays visible
+                      rather than appearing on hover, unlike the two actions
+                      beside it: starting a chat is the thing somebody opens the
+                      rail to do, and a control that only exists under the
+                      pointer is one they have to find twice.
+                    */}
+                    <button
+                      type="button"
+                      className="rail-workspace-action rail-workspace-new"
+                      title={`New chat in ${workspace.name}`}
+                      aria-label={`New chat in ${workspace.name}`}
+                      disabled={disabled}
+                      onClick={() => {
+                        onNewSession(workspace.id);
+                      }}
+                    >
+                      +
                     </button>
                     <button
                       type="button"

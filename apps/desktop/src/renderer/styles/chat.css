@@ -162,12 +162,11 @@ body.resizing-rail * {
 }
 
 /*
- * Visible rather than revealed on hover: making a bot or starting a chat is a
- * thing somebody looks for, and a control that only exists once the pointer
- * crosses the heading is not discoverable.
+ * Visible rather than revealed on hover: making a bot is a thing somebody looks
+ * for, and a control that only exists once the pointer crosses the heading is
+ * not discoverable.
  */
-.rail-bots-new,
-.rail-spaces-new {
+.rail-bots-new {
   flex: none;
   width: 20px;
   height: 20px;
@@ -177,8 +176,7 @@ body.resizing-rail * {
   line-height: 1;
 }
 
-.rail-bots-new:hover:not(:disabled),
-.rail-spaces-new:hover:not(:disabled) {
+.rail-bots-new:hover:not(:disabled) {
   background: var(--surface-hover);
   color: var(--text);
 }
@@ -194,7 +192,7 @@ body.resizing-rail * {
   border-top: 1px solid var(--border);
 }
 
-/* The Spaces heading, with the actions that start a chat and add a place. */
+/* The Spaces heading, with the one action that adds a place. */
 .rail-spaces-head {
   display: flex;
   align-items: center;
@@ -327,6 +325,19 @@ body.resizing-rail * {
 .rail-workspace-action:hover:not(:disabled) {
   background: var(--surface-hover);
   color: var(--text);
+}
+
+/*
+ * The one action on the row that keeps its place at rest: a chat starts here,
+ * and it has to say which space it starts in before the pointer arrives. The
+ * `+` is the same glyph the Bots heading uses for "make another".
+ */
+.rail-workspace-new {
+  opacity: 1;
+}
+
+.rail-workspace-new:disabled {
+  opacity: 0.4;
 }
 
 .rail-workspace-path {
