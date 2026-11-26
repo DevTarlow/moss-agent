@@ -16,7 +16,7 @@
  */
 import {useEffect, useState} from 'react';
 
-import {activeModelEndpoint} from '@marimo/protocol';
+import {activeModelEndpoint, MODEL_PROVIDERS} from '@marimo/protocol';
 import type {
   AgentProfile,
   PublicSettings,
@@ -76,7 +76,7 @@ export function SetupFinish({
   const serverName =
     endpoint.model.length > 0
       ? endpoint.model
-      : (settings.modelServerStatus.model ?? 'The server’s default model');
+      : (settings.modelServerStatus.model ?? 'The endpoint’s default model');
 
   const jobsValue =
     service === null
@@ -111,7 +111,11 @@ export function SetupFinish({
         </div>
         <div className="setup-summary-row">
           <dt>Server</dt>
-          <dd>{endpoint.url}</dd>
+          <dd>
+            {endpoint.provider === 'local'
+              ? `This computer — ${endpoint.url}`
+              : `${MODEL_PROVIDERS[endpoint.provider].label} — ${endpoint.url}`}
+          </dd>
         </div>
         <div className="setup-summary-row">
           <dt>Space</dt>
@@ -129,8 +133,14 @@ export function SetupFinish({
           <div className="setup-summary-row">
             <dt>Pictures</dt>
             <dd>
-              Your server must have been started with an image projector
-              (<code>--mmproj</code> in llama.cpp) for pictures to reach it.
+              {endpoint.provider === 'local' ? (
+                <>
+                  Your server must have been started with an image projector (
+                  <code>--mmproj</code> in llama.cpp) for pictures to reach it.
+                </>
+              ) : (
+                'Pictures go to the provider. Whether its model reads them is the provider’s choice.'
+              )}
             </dd>
           </div>
         )}
@@ -140,7 +150,7 @@ export function SetupFinish({
             <dd>
               {jobsValue}
               {service !== null && !service.keysReadable
-                ? " A connector's secret is encrypted, so the runner cannot read it — see Connectors."
+                ? ' A secret the runner needs is encrypted — a connector’s key or the provider’s key. See Connectors or the Model server card.'
                 : ''}
             </dd>
           </div>

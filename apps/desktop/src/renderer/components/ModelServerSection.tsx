@@ -2,10 +2,10 @@
  * Settings → Model server.
  *
  * The app no longer downloads a chat model, so this card is not a download
- * manager. It is the address of the server the person runs, the model that
- * server serves, and the one question a turn needs answered before it can send
- * anything. The form is shared with the first run; the card adds the cleanup
- * list for the files an earlier install left behind.
+ * manager. It is the endpoint that answers — a server on this computer, or a
+ * hosted provider with a key — and the one question a turn needs answered before
+ * it can send anything. The form is shared with the first run; the card adds the
+ * cleanup list for the files an earlier install left behind.
  */
 import {useState} from 'react';
 
@@ -55,10 +55,11 @@ export function ModelServerSection({
       onToggle={onToggle}
     >
       <p className="settings-muted">
-        Marimo Bot does not download a model. It talks to an OpenAI-compatible
-        server you run on this computer — llama.cpp, LM Studio, Ollama, or
-        anything else that speaks the same API. Nothing you type is sent to a
-        model service.
+        Marimo Bot does not download a model. It can answer from an
+        OpenAI-compatible server you run on this computer — llama.cpp, LM Studio,
+        Ollama, or anything else that speaks the same API — and then nothing you
+        type leaves the machine. Or it can use a hosted provider with your API
+        key, and then what you type in a conversation goes to that provider.
       </p>
 
       <ModelServerForm settings={settings} onSettings={onSettings} />

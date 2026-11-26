@@ -98,17 +98,18 @@ export function KeepRunning(): React.JSX.Element | null {
       )}
 
       {/*
-        The runner has no keychain, so an encrypted connector secret is one it
-        cannot read. Saying so before the switch is the difference between a
-        job that refuses on the night it was needed and a person who knows to
-        let the runner read it. The status API already answers for every
-        enabled connector together.
+        The runner has no keychain, so an encrypted secret is one it cannot
+        read. Saying so before the switch is the difference between a job that
+        refuses on the night it was needed and a person who knows to let the
+        runner read it. The status API already answers for the model provider
+        and every enabled connector together.
       */}
       {!status.keysReadable && (
         <p className="keep-note keep-error">
-          A connector&rsquo;s secret is encrypted, so the background runner
-          cannot read it. A job that uses that connector will refuse until you
-          let the runner read it in Connectors.
+          A secret the background runner needs is encrypted — a connector&rsquo;s
+          key or the model provider&rsquo;s key. A job that needs it will refuse
+          until you let the runner read it, in Connectors or on the Model server
+          card.
         </p>
       )}
 

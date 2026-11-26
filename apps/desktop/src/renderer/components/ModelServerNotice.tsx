@@ -30,7 +30,7 @@ export function ModelServerNotice({
     <div className="warning" role="status">
       <span>
         {settings.modelProblem ??
-          'The model server is not answering. Start it, then try again.'}
+          'The model endpoint is not answering. Check it, then try again.'}
       </span>
       <button
         type="button"

@@ -1,11 +1,12 @@
 /**
- * The first-run step that connects the model server.
+ * The first-run step that connects a model endpoint.
  *
  * This is the one step the app cannot do for the person: it does not start the
- * server and it does not download anything. It asks for the address, tests it,
- * and shows the model the server reports. Continue is enabled only when that
- * test succeeded, because the flow's promise is that the window it closes onto
- * can answer.
+ * server, it does not download anything, and it has no account of its own. It
+ * asks for an address — a server on this computer, or a hosted provider and its
+ * key — tests it, and shows the model the endpoint reports. Continue is enabled
+ * only when that test succeeded, because the flow's promise is that the window
+ * it closes onto can answer.
  *
  * A server that answers but cannot call tools keeps that promise and breaks the
  * larger one: the chat opens and the bot cannot read a file or run a job. So it
@@ -58,18 +59,20 @@ export function SetupModelServer({
 
   return (
     <div className="setup-body">
-      <h2>Connect your model server</h2>
+      <h2>Connect a model</h2>
       <p className="onboarding-lead">
-        Marimo Bot answers with a model you run on this computer. Start your
-        server first, then put its address here. There is no account, no API key
-        and no download.
+        Marimo Bot answers with a model on this computer, or with a hosted
+        provider you have a key for. There is no download. The local setup sends
+        nothing off this computer; a hosted provider receives what you type.
       </p>
       <p className="onboarding-note">
         The setup this build is tested against is llama.cpp with Gemma 4 12B and
-        its projector; the command is under the fields. The address is{' '}
+        its projector; the command is under the local fields. The address is{' '}
         <code>http://127.0.0.1:8080/v1</code>, and only this computer is
-        accepted: localhost, 127.0.0.1 and ::1. Any OpenAI-compatible server
-        whose model can call tools works too.
+        accepted in the local setup: localhost, 127.0.0.1 and ::1. Any
+        OpenAI-compatible server whose model can call tools works too. For a
+        provider, choose it in <strong>Source</strong>, paste its key and press{' '}
+        <strong>Test connection</strong>.
       </p>
 
       <ModelServerForm
