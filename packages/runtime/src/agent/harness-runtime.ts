@@ -22,7 +22,7 @@ import type {
   StoredSkill,
   TranscriptMessage,
 } from '@marimo/protocol';
-import {LOCAL_PROVIDER_ID, workContextTokens} from '@marimo/protocol';
+import {activeModelEndpoint, workContextTokens} from '@marimo/protocol';
 import {
   AdkDriver,
   buildMcpToolDefinitions,
@@ -2015,26 +2015,30 @@ export class HarnessRuntime {
     }
 
     /*
-     * Which model answers. The server is the authority now: it names the model
-     * it is serving and the window it has, and a stored pair from an earlier
-     * turn is history rather than a destination. A resume and a helper both
-     * probe again, because a settings change between a card and its answer is
-     * the person's decision about where the conversation goes next.
+     * Which model answers. The endpoint is the authority now: a local server
+     * names the model it is serving and the window it has, a hosted provider is
+     * read from settings with its key, and a stored pair from an earlier turn is
+     * history rather than a destination. A resume and a helper both resolve
+     * again, because a settings change between a card and its answer is the
+     * person's decision about where the conversation goes next.
      */
+    const configured = activeModelEndpoint(settings.modelServer);
     const endpoint =
       this.options.resolveModel === undefined
         ? {
             ok: true as const,
-            baseUrl: 'http://127.0.0.1/v1',
-            model: settings.modelServer.model || 'local',
-            contextTokens: settings.modelServer.contextTokens,
+            provider: configured.provider,
+            baseUrl: configured.url,
+            model: configured.model || 'local',
+            contextTokens: configured.contextTokens,
+            apiKey: '',
           }
         : await this.options.resolveModel();
     if (!endpoint.ok) {
       throw new HarnessRuntimeError(endpoint.problem);
     }
     const model: AgentModel = {
-      provider: LOCAL_PROVIDER_ID,
+      provider: endpoint.provider,
       model: endpoint.model,
     };
 
@@ -2043,6 +2047,7 @@ export class HarnessRuntime {
       profile,
       model,
       baseUrl: endpoint.baseUrl,
+      apiKey: endpoint.apiKey,
       workspaceRoot,
     });
     if (!resolved.ok) {

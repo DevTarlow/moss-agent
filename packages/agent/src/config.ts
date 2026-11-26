@@ -26,8 +26,9 @@ export interface AgentConfig {
    *
    * Carried beside the address rather than folded into it because the two are
    * read by different things: the transport sends the address, and the provider id
-   * decides which *flags* travel with the request — whether usage may be streamed,
-   * whether a reasoning channel exists, and which header names the conversation.
+   * names the endpoint in a turn record and decides which *flags* travel with the
+   * request. The flag that matters today is `streamUsage` below; a field an
+   * endpoint's compatibility layer refuses would fail every turn.
    */
   provider: ProviderId;
   /**
@@ -38,6 +39,15 @@ export interface AgentConfig {
    * empty, because an empty bearer token is refused where no header is ignored.
    */
   apiKey: string;
+  /**
+   * Whether the endpoint may be asked for streamed token usage.
+   *
+   * `false` for a provider whose compatibility layer rejects
+   * `stream_options.include_usage`; the cost is a quiet token count rather than
+   * a failed turn. Absent means the transport's generic default, which is the
+   * behaviour a llama.cpp log from an older build expects.
+   */
+  streamUsage?: boolean;
   maxOutputTokens?: number;
   /** The profile's Role: what this agent is for and what it may claim. */
   systemPrompt: string;

@@ -18,6 +18,7 @@ export {
   avatarFile,
   avatarFileName,
   defaultUserDataDir,
+  modelSecretFile,
   resolveAppPaths,
   secretFile,
   secretFileName,

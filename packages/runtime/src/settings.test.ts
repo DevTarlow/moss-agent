@@ -98,7 +98,10 @@ describe('SettingsStore', () => {
   it('starts a fresh install on the local server and no provider block', async () => {
     const settings = await store.load();
     expect(settings.modelServer).toEqual(defaultModelServerSettings());
-    expect(settings.modelServer.url).toBe(DEFAULT_MODEL_SERVER_URL);
+    expect(settings.modelServer.active).toBe('local');
+    expect(settings.modelServer.configs.local.url).toBe(
+      DEFAULT_MODEL_SERVER_URL,
+    );
     expect(settings.speech).toEqual(defaultSpeechSettings());
     expect(settings.listen).toEqual(defaultListenSettings());
     expect('providers' in settings).toBe(false);
@@ -165,45 +168,104 @@ describe('SettingsStore', () => {
     const raw = JSON.parse(
       await readFile(join(dir, 'settings.json'), 'utf8'),
     ) as Record<string, unknown>;
-    expect(raw['version']).toBe(7);
+    expect(raw['version']).toBe(8);
     expect(raw['localModels']).toBeUndefined();
     expect(raw['modelServer']).toBeDefined();
     expect(raw['speech']).toEqual(defaultSpeechSettings());
     expect(raw['listen']).toEqual(defaultListenSettings());
   });
 
-  it('merges a model-server patch one field at a time', async () => {
+  it('merges a model-server patch one endpoint field at a time', async () => {
     await store.load();
-    await store.patch({modelServer: {model: 'qwen3-8b'}});
-    await store.patch({modelServer: {url: 'http://localhost:9000/'}});
+    await store.patch({modelServer: {configs: {local: {model: 'qwen3-8b'}}}});
+    await store.patch({
+      modelServer: {configs: {local: {url: 'http://localhost:9000/'}}},
+    });
 
     const settings = await store.load();
-    expect(settings.modelServer.model).toBe('qwen3-8b');
+    expect(settings.modelServer.configs.local.model).toBe('qwen3-8b');
     // The address is normalised on the way in, not stored as it was typed.
-    expect(settings.modelServer.url).toBe('http://localhost:9000/v1');
+    expect(settings.modelServer.configs.local.url).toBe(
+      'http://localhost:9000/v1',
+    );
     // And the window the first patch did not mention is still the default.
-    expect(settings.modelServer.contextTokens).toBe(32_768);
+    expect(settings.modelServer.configs.local.contextTokens).toBe(32_768);
   });
 
-  it('merges a model server over one that is stored', () => {
-    expect(
-      mergeModelServer(
-        {...defaultModelServerSettings(), model: 'old'},
-        {contextTokens: 8192},
-      ),
-    ).toEqual({
-      url: DEFAULT_MODEL_SERVER_URL,
-      model: 'old',
-      contextTokens: 8192,
+  it('merges one endpoint without touching the others', () => {
+    const defaults = defaultModelServerSettings();
+    const merged = mergeModelServer(defaults, {
+      active: 'openai',
+      configs: {local: {model: 'old'}, openai: {contextTokens: 8192}},
     });
+    expect(merged.active).toBe('openai');
+    expect(merged.configs.local.model).toBe('old');
+    expect(merged.configs.local.url).toBe(DEFAULT_MODEL_SERVER_URL);
+    expect(merged.configs.openai.contextTokens).toBe(8192);
+    expect(merged.configs.openai.url).toBe(defaults.configs.openai.url);
+    expect(merged.configs.groq).toEqual(defaults.configs.groq);
+  });
+
+  it('moves a version 7 file to one local config and provider defaults', async () => {
+    await writeFile(
+      join(dir, 'settings.json'),
+      JSON.stringify({
+        version: 7,
+        sidebarWidth: 338,
+        modelServer: {
+          url: 'http://localhost:9000/',
+          model: 'qwen3-8b',
+          contextTokens: 8192,
+        },
+      }),
+      'utf8',
+    );
+
+    const settings = await store.load();
+    expect(settings.sidebarWidth).toBe(338);
+    expect(settings.modelServer.active).toBe('local');
+    expect(settings.modelServer.configs.local).toEqual({
+      url: 'http://localhost:9000/v1',
+      model: 'qwen3-8b',
+      contextTokens: 8192,
+      keyStorage: 'keychain',
+    });
+    expect(settings.modelServer.configs.openai).toEqual(
+      defaultModelServerSettings().configs.openai,
+    );
+    expect(settings.modelServer.configs.openai_completions.url).toBe('');
+    const raw = JSON.parse(
+      await readFile(join(dir, 'settings.json'), 'utf8'),
+    ) as Record<string, unknown>;
+    expect(raw['version']).toBe(8);
   });
 
   it('stores a preference and keeps every other one', async () => {
     await store.load();
-    await store.patch({modelServer: {contextTokens: 8192}, sidebarWidth: 300});
+    await store.patch({
+      modelServer: {configs: {local: {contextTokens: 8192}}},
+      sidebarWidth: 300,
+    });
     const settings = await store.load();
-    expect(settings.modelServer.contextTokens).toBe(8192);
+    expect(settings.modelServer.configs.local.contextTokens).toBe(8192);
     expect(settings.sidebarWidth).toBe(300);
+  });
+
+  it('switches endpoint without losing the one left behind', async () => {
+    await store.load();
+    await store.patch({
+      modelServer: {
+        configs: {local: {url: 'http://localhost:9000/', model: 'mine'}},
+      },
+    });
+    await store.patch({modelServer: {active: 'openai'}});
+    const settings = await store.load();
+    expect(settings.modelServer.active).toBe('openai');
+    expect(settings.modelServer.configs.local.url).toBe(
+      'http://localhost:9000/v1',
+    );
+    expect(settings.modelServer.configs.local.model).toBe('mine');
+    expect(settings.modelServer.configs.local.contextTokens).toBe(32_768);
   });
 
   /*
@@ -256,7 +318,7 @@ describe('SettingsStore', () => {
     const raw = JSON.parse(
       await readFile(join(dir, 'settings.json'), 'utf8'),
     ) as Record<string, unknown>;
-    expect(raw['version']).toBe(7);
+    expect(raw['version']).toBe(8);
     expect(raw['setupSeen']).toBe(true);
     expect(raw['providers']).toBeUndefined();
     expect(raw['availableModels']).toBeUndefined();
@@ -367,7 +429,7 @@ describe('SettingsStore', () => {
     const raw = JSON.parse(
       await readFile(join(dir, 'settings.json'), 'utf8'),
     ) as Record<string, unknown>;
-    expect(raw['version']).toBe(7);
+    expect(raw['version']).toBe(8);
     expect(raw['listen']).toEqual(defaultListenSettings());
   });
 

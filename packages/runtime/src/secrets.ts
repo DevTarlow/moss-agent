@@ -161,12 +161,12 @@ export class FileSecretStore {
    * `allowPlaintext` is the one case where a secret is written to disk in a form
    * anything can read, and it exists for exactly one reason: the headless job
    * runner has no `app` object, so it has no keychain and cannot decrypt. Without
-   * the opt-in, a scheduled job could never use a hosted provider — and the
-   * alternative, refusing every job that is not on a local server, would be a
-   * feature that silently does not work. It is per provider rather than one
-   * switch for the app: trusting one vendor's key to disk is not trusting all of
-   * them, and the choice is recorded in the settings document beside the
-   * provider it is about.
+   * the opt-in, a scheduled job could never dial an encrypted connector or a
+   * hosted model provider — and the alternative, refusing every job that needs a
+   * credential, would be a feature that silently does not work. It is per
+   * connector and per model provider rather than one switch for the app: trusting
+   * one vendor's key to disk is not trusting all of them, and the choice is
+   * recorded in the settings document beside the server it is about.
    *
    * Consent beats the keychain, deliberately. A machine *with* a keychain that
    * has been asked for a readable key is a user who has understood the trade and

@@ -6,6 +6,7 @@ import {
   avatarFile,
   avatarFileName,
   DEFAULT_SPACE_FOLDER,
+  modelSecretFile,
   resolveAppPaths,
   secretFile,
   secretFileName,
@@ -160,9 +161,18 @@ describe('avatarFileName', () => {
 });
 
 describe('secretFile', () => {
-  it('puts a connector secret beside the provider keys', () => {
+  it('puts a connector secret in the secrets directory', () => {
     const paths = resolveAppPaths('/data/marimo-agent');
     const file = secretFile(paths, 'mcp:notes');
     expect(relative(paths.secretsDir, file)).toBe('mcp-notes.bin');
+  });
+
+  it('names a hosted provider key by its id, inside the same directory', () => {
+    const paths = resolveAppPaths('/data/marimo-agent');
+    for (const provider of ['openai', 'gemini', 'openai_completions'] as const) {
+      const file = modelSecretFile(paths, provider);
+      expect(relative(paths.secretsDir, file)).toBe(`model-${provider}.bin`);
+      expect(file.startsWith(paths.secretsDir)).toBe(true);
+    }
   });
 });

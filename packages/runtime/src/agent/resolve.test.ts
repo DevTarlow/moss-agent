@@ -2,14 +2,15 @@
  * Turning a profile and a running model into an agent configuration.
  *
  * This layer used to decide which provider answered and whether its key was
- * readable. The key is gone, the provider is `local`, and the address is handed
- * in by the process that started the engine. What is left is the shape the agent
- * receives, and the one refusal that is still its own: a profile with no folder
- * for its file tools to work in.
+ * readable. That decision is the probe's again; what arrives here is a resolved
+ * endpoint and, when it is hosted, a key already decrypted by the process that
+ * owns the keychain. What is left is the shape the agent receives, the transport
+ * choice that travels with the provider, and the one refusal that is still its
+ * own: a profile with no folder for its file tools to work in.
  *
- * The model and address are tested as *pass-through* rather than re-derived:
- * they exist only while an engine is running, and a copy of either stored here
- * would be an address pointing at a process that died a minute ago.
+ * The model, address and key are tested as *pass-through* rather than
+ * re-derived: they are the endpoint's current answer, and a copy stored here
+ * would be an address pointing at a server that stopped a minute ago.
  */
 import {describe, expect, it} from 'vitest';
 
@@ -46,7 +47,7 @@ function resolve(
 }
 
 describe('resolveAgentConfig', () => {
-  it('carries the running model and its address through untouched', async () => {
+  it('carries the resolved local model and its address through untouched', async () => {
     const result = await resolve();
     expect(result.ok).toBe(true);
     if (!result.ok) {
@@ -55,9 +56,30 @@ describe('resolveAgentConfig', () => {
     expect(result.config.baseUrl).toBe('http://127.0.0.1:9137/v1');
     expect(result.config.model).toBe('lfm3-1.7b');
     expect(result.config.provider).toBe('local');
-    // The model runs on this machine and was started by this process. An empty
-    // key means no `Authorization` header is sent at all.
+    // The local server takes no key. An empty key means no `Authorization`
+    // header is sent at all.
     expect(result.config.apiKey).toBe('');
+    expect(result.config.streamUsage).toBe(true);
+  });
+
+  it('carries a hosted provider, its key and its transport choice', async () => {
+    const result = await resolve({
+      model: {provider: 'gemini', model: 'gemini-3.6-flash'},
+      baseUrl: 'https://generativelanguage.googleapis.com/v1beta/openai',
+      apiKey: 'AIza-secret',
+    });
+    expect(result.ok).toBe(true);
+    if (!result.ok) {
+      return;
+    }
+    expect(result.config.provider).toBe('gemini');
+    expect(result.config.model).toBe('gemini-3.6-flash');
+    expect(result.config.baseUrl).toBe(
+      'https://generativelanguage.googleapis.com/v1beta/openai',
+    );
+    expect(result.config.apiKey).toBe('AIza-secret');
+    // Gemini's compatibility layer may reject the usage field.
+    expect(result.config.streamUsage).toBe(false);
   });
 
   it('refuses a profile with no Space to work in', async () => {

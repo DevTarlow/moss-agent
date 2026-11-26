@@ -1,49 +1,70 @@
 /**
- * The person's model server, probed rather than started.
+ * The model endpoint, probed rather than started.
  *
- * The app used to own a chat engine: it downloaded weights, picked a free port,
- * spawned `llama-server`, waited for health and stopped it after a quiet spell.
- * That whole class of work is gone. What is left is one question the app can ask
- * and one answer it must trust:
- *
- * - **Is anything answering at the address in Settings?** A GET of `/models` on
- *   loopback is the whole liveness check. It is a read, so asking on every
- *   settings read is harmless, and it is never a reason to start a process.
- * - **What does that server call its model, and how large is its window?** The
- *   answer comes from `/models` and, when the server offers it, `/props`. The
- *   transport is generic; this is where the names a turn needs are discovered.
+ * The default is still the person's server on this computer, and the app still
+ * owns no chat engine: it downloads no weights, picks no port, spawns no
+ * process and stops nothing. Settings can now also point a turn at a hosted
+ * provider, and what this class does about that is read the key, ask the
+ * provider what it serves, and hand the transport an address, a model and a
+ * credential.
  *
  * Three rules shape the implementation:
  *
- * **The address cannot leave the machine.** The settings schema already refuses
- * a non-loopback URL, so this class trusts the parsed document rather than
- * re-deciding. That is deliberate: two checks that can disagree about what
- * "local" means are worse than one, and the schema is the one the window can
- * show a sentence from.
+ * **The local address cannot leave the machine.** The settings schema already
+ * refuses a non-loopback URL for `local`, so this class trusts the parsed
+ * document rather than re-deciding. That is deliberate: two checks that can
+ * disagree about what "local" means are worse than one, and the schema is the
+ * one the window can show a sentence from. A hosted provider is the opposite
+ * rule — https anywhere — and is reached only when the person chose it.
  *
- * **A turn probes, a badge caches.** `resolve()` runs before every turn because
- * a cached success would send a request to a server the person has since
- * stopped. `status()` is for the badge and the card, where a few seconds of
- * staleness is invisible and a probe on every render is not.
+ * **A turn probes a local server, and reads a hosted one.** A cached success
+ * for a local server would send a request to a process the person has since
+ * stopped, so `resolve()` probes per turn. A provider's address is stable, so a
+ * hosted turn reads its settings and key instead, and probes only when the
+ * model name is blank and must be discovered. `status()` is for the badge and
+ * the card, where a few seconds of staleness is invisible and a probe on every
+ * render is not.
+ *
+ * **No background traffic to somebody else's service.** The app's watcher calls
+ * `poll()`, which refreshes a local server and returns the cached answer for a
+ * hosted provider. The launch read, the Test button, and a turn with no model
+ * named are the only remote status calls.
  *
  * **No process, no pid file, no idle timer.** The server's lifetime belongs to
- * the person. This class reports what it finds; it never starts, stops or
- * reaps anything. Recall keeps the `LocalModelService` for the engine it still
- * owns, and that is the only child process left.
+ * the person and the provider's to the provider. Recall keeps the
+ * `LocalModelService` for the engine it still owns, and that is the only child
+ * process left.
  */
 import {readdir, rm} from 'node:fs/promises';
 import {join} from 'node:path';
 
 import type {
   LeftOverModelId,
+  ModelProviderId,
+  ModelServerConfig,
   ModelServerSettings,
   ModelServerStatus,
   StoredSettings,
 } from '@marimo/protocol';
-import {LEFT_OVER_MODEL_IDS} from '@marimo/protocol';
+import {
+  activeModelEndpoint,
+  LEFT_OVER_MODEL_IDS,
+  LOCAL_PROVIDER_ID,
+  MODEL_PROVIDERS,
+} from '@marimo/protocol';
+
+import type {SecretRead} from './secrets.js';
 
 export type ResolvedModelEndpoint =
-  | {ok: true; baseUrl: string; model: string; contextTokens: number}
+  | {
+      ok: true;
+      provider: ModelProviderId;
+      baseUrl: string;
+      model: string;
+      contextTokens: number;
+      /** Empty for the local endpoint, which takes no key. */
+      apiKey: string;
+    }
   | {ok: false; problem: string};
 
 export interface ModelServerOptions {
@@ -51,10 +72,21 @@ export interface ModelServerOptions {
   modelRoot: string;
   /** The settings, read per call so a change applies to the next turn. */
   readSettings: () => Promise<Pick<StoredSettings, 'modelServer'>>;
+  /**
+   * One hosted provider's key, already decrypted by the process that owns the
+   * keychain.
+   *
+   * Left undefined in a test that never reaches a hosted endpoint, and in a
+   * process that has no key store at all — where a hosted provider is refused
+   * with a sentence rather than dialled without a credential.
+   */
+  readKey?: (provider: ModelProviderId) => Promise<SecretRead>;
   /** Injected for tests, which must not dial or download. */
   fetchImpl?: typeof fetch;
-  /** How long one probe waits for an answer. */
+  /** How long one local probe waits for an answer. */
   timeoutMs?: number;
+  /** How long one hosted probe waits. Public APIs are slower than loopback. */
+  hostedTimeoutMs?: number;
   /** How long the card's copy of a probe may stand. */
   cacheMs?: number;
   log?: (line: string) => void;
@@ -62,6 +94,16 @@ export interface ModelServerOptions {
 
 /** The default wait. Loopback refuses instantly when nothing is listening. */
 const DEFAULT_TIMEOUT_MS = 3000;
+
+/**
+ * How long a hosted probe waits.
+ *
+ * The launch reads the status before it draws the window, so this bounds how
+ * long a launch can wait on somebody else's service. A provider that takes
+ * longer than this is one the card should call unreachable rather than freeze
+ * the window for.
+ */
+const DEFAULT_HOSTED_TIMEOUT_MS = 8000;
 
 /**
  * How long the badge may show the last probe.
@@ -74,7 +116,13 @@ const DEFAULT_CACHE_MS = 8000;
 interface Probe {
   status: ModelServerStatus;
   /** The endpoint a turn would use, when the probe was ready. */
-  endpoint?: {baseUrl: string; model: string; contextTokens: number};
+  endpoint?: {
+    provider: ModelProviderId;
+    baseUrl: string;
+    model: string;
+    contextTokens: number;
+    apiKey: string;
+  };
 }
 
 interface ModelEntry {
@@ -92,37 +140,89 @@ interface Props {
 export class ModelServer {
   private readonly fetchImpl: typeof fetch;
   private readonly timeoutMs: number;
+  private readonly hostedTimeoutMs: number;
   private readonly cacheMs: number;
-  private cached:
-    | {key: string; at: number; probe: Probe}
-    | undefined;
+  private cached: {key: string; at: number; probe: Probe} | undefined;
   private inflight: {key: string; promise: Promise<Probe>} | undefined;
 
   constructor(private readonly options: ModelServerOptions) {
     this.fetchImpl = options.fetchImpl ?? globalThis.fetch;
     this.timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
+    this.hostedTimeoutMs =
+      options.hostedTimeoutMs ?? DEFAULT_HOSTED_TIMEOUT_MS;
     this.cacheMs = options.cacheMs ?? DEFAULT_CACHE_MS;
   }
 
   /**
    * The endpoint a turn should use, or the sentence that stops it.
    *
-   * Always probes. A server can stop between two turns, and a cached success
-   * would turn that into a request that hangs or fails with a transport error
-   * rather than the sentence naming the address.
+   * A local server is probed every time: it can stop between two turns, and a
+   * cached success would turn that into a request that hangs or fails with a
+   * transport error rather than the sentence naming the address. A hosted
+   * provider is read from settings — its address does not move — with the key
+   * read every turn so a rotated key applies without a restart. The probe is
+   * only reached there when the model name is blank.
    */
   async resolve(): Promise<ResolvedModelEndpoint> {
     const settings = await this.options.readSettings();
-    const probe = await this.probe(settings.modelServer);
-    if (probe.endpoint === undefined) {
-      return {
-        ok: false,
-        problem:
-          probe.status.detail ??
-          nothingListening(probe.status.url),
-      };
+    const endpoint = activeModelEndpoint(settings.modelServer);
+
+    if (endpoint.provider === LOCAL_PROVIDER_ID) {
+      const probe = await this.probe(settings.modelServer);
+      if (probe.endpoint === undefined) {
+        return {
+          ok: false,
+          problem:
+            probe.status.detail ?? nothingListening(probe.status.url),
+        };
+      }
+      return {ok: true, ...probe.endpoint};
     }
-    return {ok: true, ...probe.endpoint};
+
+    const key = await this.readKeyFor(endpoint);
+    if (!key.ok) {
+      return key;
+    }
+
+    if (endpoint.model.length === 0) {
+      // The provider names the models it serves, and the first one is the only
+      // honest answer to a blank field. A failed probe is a refusal rather than
+      // a request with an empty `model`.
+      const probe = await this.probe(settings.modelServer);
+      if (probe.endpoint === undefined) {
+        return {
+          ok: false,
+          problem:
+            probe.status.detail ??
+            `The provider at ${endpoint.url} did not name a model.`,
+        };
+      }
+      return {ok: true, ...probe.endpoint};
+    }
+
+    /*
+     * The window a provider listed is the better number, and the last probe is
+     * where it lives. It is used only when the cache belongs to these same
+     * settings, so a model name typed against one provider cannot borrow
+     * another's window.
+     */
+    const cached =
+      this.cached?.key === keyFor(settings.modelServer)
+        ? this.cached.probe
+        : undefined;
+    const contextTokens =
+      cached?.endpoint?.provider === endpoint.provider
+        ? cached.endpoint.contextTokens
+        : endpoint.contextTokens;
+
+    return {
+      ok: true,
+      provider: endpoint.provider,
+      baseUrl: endpoint.url,
+      model: endpoint.model,
+      contextTokens,
+      apiKey: key.value,
+    };
   }
 
   /** The card's copy of the situation, cached for a few seconds. */
@@ -146,7 +246,29 @@ export class ModelServer {
     return (await this.probe(settings.modelServer)).status;
   }
 
-  /** Forgets a cached answer, after a settings write. */
+  /**
+   * The watcher's read.
+   *
+   * A local server is looked at again, because its coming and going is the
+   * thing the badge exists to show. A hosted provider is not: the app would be
+   * making a request to somebody else's service every twenty seconds for a
+   * status nobody asked to refresh, so the cached answer stands until a launch,
+   * a Test, or a settings change produces a new one.
+   */
+  async poll(): Promise<ModelServerStatus> {
+    const settings = await this.options.readSettings();
+    const endpoint = activeModelEndpoint(settings.modelServer);
+    if (
+      endpoint.provider !== LOCAL_PROVIDER_ID &&
+      this.cached !== undefined &&
+      this.cached.key === keyFor(settings.modelServer)
+    ) {
+      return this.cached.probe.status;
+    }
+    return await this.refresh();
+  }
+
+  /** Forgets a cached answer, after a settings or key write. */
   invalidate(): void {
     this.cached = undefined;
   }
@@ -204,9 +326,19 @@ export class ModelServer {
   }
 
   private async probeNow(settings: ModelServerSettings): Promise<Probe> {
-    const {url} = settings;
+    const endpoint = activeModelEndpoint(settings);
     const leftOver = await this.leftOver();
+    return endpoint.provider === LOCAL_PROVIDER_ID
+      ? await this.probeLocal(endpoint, leftOver)
+      : await this.probeHosted(endpoint, leftOver);
+  }
 
+  /** The current local path, unchanged: `/models`, then `/props`. */
+  private async probeLocal(
+    endpoint: ModelServerConfig & {provider: ModelProviderId},
+    leftOver: LeftOverModelId[],
+  ): Promise<Probe> {
+    const {url} = endpoint;
     let response: Response;
     try {
       response = await this.fetchImpl(`${url}/models`, {
@@ -222,6 +354,7 @@ export class ModelServer {
       return {
         status: {
           state: 'off',
+          provider: LOCAL_PROVIDER_ID,
           url,
           models: [],
           detail: nothingListening(url),
@@ -233,6 +366,7 @@ export class ModelServer {
     if (response.status === 401 || response.status === 403) {
       return {
         status: failed(
+          LOCAL_PROVIDER_ID,
           url,
           leftOver,
           `The server at ${url} asks for an API key. This build sends none: ` +
@@ -244,6 +378,7 @@ export class ModelServer {
     if (!response.ok) {
       return {
         status: failed(
+          LOCAL_PROVIDER_ID,
           url,
           leftOver,
           response.status === 404
@@ -261,6 +396,7 @@ export class ModelServer {
     } catch {
       return {
         status: failed(
+          LOCAL_PROVIDER_ID,
           url,
           leftOver,
           `${url} answered with something that is not OpenAI-compatible ` +
@@ -270,9 +406,10 @@ export class ModelServer {
     }
 
     const entries = readModels(body);
-    if (entries.length === 0 && settings.model.length === 0) {
+    if (entries.length === 0 && endpoint.model.length === 0) {
       return {
         status: failed(
+          LOCAL_PROVIDER_ID,
           url,
           leftOver,
           `The server at ${url} reports no models. Start it with a model ` +
@@ -282,13 +419,14 @@ export class ModelServer {
     }
 
     const chosen =
-      settings.model.length > 0
-        ? entries.find((entry) => entry.id === settings.model)
+      endpoint.model.length > 0
+        ? entries.find((entry) => entry.id === endpoint.model)
         : entries[0];
-    const model = settings.model.length > 0 ? settings.model : entries[0]?.id;
+    const model = endpoint.model.length > 0 ? endpoint.model : entries[0]?.id;
     if (model === undefined || model.length === 0) {
       return {
         status: failed(
+          LOCAL_PROVIDER_ID,
           url,
           leftOver,
           `The server at ${url} reports no models. Start it with a model ` +
@@ -302,11 +440,12 @@ export class ModelServer {
     const contextTokens =
       reported !== undefined && reported > 0
         ? reported
-        : settings.contextTokens;
+        : endpoint.contextTokens;
 
     return {
       status: {
         state: 'ready',
+        provider: LOCAL_PROVIDER_ID,
         url,
         model,
         models: entries.map((entry) => entry.id),
@@ -320,17 +459,229 @@ export class ModelServer {
         ...(props.vision === undefined ? {} : {vision: props.vision}),
         leftOver,
       },
-      endpoint: {baseUrl: url, model, contextTokens},
+      endpoint: {
+        provider: LOCAL_PROVIDER_ID,
+        baseUrl: url,
+        model,
+        contextTokens,
+        apiKey: '',
+      },
     };
   }
 
   /**
-   * `/props`, when the server has it.
+   * A hosted provider, asked what it serves.
+   *
+   * No `/props`: that endpoint is llama.cpp's, and a provider's root is not the
+   * model server this build knows how to read. The model list is the source for
+   * the model name and, when a provider reports one, the window. A provider
+   * that lists no models is not fatal when the person typed a model name — some
+   * gateways do not expose a list — but a blank name and an empty list is a
+   * refusal with the fix.
+   */
+  private async probeHosted(
+    endpoint: ModelServerConfig & {provider: ModelProviderId},
+    leftOver: LeftOverModelId[],
+  ): Promise<Probe> {
+    const descriptor = MODEL_PROVIDERS[endpoint.provider];
+    const key = await this.readKeyFor(endpoint);
+    if (!key.ok) {
+      return {
+        status: failed(
+          endpoint.provider,
+          endpoint.url,
+          leftOver,
+          key.problem,
+        ),
+      };
+    }
+
+    if (endpoint.url.trim().length === 0) {
+      return {
+        status: failed(
+          endpoint.provider,
+          endpoint.url,
+          leftOver,
+          'Add the address of the OpenAI-compatible endpoint in Settings → ' +
+            'Model server.',
+        ),
+      };
+    }
+
+    let response: Response;
+    try {
+      response = await this.fetchImpl(`${endpoint.url}/models`, {
+        method: 'GET',
+        headers: {
+          Accept: 'application/json',
+          ...(key.value.length > 0
+            ? {Authorization: `Bearer ${key.value}`}
+            : {}),
+        },
+        signal: AbortSignal.timeout(this.hostedTimeoutMs),
+        redirect: 'error',
+      });
+    } catch (failure) {
+      this.options.log?.(
+        `[marimo] ${descriptor.label} at ${endpoint.url} did not answer: ` +
+          describe(failure),
+      );
+      return {
+        status: failed(
+          endpoint.provider,
+          endpoint.url,
+          leftOver,
+          `Could not reach ${descriptor.label} at ${endpoint.url}: ` +
+            `${describe(failure)}. Check the connection and the address.`,
+        ),
+      };
+    }
+
+    if (response.status === 401 || response.status === 403) {
+      return {
+        status: failed(
+          endpoint.provider,
+          endpoint.url,
+          leftOver,
+          `${descriptor.label} refused the API key (${String(response.status)}). ` +
+            'Re-enter it in Settings → Model server.',
+        ),
+      };
+    }
+
+    if (!response.ok) {
+      return {
+        status: failed(
+          endpoint.provider,
+          endpoint.url,
+          leftOver,
+          response.status === 404
+            ? `${descriptor.label} answered, but not like an OpenAI-compatible ` +
+              `provider: GET /models returned 404. Check the address, including /v1.`
+            : `${descriptor.label} answered ${String(response.status)} on GET ` +
+              '/models. Check the address in Settings → Model server.',
+        ),
+      };
+    }
+
+    let body: unknown;
+    try {
+      body = await response.json();
+    } catch {
+      return {
+        status: failed(
+          endpoint.provider,
+          endpoint.url,
+          leftOver,
+          `${descriptor.label} answered with something that is not ` +
+            'OpenAI-compatible JSON. Check the base address, including /v1.',
+        ),
+      };
+    }
+
+    const entries = readModels(body);
+    const model =
+      endpoint.model.length > 0 ? endpoint.model : entries[0]?.id ?? '';
+    if (model.length === 0) {
+      return {
+        status: failed(
+          endpoint.provider,
+          endpoint.url,
+          leftOver,
+          `${descriptor.label} reported no models. Type the model name the ` +
+            'provider uses in Settings → Model server.',
+        ),
+      };
+    }
+
+    const chosen = entries.find((entry) => entry.id === model);
+    const reported = chosen?.maxModelLen;
+    const contextTokens =
+      reported !== undefined && reported > 0
+        ? reported
+        : endpoint.contextTokens;
+
+    return {
+      status: {
+        state: 'ready',
+        provider: endpoint.provider,
+        url: endpoint.url,
+        model,
+        models: entries.map((entry) => entry.id),
+        contextTokens,
+        contextSource: reported === undefined ? 'settings' : 'server',
+        leftOver,
+      },
+      endpoint: {
+        provider: endpoint.provider,
+        baseUrl: endpoint.url,
+        model,
+        contextTokens,
+        apiKey: key.value,
+      },
+    };
+  }
+
+  /**
+   * One hosted provider's key, or the sentence that says why there is not one.
+   *
+   * The three-valued read is preserved rather than flattened: "no key yet" and
+   * "a key this process cannot decrypt" are fixed in different places, and only
+   * the second one names the store's own reason.
+   */
+  private async readKeyFor(
+    endpoint: ModelServerConfig & {provider: ModelProviderId},
+  ): Promise<{ok: true; value: string} | {ok: false; problem: string}> {
+    const descriptor = MODEL_PROVIDERS[endpoint.provider];
+    if (endpoint.provider === LOCAL_PROVIDER_ID) {
+      return {ok: true, value: ''};
+    }
+    if (this.options.readKey === undefined) {
+      return {
+        ok: false,
+        problem:
+          `${descriptor.label} needs a key, and this process has no key store ` +
+          'to read one from.',
+      };
+    }
+
+    let read: SecretRead;
+    try {
+      read = await this.options.readKey(endpoint.provider);
+    } catch (failure) {
+      return {
+        ok: false,
+        problem:
+          `Could not read the ${descriptor.label} API key: ` +
+          `${describe(failure)}. Re-enter it in Settings → Model server.`,
+      };
+    }
+    if (read.state === 'unreadable') {
+      return {
+        ok: false,
+        problem: `${read.reason} Re-enter it in Settings → Model server.`,
+      };
+    }
+    if (read.state === 'absent' || read.value.trim().length === 0) {
+      return descriptor.requiresApiKey
+        ? {
+            ok: false,
+            problem: `${descriptor.label} needs an API key. Add one in ` +
+              'Settings → Model server.',
+          }
+        : {ok: true, value: ''};
+    }
+    return {ok: true, value: read.value};
+  }
+
+  /**
+   * `/props`, when the local server has it.
    *
    * llama.cpp answers it with the generation settings and the chat template in
    * use; other compatible servers do not answer it at all. A failure is not a
    * failed probe — the server already proved it answers `/models` — so this
    * quietly falls back to the settings' window and an unknown tool template.
+   * Hosted providers never reach this: `/props` is an engine endpoint.
    */
   private async props(url: string): Promise<Props> {
     /*
@@ -425,18 +776,27 @@ function rootOf(url: string): string {
   }
 }
 
+/** What a probe was about, so a settings change cannot reuse it. */
 function keyFor(settings: ModelServerSettings): string {
-  // The window is part of the key: changing only the fallback window must not
-  // serve a status that still reports the old one.
-  return `${settings.url}\u0000${settings.model}\u0000${String(settings.contextTokens)}`;
+  const endpoint = activeModelEndpoint(settings);
+  // The window and the storage choice are part of the key: changing either must
+  // not serve a status that still reports the old one.
+  return [
+    endpoint.provider,
+    endpoint.url,
+    endpoint.model,
+    String(endpoint.contextTokens),
+    endpoint.keyStorage,
+  ].join('\u0000');
 }
 
 function failed(
+  provider: ModelProviderId,
   url: string,
   leftOver: LeftOverModelId[],
   detail: string,
 ): ModelServerStatus {
-  return {state: 'failed', url, models: [], detail, leftOver};
+  return {state: 'failed', provider, url, models: [], detail, leftOver};
 }
 
 function nothingListening(url: string): string {

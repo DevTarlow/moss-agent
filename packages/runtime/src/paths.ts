@@ -13,6 +13,8 @@
 import {homedir} from 'node:os';
 import {join} from 'node:path';
 
+import type {ModelProviderId} from '@marimo/protocol';
+
 export interface AppPaths {
   /** The directory everything below lives under. */
   userData: string;
@@ -271,11 +273,26 @@ export function defaultUserDataDir(options: {
  * The file holding one secret, named by the caller.
  *
  * A function rather than a pre-computed map because the names are user-supplied
- * (`mcp:notes`, `discord`), so the set is not knowable at startup. The one thing
- * it is *not* used for any more is a model API key: the app holds none.
+ * (`mcp:notes`, `discord`), so the set is not knowable at startup. A hosted
+ * model provider's key is stored here too, through {@link modelSecretFile}.
  */
 export function secretFile(paths: AppPaths, name: string): string {
   return secretFileIn(paths.secretsDir, name);
+}
+
+/**
+ * The file holding one hosted provider's API key.
+ *
+ * The provider id is an enum, so unlike a connector name there is nothing a user
+ * typed in this path; the helper exists so the window and the headless runner
+ * name the same file, which is the whole reason the runner can read a key the
+ * person let it read.
+ */
+export function modelSecretFile(
+  paths: AppPaths,
+  provider: ModelProviderId,
+): string {
+  return secretFileIn(paths.secretsDir, `model-${provider}`);
 }
 
 /**

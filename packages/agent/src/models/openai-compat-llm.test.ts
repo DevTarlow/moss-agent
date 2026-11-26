@@ -139,6 +139,14 @@ describe('OpenAiCompatLlm request shape', () => {
     expect(calls[0]!.body['stream_options']).toEqual({include_usage: true});
   });
 
+  it('leaves the usage field out where the endpoint may refuse it', async () => {
+    const {llm, calls} = client({streamUsage: false});
+    await drain(llm);
+
+    // The turn still streams; only the token count is lost.
+    expect(calls[0]!.body).not.toHaveProperty('stream_options');
+  });
+
   /*
    * The absence is the decision, not an oversight.
    *

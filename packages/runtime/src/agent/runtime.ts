@@ -58,7 +58,7 @@ import {
   DEFAULT_AGENT_PERSONA,
   DEFAULT_AGENT_ROLE,
   DRAFT_BOT_TOOL,
-  LOCAL_PROVIDER_ID,
+  activeModelEndpoint,
   MAIN_AGENT_NAME,
 } from '@marimo/protocol';
 import type {BotDraft, ProviderId, SessionPurpose} from '@marimo/protocol';
@@ -370,15 +370,16 @@ export class AgentRuntime {
     const profiles = await this.profileStore.profiles().catch(() => []);
 
     /*
-     * The catalogue is drawn for the app's Chat model. The one tool it decides
-     * is `GOOGLE_SEARCH`, which belongs to Gemini's grounding API and is never
-     * offered for a local model; the local provider id is passed so the
+     * The catalogue is drawn for the endpoint that will answer. The one tool it
+     * decides is `GOOGLE_SEARCH`, which belongs to Gemini's grounding API and is
+     * never offered for a local model; the active provider id is passed so the
      * decision is made by the same function rather than by a second `if` here.
      */
-    const provider: ProviderId = LOCAL_PROVIDER_ID;
+    const endpoint = activeModelEndpoint(settings.modelServer);
+    const provider: ProviderId = endpoint.provider;
     const tools = describeTools({
       workspaceRoot,
-      model: settings.modelServer.model || 'local',
+      model: endpoint.model || 'local',
       provider,
       ...(this.options.webSearch ? {webSearch: this.options.webSearch} : {}),
       /*

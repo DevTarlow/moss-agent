@@ -36,6 +36,7 @@ import {
   defaultDiscordSettings,
   discordSettingsSchema,
   listenSettingsSchema,
+  MODEL_PROVIDER_IDS,
   modelServerSettingsSchema,
   recallSettingsSchema,
   settingsPatchSchema,
@@ -53,9 +54,10 @@ import type {
 export function defaultStoredSettings(): StoredSettings {
   return {
     /*
-     * The model server this install talks to. A preference rather than a fact
-     * about a download: the app owns no chat weights, so the address and the
-     * model name are the person's, and the live status is read from the server.
+     * The model endpoint this install talks to. A preference rather than a fact
+     * about a download: the app owns no chat weights, so the endpoint, the
+     * address and the model name are the person's, and the live status is read
+     * from that endpoint.
      */
     modelServer: defaultModelServerSettings(),
     appearance: defaultAppearance(),
@@ -135,11 +137,13 @@ export function defaultStoredSettings(): StoredSettings {
  * that named a downloaded model becomes an address, a name and a window. Version
  * 5 adds the spoken-replies block: the switch, the voice and the spoken length.
  * Version 6 adds the speed the voice speaks at. Version 7 adds local voice
- * input: the switch, the microphone, auto-send and auto-stop. A settings file is
- * still read leniently, but a newer version is refused so a future build's file
- * is not overwritten by this one.
+ * input: the switch, the microphone, auto-send and auto-stop. Version 8 adds
+ * hosted model providers beside the local endpoint: the block becomes an active
+ * endpoint and one config per endpoint. A settings file is still read leniently,
+ * but a newer version is refused so a future build's file is not overwritten by
+ * this one.
  */
-const SETTINGS_VERSION = 7;
+const SETTINGS_VERSION = 8;
 
 /**
  * The versions below this one, step by step.
@@ -279,6 +283,41 @@ const SETTINGS_MIGRATIONS: readonly DocumentMigration[] = [
          * mean.
          */
         listen: defaultListenSettings(),
+      };
+    },
+  },
+  {
+    from: 7,
+    to: 8,
+    summary: 'added hosted providers beside the local model server',
+    migrate(document) {
+      const defaults = defaultModelServerSettings();
+      const raw = asRecord(document['modelServer']);
+      /*
+       * The old block was one endpoint: an address, a model and a fallback
+       * window. It becomes the `local` config, and every other endpoint starts
+       * from its catalogue default. A hand-edited public address is copied here
+       * as it was; the block's own validation then refuses it and falls back to
+       * the local default, which is the same direction version 4 chose.
+       */
+      return {
+        ...document,
+        modelServer: {
+          ...defaults,
+          configs: {
+            ...defaults.configs,
+            local: {
+              ...defaults.configs.local,
+              ...(typeof raw['url'] === 'string' ? {url: raw['url']} : {}),
+              ...(typeof raw['model'] === 'string'
+                ? {model: raw['model']}
+                : {}),
+              ...(typeof raw['contextTokens'] === 'number'
+                ? {contextTokens: raw['contextTokens']}
+                : {}),
+            },
+          },
+        },
       };
     },
   },
@@ -449,10 +488,11 @@ export class SettingsStore {
             rawObject['recall'],
           ),
           /*
-           * The model server block, filled over its defaults the same way. A
-           * hand-edited address that is not loopback costs the block, not the
-           * rest of the document, and a file from the previous build has no
-           * block at all, so it gets llama.cpp's default address.
+           * The model endpoint block, filled over its defaults the same way. A
+           * hand-edited local address that is not loopback costs the block, not
+           * the rest of the document, and a file from the previous build has no
+           * block at all, so it gets llama.cpp's default address and every
+           * provider's catalogue default.
            */
           modelServer: fillBlock(
             modelServerSettingsSchema,
@@ -606,19 +646,27 @@ function fillBlock<T extends object>(
 /**
  * Applies a model-server patch over what is stored.
  *
- * A field at a time, for the reason the store merges any block: saving a new
+ * One endpoint at a time, for the reason the store merges any block: saving a new
  * address must not send back a model name from a window whose copy predates a
- * discovery in another one. The URL is normalised by the patch schema, and the
+ * discovery in another one, and choosing a provider must not rewrite the config
+ * of the one it is replacing. The URL is normalised by the patch schema, and the
  * merged block is validated as a whole in `settingsSchema.parse`, so a
- * hand-edited address that is not loopback cannot survive a write.
+ * hand-edited local address that is not loopback cannot survive a write.
  */
 export function mergeModelServer(
   current: ModelServerSettings,
   patch: ModelServerPatch,
 ): ModelServerSettings {
+  const configs = {...current.configs};
+  for (const provider of MODEL_PROVIDER_IDS) {
+    const entry = patch.configs?.[provider];
+    if (entry === undefined) {
+      continue;
+    }
+    configs[provider] = {...configs[provider], ...definedOnly(entry)};
+  }
   return {
-    url: patch.url ?? current.url,
-    model: patch.model ?? current.model,
-    contextTokens: patch.contextTokens ?? current.contextTokens,
+    active: patch.active ?? current.active,
+    configs,
   };
 }

@@ -3,24 +3,25 @@
  *
  * This used to be the join between three documents that never saw each other —
  * the settings (which provider answered), the profile and the provider's secret.
- * The secret is gone, and with it the provider. What is left is the (profile,
- * server) pair the turn will actually use: who this bot is, where it works, what
- * it may use, and the loopback address and model the probe found.
+ * The secret left with the local-only build and came back with hosted providers,
+ * but the join is the same one: what is left is the (profile, endpoint) pair the
+ * turn will actually use — who this bot is, where it works, what it may use, and
+ * the address, model and credential the endpoint resolved to.
  *
  * It is a pure function of its inputs. Every failure it can have — a profile
- * with no folder, a model server that is not answering — has to be reportable
+ * with no folder, a model endpoint that is not answering — has to be reportable
  * *before* a turn starts, because a turn that begins and then dies gives the user
  * a spinner and a stack trace instead of a sentence. So it answers with a reason
  * rather than throwing, and the caller decides how to say it.
  *
- * The model and its address arrive as arguments rather than being read here: the
- * address is a preference the person can change while the window is open, and the
- * probe answers it per turn. A copy stored in this function would be yesterday's
- * server.
+ * The model, its address and its credential arrive as arguments rather than
+ * being read here: the endpoint is a preference the person can change while the
+ * window is open, and the resolve step answers it per turn. A copy stored in
+ * this function would be yesterday's endpoint.
  */
 import type {AgentConfig, Skill} from '@marimo/agent';
 
-import {agentProfileSchema} from '@marimo/protocol';
+import {agentProfileSchema, streamUsageFor} from '@marimo/protocol';
 import type {
   AgentModel,
   AgentProfile,
@@ -49,12 +50,21 @@ export interface ResolveAgentOptions {
   settings: Settings;
   profile: AgentProfile;
   /**
-   * The model this turn runs on, already resolved and already running.
+   * The model this turn runs on, already resolved and already reachable.
    *
-   * The provider half is `local` for every new turn; the old ids can still be
-   * read from an old log, but nothing passes one here.
+   * The provider half is `local` or one of the hosted catalogue's ids; the
+   * historical ids can still be read from an old log, but nothing resolves one
+   * for a new turn.
    */
   model: AgentModel;
+  /**
+   * The credential the endpoint resolved to, already decrypted by the process
+   * that owns the keychain.
+   *
+   * Empty for the local endpoint, which takes none. Absent in a test that never
+   * reaches a hosted provider.
+   */
+  apiKey?: string;
   /**
    * The engine's loopback address, `/v1` included.
    *
@@ -100,11 +110,19 @@ export async function resolveAgentConfig(
       model: model.model,
       provider: model.provider,
       /*
-       * No credential. The model runs on this machine and was started by this
-       * process; the transport sends no `Authorization` header at all when the
-       * key is empty, which is the honest shape for a server that takes none.
+       * Empty for the local endpoint, which takes none. The transport sends no
+       * `Authorization` header at all when this is empty, which is the honest
+       * shape for a server that takes no key; a hosted provider's key arrives
+       * already decrypted from the process that owns the keychain.
        */
-      apiKey: '',
+      apiKey: options.apiKey ?? '',
+      /*
+       * Whether the endpoint may be asked for streamed token usage. A
+       * compatibility layer that refuses the field fails every turn, so this
+       * travels from the provider descriptor rather than being assumed by the
+       * transport.
+       */
+      streamUsage: streamUsageFor(model.provider),
       ...(settings.maxOutputTokens !== undefined
         ? {maxOutputTokens: settings.maxOutputTokens}
         : {}),

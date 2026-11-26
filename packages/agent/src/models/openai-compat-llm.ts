@@ -6,13 +6,13 @@
  * here is transport: message translation lives in `openai-mapping.ts`, SSE
  * framing in `sse.ts`.
  *
- * There is one endpoint now: an OpenAI-compatible server the person runs on
- * loopback, with a model they chose. The transport stays generic on purpose — it
- * is the same dialect, and a different engine is a base URL rather than a second
- * client — but the two endpoint facts that used to arrive from a provider
- * descriptor are now constants this build expects: `stream_options.include_usage`
- * is accepted, and thinking arrives as `reasoning_content`. A server that
- * implements neither is not one a turn can use.
+ * The endpoint is an OpenAI-compatible server on loopback, or a hosted provider
+ * the person chose. The transport stays generic on purpose — it is the same
+ * dialect, and a different endpoint is a base URL rather than a second client.
+ * Thinking arrives as `reasoning_content`; whether `stream_options.include_usage`
+ * may be sent is the one endpoint fact that is not universal, because Gemini's
+ * and Anthropic's compatibility layers may answer an unsupported field with an
+ * error. That choice travels in `streamUsage` rather than being assumed here.
  *
  * Protocol references:
  *   https://github.com/ggml-org/llama.cpp/blob/master/tools/server/README.md
@@ -52,6 +52,13 @@ export interface OpenAiCompatLlmOptions {
    * ignored, and a local server may not look at it either way.
    */
   apiKey?: string;
+  /**
+   * Whether to ask for streamed token usage.
+   *
+   * True unless the endpoint's compatibility layer rejects the field. A quiet
+   * token count is the trade against a turn that fails at the first chunk.
+   */
+  streamUsage?: boolean;
   maxOutputTokens?: number;
   timeoutMs?: number;
   /** Injectable for tests; defaults to the global `fetch`. */
@@ -91,6 +98,7 @@ export class OpenAiCompatLlm extends BaseLlm {
   private readonly baseUrl: string;
   private readonly label = 'The model server';
   private readonly apiKey: string;
+  private readonly streamUsage: boolean;
   private readonly maxOutputTokens?: number;
   private readonly timeoutMs: number;
   private readonly fetchImpl: typeof fetch;
@@ -101,6 +109,7 @@ export class OpenAiCompatLlm extends BaseLlm {
     // URL, so the address is normalised at the one place it enters.
     this.baseUrl = options.baseUrl.replace(/\/+$/, '');
     this.apiKey = options.apiKey ?? '';
+    this.streamUsage = options.streamUsage ?? true;
     this.maxOutputTokens = options.maxOutputTokens;
     this.timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
     this.fetchImpl = options.fetchImpl ?? globalThis.fetch;
@@ -180,12 +189,12 @@ export class OpenAiCompatLlm extends BaseLlm {
       body.tools = tools;
       body.tool_choice = 'auto';
     }
-    if (stream) {
+    if (stream && this.streamUsage) {
       /*
-       * The pinned llama.cpp build accepts `stream_options.include_usage` and
-       * answers a trailing usage-only chunk, which is what puts token counts in
-       * the window. This was verified against the engine before it was made
-       * unconditional; an endpoint that refused it would fail every turn.
+       * llama.cpp accepts `stream_options.include_usage` and answers a trailing
+       * usage-only chunk, which is what puts token counts in the window. A
+       * provider whose compatibility layer refuses an unsupported field would
+       * fail every turn, so the descriptor decides and this only obeys.
        */
       body.stream_options = {include_usage: true};
     }
