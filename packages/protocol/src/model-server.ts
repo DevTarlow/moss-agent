@@ -234,7 +234,14 @@ export function readModelServerUrl(value: string): ModelAddressRead {
  * in this build.
  */
 export function readHostedModelServerUrl(value: string): ModelAddressRead {
-  const read = parseModelAddress(value, 'https');
+  /*
+   * A pasted loopback address usually means a local server, and a local server
+   * usually does not have a certificate. Choosing https for every scheme-less
+   * string would turn `127.0.0.1:11434/v1` into a TLS failure the person cannot
+   * see the cause of; choosing http only where loopback was already allowed is
+   * safe, because the address rules refuse it anywhere else.
+   */
+  const read = parseModelAddress(value, schemeForHosted(value));
   if (!read.ok) {
     return {
       ok: false,
@@ -278,6 +285,23 @@ export function readModelEndpointUrl(
     return {ok: true, url: ''};
   }
   return readHostedModelServerUrl(value);
+}
+
+/**
+ * The scheme a hosted address gets when the person did not type one.
+ *
+ * `http` only when the text begins with a loopback host, which is the same set
+ * the hosted rule allows plain http for. Everything else gets `https`, so a
+ * pasted `api.openai.com/v1` is not sent in the clear.
+ */
+function schemeForHosted(value: string): 'http' | 'https' {
+  const bare = value
+    .trim()
+    .replace(/^[a-z][a-z0-9+.-]*:\/\//iu, '')
+    .toLowerCase();
+  return /^(localhost(?::|\/|$)|127\.|\[::1\]|\[0:0:0:0:0:0:0:1\])/u.test(bare)
+    ? 'http'
+    : 'https';
 }
 
 /**

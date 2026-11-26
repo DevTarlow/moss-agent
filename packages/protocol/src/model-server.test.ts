@@ -128,6 +128,21 @@ describe('a hosted provider address', () => {
     });
   });
 
+  it('reads a pasted loopback address as http, not as a TLS failure', () => {
+    expect(hosted('127.0.0.1:11434/v1')).toEqual({
+      ok: true,
+      url: 'http://127.0.0.1:11434/v1',
+    });
+    expect(hosted('localhost:9000')).toEqual({
+      ok: true,
+      url: 'http://localhost:9000/v1',
+    });
+    expect(hosted('[::1]:11434')).toEqual({
+      ok: true,
+      url: 'http://[::1]:11434/v1',
+    });
+  });
+
   it('keeps the path a provider documents', () => {
     expect(hosted('https://generativelanguage.googleapis.com/v1beta/openai/')).toEqual(
       {

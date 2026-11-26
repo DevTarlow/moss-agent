@@ -189,7 +189,7 @@ export const MODEL_PROVIDERS: Record<ModelProviderId, ModelProviderDescriptor> =
       blurb: "Mistral's own API.",
       defaultBaseUrl: 'https://api.mistral.ai/v1',
       requiresApiKey: true,
-      keyPlaceholder: '...',
+      keyPlaceholder: 'API key',
       keyHelp: 'From console.mistral.ai/api-keys.',
       streamUsage: true,
     },

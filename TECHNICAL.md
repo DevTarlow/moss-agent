@@ -167,10 +167,10 @@ fallback as a fact.
 between the turn path and the probe. It is called in `HarnessRuntime.prepare`,
 per turn and per resume. A local turn probes every time, because a cached success
 would send a request to a server the person has since stopped. A hosted turn
-reads its address, model and key from settings — the address does not move, and a
-`GET /models` before every answer is traffic nobody asked for — and probes only
-when the model name is blank. The key is read every turn, so a rotated key
-applies without a restart. `status()` is the other half: an eight-second cache
+reads its address and model from settings and its key from the secret store —
+the address does not move, and a `GET /models` before every answer is traffic
+nobody asked for — and probes only when the model name is blank. The key is read
+every turn, so a rotated key applies without a restart. `status()` is the other half: an eight-second cache
 for the card and the composer, refreshed by a twenty-second watcher via `poll()`,
 which refreshes a local server and returns the cached status for a provider.
 Neither half starts a process.

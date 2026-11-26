@@ -117,9 +117,10 @@ Each of these is silent when it breaks. That is the whole reason they are listed
     `{provider, model}` is what a turn records and what a harness version
     freezes; the provider is `local` or one of the hosted catalogue's ids. A local
     turn probes the address in settings per turn and gets the model and window
-    back. A hosted turn reads the address, model and key from settings, because
-    the address is stable and a `GET /models` before every answer is traffic
-    nobody asked for; it probes only when the model name is blank. A stored pair
+    back. A hosted turn reads its address and model from settings and its key
+    from the secret store, because the address is stable and a `GET /models`
+    before every answer is traffic nobody asked for; it probes only when the
+    model name is blank. A stored pair
     is history; a resume resolves again rather than replaying an address that may
     be dead. A picture is still an `image_url` part on the same request; whether
     the endpoint can see it depends on the local projector, or on the provider's

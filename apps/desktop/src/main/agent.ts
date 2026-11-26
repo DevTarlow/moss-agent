@@ -110,12 +110,14 @@ import {MCP_CLIENT} from '../shared/product.js';
 const MCP_RECONCILE_MS = 30_000;
 
 /**
- * How often the badge asks the model server whether it is there.
+ * How often the badge looks again.
  *
- * The server is started and stopped outside the app, so there is no event to
+ * A local server is started and stopped outside the app, so there is no event to
  * listen for. Twenty seconds is quick enough that a person who has just started
  * llama.cpp sees the dot change, and slow enough that a loopback GET is not a
- * thing the app does in a loop. `modelServer.test` is the immediate answer.
+ * thing the app does in a loop. A hosted provider is not polled: this tick calls
+ * `poll()`, which returns its cached status. `modelServer.test` is the immediate
+ * answer either way.
  */
 const MODEL_WATCH_MS = 20_000;
 
