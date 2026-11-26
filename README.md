@@ -163,6 +163,8 @@ Bots sit at the top of the sidebar, and picking one shows its chats. Settings ha
 
 A line separates the bots from the Spaces below them. Each space's row has a `+` that starts a new chat in that space, and a folder button that opens it in your file manager.
 
+A space lists its five most recent chats. **Show more** reveals the rest, **Show less** folds them back, and the chat you are reading stays on screen even when it is older than the five.
+
 Drag the sidebar's right edge to widen it. The width is remembered.
 
 Settings → **Appearance** has the theme. **System** uses this computer's light or dark setting, and **Light** or **Dark** pins one.

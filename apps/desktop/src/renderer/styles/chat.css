@@ -421,6 +421,29 @@ body.resizing-rail * {
   color: var(--text);
 }
 
+/*
+ * The "show more" line under a group. Aligned with the row titles rather than
+ * the row's edge, so it reads as part of the list and not as a fourth action on
+ * a space's header.
+ */
+.rail-more {
+  align-self: flex-start;
+  margin-left: 22px;
+  padding: 2px var(--space-1);
+  border-radius: var(--radius-sm);
+  color: var(--text-faint);
+  font-size: var(--text-xs);
+  text-align: left;
+  transition:
+    background var(--transition-fast),
+    color var(--transition-fast);
+}
+
+.rail-more:hover {
+  background: var(--surface-hover);
+  color: var(--text);
+}
+
 .rail-row-input {
   flex: 1;
   min-width: 0;

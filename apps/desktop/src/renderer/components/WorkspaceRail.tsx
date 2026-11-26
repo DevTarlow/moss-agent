@@ -31,7 +31,11 @@ import {useEffect, useMemo, useRef, useState} from 'react';
 import type {AgentProfile, SessionSummary, Workspace} from '@marimo/protocol';
 
 import {clampRailWidth, MAX_RAIL_WIDTH, MIN_RAIL_WIDTH} from '../layout.js';
-import {groupSessions} from '../workspace-groups.js';
+import {
+  groupSessions,
+  RAIL_SESSIONS_SHOWN,
+  sliceSessions,
+} from '../workspace-groups.js';
 import {BotAvatar} from './BotAvatar.js';
 import {SessionMenu} from './SessionMenu.js';
 import {WorkspaceMenu} from './WorkspaceMenu.js';
@@ -106,6 +110,11 @@ export function WorkspaceRail({
 
   /** Collapsed by id; expanded is the default, which is the quieter state. */
   const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(new Set());
+  /*
+   * Groups showing every conversation rather than the latest five. A set rather
+   * than a boolean because one space being opened must not open the next one.
+   */
+  const [revealed, setRevealed] = useState<ReadonlySet<string>>(new Set());
   const [menu, setMenu] = useState<OpenMenu | null>(null);
   const [editing, setEditing] = useState<Editing | null>(null);
   /*
@@ -171,6 +180,19 @@ export function WorkspaceRail({
         next.delete(workspaceId);
       } else {
         next.add(workspaceId);
+      }
+      return next;
+    });
+  };
+
+  /** Shows one group's held-back rows, or folds them away again. */
+  const toggleRevealed = (key: string): void => {
+    setRevealed((current) => {
+      const next = new Set(current);
+      if (next.has(key)) {
+        next.delete(key);
+      } else {
+        next.add(key);
       }
       return next;
     });
@@ -370,6 +392,52 @@ export function WorkspaceRail({
       );
     });
 
+  /**
+   * One group's rows, with the latest five shown and the rest behind a button.
+   *
+   * A space and a flat group share this so they cannot disagree about the open
+   * conversation: `sliceSessions` pins it when it is older than the fifth, and
+   * the button's count is the rows it is still holding.
+   */
+  const rowsFor = (
+    key: string,
+    list: readonly SessionSummary[],
+  ): React.JSX.Element => {
+    const expanded = revealed.has(key);
+    const {visible, hidden} = sliceSessions({
+      sessions: list,
+      expanded,
+      activeSessionId,
+    });
+    return (
+      <>
+        {sessionRows(visible)}
+        {hidden > 0 && (
+          <button
+            type="button"
+            className="rail-more"
+            onClick={() => {
+              toggleRevealed(key);
+            }}
+          >
+            Show {hidden} more
+          </button>
+        )}
+        {expanded && list.length > RAIL_SESSIONS_SHOWN && (
+          <button
+            type="button"
+            className="rail-more"
+            onClick={() => {
+              toggleRevealed(key);
+            }}
+          >
+            Show less
+          </button>
+        )}
+      </>
+    );
+  };
+
   return (
     <aside className="rail" aria-label="Bots and spaces">
       {/*
@@ -467,7 +535,7 @@ export function WorkspaceRail({
                 <h2 className="rail-group-head">
                   {group.kind === 'social' ? 'Social' : 'Other chats'}
                 </h2>
-                {sessionRows(group.sessions)}
+                {rowsFor(group.kind, group.sessions)}
               </section>
             );
           }
@@ -570,7 +638,7 @@ export function WorkspaceRail({
               <span className="rail-workspace-path" title={workspace.path}>
                 {workspace.path}
               </span>
-              {isOpen && sessionRows(group.sessions)}
+              {isOpen && rowsFor(`workspace:${workspace.id}`, group.sessions)}
             </section>
           );
         })}

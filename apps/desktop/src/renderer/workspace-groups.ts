@@ -9,6 +9,10 @@
  * `source` outranks `workspaceId`. A Discord mention arrives in a space it has
  * nothing to do with if the app happens to be pointed at one, and burying it
  * there is exactly what a "Social" heading prevents.
+ *
+ * It also decides how much of a group the rail draws before it asks for more:
+ * `sliceSessions` is the one rule for that, so a space and "Other chats" cannot
+ * disagree about whether the open conversation is visible.
  */
 import type {SessionSummary, Workspace} from '@marimo/protocol';
 
@@ -77,6 +81,44 @@ export function groupSessions(options: {
     groups.push({kind: 'other', sessions: other});
   }
   return groups;
+}
+
+/** How many conversations a group shows before asking for more. */
+export const RAIL_SESSIONS_SHOWN = 5;
+
+/**
+ * The rows one group draws, and how many it holds back.
+ *
+ * Five is the cap because a space with a year of chats turns the rail into a
+ * scroll where the next space is never on screen. The conversation on screen is
+ * never one of the held-back rows: a rail that hid the chat being read would
+ * look like the app had lost it, so an older open one is pinned after the first
+ * five rather than dropped. Its date says it is older, and its active row says
+ * which one it is.
+ */
+export function sliceSessions(options: {
+  sessions: readonly SessionSummary[];
+  /** True when the person asked this group for all of it. */
+  expanded: boolean;
+  activeSessionId: string | null;
+  limit?: number;
+}): {visible: SessionSummary[]; hidden: number} {
+  const limit = options.limit ?? RAIL_SESSIONS_SHOWN;
+  const total = options.sessions.length;
+  if (options.expanded || total <= limit) {
+    return {visible: [...options.sessions], hidden: 0};
+  }
+  const visible = options.sessions.slice(0, limit);
+  const open =
+    options.activeSessionId === null
+      ? undefined
+      : options.sessions.find(
+          (session) => session.id === options.activeSessionId,
+        );
+  if (open !== undefined && !visible.includes(open)) {
+    visible.push(open);
+  }
+  return {visible, hidden: total - visible.length};
 }
 
 /**

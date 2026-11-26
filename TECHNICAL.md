@@ -909,6 +909,15 @@ started rather than the user — a Discord mention, once that connector is wired
 are listed under "Social" instead of inside a folder that had nothing to do with
 them.
 
+**The rail draws five conversations per group, and never hides the open one.**
+A space with a year of chats turned the rail into a scroll where the next space
+was never on screen, so `sliceSessions` in `workspace-groups.ts` shows the five
+newest and holds the rest behind **Show more**. The rule that stops it from
+lying is the second half: the conversation on screen is pinned after the five
+when it is older than them, because a rail that hid the chat being read would
+look like the app had lost it. The flat "Social" and "Other chats" groups use
+the same function, so the two places cannot disagree about what is visible.
+
 ### A chat can hold several agents, and a delegation is a tool call
 
 **A group chat is one conversation with more than one agent in it, and the lead is

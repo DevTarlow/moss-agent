@@ -13,6 +13,8 @@ import type {SessionSummary, Workspace} from '@marimo/protocol';
 import {
   folderForSession,
   groupSessions,
+  RAIL_SESSIONS_SHOWN,
+  sliceSessions,
   spaceForSession,
 } from '../src/renderer/workspace-groups.js';
 
@@ -287,5 +289,96 @@ describe('folderForSession', () => {
         activeWorkspaceId: null,
       }),
     ).toBeNull();
+  });
+});
+
+/*
+ * The rail's five-chat window. The two wrong answers are both plausible: hiding
+ * a space's older chats behind a count, and hiding the chat the person is
+ * reading, which makes the rail look like it lost the conversation.
+ */
+describe('sliceSessions', () => {
+  const seven = ['s0', 's1', 's2', 's3', 's4', 's5', 's6'].map((id) =>
+    session({id}),
+  );
+
+  it('shows the latest five and counts the rest', () => {
+    const {visible, hidden} = sliceSessions({
+      sessions: seven,
+      expanded: false,
+      activeSessionId: null,
+    });
+
+    expect(visible.map((entry) => entry.id)).toEqual([
+      's0',
+      's1',
+      's2',
+      's3',
+      's4',
+    ]);
+    expect(visible).toHaveLength(RAIL_SESSIONS_SHOWN);
+    expect(hidden).toBe(2);
+  });
+
+  it('shows everything once the group is expanded', () => {
+    const {visible, hidden} = sliceSessions({
+      sessions: seven,
+      expanded: true,
+      activeSessionId: null,
+    });
+
+    expect(visible).toEqual(seven);
+    expect(hidden).toBe(0);
+  });
+
+  /*
+   * The open conversation is pinned after the five, not dropped: a reload that
+   * silently removed the chat being read from the rail is the failure this
+   * rule is written against.
+   */
+  it('keeps an older open conversation visible', () => {
+    const {visible, hidden} = sliceSessions({
+      sessions: seven,
+      expanded: false,
+      activeSessionId: 's6',
+    });
+
+    expect(visible.map((entry) => entry.id)).toEqual([
+      's0',
+      's1',
+      's2',
+      's3',
+      's4',
+      's6',
+    ]);
+    expect(hidden).toBe(1);
+  });
+
+  it('does not repeat an open conversation that is already in the five', () => {
+    const {visible, hidden} = sliceSessions({
+      sessions: seven,
+      expanded: false,
+      activeSessionId: 's2',
+    });
+
+    expect(visible.map((entry) => entry.id)).toEqual([
+      's0',
+      's1',
+      's2',
+      's3',
+      's4',
+    ]);
+    expect(hidden).toBe(2);
+  });
+
+  it('holds nothing back for a group that fits', () => {
+    const five = seven.slice(0, 5);
+    expect(
+      sliceSessions({
+        sessions: five,
+        expanded: false,
+        activeSessionId: null,
+      }),
+    ).toEqual({visible: five, hidden: 0});
   });
 });
