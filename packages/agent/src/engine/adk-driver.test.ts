@@ -263,6 +263,37 @@ describe('AdkDriver', () => {
   });
 
   /*
+   * A composed prompt nobody sends would pass the unit test and still leave the
+   * model guessing the year, so this goes through the adapter's system message.
+   * The year is read from the clock rather than fixed in the test: a block that
+   * was frozen at startup would carry the year the suite was written.
+   */
+  it('carries the current date in the system instruction it sends', async () => {
+    const dir = await workDir();
+    const model = new ScriptedLlm([[text('Hello.')]]);
+    const driver = new AdkDriver({resolveModel: () => model});
+    await collect(
+      driver.run({
+        sessionId: 's1',
+        turnId: 't1',
+        profileId: 'writer',
+        text: 'What day is it?',
+        harness: harness(dir),
+        history: [],
+        signal: new AbortController().signal,
+      }),
+    );
+
+    const system = systemInstructionToText(
+      model.requests[0]?.config?.systemInstruction,
+    );
+    expect(system).toContain('# The current date and time');
+    expect(system).toMatch(/It is \w+day, \w+ \d{1,2}, \d{4} at /);
+    expect(system).toMatch(/Treat \d{4} as the current year/);
+    expect(system.trimEnd().endsWith('when you were trained.')).toBe(true);
+  });
+
+  /*
    * The failure this guards is the one the reminder itself caused in the other
    * direction: it was sent on every turn with every tool name in it, and the
    * model read it aloud. It is still useful beside the question after a denial,

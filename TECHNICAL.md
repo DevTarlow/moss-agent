@@ -592,6 +592,23 @@ An older build kept skills in `skills.json`. It is imported into folders once an
 renamed to `skills.json.imported`, not deleted: the file is still the user's, and
 a failed import must not be the only copy.
 
+### The prompt ends with the machine's clock
+
+A model has no clock, so a question about "today" or "the latest" was answered
+from its training cutoff, and that year went into the next `web_search` query.
+`composeHarnessInstruction` therefore closes the prompt with the host's local
+date, time and zone, formatted explicitly in `en-US` so a machine's locale cannot
+change what the model is told. It is read when the instruction is assembled — the
+adapter asks for it per request, not once per turn — and it sits after every
+other section, including the turn's own note.
+
+The position is a cache decision: a local server reuses the longest prefix it can
+across requests, and the one block that changes is the last one, so the identity,
+memory, skills and tool list above it stay byte-identical. The smallest unit is
+the minute, not the second, because two requests in the same minute produce the
+same prompt. The block names `web_search` only when the turn actually has it,
+so the directive never advertises a tool the profile was not given.
+
 ### A conversation that stays bounded without being rewritten
 
 Automatic compaction is the manual `sessions.compact` brought forward to the

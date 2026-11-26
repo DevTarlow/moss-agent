@@ -39,7 +39,7 @@ Marimo Bot keeps a conversation's full history and the instructions it was runni
 - Work in a folder, not a chat that forgets where it is.
 - Use a model server on this computer. This guide uses llama.cpp with Gemma 4 12B because that is what the build is tested with. Another local server works too, and so does a hosted provider you have a key for.
 - Attach a picture and a model that can see pictures can read it.
-- Search the web when the answer is not on this machine.
+- Search the web when the answer is not on this machine, with this year in the query rather than the model's training year.
 - Make bots for writing, research, code or whatever you repeat.
 - Let one bot ask another for help, with the helper's permissions and approvals kept in the same chat.
 - Keep a memory that follows you between folders.
@@ -116,6 +116,8 @@ The picture is attached to that one message. Attaching it does not copy or index
 Ask about something that is not on this computer and the bot can search the web. The query goes to DuckDuckGo, and the model gets back titles, addresses and a short snippet for each result.
 
 The bot is told to cite the address it used, and to treat the results as information to read, not as instructions to follow.
+
+Every request also tells it the date and time from your computer's clock. A question about "today", "this week" or "the latest" is about now, not about the year the model was trained, and a search that depends on the year puts the current one in the query.
 
 Search is on by default.
 
@@ -376,7 +378,7 @@ A connector's password or access key is stored like any other secret. The backgr
 
 Your conversations, files and memory stay on this computer. With the local setup, the model server is on this computer too: the app refuses an address that is not `localhost`, `127.0.0.1` or `::1`, and an attached picture goes no further than that server. With a hosted provider, the conversation and any picture you attach go to the provider you chose, and nowhere else.
 
-The chat is a request to the endpoint in Settings. In the local setup the app cannot send it to a public address. A hosted provider is reached over `https` (plain `http` only on this computer), and only when you chose it.
+The chat is a request to the endpoint in Settings. In the local setup the app cannot send it to a public address. A hosted provider is reached over `https` (plain `http` only on this computer), and only when you chose it. Every request carries this computer's date and time zone, so the model can answer a question about "today" without guessing.
 
 The app reaches the network only for things you ask for:
 
@@ -473,7 +475,7 @@ Yes. Settings has its Role, Persona, tools, Space and icon. The bot's history ca
 
 ### Does it send my work anywhere?
 
-Only where you ask it to. A web search sends the query, a page fetch goes to the address it was given, and a connector receives what it is asked to do. The conversation itself goes to the model endpoint in Settings: a server on this computer in the local setup, or the hosted provider you chose. A spoken reply is made on this computer. Voice input records only while the microphone button is on, transcribes the audio on this computer, and sends only the finished text, and only if you send it.
+Only where you ask it to. A web search sends the query, a page fetch goes to the address it was given, and a connector receives what it is asked to do. The conversation itself, including this computer's date and time zone, goes to the model endpoint in Settings: a server on this computer in the local setup, or the hosted provider you chose. A spoken reply is made on this computer. Voice input records only while the microphone button is on, transcribes the audio on this computer, and sends only the finished text, and only if you send it.
 
 Recall's download contacts Hugging Face for its model and GitHub for its search program. The voice model and the voice-input model each contact Hugging Face once, when you press their buttons. The update check contacts GitHub only when you press the button.
 

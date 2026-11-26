@@ -46,6 +46,11 @@ export interface HarnessPromptContext {
   catalogue?: ReadonlyArray<{name: string; description: string}>;
   /** Text for this turn only: the surface that asked, not the bot. */
   instruction?: string;
+  /**
+   * The instant to date the prompt for. Left out in the app, so every request
+   * reads the machine's clock; a test sets it to assert a fixed date.
+   */
+  now?: Date;
 }
 
 export function composeHarnessInstruction(
@@ -235,5 +240,68 @@ export function composeHarnessInstruction(
     sections.push(instruction);
   }
 
+  /*
+   * Last, and after the turn's note rather than before it: this is the one
+   * section whose text changes between requests, so everything above it — the
+   * identity, the memory, the tool list, the note — stays byte-identical and a
+   * server that caches a prompt prefix keeps all of it. A timestamp taken once
+   * at startup would go stale overnight, so it is read here, when the request
+   * is assembled.
+   */
+  sections.push(
+    dateTimeSection(
+      context.now ?? new Date(),
+      tools.some((tool) => tool.name === 'web_search'),
+    ),
+  );
+
   return sections.join('\n\n');
+}
+
+/**
+ * What the machine's clock says, for the model to read as the current time.
+ *
+ * A model has no clock: asked what year it is, or what happened "this week", it
+ * answers from its training cutoff, and that year then landed in web_search
+ * queries. The host's date is the fact it cannot infer, so it is stated on every
+ * request rather than being something it has to remember to ask `current_time`
+ * for.
+ *
+ * `en-US` and an explicit shape for the reason the `current_time` tool records:
+ * a prompt is a test fixture, and the machine's locale must not change what the
+ * model is told. The zone comes from the machine rather than being assumed.
+ * Minutes, not seconds, so two requests within a minute produce the same bytes.
+ */
+function dateTimeSection(now: Date, canSearch: boolean): string {
+  const date = now.toLocaleDateString('en-US', {
+    weekday: 'long',
+    month: 'long',
+    day: 'numeric',
+    year: 'numeric',
+  });
+  const clock = now.toLocaleTimeString('en-US', {
+    hour: 'numeric',
+    minute: '2-digit',
+    timeZoneName: 'short',
+  });
+  const year = String(now.getFullYear());
+  return [
+    '# The current date and time',
+    '',
+    `It is ${date} at ${clock}.`,
+    '',
+    "This is the host computer's date, read when this request was sent, so " +
+      'it is not your training cutoff. Treat ' +
+      `${year} as the current year. A question about "today", "this week", ` +
+      '"recently" or "the latest" is about dates around this one, not about ' +
+      'when you were trained.',
+    ...(canSearch
+      ? [
+          '',
+          'When you call `web_search`, put the current year in the query when ' +
+            `the answer depends on it — "best laptops ${year}", not a year you ` +
+            "remember — and read a result's date against this one.",
+        ]
+      : []),
+  ].join('\n');
 }

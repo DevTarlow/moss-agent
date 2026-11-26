@@ -325,3 +325,72 @@ describe('who is who', () => {
     expect(text).toContain('If memory does not tell you their name');
   });
 });
+
+/*
+ * A model has no clock, so asked what year it is it answered from its training
+ * cutoff and put that year into web_search queries. The host's date is the fact
+ * it cannot infer, and it is stated in the prompt on every request.
+ */
+describe('the current date and time', () => {
+  /*
+   * Local-time construction, matching the local-time formatting: the same date
+   * on every machine. A fixed instant would be a different day in some zones.
+   */
+  const at = new Date(2026, 10, 26, 12, 43, 0);
+  const search = {name: 'web_search', description: 'Search the public web.'};
+
+  it('states the full local date, time and timezone', () => {
+    const text = composeHarnessInstruction(harness(), {tools: [read], now: at});
+
+    expect(text).toContain('# The current date and time');
+    expect(text).toContain('It is Thursday, November 26, 2026 at ');
+    expect(text).toMatch(/at \d{1,2}:\d{2} [AP]M/);
+    expect(text).toContain('Treat 2026 as the current year');
+  });
+
+  /* Proves the block is read per prompt, not frozen when the app started. */
+  it('dates each prompt for the instant it is built', () => {
+    const later = composeHarnessInstruction(harness(), {
+      tools: [read],
+      now: new Date(2027, 0, 5, 9, 0, 0),
+    });
+
+    expect(later).toContain('Tuesday, January 5, 2027 at ');
+    expect(later).toContain('Treat 2027 as the current year');
+    expect(later).not.toContain('2026');
+  });
+
+  /*
+   * Everything above the clock is the same text on every request, which is what
+   * a server caching a prompt prefix reuses. The clock has to be the last block
+   * for that to hold.
+   */
+  it('comes last, after the turn note and the tool list', () => {
+    const text = composeHarnessInstruction(harness(), {
+      tools: [read],
+      instruction: 'A note for this turn.',
+      now: at,
+    });
+    const heading = text.indexOf('# The current date and time');
+
+    expect(text.indexOf('A note for this turn.')).toBeLessThan(heading);
+    expect(text.indexOf('# Tools you have')).toBeLessThan(heading);
+    expect(text.trimEnd().endsWith('when you were trained.')).toBe(true);
+  });
+
+  it('names the year for a search only when the turn can search', () => {
+    const withSearch = composeHarnessInstruction(harness(['web_search']), {
+      tools: [read, search],
+      now: at,
+    });
+
+    expect(withSearch).toContain('`web_search`');
+    expect(withSearch).toContain('"best laptops 2026"');
+
+    const without = composeHarnessInstruction(harness(), {
+      tools: [read],
+      now: at,
+    });
+    expect(without).not.toContain('web_search');
+  });
+});
