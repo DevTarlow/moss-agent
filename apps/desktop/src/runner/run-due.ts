@@ -84,6 +84,14 @@ export interface RunDueReport {
    */
   connectorProblems?: string[];
   /**
+   * Jobs that ran and ended in an error, with the reason.
+   *
+   * A scheduled run has no window, so this report is where a person finds out
+   * why the morning job did nothing. A hosted key the provider refused arrives
+   * here as the transport's sentence, naming the setting that fixes it.
+   */
+  jobProblems?: Array<{jobId: string; name: string; error: string}>;
+  /**
    * Why the runner could not do its job, when it could not.
    *
    * Present means trouble, and it is what makes the exit code non-zero: for a
@@ -375,7 +383,24 @@ export async function runDue(options: {
     await agent.dispose();
   }
 
+  /*
+   * What the runs that just happened recorded. A job's `lastError` is the same
+   * sentence the window would show, and reading it here is what turns "ran 1
+   * job" into an answer a person can act on when there was no window to look at.
+   */
   const after = await jobs.load();
+  const jobProblems = after.jobs
+    .filter(
+      (job) =>
+        ran.has(job.id) &&
+        job.lastStatus === 'error' &&
+        (job.lastError?.length ?? 0) > 0,
+    )
+    .map((job) => ({
+      jobId: job.id,
+      name: job.name,
+      error: job.lastError ?? '',
+    }));
   return {
     userData: paths.userData,
     appIsRunning: false,
@@ -384,6 +409,7 @@ export async function runDue(options: {
     due: ran.size,
     ran: [...ran],
     ...(connectorProblems.length === 0 ? {} : {connectorProblems}),
+    ...(jobProblems.length === 0 ? {} : {jobProblems}),
   };
 }
 
@@ -420,6 +446,15 @@ export function describeReport(report: RunDueReport): string[] {
       `  jobs: ${report.total} (${report.enabled} enabled), none due.`,
     );
     return lines;
+  }
+
+  /*
+   * Before the list, because it is the explanation for a run that "happened"
+   * without an answer. A refused key is the case this exists for: the timer's
+   * log is the only surface when the window is closed.
+   */
+  for (const problem of report.jobProblems ?? []) {
+    lines.push(`  job failed: ${problem.name}: ${problem.error}`);
   }
 
   lines.push(`  ran ${report.ran.length} job(s):`);

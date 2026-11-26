@@ -1021,6 +1021,23 @@ export function App(): React.JSX.Element {
         {agent.error !== null && (
           <div className="error" role="alert">
             <span>{agent.error}</span>
+            {/*
+              The sentence already names the setting; the button saves the trip
+              through Settings to find it. Only a refused key earns one: any
+              other error's fix is not on that card.
+            */}
+            {agent.errorCode === 'model-auth' && (
+              <button
+                type="button"
+                className="button button-quiet button-small"
+                onClick={() => {
+                  setSettingsSection(MODEL_SERVER_SECTION);
+                  setShowSettings(true);
+                }}
+              >
+                Update API key
+              </button>
+            )}
             <button
               type="button"
               className="button button-quiet button-small"

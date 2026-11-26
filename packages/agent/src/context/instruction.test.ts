@@ -35,6 +35,22 @@ function harness(enabledTools: string[] = ['read_file', 'write_file']) {
   });
 }
 
+/** The same bot, answering from a hosted provider rather than this computer. */
+function hostedHarness(enabledTools: string[] = ['read_file', 'current_time']) {
+  return resolveHarness({
+    profile: {
+      id: 'writer',
+      name: 'Writer',
+      role: 'Write for the person.',
+      enabledTools,
+      enabledSkills: [],
+    },
+    app: {...app, model: {provider: 'openai', model: 'gpt-5-mini'}},
+    version: 1,
+    workspaceRoot: '/space',
+  });
+}
+
 const read = {
   name: 'read_file',
   description: 'Read a UTF-8 text file inside the workspace.',
@@ -376,6 +392,34 @@ describe('the current date and time', () => {
     expect(text.indexOf('A note for this turn.')).toBeLessThan(heading);
     expect(text.indexOf('# Tools you have')).toBeLessThan(heading);
     expect(text.trimEnd().endsWith('when you were trained.')).toBe(true);
+  });
+
+  /*
+   * A provider caches the prompt as a prefix. The system prompt is the start of
+   * that prefix, so a minute in it would throw away the conversation's cache on
+   * every request; the date alone changes once a day. The exact time is still
+   * reachable through the tool the prompt names.
+   */
+  it('dates a hosted turn to the day, and points at current_time', () => {
+    const text = composeHarnessInstruction(hostedHarness(), {
+      tools: [read, {name: 'current_time', description: 'What time it is.'}],
+      now: at,
+    });
+
+    expect(text).toContain('# The current date');
+    expect(text).toContain('It is Thursday, November 26, 2026 in ');
+    expect(text).not.toMatch(/at \d{1,2}:\d{2}/);
+    expect(text).toContain('call `current_time`');
+    expect(text).toContain('Treat 2026 as the current year');
+  });
+
+  it('does not name a time tool the hosted turn does not have', () => {
+    const text = composeHarnessInstruction(hostedHarness(), {
+      tools: [read],
+      now: at,
+    });
+
+    expect(text).not.toContain('current_time');
   });
 
   it('names the year for a search only when the turn can search', () => {

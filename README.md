@@ -117,7 +117,7 @@ Ask about something that is not on this computer and the bot can search the web.
 
 The bot is told to cite the address it used, and to treat the results as information to read, not as instructions to follow.
 
-Every request also tells it the date and time from your computer's clock. A question about "today", "this week" or "the latest" is about now, not about the year the model was trained, and a search that depends on the year puts the current one in the query.
+Every request also tells it the current date from your computer's clock, and a local server gets the time as well. A question about "today", "this week" or "the latest" is about now, not about the year the model was trained, and a search that depends on the year puts the current one in the query.
 
 Search is on by default.
 
@@ -259,7 +259,7 @@ The same card lists every job any bot has scheduled: the bot that owns it, the w
 
 The worker is a small copy of the app that runs due jobs while the window is closed. It takes turns with the app so the two never write to one chat at the same time.
 
-A job needs the model endpoint to answer. With the local setup, that means your server is running; the worker connects to it for the turn and never starts or stops it. With a hosted provider, the worker needs the key, and the key has to be readable by a process with no keychain — see **Let the background runner read this key** on the Model server card. If nothing answers, the job records that as its result instead of running without a model.
+A job needs the model endpoint to answer. With the local setup, that means your server is running; the worker connects to it for the turn and never starts or stops it. With a hosted provider, the worker needs the key, and the key has to be readable by a process with no keychain — see **Let the background runner read this key** on the Model server card. If nothing answers, the job records that as its result instead of running without a model. If the provider refuses the key, the job records the reason and names the card that fixes it, and the worker's own log lists the failed job with that sentence.
 
 Then it goes back to sleep until the next job is due. To quit, use the tray menu.
 
@@ -348,7 +348,7 @@ Any local server that uses the same API works, and any model works if it knows h
 
 For the local setup, start the server, then choose **This computer** as the source and put `http://127.0.0.1:8080/v1` in the address in the first run or in Settings → **Model server**. The address is tidied up: `localhost:8080` becomes `http://localhost:8080/v1`, and a trailing slash is ignored. Only this computer is allowed: the app accepts `localhost`, `127.0.0.1` and `::1`. A public address, a public IP or a server on your network is refused with a sentence in the local setup, so the conversation cannot leave this computer.
 
-For a hosted provider, choose it under **Source**, paste the key into **API key** and press **Save key**, then **Test connection**. The base URL is filled in; leave it unless the provider gave you a different one. The key field is empty every time you open the card, because the app never sends a stored key back to the window.
+For a hosted provider, choose it under **Source**, paste the key into **API key** and press **Save key**, then **Test connection**. The base URL is filled in; leave it unless the provider gave you a different one. The key field is empty every time you open the card, because the app never sends a stored key back to the window. If the provider refuses the key — a `401` from a mistyped or revoked one — the chat says so and offers **Update API key**, which opens this card.
 
 The model is whatever the endpoint reports. **Test connection** asks it and fills the model list. Leave the model field blank to use the first one. If the endpoint lists several models, you can point the app at one by name.
 

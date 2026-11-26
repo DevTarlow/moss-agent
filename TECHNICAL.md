@@ -143,11 +143,16 @@ model and neither is ever sent a turn.
 contextTokens, keyStorage}` per endpoint, so switching does not lose the address
 of the one left behind. The local endpoint's schema accepts only `localhost`, a
 `127.*` literal or `[::1]`, normalises a missing scheme to `http://` and a blank
-path to `/v1`, and refuses credentials, a query, a fragment and the completions
-path. That check is the privacy promise in code: a hand-edited block cannot
+path to `/v1`, and refuses credentials, a query, a fragment, the completions
+path and a bind address such as `0.0.0.0` or `::`. A bind address names every
+interface rather than one, so the answer is a sentence instead of a connection
+that some platforms route to localhost and others refuse. That check is the privacy promise in code: a hand-edited block cannot
 smuggle a public address into the local endpoint. A hosted endpoint accepts
 `https` anywhere and plain `http` only on loopback, so a bearer token is never
-sent over the network in the clear. The generic `openai_completions` entry may be
+sent over the network in the clear. A scheme-less address takes `http` when the
+same loopback predicate says the host is this computer, and `https` otherwise;
+one predicate rather than two patterns is what keeps `llama.localhost` from
+being loopback to one rule and a public host to the other. The generic `openai_completions` entry may be
 stored blank, and the probe refuses it with a sentence rather than letting the
 block fall back to the local default.
 
@@ -173,6 +178,16 @@ nobody asked for — and probes only when the model name is blank. The key is re
 every turn, so a rotated key applies without a restart. `status()` is the other half: an eight-second cache
 for the card and the composer, refreshed by a twenty-second watcher via `poll()`,
 which refreshes a local server and returns the cached status for a provider.
+
+**A refused key is an instruction, not a `401`.** The probe already answers a
+`401` from `/models` with the setting that fixes it, but a hosted turn with a
+model name never probes: its first sign of a refused key is the chat request
+itself. The transport therefore raises the same sentence for a `401` or `403`,
+naming the provider, and carries `turnCode: 'model-auth'`, which the turn log
+stores as the failure's `code`. The window draws **Update API key** from that
+code and opens the Model server card. A background job records the sentence on
+the job and the runner's report prints failed jobs with it, because the timer's
+log is the only surface when the window is closed.
 Neither half starts a process.
 
 **A model is still a pair, and the live endpoint settles it.** `{provider, model}`
@@ -597,17 +612,21 @@ a failed import must not be the only copy.
 A model has no clock, so a question about "today" or "the latest" was answered
 from its training cutoff, and that year went into the next `web_search` query.
 `composeHarnessInstruction` therefore closes the prompt with the host's local
-date, time and zone, formatted explicitly in `en-US` so a machine's locale cannot
-change what the model is told. It is read when the instruction is assembled — the
-adapter asks for it per request, not once per turn — and it sits after every
-other section, including the turn's own note.
+date and zone, formatted explicitly in `en-US` so a machine's locale cannot
+change what the model is told. A local turn gets the time of day as well; a
+hosted turn gets the date alone, and the block names `current_time` when it has
+that tool, because the exact time is one call away. It is read when the
+instruction is assembled — the adapter asks for it per request, not once per
+turn — and it sits after every other section, including the turn's own note.
 
-The position is a cache decision: a local server reuses the longest prefix it can
+The position is a cache decision: a server reuses the longest prefix it can
 across requests, and the one block that changes is the last one, so the identity,
-memory, skills and tool list above it stay byte-identical. The smallest unit is
-the minute, not the second, because two requests in the same minute produce the
-same prompt. The block names `web_search` only when the turn actually has it,
-so the directive never advertises a tool the profile was not given.
+memory, skills and tool list above it stay byte-identical. A local turn is dated
+to the minute, not the second; a hosted turn is dated to the day, because a
+provider's cache is a prefix and the system prompt is the start of it, so a
+minute there would throw the conversation's cache away on every request. The
+block names `web_search` only when the turn actually has it, so the directive
+never advertises a tool the profile was not given.
 
 ### A conversation that stays bounded without being rewritten
 

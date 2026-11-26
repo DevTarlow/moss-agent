@@ -12,6 +12,7 @@
  * that produces the designed outcome: the job runs, is refused for want of a
  * server, and records that as its result rather than failing silently.
  */
+import {createServer} from 'node:http';
 import {mkdir, mkdtemp, readFile, rm, stat, writeFile} from 'node:fs/promises';
 import {join} from 'node:path';
 
@@ -177,6 +178,93 @@ describe('runDue', () => {
     expect(job.lastError).toMatch(/Nothing is answering/iu);
     expect(job.lastError).toMatch(/model server/iu);
     expect(job.sessionId).toBeTruthy();
+
+    /*
+     * The report is the only surface a run with no window has. A job that ran
+     * and failed is not a runner failure, but its reason has to be printed:
+     * "ran 1 job" over a job that answered nothing is the silence this field
+     * exists to break.
+     */
+    expect(report.jobProblems).toEqual([
+      expect.objectContaining({
+        jobId: 'job-1',
+        name: 'Overnight summary',
+      }),
+    ]);
+    expect(report.jobProblems?.[0]?.error).toMatch(/Nothing is answering/iu);
+  });
+
+  /*
+   * The runner's half of the hosted-key UX. A turn with a model name does not
+   * probe `/models`, so the first sign of a refused key is the chat request
+   * itself; the sentence that comes back has to name the setting, because the
+   * timer's log is the only place a person can read it while the app is closed.
+   */
+  it('reports a hosted key the provider refused, naming the fix', async () => {
+    const server = createServer((_request, response) => {
+      response.statusCode = 401;
+      response.end('unauthorized');
+    });
+    await new Promise<void>((resolve) => {
+      server.listen(0, '127.0.0.1', resolve);
+    });
+    try {
+      const address = server.address();
+      if (address === null || typeof address === 'string') {
+        throw new Error('the test server did not get a port');
+      }
+      await new SettingsStore(paths.settings).patch({
+        modelServer: {
+          active: 'openai_completions',
+          configs: {
+            openai_completions: {
+              url: `http://127.0.0.1:${address.port}/v1`,
+              model: 'test-model',
+            },
+          },
+        },
+      });
+      await seedDueJob();
+
+      const report = await runDue({paths});
+
+      expect(report.jobProblems?.[0]?.error).toContain(
+        'refused the API key (401)',
+      );
+      expect(report.jobProblems?.[0]?.error).toContain(
+        'Update it in Settings → Model server',
+      );
+      expect(describeReport(report).join('\n')).toContain(
+        'job failed: Overnight summary',
+      );
+
+      /*
+       * The stored event, not just the sentence, is what a reloaded window
+       * reads: the Desktop banner draws its Update API key button from this
+       * code, and the job is the same turn log.
+       */
+      const after = JSON.parse(await readFile(paths.jobs, 'utf8')) as {
+        jobs: {jobs: Array<{sessionId: string | null}>};
+      };
+      const sessionId = after.jobs.jobs[0]?.sessionId;
+      expect(sessionId).toBeTruthy();
+      const log = await readFile(
+        join(paths.harnessSessions, `${sessionId ?? ''}.jsonl`),
+        'utf8',
+      );
+      const failed = log
+        .split('\n')
+        .filter((line) => line.trim().length > 0)
+        .map((line) => JSON.parse(line) as {type?: string; code?: string})
+        .find((event) => event.type === 'turn.failed');
+      expect(failed?.code).toBe('model-auth');
+    } finally {
+      await new Promise<void>((resolve) => {
+        server.close(() => {
+          resolve();
+        });
+      });
+    }
   });
 
   /*
@@ -385,6 +473,25 @@ describe('describeReport', () => {
   it('names the jobs it ran', () => {
     const lines = describeReport({...base, ran: ['job-1']}).join('\n');
     expect(lines).toContain('job-1');
+  });
+
+  it('prints a failed job with the reason it recorded', () => {
+    const lines = describeReport({
+      ...base,
+      ran: ['job-1'],
+      jobProblems: [
+        {
+          jobId: 'job-1',
+          name: 'Overnight summary',
+          error:
+            'OpenAI refused the API key (401). Update it in Settings → Model server.',
+        },
+      ],
+    }).join('\n');
+    expect(lines).toContain('job failed: Overnight summary');
+    expect(lines).toContain('Update it in Settings → Model server');
+    // The runner did its job; the job did not. A non-zero exit would be a lie.
+    expect(lines).not.toContain('FAILED');
   });
 
   it('prints a connector that did not come up, without calling the run failed', () => {

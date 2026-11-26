@@ -15,6 +15,8 @@
  * named. A small model reads the list in prose; the tool JSON alone is not
  * enough, and this session's `write_file` denial is the evidence.
  */
+import {LOCAL_PROVIDER_ID} from '@marimo/protocol';
+
 import type {HarnessSpec} from '../harness/spec.js';
 import {REMEMBERING_GUIDANCE} from '../memory/guidance.js';
 
@@ -248,11 +250,25 @@ export function composeHarnessInstruction(
    * at startup would go stale overnight, so it is read here, when the request
    * is assembled.
    */
+  /*
+   * `llamacpp` is the local endpoint's id in a turn or harness written before
+   * the block had ids of its own; it is this computer just the same.
+   */
+  const localProvider =
+    harness.model.provider === LOCAL_PROVIDER_ID ||
+    harness.model.provider === 'llamacpp';
   sections.push(
-    dateTimeSection(
-      context.now ?? new Date(),
-      tools.some((tool) => tool.name === 'web_search'),
-    ),
+    dateTimeSection(context.now ?? new Date(), {
+      canSearch: tools.some((tool) => tool.name === 'web_search'),
+      canTellTime: tools.some((tool) => tool.name === 'current_time'),
+      /*
+       * A local turn gets the time of day; a hosted one gets only the date. The
+       * provider's cache is a prefix, and the system prompt is the start of it,
+       * so a tail that changes every minute throws away the whole conversation's
+       * cache on every request. The exact time is a tool call away.
+       */
+      withTime: localProvider,
+    }),
   );
 
   return sections.join('\n\n');
@@ -270,32 +286,50 @@ export function composeHarnessInstruction(
  * `en-US` and an explicit shape for the reason the `current_time` tool records:
  * a prompt is a test fixture, and the machine's locale must not change what the
  * model is told. The zone comes from the machine rather than being assumed.
- * Minutes, not seconds, so two requests within a minute produce the same bytes.
+ * A local turn gets minutes, not seconds, so two requests within a minute produce
+ * the same bytes; a hosted turn gets the date alone, because a provider caches
+ * the prompt as a prefix and a minute at its start would invalidate the
+ * conversation on every request. Its exact time is a `current_time` call away.
  */
-function dateTimeSection(now: Date, canSearch: boolean): string {
+function dateTimeSection(
+  now: Date,
+  options: {canSearch: boolean; canTellTime: boolean; withTime: boolean},
+): string {
   const date = now.toLocaleDateString('en-US', {
     weekday: 'long',
     month: 'long',
     day: 'numeric',
     year: 'numeric',
   });
-  const clock = now.toLocaleTimeString('en-US', {
-    hour: 'numeric',
-    minute: '2-digit',
-    timeZoneName: 'short',
-  });
+  const clock = options.withTime
+    ? now.toLocaleTimeString('en-US', {
+        hour: 'numeric',
+        minute: '2-digit',
+        timeZoneName: 'short',
+      })
+    : undefined;
+  const zone = options.withTime ? '' : timeZoneName();
   const year = String(now.getFullYear());
   return [
-    '# The current date and time',
+    options.withTime ? '# The current date and time' : '# The current date',
     '',
-    `It is ${date} at ${clock}.`,
+    clock === undefined
+      ? `It is ${date}${zone.length === 0 ? '' : ` in ${zone}`}.`
+      : `It is ${date} at ${clock}.`,
     '',
     "This is the host computer's date, read when this request was sent, so " +
       'it is not your training cutoff. Treat ' +
       `${year} as the current year. A question about "today", "this week", ` +
       '"recently" or "the latest" is about dates around this one, not about ' +
       'when you were trained.',
-    ...(canSearch
+    ...(!options.withTime && options.canTellTime
+      ? [
+          '',
+          'The time of day is not in this line. If it matters, call ' +
+            '`current_time`.',
+        ]
+      : []),
+    ...(options.canSearch
       ? [
           '',
           'When you call `web_search`, put the current year in the query when ' +
@@ -304,4 +338,13 @@ function dateTimeSection(now: Date, canSearch: boolean): string {
         ]
       : []),
   ].join('\n');
+}
+
+/** The machine's IANA zone, for the date-only form a hosted turn gets. */
+function timeZoneName(): string {
+  try {
+    return new Intl.DateTimeFormat('en-US').resolvedOptions().timeZone;
+  } catch {
+    return '';
+  }
 }

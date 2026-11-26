@@ -6,6 +6,7 @@ import type {LlmRequest, LlmResponse} from '@google/adk';
 import {afterEach, describe, expect, it} from 'vitest';
 
 import {MemoryStore} from '../memory/memory-store.js';
+import {OpenAiCompatLlm} from '../models/openai-compat-llm.js';
 import {resolveHarness} from '../harness/resolve.js';
 import type {
   HarnessAppDefaults,
@@ -263,6 +264,43 @@ describe('AdkDriver', () => {
   });
 
   /*
+   * The whole path a refused hosted key takes: the transport turns the 401 into
+   * an error response, ADK passes it through, and the driver hands the engine a
+   * code the window can act on. A thrown error would become ADK's UNKNOWN_ERROR
+   * before it got here.
+   */
+  it('reports a refused hosted key with the code the window acts on', async () => {
+    const dir = await workDir();
+    const model = new OpenAiCompatLlm({
+      model: 'gpt-5-mini',
+      baseUrl: 'https://api.openai.com/v1',
+      provider: 'openai',
+      fetchImpl: (async () =>
+        new Response('unauthorized', {
+          status: 401,
+        })) as unknown as typeof fetch,
+    });
+    const driver = new AdkDriver({resolveModel: () => model});
+    const events = await collect(
+      driver.run({
+        sessionId: 's1',
+        turnId: 't1',
+        profileId: 'writer',
+        text: 'Hello',
+        harness: harness(dir),
+        history: [],
+        signal: new AbortController().signal,
+      }),
+    );
+
+    expect(events).toContainEqual({
+      type: 'error',
+      code: 'model-auth',
+      message: expect.stringContaining('OpenAI refused the API key (401)'),
+    });
+  });
+
+  /*
    * A composed prompt nobody sends would pass the unit test and still leave the
    * model guessing the year, so this goes through the adapter's system message.
    * The year is read from the clock rather than fixed in the test: a block that
@@ -287,10 +325,16 @@ describe('AdkDriver', () => {
     const system = systemInstructionToText(
       model.requests[0]?.config?.systemInstruction,
     );
-    expect(system).toContain('# The current date and time');
-    expect(system).toMatch(/It is \w+day, \w+ \d{1,2}, \d{4} at /);
+    /*
+     * This harness answers from a hosted provider, which gets the date alone:
+     * the provider caches the prompt as a prefix, and a clock in the system
+     * prompt would invalidate the conversation on every request.
+     */
+    expect(system).toContain('# The current date');
+    expect(system).toMatch(/It is \w+day, \w+ \d{1,2}, \d{4} in /);
     expect(system).toMatch(/Treat \d{4} as the current year/);
-    expect(system.trimEnd().endsWith('when you were trained.')).toBe(true);
+    // The date-only form points at the tool for the exact time.
+    expect(system.trimEnd().endsWith('`current_time`.')).toBe(true);
   });
 
   /*

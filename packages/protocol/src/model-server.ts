@@ -60,9 +60,8 @@ interface UrlParts {
   hash: string;
 }
 
-const Url = (
-  globalThis as unknown as {URL: new (input: string) => UrlParts}
-).URL;
+const Url = (globalThis as unknown as {URL: new (input: string) => UrlParts})
+  .URL;
 
 /** Where a server started with `llama-server --port 8080` answers by default. */
 export const DEFAULT_MODEL_SERVER_URL = 'http://127.0.0.1:8080/v1';
@@ -95,8 +94,7 @@ export const MODEL_SERVER_RESERVE_TOKENS = 8192;
  * disagreed would be the one that let an address through.
  */
 export type ModelAddressRead =
-  | {ok: true; url: string}
-  | {ok: false; problem: string};
+  {ok: true; url: string} | {ok: false; problem: string};
 
 /** The reason a string is not an address, before the endpoint's host rule. */
 type AddressFailure =
@@ -105,6 +103,7 @@ type AddressFailure =
   | 'scheme'
   | 'credentials'
   | 'query'
+  | 'unspecified'
   | 'completions';
 
 interface ParsedAddress {
@@ -154,6 +153,15 @@ function parseModelAddress(
   if (url.search.length > 0 || url.hash.length > 0) {
     return {ok: false, failure: 'query', trimmed};
   }
+  /*
+   * `0.0.0.0` and `::` are bind addresses, not destinations: they name every
+   * interface on the machine. A request to one happens to reach this computer
+   * on some systems and fails on others, so the one answer is a sentence rather
+   * than a connection whose meaning depends on the platform.
+   */
+  if (isUnspecifiedHost(url.hostname)) {
+    return {ok: false, failure: 'unspecified', trimmed};
+  }
 
   let path = url.pathname.replace(/\/+$/u, '');
   if (path.length === 0) {
@@ -194,6 +202,8 @@ function failureParagraph(
         : 'Remove the username or password from the address. This build sends no key.';
     case 'query':
       return 'Use a plain address: remove the query string and the fragment.';
+    case 'unspecified':
+      return `“${trimmed}” names every interface rather than one address. Use localhost, 127.0.0.1 or ::1 for a server on this computer.`;
     case 'completions':
       return 'Use the base address ending at /v1, not the chat completions path.';
   }
@@ -290,18 +300,38 @@ export function readModelEndpointUrl(
 /**
  * The scheme a hosted address gets when the person did not type one.
  *
- * `http` only when the text begins with a loopback host, which is the same set
- * the hosted rule allows plain http for. Everything else gets `https`, so a
- * pasted `api.openai.com/v1` is not sent in the clear.
+ * `http` only when the parsed host is one the hosted rule already allows plain
+ * http for. Everything else gets `https`, so a pasted `api.openai.com/v1` is not
+ * sent in the clear.
  */
 function schemeForHosted(value: string): 'http' | 'https' {
-  const bare = value
-    .trim()
-    .replace(/^[a-z][a-z0-9+.-]*:\/\//iu, '')
-    .toLowerCase();
-  return /^(localhost(?::|\/|$)|127\.|\[::1\]|\[0:0:0:0:0:0:0:1\])/u.test(bare)
-    ? 'http'
-    : 'https';
+  const trimmed = value.trim();
+  const withScheme = /^[a-z][a-z0-9+.-]*:\/\//iu.test(trimmed)
+    ? trimmed
+    : `http://${trimmed}`;
+  /*
+   * The same host test the two rules use, rather than a second pattern beside
+   * it: `llama.localhost` is a loopback name here, and a regex that listed only
+   * bare `localhost` read a scheme-less one as https and produced a TLS failure
+   * on an address plain http was already accepted for.
+   */
+  try {
+    return isLoopbackHost(new Url(withScheme).hostname) ? 'http' : 'https';
+  } catch {
+    return 'https';
+  }
+}
+
+/** Whether a hostname is a bind address — every interface rather than one. */
+function isUnspecifiedHost(hostname: string): boolean {
+  const host = hostname.toLowerCase().replace(/\.$/u, '');
+  return (
+    host === '0.0.0.0' ||
+    host === '::' ||
+    host === '[::]' ||
+    host === '0:0:0:0:0:0:0:0' ||
+    host === '[0:0:0:0:0:0:0:0]'
+  );
 }
 
 /**
@@ -318,11 +348,7 @@ function isLoopbackHost(hostname: string): boolean {
     return true;
   }
   // WHATWG URL keeps the brackets on an IPv6 hostname.
-  if (
-    host === '[::1]' ||
-    host === '::1' ||
-    host === '[0:0:0:0:0:0:0:1]'
-  ) {
+  if (host === '[::1]' || host === '::1' || host === '[0:0:0:0:0:0:0:1]') {
     return true;
   }
   const ipv4 = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/u.exec(host);
@@ -439,10 +465,7 @@ export const modelServerSettingsSchema = z
       MODEL_PROVIDER_IDS.map((provider) => {
         const config = value.configs[provider];
         const read = readModelEndpointUrl(config.url, provider);
-        return [
-          provider,
-          {...config, url: read.ok ? read.url : config.url},
-        ];
+        return [provider, {...config, url: read.ok ? read.url : config.url}];
       }),
     ) as Record<ModelProviderId, ModelServerConfig>,
   }));

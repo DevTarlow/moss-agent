@@ -24,6 +24,7 @@ import {dirname, join} from 'node:path';
 
 import {z} from 'zod';
 
+import {describeLocalTime} from '../clock.js';
 import type {GateRule, HarnessSpec} from '../harness/spec.js';
 import {draftBotTool} from './bot-tools.js';
 import {startTaskTool} from './task-tools.js';
@@ -80,10 +81,10 @@ async function resolved(
 const currentTime = asAnyTool({
   name: 'current_time',
   description:
-    'Return the current date and time in ISO 8601 form, with the local offset.',
+    "Return the current local date and time, with the machine's UTC offset. " +
+    'The local time is the answer and comes first; the UTC instant follows it.',
   parameters: z.object({}),
-  execute: async (): Promise<ToolOutcome> =>
-    outcome(true, new Date().toISOString()),
+  execute: async (): Promise<ToolOutcome> => outcome(true, describeLocalTime()),
 });
 
 const readFile = asAnyTool({

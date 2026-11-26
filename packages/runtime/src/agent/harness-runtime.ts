@@ -2551,6 +2551,16 @@ export class HarnessRuntime {
       true,
       signal,
     )) {
+      /*
+       * The model client reports a refused key as a response, so the ADK driver
+       * can keep its code. There is no driver here, so the error is raised with
+       * the sentence the tool result will carry.
+       */
+      if (response.errorCode !== undefined) {
+        throw new Error(
+          response.errorMessage ?? 'The model endpoint refused the request.',
+        );
+      }
       for (const part of response.content?.parts ?? []) {
         if (typeof part.text === 'string' && part.text.length > 0) {
           text += part.text;
@@ -2565,6 +2575,7 @@ export class HarnessRuntime {
       model: config.model,
       baseUrl: config.baseUrl,
       apiKey: config.apiKey,
+      provider: config.provider,
       ...(config.maxOutputTokens === undefined
         ? {}
         : {maxOutputTokens: config.maxOutputTokens}),

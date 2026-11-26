@@ -88,6 +88,14 @@ describe('the local model server address', () => {
     }
   });
 
+  it('answers a bind address with its own sentence, not the loopback one', () => {
+    const result = local('0.0.0.0:8080');
+    expect(result.ok).toBe(false);
+    if (!result.ok) {
+      expect(result.problem).toMatch(/every interface/u);
+    }
+  });
+
   it('refuses credentials, a query, a fragment and the wrong scheme', () => {
     expect(local('http://user:key@localhost:8080/v1').ok).toBe(false);
     expect(local('http://localhost:8080/v1?key=1').ok).toBe(false);
@@ -143,13 +151,47 @@ describe('a hosted provider address', () => {
     });
   });
 
+  /*
+   * The scheme default and the plain-http rule have to agree about which hosts
+   * are on this computer. When they were two patterns, `llama.localhost` was
+   * loopback to one and a public host to the other: the explicit `http://` was
+   * accepted, and the same address without a scheme became an https TLS failure.
+   */
+  it('reads a localhost subdomain as http with no scheme', () => {
+    expect(hosted('llama.localhost:8080')).toEqual({
+      ok: true,
+      url: 'http://llama.localhost:8080/v1',
+    });
+  });
+
+  /*
+   * A bind address names every interface rather than a destination. Accepting
+   * it as https (which is what a scheme-less `0.0.0.0` used to become) turned
+   * the refusal into a TLS failure the person could not read the cause of.
+   */
+  it('refuses a bind address instead of dialling it', () => {
+    for (const address of [
+      '0.0.0.0:8080',
+      'http://0.0.0.0:8080/v1',
+      'https://0.0.0.0:8080/v1',
+      '[::]:8080',
+    ]) {
+      const result = hosted(address);
+      expect(result.ok, address).toBe(false);
+      if (!result.ok) {
+        expect(result.problem).toMatch(/every interface/u);
+        expect(result.problem).toMatch(/this computer/u);
+      }
+    }
+  });
+
   it('keeps the path a provider documents', () => {
-    expect(hosted('https://generativelanguage.googleapis.com/v1beta/openai/')).toEqual(
-      {
-        ok: true,
-        url: 'https://generativelanguage.googleapis.com/v1beta/openai',
-      },
-    );
+    expect(
+      hosted('https://generativelanguage.googleapis.com/v1beta/openai/'),
+    ).toEqual({
+      ok: true,
+      url: 'https://generativelanguage.googleapis.com/v1beta/openai',
+    });
   });
 
   it('accepts plain http on this computer', () => {

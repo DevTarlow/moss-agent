@@ -112,18 +112,14 @@ describe('OpenAiCompatLlm request shape', () => {
     const {llm, calls} = client();
     await drain(llm);
 
-    expect(calls[0]!.url).toBe(
-      'http://127.0.0.1:8137/v1/chat/completions',
-    );
+    expect(calls[0]!.url).toBe('http://127.0.0.1:8137/v1/chat/completions');
   });
 
   it('normalises a trailing slash rather than doubling it', async () => {
     const {llm, calls} = client({baseUrl: 'http://127.0.0.1:8137/v1/'});
     await drain(llm);
 
-    expect(calls[0]!.url).toBe(
-      'http://127.0.0.1:8137/v1/chat/completions',
-    );
+    expect(calls[0]!.url).toBe('http://127.0.0.1:8137/v1/chat/completions');
   });
 
   /*
@@ -204,6 +200,62 @@ describe('OpenAiCompatLlm request shape', () => {
 
     await expect(drain(llm)).rejects.toThrow(OpenAiCompatRequestError);
     await expect(drain(llm)).rejects.toThrow(/The model server returned 429/);
+  });
+
+  /*
+   * A turn with a named model never probes `/models`, so a refused key first
+   * appears here. "returned 401" names neither the provider nor the setting
+   * that fixes it, and the person is left to work out that the answer is the
+   * key field in Settings.
+   */
+  it('names the provider and the fix when a hosted key is refused', async () => {
+    const llm = new OpenAiCompatLlm({
+      model: 'gpt-5-mini',
+      baseUrl: 'https://api.openai.com/v1',
+      provider: 'openai',
+      apiKey: 'sk-wrong',
+      fetchImpl: (async () =>
+        new Response('unauthorized', {
+          status: 401,
+        })) as unknown as typeof fetch,
+    });
+
+    /*
+     * A response rather than a throw: ADK replaces a thrown model error with its
+     * own UNKNOWN_ERROR event, which would lose the one code the window acts on.
+     */
+    const responses = await drain(llm);
+    expect(responses).toEqual([
+      expect.objectContaining({
+        errorCode: 'model-auth',
+        errorMessage: expect.stringContaining(
+          'OpenAI refused the API key (401)',
+        ),
+      }),
+    ]);
+    expect((responses[0] as {errorMessage?: string}).errorMessage).toContain(
+      'Update it in Settings → Model server',
+    );
+  });
+
+  it('tells the person to start a local server without a key', async () => {
+    const llm = new OpenAiCompatLlm({
+      model: 'test-model',
+      baseUrl: 'http://127.0.0.1:8137/v1',
+      provider: 'local',
+      fetchImpl: (async () =>
+        new Response('unauthorized', {
+          status: 401,
+        })) as unknown as typeof fetch,
+    });
+
+    const responses = await drain(llm);
+    expect((responses[0] as {errorMessage?: string}).errorMessage).toMatch(
+      /asks for an API key \(401\)/,
+    );
+    expect((responses[0] as {errorMessage?: string}).errorMessage).toMatch(
+      /start it without one/,
+    );
   });
 });
 

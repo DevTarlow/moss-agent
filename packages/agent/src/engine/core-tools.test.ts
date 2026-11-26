@@ -1,7 +1,7 @@
 import {mkdir, mkdtemp, readFile, rm, stat, writeFile} from 'node:fs/promises';
 import {join} from 'node:path';
 
-import {afterEach, describe, expect, it} from 'vitest';
+import {afterEach, describe, expect, it, vi} from 'vitest';
 
 import {resolveHarness} from '../harness/resolve.js';
 import type {
@@ -123,16 +123,38 @@ describe('gateFor', () => {
 });
 
 describe('the core tools', () => {
-  it('answers the time without a Space', async () => {
-    const result = await tool('current_time').execute(
-      {},
-      {
-        workspaceRoot: '',
-        signal: new AbortController().signal,
-      },
-    );
-    expect(result.ok).toBe(true);
-    expect(String(result.ok ? result.result : '')).toMatch(/^20\d\d-/);
+  /*
+   * The old live tool answered `new Date().toISOString()`, and a model read its
+   * leading token as the time: at 23:37 local it said "6:37 PM". The answer now
+   * leads with the wall clock and keeps the instant as a footnote, the form the
+   * hosted date-only prompt points at when it says to call this tool.
+   */
+  it('answers the local time first, with the instant as a footnote', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-10-09T06:37:50.589Z'));
+    try {
+      const result = await tool('current_time').execute(
+        {},
+        {
+          workspaceRoot: '',
+          signal: new AbortController().signal,
+        },
+      );
+      const now = new Date();
+      const hour12 = ((now.getHours() + 11) % 12) + 1;
+      const minute = String(now.getMinutes()).padStart(2, '0');
+      const meridiem = now.getHours() < 12 ? 'AM' : 'PM';
+      const text = String(result.ok ? result.result : '');
+
+      expect(result.ok).toBe(true);
+      expect(text.startsWith(`${hour12}:${minute} ${meridiem}`)).toBe(true);
+      expect(text.startsWith(now.toISOString())).toBe(false);
+      expect(text).toContain("the machine's local time");
+      expect(text).toContain(now.toISOString());
+      expect(text).toMatch(/UTC[+-]\d{2}:\d{2}/u);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('creates parent folders and writes a file', async () => {

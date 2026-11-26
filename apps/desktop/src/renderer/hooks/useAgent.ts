@@ -221,6 +221,8 @@ export interface AgentController {
    * different values, or the second one opens nothing.
    */
   openSettings: number;
+  /** The open error's code, when the window can offer a fix for it. */
+  errorCode: string | null;
   /** What the last background look at the conversation read, and remembered. */
   lastReview: {events: number; remembered: number} | null;
   /** The stored theme preference, kept in step with the settings file. */
@@ -324,8 +326,27 @@ export function useAgent(
   options: {surface?: 'window' | 'pet'} = {},
 ): AgentController {
   const surface = options.surface ?? 'window';
+
   const [ready, setReady] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  /*
+   * The failure's code, when it has one the window can act on. Today that is
+   * `model-auth`: a hosted key the provider refused, which the banner turns into
+   * an Update API key button. Every other error clears it.
+   */
+  const [errorCode, setErrorCode] = useState<string | null>(null);
+  /*
+   * One way to show an error: a code from the last failure must not outlive the
+   * message that carried it and put an Update API key button beside an error
+   * about a file manager. The setters are stable, so this needs no memo.
+   */
+  const reportError = (
+    message: string | null,
+    code: string | null = null,
+  ): void => {
+    setError(message);
+    setErrorCode(message === null ? null : code);
+  };
   const [profile, setProfile] = useState<AgentProfile | undefined>();
   const [agents, setAgents] = useState<AgentProfile[]>([]);
   const [sessions, setSessions] = useState<SessionSummary[]>([]);
@@ -469,7 +490,7 @@ export function useAgent(
        */
       await loadTranscript(profile.id, id);
     } catch (failure) {
-      setError(describe(failure));
+      reportError(describe(failure));
     }
   }, [profile, loadTranscript]);
 
@@ -502,7 +523,7 @@ export function useAgent(
       // Cancelling a dialog is an answer, not a failure: nothing is red.
       return {added: state.added, activeWorkspaceId: state.activeWorkspaceId};
     } catch (failure) {
-      setError(describe(failure));
+      reportError(describe(failure));
       return {added: false, activeWorkspaceId: null};
     }
   }, [applyWorkspaceState]);
@@ -514,7 +535,7 @@ export function useAgent(
           await window.marimo.call('workspaces.select', {workspaceId}),
         );
       } catch (failure) {
-        setError(describe(failure));
+        reportError(describe(failure));
       }
     },
     [applyWorkspaceState],
@@ -527,7 +548,7 @@ export function useAgent(
           await window.marimo.call('workspaces.rename', {workspaceId, name}),
         );
       } catch (failure) {
-        setError(describe(failure));
+        reportError(describe(failure));
       }
     },
     [applyWorkspaceState],
@@ -548,7 +569,7 @@ export function useAgent(
           await window.marimo.call('workspaces.remove', {workspaceId}),
         );
       } catch (failure) {
-        setError(describe(failure));
+        reportError(describe(failure));
       }
     },
     [applyWorkspaceState],
@@ -561,10 +582,10 @@ export function useAgent(
           workspaceId,
         });
         if (!opened) {
-          setError('Could not open the space in your file manager.');
+          reportError('Could not open the space in your file manager.');
         }
       } catch (failure) {
-        setError(describe(failure));
+        reportError(describe(failure));
       }
     },
     [],
@@ -582,7 +603,7 @@ export function useAgent(
       setAgents(listed.profiles);
 
       if (active === undefined) {
-        setError('This install has no bot. Reopen the app to create one.');
+        reportError('This install has no bot. Reopen the app to create one.');
         setReady(true);
         return;
       }
@@ -618,7 +639,7 @@ export function useAgent(
     } catch (failure) {
       const detail = describe(failure);
       console.error('[marimo] the window could not start:', detail);
-      setError(detail);
+      reportError(detail);
       setReady(true);
     }
   }, [loadTranscript, applyWorkspaceState]);
@@ -635,7 +656,7 @@ export function useAgent(
       const listed = await window.marimo.call('profiles.list', {});
       setAgents(listed.profiles);
     } catch (failure) {
-      setError(describe(failure));
+      reportError(describe(failure));
     }
   }, []);
 
@@ -670,7 +691,7 @@ export function useAgent(
         setSessionId(null);
         await boot();
       } catch (failure) {
-        setError(describe(failure));
+        reportError(describe(failure));
       }
     },
     [profile, boot],
@@ -720,7 +741,7 @@ export function useAgent(
         return {ok: true};
       } catch (failure) {
         const problem = describe(failure);
-        setError(problem);
+        reportError(problem);
         return {ok: false, problem};
       }
     },
@@ -983,7 +1004,7 @@ export function useAgent(
         case 'turn.aborted':
         case 'turn.failed': {
           if (event.type === 'turn.failed' && event.message.length > 0) {
-            setError(event.message);
+            reportError(event.message, event.code ?? null);
           }
           /*
            * The stored transcript wins from here. Dropping the live copy and
@@ -1119,12 +1140,14 @@ export function useAgent(
             : {correction: correction.trim().slice(0, 400)}),
         });
         if (!result.ok) {
-          setError(result.problem ?? 'That could not be recorded.');
+          reportError(result.problem ?? 'That could not be recorded.');
           return false;
         }
         return true;
       } catch (failure) {
-        setError(failure instanceof Error ? failure.message : String(failure));
+        reportError(
+          failure instanceof Error ? failure.message : String(failure),
+        );
         return false;
       }
     },
@@ -1141,7 +1164,7 @@ export function useAgent(
       if (profile === undefined || sessionId === null) {
         return false;
       }
-      setError(null);
+      reportError(null);
       /*
        * Drawn before the round trip rather than after it. The words are the one
        * thing the window already has, and a send that shows nothing until a turn
@@ -1185,7 +1208,7 @@ export function useAgent(
         return true;
       } catch (failure) {
         setOutbox(null);
-        setError(describe(failure));
+        reportError(describe(failure));
         return false;
       }
     },
@@ -1211,7 +1234,7 @@ export function useAgent(
           origin: surface,
         });
       } catch (failure) {
-        setError(describe(failure));
+        reportError(describe(failure));
       }
     },
     [profile, sessionId, surface],
@@ -1227,7 +1250,7 @@ export function useAgent(
         sessionId,
       });
     } catch (failure) {
-      setError(describe(failure));
+      reportError(describe(failure));
     }
   }, [profile, sessionId]);
 
@@ -1264,7 +1287,7 @@ export function useAgent(
         helperAtWork.current = null;
         setOutbox(null);
       } catch (failure) {
-        setError(describe(failure));
+        reportError(describe(failure));
       }
     },
     [profile, activeWorkspaceId, selectWorkspace],
@@ -1303,7 +1326,7 @@ export function useAgent(
       return {ok: true};
     } catch (failure) {
       const problem = describe(failure);
-      setError(problem);
+      reportError(problem);
       return {ok: false, problem};
     }
   }, [profile]);
@@ -1328,7 +1351,7 @@ export function useAgent(
           current.map((entry) => (entry.id === session.id ? session : entry)),
         );
       } catch (failure) {
-        setError(describe(failure));
+        reportError(describe(failure));
       }
     },
     [profile],
@@ -1349,7 +1372,7 @@ export function useAgent(
           current.map((entry) => (entry.id === session.id ? session : entry)),
         );
       } catch (failure) {
-        setError(describe(failure));
+        reportError(describe(failure));
       }
     },
     [profile],
@@ -1378,7 +1401,7 @@ export function useAgent(
           current.map((entry) => (entry.id === session.id ? session : entry)),
         );
       } catch (failure) {
-        setError(describe(failure));
+        reportError(describe(failure));
       }
     },
     [profile],
@@ -1427,7 +1450,7 @@ export function useAgent(
         setSessionId(next.id);
         await loadTranscript(profile.id, next.id);
       } catch (failure) {
-        setError(describe(failure));
+        reportError(describe(failure));
       }
     },
     [profile, loadTranscript, newSession],
@@ -1494,7 +1517,9 @@ export function useAgent(
     openConversation,
     dismissError: () => {
       setError(null);
+      setErrorCode(null);
     },
+    errorCode,
     workspaces,
     activeWorkspaceId,
     activeFolder,

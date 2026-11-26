@@ -25,6 +25,12 @@ import type {
   GenerateContentResponseUsageMetadata,
   Part,
 } from '@google/genai';
+import {
+  isModelProviderId,
+  LOCAL_PROVIDER_ID,
+  MODEL_PROVIDERS,
+} from '@marimo/protocol';
+import type {ProviderId} from '@marimo/protocol';
 
 import {
   systemInstructionToText,
@@ -53,6 +59,14 @@ export interface OpenAiCompatLlmOptions {
    */
   apiKey?: string;
   /**
+   * Which endpoint the address belongs to.
+   *
+   * Names the provider in an error and decides what a `401` means: a hosted
+   * provider refused its key, while a local server was started with one this
+   * build sends none of. Left out by a test that is about the wire itself.
+   */
+  provider?: ProviderId;
+  /**
    * Whether to ask for streamed token usage.
    *
    * True unless the endpoint's compatibility layer rejects the field. A quiet
@@ -68,11 +82,22 @@ export interface OpenAiCompatLlmOptions {
 /** Raised when the engine answers with a non-2xx status or the call fails. */
 export class OpenAiCompatRequestError extends Error {
   readonly status: number;
+  /**
+   * How the turn log should classify this failure.
+   *
+   * A refused key is the one case where the window can offer the fix rather
+   * than only state the problem, so the turn records `model-auth` and the error
+   * banner draws an Update API key button. Absent for every other failure.
+   */
+  readonly turnCode?: string;
 
   constructor(status: number, message: string) {
     super(message);
     this.name = 'OpenAiCompatRequestError';
     this.status = status;
+    if (status === 401 || status === 403) {
+      this.turnCode = 'model-auth';
+    }
   }
 }
 
@@ -96,7 +121,8 @@ export class OpenAiCompatLlm extends BaseLlm {
   static override readonly supportedModels: Array<string | RegExp> = [];
 
   private readonly baseUrl: string;
-  private readonly label = 'The model server';
+  private readonly label: string;
+  private readonly local: boolean;
   private readonly apiKey: string;
   private readonly streamUsage: boolean;
   private readonly maxOutputTokens?: number;
@@ -108,6 +134,14 @@ export class OpenAiCompatLlm extends BaseLlm {
     // A trailing slash here and a leading one on the path would be a different
     // URL, so the address is normalised at the one place it enters.
     this.baseUrl = options.baseUrl.replace(/\/+$/, '');
+    this.label =
+      options.provider !== undefined && isModelProviderId(options.provider)
+        ? MODEL_PROVIDERS[options.provider].label
+        : 'The model server';
+    this.local =
+      options.provider === undefined ||
+      options.provider === LOCAL_PROVIDER_ID ||
+      options.provider === 'llamacpp';
     this.apiKey = options.apiKey ?? '';
     this.streamUsage = options.streamUsage ?? true;
     this.maxOutputTokens = options.maxOutputTokens;
@@ -125,7 +159,25 @@ export class OpenAiCompatLlm extends BaseLlm {
     // available; a non-streaming caller just receives the aggregated final
     // response instead of the partial chunks before it.
     const body = this.buildRequestBody(llmRequest, true);
-    const response = await this.post(body, abortSignal);
+    let response: Response;
+    try {
+      response = await this.post(body, abortSignal);
+    } catch (error) {
+      /*
+       * ADK catches a thrown model error and raises an event with its own
+       * `UNKNOWN_ERROR` code, losing the reason. A response carrying our code
+       * passes through that layer, so the driver can record `model-auth` and the
+       * window can offer the key field instead of a generic failure.
+       */
+      if (
+        error instanceof OpenAiCompatRequestError &&
+        error.turnCode !== undefined
+      ) {
+        yield {errorCode: error.turnCode, errorMessage: error.message};
+        return;
+      }
+      throw error;
+    }
 
     if (stream) {
       yield* this.streamResponse(response, abortSignal);
@@ -240,6 +292,20 @@ export class OpenAiCompatLlm extends BaseLlm {
     }
 
     if (!response.ok) {
+      /*
+       * A refused key is a different instruction from a failed request: the
+       * person has to change a setting, and a bare "returned 401" leaves them to
+       * discover which one. The probe already says this for `/models`; a turn
+       * with a model name never probes, so this is the only place it is said.
+       */
+      if (response.status === 401 || response.status === 403) {
+        throw new OpenAiCompatRequestError(
+          response.status,
+          this.local
+            ? `The server at ${this.baseUrl} asks for an API key (${response.status}). This build sends none: start it without one.`
+            : `${this.label} refused the API key (${response.status}). Update it in Settings → Model server.`,
+        );
+      }
       const detail = await readErrorBody(response);
       throw new OpenAiCompatRequestError(
         response.status,
