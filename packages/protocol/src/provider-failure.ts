@@ -8,6 +8,15 @@
  * Providers put the distinction in the body, so that is where it is read; the
  * status is only the fallback for a body that says nothing.
  *
+ * A `429` needs a narrower reading than every other status. It is the one
+ * status providers use both for a temporary per-minute limit and for an empty
+ * account: OpenAI reports both, and Gemini reports a per-minute limit as
+ * "Quota exceeded for quota metric … per minute". The generic quota sentences
+ * therefore cannot mean a bill on a `429`; only an explicit exhausted balance,
+ * insufficient quota or credit, or a request for payment does. Everything else
+ * stays `undefined`, so a person who only has to wait is not sent to a billing
+ * page.
+ *
  * The two answers lead to different actions. `auth` is fixed in the key field.
  * `billing` is fixed on the provider's billing page or by choosing another
  * endpoint — sending the person back to a key field they have already used
@@ -31,7 +40,18 @@ export type ProviderFailureKind = 'auth' | 'billing';
  * them carry the same meaning.
  */
 const BILLING_SIGNAL =
-  /insufficient[_ ](?:quota|balance|credits?)|(?:credit|account) balance|out of credit|quota (?:exceeded|exhausted)|exceeded (?:your|the) (?:current )?quota|payment required|billing/iu;
+  /insufficient[_ ](?:quota|balance|credits?)|(?:credit|account)[_ ]balance|out of credits?|no credits? remaining|quota (?:exceeded|exhausted)|exceeded (?:your|the) (?:current )?quota|payment required|billing/iu;
+
+/**
+ * The billing phrases that are safe to trust on a `429`.
+ *
+ * The phrases above include `quota exceeded` and `exceeded your current quota`,
+ * which Gemini also uses for a per-minute limit. A `429` therefore gets only
+ * the phrases that cannot describe a temporary limit: an explicit insufficient
+ * quota or balance, an exhausted credit balance, or a request for payment.
+ */
+const EXHAUSTED_ACCOUNT_SIGNAL =
+  /insufficient[_ ](?:quota|balance|credits?)|(?:credit|account)[_ ]balance|out of credits?|no credits? remaining|payment required/iu;
 
 /**
  * The phrases providers use for a key that is wrong or not allowed.
@@ -47,9 +67,11 @@ const AUTH_SIGNAL =
  * The kind of account failure a response reports, or nothing it can name.
  *
  * `402` is payment required wherever it appears, and `401` is the key wherever
- * it appears. The statuses that can mean either are decided by the body; a
- * `403` with no explanation stays `auth`, because the key and the account's
- * access are the two things the person can check.
+ * it appears. A `429` is billing only when the body names an exhausted balance,
+ * credit or quota; the generic quota sentences do not decide it there. The
+ * other statuses that can mean either are decided by the body; a `403` with no
+ * explanation stays `auth`, because the key and the account's access are the
+ * two things the person can check.
  */
 export function providerFailureKind(
   status: number,
@@ -61,7 +83,11 @@ export function providerFailureKind(
   if (status === 402) {
     return 'billing';
   }
-  if (BILLING_SIGNAL.test(body)) {
+  if (status === 429) {
+    if (EXHAUSTED_ACCOUNT_SIGNAL.test(body)) {
+      return 'billing';
+    }
+  } else if (BILLING_SIGNAL.test(body)) {
     return 'billing';
   }
   if (AUTH_SIGNAL.test(body)) {

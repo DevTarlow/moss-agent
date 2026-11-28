@@ -33,6 +33,40 @@ describe('a provider’s failure', () => {
     ).toBe('billing');
   });
 
+  it('reads an exhausted balance or credit code on a 429 as billing', () => {
+    expect(
+      providerFailureKind(429, '{"error":{"code":"insufficient_balance"}}'),
+    ).toBe('billing');
+    expect(
+      providerFailureKind(429, '{"error":{"code":"credit_balance_exhausted"}}'),
+    ).toBe('billing');
+    expect(
+      providerFailureKind(429, '{"error":{"message":"No credits remaining"}}'),
+    ).toBe('billing');
+  });
+
+  it('leaves a per-minute quota on a 429 as a rate limit', () => {
+    expect(
+      providerFailureKind(
+        429,
+        `{"error":{"code":429,"message":"Quota exceeded for quota metric ` +
+          `'Generate Content API requests per minute' and limit ` +
+          `'GenerateContentRequestsPerMinutePerProjectPerRegion' of service ` +
+          `'generativelanguage.googleapis.com'.","status":"RESOURCE_EXHAUSTED"}}`,
+      ),
+    ).toBe(undefined);
+    expect(
+      providerFailureKind(
+        429,
+        'Rate limit reached for gpt-4o on tokens per min (TPM): Limit 30000, ' +
+          'Used 30000, Requested 500. Please try again in 1s.',
+      ),
+    ).toBe(undefined);
+    expect(
+      providerFailureKind(429, '{"error":{"message":"quota exceeded"}}'),
+    ).toBe(undefined);
+  });
+
   it('reads Anthropic’s credit sentence on a 400', () => {
     expect(
       providerFailureKind(
