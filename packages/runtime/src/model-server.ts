@@ -51,6 +51,7 @@ import {
   LEFT_OVER_MODEL_IDS,
   LOCAL_PROVIDER_ID,
   MODEL_PROVIDERS,
+  providerFailureKind,
 } from '@marimo/protocol';
 
 import type {SecretRead} from './secrets.js';
@@ -537,29 +538,41 @@ export class ModelServer {
       };
     }
 
-    if (response.status === 401 || response.status === 403) {
-      return {
-        status: failed(
-          endpoint.provider,
-          endpoint.url,
-          leftOver,
-          `${descriptor.label} refused the API key (${String(response.status)}). ` +
-            'Re-enter it in Settings → Model server.',
-        ),
-      };
-    }
-
     if (!response.ok) {
+      /*
+       * A provider's refusal is not always about the key. A 403 can be a bad
+       * key or an account that cannot use this model, a 402 is payment, and
+       * OpenAI's exhausted quota arrives as a 429. The body is what separates
+       * them, and the sentence the card shows has to name the right fix.
+       */
+      const detail = await readErrorText(response);
+      const failure = providerFailureKind(response.status, detail);
       return {
         status: failed(
           endpoint.provider,
           endpoint.url,
           leftOver,
-          response.status === 404
-            ? `${descriptor.label} answered, but not like an OpenAI-compatible ` +
-              `provider: GET /models returned 404. Check the address, including /v1.`
-            : `${descriptor.label} answered ${String(response.status)} on GET ` +
-              '/models. Check the address in Settings → Model server.',
+          failure === 'billing'
+            ? `${descriptor.label} says the account is out of credit or over ` +
+              `its quota (${String(response.status)}). Add credit with the ` +
+              'provider, or choose another endpoint in Settings → Model server.'
+            : failure === 'auth'
+              ? response.status === 403
+                ? `${descriptor.label} refused the key or the account (403). ` +
+                  'Check the key in Settings → Model server, and that the ' +
+                  'account can use this model.'
+                : `${descriptor.label} refused the API key ` +
+                  `(${String(response.status)}). Re-enter it in Settings → ` +
+                  'Model server.'
+              : response.status === 404
+                ? `${descriptor.label} answered, but not like an ` +
+                  `OpenAI-compatible provider: GET /models returned 404. Check ` +
+                  'the address, including /v1.'
+                : response.status === 429
+                  ? `${descriptor.label} is limiting requests (429) on GET ` +
+                    '/models. Wait a minute, then test again.'
+                  : `${descriptor.label} answered ${String(response.status)} on ` +
+                    'GET /models. Check the address in Settings → Model server.',
         ),
       };
     }
@@ -850,4 +863,13 @@ function positiveNumber(value: unknown): number | undefined {
 
 function describe(failure: unknown): string {
   return failure instanceof Error ? failure.message : String(failure);
+}
+
+/** A failed response's own words, capped so a status sentence stays a sentence. */
+async function readErrorText(response: Response): Promise<string> {
+  try {
+    return (await response.text()).trim().slice(0, 500);
+  } catch {
+    return response.statusText;
+  }
 }

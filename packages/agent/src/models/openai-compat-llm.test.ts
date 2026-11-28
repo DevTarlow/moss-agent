@@ -238,6 +238,75 @@ describe('OpenAiCompatLlm request shape', () => {
     );
   });
 
+  /*
+   * The status is not enough to tell an empty account from a wrong key. OpenAI
+   * reports an exhausted quota as a 429, Anthropic a credit balance as a 400,
+   * and DeepSeek and OpenRouter no credit as a 402. All of them need the same
+   * answer — credit or another endpoint — rather than the key field the person
+   * has already used correctly.
+   */
+  it('names an empty account as billing, whichever status carries it', async () => {
+    const cases = [
+      {status: 402, body: '{"error":{"message":"Insufficient Balance"}}'},
+      {
+        status: 429,
+        body: '{"error":{"code":"insufficient_quota","message":"You exceeded your current quota"}}',
+      },
+      {
+        status: 400,
+        body: '{"error":{"message":"Your credit balance is too low to access the API"}}',
+      },
+      {
+        status: 403,
+        body: '{"error":{"message":"quota exceeded for this account"}}',
+      },
+    ];
+
+    for (const {status, body} of cases) {
+      const llm = new OpenAiCompatLlm({
+        model: 'gpt-5-mini',
+        baseUrl: 'https://api.openai.com/v1',
+        provider: 'openai',
+        apiKey: 'sk-good',
+        fetchImpl: (async () =>
+          new Response(body, {status})) as unknown as typeof fetch,
+      });
+
+      const responses = await drain(llm);
+      expect(responses, String(status)).toEqual([
+        expect.objectContaining({
+          errorCode: 'model-billing',
+          errorMessage: expect.stringContaining(
+            'OpenAI says the account is out of credit',
+          ),
+        }),
+      ]);
+    }
+  });
+
+  it('keeps a 403 that says nothing about money an auth failure', async () => {
+    const llm = new OpenAiCompatLlm({
+      model: 'gpt-5-mini',
+      baseUrl: 'https://api.openai.com/v1',
+      provider: 'openai',
+      apiKey: 'sk-good',
+      fetchImpl: (async () =>
+        new Response('{"error":{"message":"Forbidden"}}', {
+          status: 403,
+        })) as unknown as typeof fetch,
+    });
+
+    const responses = await drain(llm);
+    expect(responses).toEqual([
+      expect.objectContaining({
+        errorCode: 'model-auth',
+        errorMessage: expect.stringContaining(
+          'OpenAI refused the key or the account (403)',
+        ),
+      }),
+    ]);
+  });
+
   it('tells the person to start a local server without a key', async () => {
     const llm = new OpenAiCompatLlm({
       model: 'test-model',

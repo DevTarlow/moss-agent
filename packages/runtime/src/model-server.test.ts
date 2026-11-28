@@ -415,6 +415,67 @@ describe('ModelServer', () => {
       expect(status.detail).not.toContain('This build sends none');
     });
 
+    it('names an empty account rather than the key, whichever status carries it', async () => {
+      const cases = [
+        {status: 402, body: {error: {message: 'Insufficient Balance'}}},
+        {
+          status: 429,
+          body: {
+            error: {
+              code: 'insufficient_quota',
+              message: 'You exceeded your current quota',
+            },
+          },
+        },
+      ];
+
+      for (const {status: code, body} of cases) {
+        const probe = client(
+          hosted,
+          (async () => json(body, code)) as typeof fetch,
+          {readKey: key('sk-secret')},
+        );
+
+        const status = await probe.status();
+        expect(status.state, String(code)).toBe('failed');
+        expect(status.detail, String(code)).toContain('out of credit');
+        expect(status.detail, String(code)).toContain(
+          'choose another endpoint',
+        );
+        expect(status.detail, String(code)).not.toContain(
+          'refused the API key',
+        );
+      }
+    });
+
+    it('keeps a 403 that names no billing problem about the key or the account', async () => {
+      const probe = client(
+        hosted,
+        (async () => json({error: 'Forbidden'}, 403)) as typeof fetch,
+        {readKey: key('sk-secret')},
+      );
+
+      const status = await probe.status();
+      expect(status.state).toBe('failed');
+      expect(status.detail).toContain('refused the key or the account (403)');
+    });
+
+    it('says a rate limit is a rate limit rather than an address problem', async () => {
+      const probe = client(
+        hosted,
+        (async () =>
+          new Response('slow down', {
+            status: 429,
+            headers: {'content-type': 'text/plain'},
+          })) as typeof fetch,
+        {readKey: key('sk-secret')},
+      );
+
+      const status = await probe.status();
+      expect(status.state).toBe('failed');
+      expect(status.detail).toContain('limiting requests');
+    });
+
     it('refuses a blank custom address without dialling', async () => {
       const fetchImpl = vi.fn() as unknown as typeof fetch;
       const probe = client(

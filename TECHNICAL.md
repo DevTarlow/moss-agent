@@ -182,12 +182,18 @@ which refreshes a local server and returns the cached status for a provider.
 **A refused key is an instruction, not a `401`.** The probe already answers a
 `401` from `/models` with the setting that fixes it, but a hosted turn with a
 model name never probes: its first sign of a refused key is the chat request
-itself. The transport therefore raises the same sentence for a `401` or `403`,
-naming the provider, and carries `turnCode: 'model-auth'`, which the turn log
-stores as the failure's `code`. The window draws **Update API key** from that
-code and opens the Model server card. A background job records the sentence on
-the job and the runner's report prints failed jobs with it, because the timer's
-log is the only surface when the window is closed.
+itself. The transport therefore names the provider and the fix, and carries
+`turnCode: 'model-auth'`, which the turn log stores as the failure's `code`. The
+window draws **Update API key** from that code and opens the Model server card.
+The status alone does not say what to change, so `providerFailureKind` in
+`packages/protocol/src/provider-failure.ts` reads the body: a `402`, an
+`insufficient_quota` in a `429`, or a credit-balance sentence in a `400` is
+`model-billing` instead, and the window offers **Model settings** rather than a
+key field the person has already used correctly. A `403` that says nothing
+about money stays `model-auth` and names the key or the account, because the
+provider did not say which. A background job records the sentence on the job and
+the runner's report prints failed jobs with it, because the timer's log is the
+only surface when the window is closed.
 Neither half starts a process.
 
 **A model is still a pair, and the live endpoint settles it.** `{provider, model}`

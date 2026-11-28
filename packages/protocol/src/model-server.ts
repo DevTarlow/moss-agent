@@ -133,6 +133,16 @@ function parseModelAddress(
     return {ok: false, failure: 'empty', trimmed};
   }
 
+  /*
+   * A bare IPv6 literal has no brackets, and the URL parser refuses one. The
+   * unspecified address is the one that deserves the bind sentence even in
+   * that shape: `::` names every interface, and "not an address a browser
+   * could reach" would leave the person guessing which rule refused it.
+   */
+  if (isBareUnspecifiedHost(trimmed)) {
+    return {ok: false, failure: 'unspecified', trimmed};
+  }
+
   const withScheme = /^[a-z][a-z0-9+.-]*:\/\//iu.test(trimmed)
     ? trimmed
     : `${defaultScheme}://${trimmed}`;
@@ -332,6 +342,22 @@ function isUnspecifiedHost(hostname: string): boolean {
     host === '0:0:0:0:0:0:0:0' ||
     host === '[0:0:0:0:0:0:0:0]'
   );
+}
+
+/**
+ * The unspecified IPv6 address written without the brackets a URL requires.
+ *
+ * Checked before the parser rather than after: `http://::` is not a URL, so the
+ * failure would otherwise be `invalid`, and the one address that is never a
+ * destination would be answered as a typo.
+ */
+function isBareUnspecifiedHost(value: string): boolean {
+  const host = value
+    .trim()
+    .toLowerCase()
+    .replace(/^[a-z][a-z0-9+.-]*:\/\//iu, '')
+    .replace(/\/+$/u, '');
+  return host === '::' || host === '0:0:0:0:0:0:0:0';
 }
 
 /**

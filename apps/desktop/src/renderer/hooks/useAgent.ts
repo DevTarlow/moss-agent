@@ -331,8 +331,10 @@ export function useAgent(
   const [error, setError] = useState<string | null>(null);
   /*
    * The failure's code, when it has one the window can act on. Today that is
-   * `model-auth`: a hosted key the provider refused, which the banner turns into
-   * an Update API key button. Every other error clears it.
+   * `model-auth`, a hosted key the provider refused, and `model-billing`, an
+   * account with no credit or quota left. The banner turns the first into
+   * Update API key and the second into Model settings. Every other error
+   * clears it.
    */
   const [errorCode, setErrorCode] = useState<string | null>(null);
   /*

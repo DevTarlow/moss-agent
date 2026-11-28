@@ -263,6 +263,8 @@ export type {
   ModelProviderId,
   ProviderId,
 } from './providers.js';
+export {providerFailureKind} from './provider-failure.js';
+export type {ProviderFailureKind} from './provider-failure.js';
 
 /**
  * The things the window can do to a conversation, as opposed to things said

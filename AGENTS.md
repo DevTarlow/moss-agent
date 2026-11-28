@@ -341,7 +341,8 @@ silently changing the grant.
 
 The contract is `packages/protocol/src/model-server.ts` — the settings block, the
 two URL rules, the status the card draws and the leftover enum — the catalogue is
-`packages/protocol/src/providers.ts`, and the probe is
+`packages/protocol/src/providers.ts`, the key-versus-billing reading of a refusal
+is `packages/protocol/src/provider-failure.ts`, and the probe is
 `packages/runtime/src/model-server.ts`.
 
 The block is `{active, configs}`. `active` names the endpoint a turn uses;
@@ -694,8 +695,9 @@ else does.
   weaken.
 - The hosted-provider path has no live check, and it is not in CI. Its tests
   inject `fetch` and the key reader, so they prove the request's URL, header and
-  stream-usage body, the absent/unreadable-key refusals, and that a provider is
-  not polled, without an account or a network.
+  stream-usage body, the absent/unreadable-key refusals, the key-versus-billing
+  reading of a `401`, `402`, `403` and quota-carrying `429`, and that a provider
+  is not polled, without an account or a network.
 - The voice model's live check is `scripts/tts-check.mjs`. It needs the five
   pinned files under `model/tts/` (or `--download`) and asserts a WAV's header,
   its rate and that it is not silent, that an OOV/code-shaped sentence drops no

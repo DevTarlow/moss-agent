@@ -301,6 +301,44 @@ describe('AdkDriver', () => {
   });
 
   /*
+   * The same path for an account with no credit: the transport answers a 429
+   * that names the quota as `model-billing`, ADK passes the code through, and
+   * the banner turns it into Model settings rather than a key field.
+   */
+  it('reports an empty account with the code the window acts on', async () => {
+    const dir = await workDir();
+    const model = new OpenAiCompatLlm({
+      model: 'gpt-5-mini',
+      baseUrl: 'https://api.openai.com/v1',
+      provider: 'openai',
+      fetchImpl: (async () =>
+        new Response('{"error":{"code":"insufficient_quota"}}', {
+          status: 429,
+        })) as unknown as typeof fetch,
+    });
+    const driver = new AdkDriver({resolveModel: () => model});
+    const events = await collect(
+      driver.run({
+        sessionId: 's1',
+        turnId: 't1',
+        profileId: 'writer',
+        text: 'Hello',
+        harness: harness(dir),
+        history: [],
+        signal: new AbortController().signal,
+      }),
+    );
+
+    expect(events).toContainEqual({
+      type: 'error',
+      code: 'model-billing',
+      message: expect.stringContaining(
+        'OpenAI says the account is out of credit',
+      ),
+    });
+  });
+
+  /*
    * A composed prompt nobody sends would pass the unit test and still leave the
    * model guessing the year, so this goes through the adapter's system message.
    * The year is read from the clock rather than fixed in the test: a block that

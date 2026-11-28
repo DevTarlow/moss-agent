@@ -29,6 +29,7 @@ import {
   isModelProviderId,
   LOCAL_PROVIDER_ID,
   MODEL_PROVIDERS,
+  providerFailureKind,
 } from '@marimo/protocol';
 import type {ProviderId} from '@marimo/protocol';
 
@@ -85,18 +86,19 @@ export class OpenAiCompatRequestError extends Error {
   /**
    * How the turn log should classify this failure.
    *
-   * A refused key is the one case where the window can offer the fix rather
-   * than only state the problem, so the turn records `model-auth` and the error
-   * banner draws an Update API key button. Absent for every other failure.
+   * An account problem is the one case where the window can offer the fix
+   * rather than only state the problem, so the turn records `model-auth` or
+   * `model-billing` and the error banner draws the matching button. Absent for
+   * every other failure.
    */
   readonly turnCode?: string;
 
-  constructor(status: number, message: string) {
+  constructor(status: number, message: string, turnCode?: string) {
     super(message);
     this.name = 'OpenAiCompatRequestError';
     this.status = status;
-    if (status === 401 || status === 403) {
-      this.turnCode = 'model-auth';
+    if (turnCode !== undefined) {
+      this.turnCode = turnCode;
     }
   }
 }
@@ -166,8 +168,9 @@ export class OpenAiCompatLlm extends BaseLlm {
       /*
        * ADK catches a thrown model error and raises an event with its own
        * `UNKNOWN_ERROR` code, losing the reason. A response carrying our code
-       * passes through that layer, so the driver can record `model-auth` and the
-       * window can offer the key field instead of a generic failure.
+       * passes through that layer, so the driver can record `model-auth` or
+       * `model-billing` and the window can offer the key field or the endpoint
+       * instead of a generic failure.
        */
       if (
         error instanceof OpenAiCompatRequestError &&
@@ -295,18 +298,45 @@ export class OpenAiCompatLlm extends BaseLlm {
       /*
        * A refused key is a different instruction from a failed request: the
        * person has to change a setting, and a bare "returned 401" leaves them to
-       * discover which one. The probe already says this for `/models`; a turn
-       * with a model name never probes, so this is the only place it is said.
+       * discover which one. An empty account is a third instruction, and the
+       * body is the only thing that separates it from a wrong key: OpenAI uses
+       * a 429 for an exhausted quota, Anthropic a 400 for a credit balance.
+       * The probe already reads this for `/models`; a turn with a model name
+       * never probes, so this is the only place it is said.
        */
-      if (response.status === 401 || response.status === 403) {
-        throw new OpenAiCompatRequestError(
-          response.status,
-          this.local
-            ? `The server at ${this.baseUrl} asks for an API key (${response.status}). This build sends none: start it without one.`
-            : `${this.label} refused the API key (${response.status}). Update it in Settings → Model server.`,
-        );
-      }
       const detail = await readErrorBody(response);
+      if (this.local) {
+        if (response.status === 401 || response.status === 403) {
+          throw new OpenAiCompatRequestError(
+            response.status,
+            `The server at ${this.baseUrl} asks for an API key (${response.status}). This build sends none: start it without one.`,
+            'model-auth',
+          );
+        }
+      } else {
+        const failure = providerFailureKind(response.status, detail);
+        if (failure === 'billing') {
+          throw new OpenAiCompatRequestError(
+            response.status,
+            `${this.label} says the account is out of credit or over its quota ` +
+              `(${response.status}). Add credit with the provider, or choose ` +
+              'another endpoint in Settings → Model server.',
+            'model-billing',
+          );
+        }
+        if (failure === 'auth') {
+          throw new OpenAiCompatRequestError(
+            response.status,
+            response.status === 403
+              ? `${this.label} refused the key or the account (403). Check the ` +
+                  'key in Settings → Model server, and that the account can use ' +
+                  'this model.'
+              : `${this.label} refused the API key (${response.status}). Update ` +
+                  'it in Settings → Model server.',
+            'model-auth',
+          );
+        }
+      }
       throw new OpenAiCompatRequestError(
         response.status,
         `${this.label} returned ${response.status}: ${detail}`,

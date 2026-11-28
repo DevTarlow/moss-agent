@@ -60,8 +60,13 @@ describe('the local model server address', () => {
     });
   });
 
-  it('reads the IPv6 loopback', () => {
+  it('reads the IPv6 loopback, bracketed or written out', () => {
     expect(local('http://[::1]:8080')).toEqual({
+      ok: true,
+      url: 'http://[::1]:8080/v1',
+    });
+    // The parser compresses the expanded form; both name the same host.
+    expect(local('http://[0:0:0:0:0:0:0:1]:8080')).toEqual({
       ok: true,
       url: 'http://[::1]:8080/v1',
     });
@@ -93,6 +98,28 @@ describe('the local model server address', () => {
     expect(result.ok).toBe(false);
     if (!result.ok) {
       expect(result.problem).toMatch(/every interface/u);
+    }
+  });
+
+  /*
+   * `::1` is this computer and `::` is every interface. The pair is the reason
+   * the loopback check and the bind check are separate: a bracket in the wrong
+   * place must not turn the first into the second, or the second into an
+   * "invalid address" the person cannot act on.
+   */
+  it('refuses the unspecified IPv6 address, bracketed or bare', () => {
+    for (const address of [
+      '::',
+      '[::]:8080',
+      'http://[::]:8080/v1',
+      'http://[0:0:0:0:0:0:0:0]:8080/v1',
+    ]) {
+      const result = local(address);
+      expect(result.ok, address).toBe(false);
+      if (!result.ok) {
+        expect(result.problem, address).toMatch(/every interface/u);
+        expect(result.problem, address).toMatch(/::1/u);
+      }
     }
   });
 

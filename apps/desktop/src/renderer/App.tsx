@@ -1023,10 +1023,13 @@ export function App(): React.JSX.Element {
             <span>{agent.error}</span>
             {/*
               The sentence already names the setting; the button saves the trip
-              through Settings to find it. Only a refused key earns one: any
-              other error's fix is not on that card.
+              through Settings to find it. A refused key and an empty account
+              are the two failures whose fix is on that card — the key field in
+              the first, another endpoint in the second. Any other error's fix
+              is somewhere else.
             */}
-            {agent.errorCode === 'model-auth' && (
+            {(agent.errorCode === 'model-auth' ||
+              agent.errorCode === 'model-billing') && (
               <button
                 type="button"
                 className="button button-quiet button-small"
@@ -1035,7 +1038,9 @@ export function App(): React.JSX.Element {
                   setShowSettings(true);
                 }}
               >
-                Update API key
+                {agent.errorCode === 'model-billing'
+                  ? 'Model settings'
+                  : 'Update API key'}
               </button>
             )}
             <button
