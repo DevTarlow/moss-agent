@@ -521,6 +521,12 @@ What counts, and where it goes:
 as well as in the code. A quote is how a label change leaves a false sentence
 behind, and a claim the build cannot back is deleted rather than softened.
 
+`pnpm check:readme` is the guard behind that rule. It reads the Learning card's
+title, the Harness card's title, the drawer's **Keep this chat** and the Learn
+command's label from the code that draws them, and compares the Harness card's
+restore sentence with the guide as two sets of fields. A rename that leaves
+README.md behind fails CI before the build runs.
+
 **A screenshot is a claim about the window.** When the window changes visibly,
 replace the image in `docs/screenshots/` and its alt text in the same commit.
 Never leave a picture of a capability the build no longer has: a screenshot of a
@@ -619,6 +625,7 @@ pnpm build            # tsc -b for every project — but NOT the renderer bundle
 pnpm build:web        # the renderer bundle
 pnpm typecheck        # including test projects
 pnpm test             # vitest, everywhere
+pnpm check:readme     # the guide's quoted labels and restore sentence
 pnpm --filter @marimo/desktop dev     # tsc -b, then Vite + Electron
 pnpm --filter @marimo/desktop smoke   # boot a real window and prove it works
 pnpm --filter @marimo/desktop jobs-check   # prove a due job runs in the app

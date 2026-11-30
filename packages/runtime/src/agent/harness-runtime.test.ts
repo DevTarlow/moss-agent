@@ -627,8 +627,20 @@ describe('HarnessRuntime', () => {
     expect(started.result).toContain('Use one of those names');
   });
 
-  it('restores identity, grants and model from a recorded harness', async () => {
+  it('restores identity and grants, and leaves the model endpoint alone', async () => {
     const {deps, profileId} = await setup();
+    /*
+     * The recorded harness names a model pair, but restore deliberately does
+     * not put it back: the endpoint is app-wide now, and undoing a choice the
+     * person did not make in this dialog would be a larger undo than it says.
+     */
+    await deps.settings.patch({
+      modelServer: {
+        active: 'deepseek',
+        configs: {deepseek: {model: 'deepseek-chat'}},
+      },
+    });
+    const endpoint = (await deps.settings.load()).modelServer;
     const versions = new HarnessVersionStore({
       rootDir: deps.paths.harnessVersions,
     });
@@ -670,6 +682,7 @@ describe('HarnessRuntime', () => {
       enabledTools: ['current_time', 'read_file'],
       enabledSkills: ['triage'],
     });
+    expect((await deps.settings.load()).modelServer).toEqual(endpoint);
   });
 
   it('refuses a harness recorded for another bot', async () => {

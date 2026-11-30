@@ -76,6 +76,13 @@ jobs:
           # dependency in CI for no gain.
           ONNXRUNTIME_NODE_INSTALL: skip
 
+      # The guide quotes labels the window draws and the Harness card's restore
+      # promise. A rename in Settings or the drawer that does not move README.md
+      # is a false sentence, which no build step would catch. Cheap enough to
+      # run before the build, where it fails in seconds rather than minutes.
+      - name: README labels
+        run: pnpm check:readme
+
       - name: Build
         run: pnpm -r build
 

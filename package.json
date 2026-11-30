@@ -15,6 +15,7 @@
     "typecheck": "pnpm -r typecheck",
     "test": "pnpm -r test",
     "smoke": "pnpm --filter @marimo/desktop smoke",
+    "check:readme": "node scripts/check-readme-labels.mjs",
     "format": "prettier --write .",
     "format:check": "prettier --check ."
   },
