@@ -1679,8 +1679,8 @@ function HarnessCard({
         <h4>Recorded versions</h4>
         <p className="settings-muted">
           Restoring puts back this bot’s name, Role, Persona, tools, skills,
-          connectors and model as they were. The Space, the icon and memory are
-          left alone.
+          connectors and how it runs. The Space, the icon, memory and the model
+          endpoint are left alone.
         </p>
         {report.versions.length === 0 ? (
           <p className="settings-muted">No versions recorded yet.</p>
