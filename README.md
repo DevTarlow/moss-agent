@@ -29,32 +29,44 @@ It does not bundle an AI model. By default, it connects to a local model server 
 ### Spaces (your folders)
 A **Space** is just a folder on your computer. Marimo Bot can only read and write files inside the Space you load—nowhere else. On a fresh install, it creates a `Marimo` folder in your home directory, or you can open any existing project folder.
 
-- **Built-in document drawer:** View and edit plain-text (UTF-8) files and preview Markdown right next to the chat. If a file changes on disk while you have it open, the app asks before overwriting.
-- **File actions:** Bots can create new files automatically. Overwriting, moving onto an existing file, or deleting files always asks for your confirmation first. (`rename_file`, `move_file`, and `delete_file` are off by default until you enable them in Settings.)
+- **Built-in document drawer:** View and edit plain-text (UTF-8) files and preview Markdown right next to the chat. If a file changes on disk while you have it open, the app asks before overwriting. A picture opens in the viewer at the size a picture in the chat gets; a PDF or another non-text file is listed and refused when opened, rather than decoded into text and saved back as damage.
+- **Chats as documents:** **Keep this chat** in the drawer writes the conversation into the folder as markdown, with each message under its author's name. It refuses a name that is already taken rather than overwriting it.
+- **File actions:** Bots can create new files automatically. Overwriting, moving onto an existing file, or deleting files always asks for your confirmation first. (`rename_file`, `move_file`, and `delete_file` are off by default until you enable them in Settings.) A rename keeps the file where it is and refuses a name that is taken; a delete removes one file, never a folder, and there is no bin, so the approval is the only undo.
 - **Images:** Attach screenshots, diagrams, or photos using the `+` button or by mentioning a filename in your Space. Any vision-capable model can read them.
+
+Drag the drawer's left edge to widen it, and the divider above the editor to give the open file more room. Both are remembered.
 
 ### Bots and skills
 If you do the same kind of work repeatedly, you can create dedicated **bots** (for writing, coding, research, etc.) with their own instructions, tools, memory, and chat history.
 
 - **Roles and Personas:** Each bot has a base Role (its core job and rules) and a Persona (your custom tone and instructions). You can create bots from a template, build them manually, or let Marimo draft one for you through chat.
-- **Multi-bot chats:** Mention another bot with `@` to bring it into the current conversation, or let Marimo hand off a task to a specialist bot.
-- **Skills:** Reusable procedures saved as `SKILL.md` files (e.g., how you format reports or edit drafts). Bots only load the full steps when a task matches, keeping prompts lean. Bots can also draft new skills for you to approve.
-- **Version history:** Every bot and skill keeps a history of changes so you can roll back to an earlier version anytime.
+- **Multi-bot chats:** Mention another bot with `@` to bring it into the current conversation, or let Marimo hand off a task to a specialist bot. The helper runs with its own tools, and its approval card appears in the same chat.
+- **Skills:** Reusable procedures saved as `SKILL.md` files (e.g., how you format reports or edit drafts). Bots only load the full steps when a task matches, keeping prompts lean. Settings has a **Skills** card with one switch per skill, and `/learn` after a conversation asks the bot to write one; it is shown to you and saved only once you approve it.
+- **Version history:** Every bot and skill keeps a history of changes so you can roll back to an earlier version anytime. Settings → **Harness**, the bot's history card, shows the conversations, turns, tokens, skills and jobs for the current bot and restores an earlier version of its name, Role, Persona, tools, skills, connectors and how it runs. It leaves the model endpoint, the Space, the icon and memory alone.
+- **Removing a bot:** Removing one asks first. It takes the bot's chats, jobs and memory with it, the files it wrote in your Spaces stay, and the last bot stays because something has to answer.
 
 ### Memory and Recall
-- **Memory:** Personal facts follow you across Spaces, while project notes stay tied to that Space. You can search or delete any memory in Settings, or read the plain-text memory file directly.
-- **Recall (`Ctrl+K`):** Semantic search across your files, memory, past chats, and (optionally) media. It runs locally on your CPU using `EmbeddingGemma 2`. It is off by default and downloads on demand (310 MB for text, +555 MB if you enable media search).
+- **Memory:** Personal facts follow you across Spaces, while project notes stay tied to that Space. You can search or delete any memory in Settings, or read the plain-text memory file directly. A detail you state about yourself is written before the answer, and a changed value replaces the old line rather than sitting beside it. Memory has a soft limit; the bot is told when it is close and can remove what no longer matters.
+- **Corrections:** If an answer is wrong, choose **Not quite** and say what it should have been. The correction is recorded, and the next review turns it into a remembered fact. A review reads a conversation after it goes quiet and writes only what a sentence in that conversation supports, so it cannot invent one and file it away. You do not approve memories one by one: they appear in Settings, where **Forget** removes any line.
+- **Recall (`Ctrl+K`):** Semantic search across your files, memory, past chats, and (optionally) media. It runs locally on your CPU using `EmbeddingGemma 2`. It is off by default and downloads on demand (310 MB for text, +555 MB if you enable media search). The index catches up in the background after each answer and when you search, **Index now** forces a pass, and a result shows how close the match is and whether the file has changed since it was indexed.
+
+### Learning
+The bot can ask to change what it is able to do: a tool or a connector it kept needing, or a change to how it runs. None of that happens on its own.
+
+Each request waits in **Learning** in Settings, with the reason it gave and the part of the conversation it came from. A tool or connector request names the capability; a change to how it runs covers how memory is recalled, how much room a turn has before it is summarised, and how many tools a turn may use. If you say no, it remembers for about six months and stops asking, and the card lists those refusals with a way to clear them.
+
+The bot cannot change its Role, its Persona or the app's rules, and it cannot give itself the ability to run commands or delete a file. It also suggests housekeeping: forgetting the oldest fact when memory is over the limit you set, or retiring a skill nobody has used. Both wait for you. Remembering a fact is not one of these requests; that is written straight into Memory.
 
 ### Web search and connectors
 - **Web search:** On by default via DuckDuckGo. Requests include your computer's current date and time so searches for "today" or "latest" don't fall back to a model's training cutoff.
 - **Page fetching:** `http_fetch` (off by default) lets a bot read web pages up to 512 KiB. Local/network addresses are blocked.
-- **MCP Connectors:** Connect external tools—databases, issue trackers, or local services—using the Model Context Protocol (MCP). Connectors are per-bot and untrusted by default, asking for approval before running any tool until you mark them trusted.
+- **MCP Connectors:** Connect external tools—databases, issue trackers, or local services—using the Model Context Protocol (MCP). Connectors are per-bot and untrusted by default, asking for approval before running any tool until you mark them trusted. A connector that is not ticked is not offered to that bot at all, and its secret is stored like any other key: encrypted, unless you let the background runner read it. A bot can ask for one it does not have, and the request waits in **Learning**.
 
 ### Companion, voice, and scheduled jobs
-- **Floating companion:** The moss ball floats above your other windows and shares the same active conversation as the main window.
-- **Spoken replies:** Optional local text-to-speech (~92 MB download, 11 English voices, adjustable speed). Audio streams as soon as the first sentence is ready and never leaves your machine.
-- **Voice input:** Optional local speech-to-text using Moonshine Streaming Small (~158 MB download, English only). Runs on your CPU so it doesn't compete with your GPU for VRAM.
-- **Scheduled jobs:** Ask a bot to run a recurring task on a schedule. Closing the window minimizes Marimo Bot to the system tray, and an optional background worker can wake up to run due jobs even when the window is closed.
+- **Floating companion:** The moss ball floats above your other windows and shares the same active conversation as the main window. Settings chooses how long its answers are, how many messages float above it, whether it floats above other windows, and whether clicks pass through the empty space around it.
+- **Spoken replies:** Optional local text-to-speech (~92 MB download, 11 English voices, adjustable speed). Audio streams as soon as the first sentence is ready and never leaves your machine. A spoken answer is **Brief** by default, and **How long spoken answers are** changes that. **Play sample** speaks the selected voice, **Speed** runs from 0.5× to 2.0×, and one bot can have its own voice and speed under **This bot**. Every stored answer has a **Speak** button, so **Read answers aloud** can stay off, and **Stop** ends a playback without stopping the turn. **Remove voice model…** deletes the cached files while speech is off.
+- **Voice input:** Optional local speech-to-text using Moonshine Streaming Small (~158 MB download, English only). Runs on your CPU so it doesn't compete with your GPU for VRAM. One microphone at a time: while a recording or transcription is open, the other window's microphone is disabled. The card lists the input devices and remembers the one you chose, **Test microphone** shows the level before the model is downloaded, **Send the transcript immediately** and **Stop after silence** are off by default, and **Remove voice input model…** deletes the files. A clip stops at 60 seconds, and the model unloads after five quiet minutes.
+- **Scheduled jobs:** Ask a bot to run a recurring task on a schedule. Closing the window minimizes Marimo Bot to the system tray, and an optional background worker can wake up to run due jobs even when the window is closed. The **Jobs** card lists every bot's jobs—the bot that owns it, what it will run, when it next runs, and how the last run went—with pause, resume and delete. The worker takes turns with the app so the two never write to one chat at once, and a job that hits an approval stays paused, with the request surviving a restart.
 
 ## Model setup
 
@@ -63,7 +75,7 @@ Marimo Bot talks to any **OpenAI-compatible chat API**. It does not download, st
 ### Option 1: Local server (default)
 Run `llama.cpp`, LM Studio, Ollama, or another OpenAI-compatible server on your machine, then point Settings → **Model server** to `http://127.0.0.1:8080/v1` (or your server's port).
 
-For local setups, the app only allows `localhost`, `127.0.0.1`, or `::1` so your data cannot accidentally leave your machine.
+For local setups, the app only allows `localhost`, `127.0.0.1`, or `::1` so your data cannot accidentally leave your machine. The address is tidied up: `localhost:8080` becomes `http://localhost:8080/v1`, and a trailing slash is ignored.
 
 **Tested local setup:**
 This build is developed and tested with **Gemma 4 12B IT** (`UD-Q4_K_XL`, ~6.3 GB) plus its vision projector (`mmproj-F16.gguf`) via [llama.cpp](https://github.com/ggml-org/llama.cpp):
@@ -85,7 +97,7 @@ llama-server \
 - `--jinja` is required so `llama.cpp` uses the model's native tool-calling template.
 - `-ngl 99` offloads all layers to your GPU. Change to `-ngl 0` to run on CPU.
 
-Any other model works as long as it supports tool calling. If a local model doesn't support tools, Marimo Bot will warn you and run in chat-only mode (no file access, jobs, or connectors).
+Any other model works as long as it supports tool calling. If a local model doesn't support tools, Marimo Bot will warn you and run in chat-only mode (no file access, jobs, or connectors). The first run's button then reads **Continue without tools**, and the Model server card and the composer's **no tools** badge keep saying it afterwards. The fix is a model that knows how to ask for tools; `--jinja` is what makes `llama.cpp` use the model's own instructions.
 
 ### Option 2: Hosted provider
 In Settings → **Model server**, switch the source to a hosted provider (OpenAI, Anthropic, Google Gemini, DeepSeek, OpenRouter, Groq, Mistral, xAI, or a custom OpenAI-compatible endpoint), paste your API key, and click **Test connection**.
@@ -93,11 +105,19 @@ In Settings → **Model server**, switch the source to a hosted provider (OpenAI
 - Keys are encrypted in your system keychain and never displayed back in the UI.
 - If you want scheduled jobs to run via a hosted provider while the window is closed, you'll need to enable **Let the background runner read this key** (which stores the key in a file readable by the background worker).
 
+If a provider refuses the key, the chat says so and offers **Update API key**, which opens the Model server card. If the account is out of credit or over its quota, it says that instead and offers **Model settings**, because the fix is the provider's billing page or another endpoint. The app checks a local server on its own every twenty seconds; it calls a hosted provider only when you press **Test connection**, when the window opens, or when a turn needs the model name.
+
+### Old model files
+An install from before this change may still have old chat files: **Qwen2.5 VL 7B**, the app's own llama.cpp engine, or the **LFM3 1.7B**, **LFM3 VL 2B**, **LFM3 Audio 2B** and **LFM3 Omni 2B** files. They are not used any more. Settings → **Model server** lists whichever are still there, and **Remove…** deletes one after you confirm. Recall's files are under `model/recall/`, the voice model under `model/tts/` and the voice-input model under `model/listen/`; none of those is in that list.
+
 ## Privacy and data
 
 - **Local by default:** Your chats, files, and memory stay on your machine. With a local model server, nothing leaves `localhost`.
 - **Network calls happen only when you ask:** Hosted model requests, DuckDuckGo web searches, `http_fetch` (when enabled), MCP connectors, manual update checks on GitHub, and one-time downloads from Hugging Face/GitHub if you enable Recall, spoken replies, or voice input.
 - **Data location:** Your project files stay where you put them. App state, settings, and optional models live in `~/.config/Marimo Bot` on Linux (you can override the model path with `MARIMO_MODEL_DIR`).
+- **Approvals:** A command, a save over a file that already exists, a move onto a name already taken, or any delete waits for your answer. A new file is written without asking. A scheduled job that hits one stays paused, and the request survives a restart.
+- **Tool switches:** Every built-in tool is a switch in Settings. A tool that is off is not offered to the model at all, rather than refused when the model proposes it. The first run's two grants are repeated in Settings as **Standard** and **Power user**: choosing one writes the whole list, and every switch stays there to tune.
+- **Connector secrets:** A connector's secret is in your system keychain, except one you let a background job read; that one is stored in the app's data folder so the worker can read it.
 - **Clean reset:** **Reset Marimo Bot** at the bottom of Settings wipes the app's config folder, downloaded voice/Recall models, and keys without touching your Space folders or your external model server files.
 
 ## Getting started
@@ -109,6 +129,8 @@ When you launch the app for the first time, a short setup wizard walks you throu
 1. **Access level:** Choose **Regular** (everyday tools) or **Power setup** (adds file management, command execution, scheduled jobs, and bot handoffs). You can toggle individual tools anytime in Settings.
 2. **Model connection:** Point it at your running local server (`http://127.0.0.1:8080/v1`) or enter a hosted provider API key and test the connection.
 3. **Space and bots:** Keep the default `Marimo` folder or pick an existing project folder, and optionally set up a starter bot.
+
+The wizard also asks what you want to do—files, the web, writing, code, bots, pictures or jobs. Those answers choose which steps appear and which starter bot is suggested; they grant no tools. **Continue** on the model step stays disabled until the endpoint answers, and **Set this up later** closes the flow so Settings can connect it. Every step has a Back button, so an earlier answer can be changed without starting over.
 
 Once you're in, the sidebar holds your Bots and Spaces, `Ctrl+K` opens Recall, and closing the window leaves the app running in the system tray until you quit from there.
 
@@ -126,7 +148,7 @@ Once you're in, the sidebar holds your Bots and Spaces, `Ctrl+K` opens Recall, a
 
 - **OS:** 64-bit Linux (tested), Windows, or macOS.
 - **Memory:** Depends on your model. The tested Gemma 4 12B (4-bit, 16k context + vision) needs ~10 GB of VRAM or system RAM. A 7B 4-bit model needs ~8 GB.
-- **Disk space:** ~6.5 GB for the tested model and vision projector. Optional built-in features: Recall (310 MB text / 865 MB with media), spoken replies (~92 MB), voice input (~158 MB).
+- **Disk space:** ~6.5 GB for the tested model and vision projector. Optional built-in features: Recall (310 MB text / 865 MB with media), spoken replies (~92 MB), voice input (~158 MB). An install from an older version keeps its leftover chat files until you remove them in Settings → **Model server**.
 - **Hardware:** A GPU is recommended for local models, though `llama.cpp` can run on CPU. A microphone is only needed for voice input.
 
 ## For developers
