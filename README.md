@@ -15,14 +15,35 @@ It does not bundle an AI model. By default, it connects to a local model server 
 
 ## Contents
 
+- [Words this guide uses](#words-this-guide-uses)
 - [What it does](#what-it-does)
 - [Model setup](#model-setup)
 - [Privacy and data](#privacy-and-data)
 - [Getting started](#getting-started)
+- [Questions](#questions)
 - [Current limitations](#current-limitations)
 - [Requirements](#requirements)
 - [For developers](#for-developers)
 - [Licence](#licence)
+
+## Words this guide uses
+
+| Word | What it means |
+| --- | --- |
+| Space | A folder the app is allowed to work in. |
+| Bot | A helper with its own instructions, tools, memory and chats. |
+| Model | The part of the AI that writes answers. |
+| Model server | The program that runs the model and answers the app. It is separate from Marimo Bot. |
+| Token | A small piece of text. Models count tokens to measure how much they can read at once. |
+| Context window | How much text the model can hold at once, counted in tokens. |
+| Tool | An action a bot can take, such as reading a file or searching the web. |
+| Connector | A server you add in Settings to give a bot more tools. |
+| Skill | A saved set of steps a bot can follow. |
+| API | The common way two programs talk. The endpoint has to speak the same API as OpenAI's chat service, whether it is a server on this computer or a hosted provider. |
+| MCP | The Model Context Protocol, the standard connectors use to describe their tools. |
+| GGUF | The model file format `llama.cpp` uses. |
+| UTF-8 | The common plain-text format. The editor opens these files. |
+| Markdown | A plain-text format for notes with headings, lists and links. The editor shows a Preview for these files. |
 
 ## What it does
 
@@ -133,6 +154,54 @@ When you launch the app for the first time, a short setup wizard walks you throu
 The wizard also asks what you want to do—files, the web, writing, code, bots, pictures or jobs. Those answers choose which steps appear and which starter bot is suggested; they grant no tools. **Continue** on the model step stays disabled until the endpoint answers, and **Set this up later** closes the flow so Settings can connect it. Every step has a Back button, so an earlier answer can be changed without starting over.
 
 Once you're in, the sidebar holds your Bots and Spaces, `Ctrl+K` opens Recall, and closing the window leaves the app running in the system tray until you quit from there.
+
+## Questions
+
+### Do I need an account?
+
+Not for the local setup. The model runs in a server you start on your own computer, with no account and no key to paste. A hosted provider needs the account and key that provider gives you.
+
+### How big is the download?
+
+The app downloads no chat model. It downloads Recall's search model (310 MB, or 865 MB with media search) only if you turn Recall on, the voice model (about 92 MB) only if you turn spoken replies on, and the voice-input model (about 158 MB) only if you turn voice input on. The chat model is whatever you loaded in your server, or whatever model you name at a hosted provider. Settings → **Model server** lists any old chat files from an earlier version so you can remove them.
+
+### Can I use it without making a bot?
+
+Yes. Marimo Bot is useful on its own, and bots are for work you repeat. The setup only offers the bot step when a goal asks for one, and the `+` beside Bots makes one later.
+
+### Does it work offline?
+
+Yes, with the local setup, when the server and the model are on this computer. No network is needed for a conversation, your files, memory, spoken replies after the voice model is downloaded, or voice input after its model is downloaded. A hosted provider needs a network connection. A web search, a page fetch, a connector and the update check need one too.
+
+### Do I need a graphics card?
+
+With the local setup, the app leaves that to the server. It sends the request and the server decides. `llama.cpp` runs on the processor when it has no usable card, and uses one when it does. That is the server's setting, not this app's. The tested command uses `-ngl 99` to put every layer on the card; with no usable card, change it to `-ngl 0` and expect it to be slower. Recall and voice input always run on the processor.
+
+### How much memory does it need?
+
+Whatever the model you loaded needs, plus what the server needs to run. The setup this build is tested against (Gemma 4 12B compressed to 4 bits, a 16,000-token window and the image reader) is about 10 GB. A 7B model compressed to 4 bits with a 32,000-token window is about 8 GB. A larger model or a larger window needs more. The app asks the server how much text it can hold and keeps a quarter back for the reply and the descriptions of the tools it may use. Voice input uses about 450 MB for a short clip, or about 1 GB at its 60-second cap, then unloads after five minutes.
+
+### Where are my files?
+
+Your Space files stay in the folder you chose. The app's own data is in its data folder, which on Linux is `~/.config/Marimo Bot`. Old chat files, Recall's model, the voice model and the voice-input model are under `model/` inside that folder unless `MARIMO_MODEL_DIR` points somewhere else. A hosted provider's key is under `secrets/` in that folder. The model your server loaded is wherever you keep it; the app never copies it.
+
+### What happens when I close the window?
+
+The app stays in the tray and a scheduled job keeps going, if **Keep jobs running when the app is closed** is on and the endpoint can answer: your local server is running, or the provider's key is readable by the background runner. You quit from the tray menu when you want it to stop.
+
+### Can I change a bot later?
+
+Yes. Settings has its Role, Persona, tools, Space and icon. The bot's history card, **Harness**, can also restore an earlier version of the bot's name, Role, Persona, tools, skills and connectors, along with how it runs. It leaves the model endpoint, the Space, the icon and memory alone.
+
+### Does it send my work anywhere?
+
+Only where you ask it to. A web search sends the query, a page fetch goes to the address it was given, and a connector receives what it is asked to do. The conversation itself, including this computer's date and time zone, goes to the model endpoint in Settings: a server on this computer in the local setup, or the hosted provider you chose. A spoken reply is made on this computer. Voice input records only while the microphone button is on, transcribes the audio on this computer, and sends only the finished text, and only if you send it.
+
+Recall's download contacts Hugging Face for its model and GitHub for its search program. The voice model and the voice-input model each contact Hugging Face once, when you press their buttons. The update check contacts GitHub only when you press the button.
+
+### What is still missing?
+
+[Current limitations](#current-limitations) lists what is missing.
 
 ## Current limitations
 
