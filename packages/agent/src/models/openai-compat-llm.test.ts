@@ -509,3 +509,33 @@ describe('OpenAiCompatLlm and a stream that stops', () => {
     );
   });
 });
+
+/*
+ * The wire always streams, so `stream: false` is not "no streaming": it is one
+ * aggregated response instead of the partial chunks plus that response. A
+ * background caller that asked for the answer and added up every part it was
+ * given would count it twice — which is what `askOnce` did after the v2 port,
+ * and what the memory review and the helper's answer were both paying for.
+ */
+describe('OpenAiCompatLlm without streaming', () => {
+  it('yields the answer once, as one aggregated response', async () => {
+    const {llm} = client({}, [
+      'data: {"choices":[{"delta":{"content":"Hel"}}]}\n',
+      'data: {"choices":[{"delta":{"content":"lo"}}]}\n',
+      'data: {"choices":[{"delta":{},"finish_reason":"stop"}]}\n',
+      'data: [DONE]\n',
+    ]);
+
+    const responses: unknown[] = [];
+    for await (const response of llm.generateContentAsync(request(), false)) {
+      responses.push(response);
+    }
+
+    expect(responses).toHaveLength(1);
+    expect(responses[0]).toMatchObject({
+      content: {parts: [{text: 'Hello'}]},
+      partial: false,
+      turnComplete: true,
+    });
+  });
+});

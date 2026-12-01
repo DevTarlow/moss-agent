@@ -2534,6 +2534,12 @@ export class HarnessRuntime {
    * The review is not a turn: it must not appear in the conversation, and it
    * must not be able to call a tool. The same client serves it, because the
    * provider and key are the same facts.
+   *
+   * `stream` is false because the caller wants the answer, not the deltas. The
+   * transport streams on the wire either way and yields both the partial chunks
+   * and one aggregated response at the end, so a streaming caller that added up
+   * every part would count the answer twice — the doubling v1's `oneShot` was
+   * written to avoid and this port lost.
    */
   private async askOnce(
     prepared: Prepared,
@@ -2548,7 +2554,7 @@ export class HarnessRuntime {
         liveConnectConfig: {},
         toolsDict: {},
       } as never,
-      true,
+      false,
       signal,
     )) {
       /*
