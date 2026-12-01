@@ -244,6 +244,57 @@ function ApprovalCard({
   );
 }
 
+/**
+ * The model's private working, folded away behind its own dots.
+ *
+ * A reasoning model streams its thinking on its own channel before it says
+ * anything, and until now the window threw that channel away: the answer arrived
+ * with a reasoning block stored beside it in the log but no way to read it. What
+ * the model worked out is worth reading — most of the "why did it do that" in a
+ * long turn is answered there — but it is not the answer, so it is collapsed by
+ * default and never styled like one.
+ *
+ * The dots are the control rather than a label beside it: while the turn is
+ * running they are also the only sign that the model is working, and making a
+ * separate button for the same three dots would be two things to look at.
+ */
+function Thought({
+  text,
+  running = false,
+}: {
+  text: string;
+  running?: boolean;
+}): React.JSX.Element {
+  const [open, setOpen] = useState(false);
+  return (
+    <div className="thought">
+      <button
+        type="button"
+        className="thought-toggle"
+        aria-expanded={open}
+        onClick={() => {
+          setOpen((value) => !value);
+        }}
+      >
+        <span
+          className={`thinking${running ? '' : ' thinking-still'}`}
+          aria-hidden="true"
+        >
+          <span />
+          <span />
+          <span />
+        </span>
+        {open ? 'Hide thinking' : 'Thinking'}
+      </button>
+      {open && (
+        <div className="bubble bubble-thought">
+          <Markdown text={text} />
+        </div>
+      )}
+    </div>
+  );
+}
+
 function Message({
   message,
   agents,
@@ -363,6 +414,14 @@ function Message({
           )}
         </div>
       )}
+      {/*
+        Above the answer, because that is the order it was produced in: the
+        model thought, then said something. Only an answer has thinking; the
+        user's own message is not a model's reasoning.
+      */}
+      {message.role === 'assistant' &&
+        message.reasoning !== undefined &&
+        message.reasoning.length > 0 && <Thought text={message.reasoning} />}
       {message.text.length > 0 &&
         (message.role === 'assistant' ? (
           <div className="bubble bubble-answer">
@@ -784,18 +843,34 @@ export function Transcript({
                 ))}
               </div>
             )}
+            {/*
+              The reasoning as it arrives, behind the same control the stored
+              answer will carry. While the model is still working and has not
+              said anything yet, the dots inside it are the working indicator,
+              so the separate bubble after it is only needed when there is no
+              thinking to hang them on.
+            */}
+            {live.reasoning.length > 0 && (
+              <Thought
+                key={live.messageId}
+                text={live.reasoning}
+                running={live.running}
+              />
+            )}
             {live.text.length > 0 && (
               <div className="bubble bubble-answer">
                 <Markdown text={live.text} />
               </div>
             )}
-            {live.running && live.text.length === 0 && (
-              <div className="bubble thinking" aria-label="Working">
-                <span />
-                <span />
-                <span />
-              </div>
-            )}
+            {live.running &&
+              live.text.length === 0 &&
+              live.reasoning.length === 0 && (
+                <div className="bubble thinking" aria-label="Working">
+                  <span />
+                  <span />
+                  <span />
+                </div>
+              )}
           </article>
         )}
 

@@ -1096,6 +1096,66 @@ body.resizing-rail * {
   }
 }
 
+/*
+ * The thinking disclosure.
+ *
+ * The dots are the control rather than a word beside it: on a live turn they
+ * are already the sign that the model is working, and on a stored answer a row
+ * of static dots is the smallest thing that can say "there is more behind this"
+ * without adding a line to every reply. The block opens above the answer,
+ * because that is the order it was written in.
+ */
+.thought {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-1);
+  margin-bottom: var(--space-1);
+}
+
+.thought-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  padding: 2px var(--space-2) 2px var(--space-1);
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: var(--text-faint);
+  font: inherit;
+  font-size: var(--text-xs);
+  cursor: pointer;
+  transition:
+    color var(--transition-fast),
+    border-color var(--transition-fast);
+}
+
+.thought-toggle:hover,
+.thought-toggle:focus-visible {
+  color: var(--text);
+  border-color: var(--border-strong);
+}
+
+/* A finished turn's thinking is not still arriving, so the dots hold still. */
+.thinking-still span {
+  animation: none;
+  opacity: 0.5;
+}
+
+/*
+ * The thinking itself: the model talking to itself, never an answer.
+ *
+ * A rule down the side rather than a bubble fill, so it cannot be mistaken for
+ * something the model said to the person — which is the whole reason it is
+ * folded away until asked for.
+ */
+.bubble-thought {
+  padding: var(--space-2) var(--space-3);
+  border-left: 2px solid var(--border-strong);
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+}
+
 /* -------------------------------------------------------------- approval */
 
 .approval {
