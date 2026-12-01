@@ -50,6 +50,24 @@ export interface DriverResume {
   signal: AbortSignal;
 }
 
+export interface DriverRecover {
+  sessionId: string;
+  turnId: string;
+  profileId: string;
+  harness: HarnessSpec;
+  /** The person's message for this turn; empty for a turn that has none. */
+  text: string;
+  /**
+   * What the model worked out and never said.
+   *
+   * This is the whole point of the request: in the observed failure the
+   * reasoning ended by deciding to ask the person something, so the answer
+   * existed and was only ever put in the private channel.
+   */
+  reasoning: string;
+  signal: AbortSignal;
+}
+
 export type DriverEvent =
   /** One model request. The engine counts these against `maxSteps`. */
   | {type: 'step'}
@@ -103,6 +121,15 @@ export type DriverEvent =
 export interface TurnDriver {
   run(input: DriverRun): AsyncIterable<DriverEvent>;
   resume(input: DriverResume): AsyncIterable<DriverEvent>;
+  /**
+   * One plain request for the answer a silent turn thought but did not say.
+   *
+   * Optional because it is a rescue rather than part of a turn: a driver with
+   * no model behind it cannot recover, and a synthetic one in a test says so by
+   * leaving this out. Resolves to the words to store, or an empty string when
+   * the model had nothing to add — the engine then reports the turn as failed.
+   */
+  recover?(input: DriverRecover): Promise<string>;
 }
 
 /** The model a turn is actually using, for the log and the trace. */

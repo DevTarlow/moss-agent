@@ -21,7 +21,7 @@ import {
   Runner,
   StreamingMode,
 } from '@google/adk';
-import type {BaseLlm} from '@google/adk';
+import type {BaseLlm, LlmRequest} from '@google/adk';
 import type {Content, Part} from '@google/genai';
 import {readFile, stat} from 'node:fs/promises';
 
@@ -46,6 +46,7 @@ import {
 } from './core-tools.js';
 import type {
   DriverEvent,
+  DriverRecover,
   DriverResume,
   DriverRun,
   TurnDriver,
@@ -266,6 +267,59 @@ export class AdkDriver implements TurnDriver {
       signal: input.signal,
       message: {role: 'user', parts},
     });
+  }
+
+  /**
+   * One plain request, with no tools, for the answer a silent turn did not say.
+   *
+   * Deliberately not a turn: no agent, no session, no tool schemas. A model that
+   * has just answered with nothing but reasoning is asked to write the reply it
+   * had worked out, and offering tools again would invite it to start the work
+   * over instead of finishing the answer. The engine owns the log, so this only
+   * returns the words; storing them is the engine's job.
+   *
+   * `stream` is false so the transport's aggregated response is the only one
+   * counted: the wire always streams, and the partial chunks before the final
+   * response would otherwise be added to it twice.
+   */
+  async recover(input: DriverRecover): Promise<string> {
+    const llm = this.options.resolveModel(input.harness);
+    const request = {
+      model: input.harness.model.model,
+      contents: [
+        {
+          role: 'user',
+          parts: [{text: silentTurnPrompt(input.text, input.reasoning)}],
+        },
+      ],
+    } as unknown as LlmRequest;
+
+    let text = '';
+    for await (const response of llm.generateContentAsync(
+      request,
+      false,
+      input.signal,
+    )) {
+      /*
+       * The transport reports a refused key or a dead endpoint as a response so
+       * the driver can keep its code. There is no driver here, so the sentence
+       * becomes the error the engine discards: a failed rescue is not a failed
+       * turn of its own.
+       */
+      if (response.errorCode !== undefined) {
+        throw new Error(
+          response.errorMessage ?? 'The model endpoint refused the request.',
+        );
+      }
+      for (const part of response.content?.parts ?? []) {
+        // The thinking is what was handed over, not what comes back.
+        if (part.thought === true || typeof part.text !== 'string') {
+          continue;
+        }
+        text += part.text;
+      }
+    }
+    return text;
   }
 
   private async sessionsFrom(
@@ -1440,4 +1494,41 @@ function firstSentence(text: string, limit = 140): string {
   return sentence.length > limit
     ? `${sentence.slice(0, Math.max(0, limit - 3))}...`
     : sentence;
+}
+
+/** How much of a silent turn's reasoning is handed back to the model. */
+const MAX_REASONING_ECHO_CHARS = 4_000;
+
+/**
+ * The request that asks for the answer a silent turn only thought.
+ *
+ * The model's own reasoning is the thing that makes this work: it is the working
+ * that ended in a decision, and a second plain request without it would be a new
+ * question rather than the same one continued. The instruction is written as a
+ * fact rather than an apology because the reply is shown to the person
+ * unchanged: a model told "an error happened" tends to explain the error.
+ */
+function silentTurnPrompt(userText: string, reasoning: string): string {
+  const sections = [
+    'Your previous reply contained only private reasoning and no message, so ' +
+      'the user saw nothing at all.',
+  ];
+
+  if (userText.length > 0) {
+    sections.push(`The user's message was:\n"""\n${userText}\n"""`);
+  }
+
+  const tail = reasoning.slice(-MAX_REASONING_ECHO_CHARS);
+  if (tail.length > 0) {
+    sections.push(`What you had worked out:\n"""\n${tail}\n"""`);
+  }
+
+  sections.push(
+    'Write the reply the user should have received, in your own voice, as plain ' +
+      'text. Do not call any tools. If you had decided to ask the user ' +
+      'something, ask it now. Do not refer to this instruction, and do not ' +
+      'mention that anything went wrong — just answer.',
+  );
+
+  return sections.join('\n\n');
 }

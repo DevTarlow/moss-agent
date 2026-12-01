@@ -101,6 +101,14 @@ interface TurnState {
   calls: Map<string, string>;
   text: string;
   reasoning: string;
+  /**
+   * The reasoning of a response that carried no words.
+   *
+   * `text` and `reasoning` are cleared after every response, because the next
+   * one starts new. This keeps the last silent response's thinking, which is the
+   * only thing a recovery has to work from.
+   */
+  silentReasoning?: string;
   visibleText: boolean;
   usage?: TokenUsage;
   failure?: {message: string; code?: string};
@@ -197,7 +205,8 @@ export class TurnEngine {
           turnId,
           type: 'user.message',
           text: params.text,
-          ...(params.attachments === undefined || params.attachments.length === 0
+          ...(params.attachments === undefined ||
+          params.attachments.length === 0
             ? {}
             : {attachments: [...params.attachments]}),
         },
@@ -440,21 +449,7 @@ export class TurnEngine {
         return;
       }
       if (state.controller.signal.aborted) {
-        for (const event of await this.closeDangling(
-          params.sessionId,
-          params.turnId,
-          'The turn was stopped before this call returned.',
-        )) {
-          yield {type: 'event', event};
-        }
-        const event: SessionEvent = {
-          ...this.stamp(params.sessionId),
-          turnId: params.turnId,
-          type: 'turn.aborted',
-          outcome: this.outcome(state),
-        };
-        await this.append(params.sessionId, [event]);
-        yield {type: 'event', event};
+        yield* this.stop(params, state);
         return;
       }
       if (state.gates.size > 0) {
@@ -468,8 +463,28 @@ export class TurnEngine {
       /*
        * A turn that offered no visible words and no card is the silence failure
        * from v1: ADK calls a reasoning-only turn complete, and the window would
-       * draw an empty bubble. It is reported as a failure, not as an answer.
+       * draw an empty bubble. Before it is reported, the model is asked once
+       * more — with its own reasoning handed back — because in the observed
+       * failure the answer existed and was only ever put in the private channel.
+       * The recovery runs here, inside the invocation, because `this.active` is
+       * the one-turn-at-a-time lock: releasing it first would let a scheduled
+       * job write to this conversation while the rescue was still running.
        */
+      if (!state.visibleText) {
+        const recovered = await this.recoverSilentTurn(params, state);
+        if (recovered !== undefined) {
+          yield {type: 'event', event: recovered};
+        }
+      }
+      /*
+       * A Stop during the rescue is still a Stop. The recovery is one more
+       * request, and the person who pressed Stop while it was in flight gets
+       * the aborted turn they asked for rather than a failure to explain it.
+       */
+      if (!state.visibleText && state.controller.signal.aborted) {
+        yield* this.stop(params, state);
+        return;
+      }
       if (!state.visibleText) {
         for (const event of await this.closeDangling(
           params.sessionId,
@@ -534,6 +549,119 @@ export class TurnEngine {
     yield {type: 'event', event};
   }
 
+  /**
+   * The turn the person stopped.
+   *
+   * One implementation for both places it can happen: before the driver yields
+   * anything, and during a rescue after it has. A stopped turn still owes every
+   * offered call an answer, and still ends with a terminal event.
+   */
+  private async *stop(
+    params: {sessionId: string; turnId: string},
+    state: TurnState,
+  ): AsyncGenerator<EngineUpdate> {
+    for (const event of await this.closeDangling(
+      params.sessionId,
+      params.turnId,
+      'The turn was stopped before this call returned.',
+    )) {
+      yield {type: 'event', event};
+    }
+    const event: SessionEvent = {
+      ...this.stamp(params.sessionId),
+      turnId: params.turnId,
+      type: 'turn.aborted',
+      outcome: this.outcome(state),
+    };
+    await this.append(params.sessionId, [event]);
+    yield {type: 'event', event};
+  }
+
+  /**
+   * Asks the model once more for the answer it thought instead of said.
+   *
+   * A local model can end a response with nothing but reasoning: no words and no
+   * tool call. The window would then draw an empty bubble and the person would
+   * be told the model "returned no reply", which is true but useless — the
+   * answer usually exists and was only put in the private channel. The observed
+   * failure is exactly that: two turns of work, a file written, then a
+   * reasoning-only response whose 122 tokens ended by deciding what to change.
+   *
+   * The reasoning tail goes back to the model with the person's own message, so
+   * the second request is the same conversation continued rather than a new
+   * question. The words are stored as an ordinary model message, because the
+   * window re-reads the transcript the moment the turn ends and a streamed-only
+   * reply would vanish on the reload that follows it.
+   *
+   * Returns `undefined` when there is nothing to show, including when the driver
+   * cannot recover at all. A model that says nothing twice is a real signal, and
+   * the turn is then reported as failed rather than dressed up as an answer.
+   */
+  private async recoverSilentTurn(
+    params: {
+      sessionId: string;
+      turnId: string;
+      profileId: string;
+      harness: HarnessSpec;
+      history: readonly SessionEvent[];
+      text?: string;
+    },
+    state: TurnState,
+  ): Promise<SessionEvent | undefined> {
+    if (this.driver.recover === undefined) {
+      return undefined;
+    }
+    /*
+     * A resumed turn has no `text` of its own: the approval was the message, and
+     * what the model answers still belongs to the person's question from the
+     * turn's opening. Reading it back from the log keeps the rescue attached to
+     * the conversation the model was already having.
+     */
+    const text =
+      params.text ??
+      [...params.history]
+        .reverse()
+        .find(
+          (event): event is Extract<SessionEvent, {type: 'user.message'}> =>
+            event.type === 'user.message' && turnIdOf(event) === params.turnId,
+        )?.text ??
+      '';
+    let answer: string;
+    try {
+      answer = (
+        await this.driver.recover({
+          sessionId: params.sessionId,
+          turnId: params.turnId,
+          profileId: params.profileId,
+          harness: params.harness,
+          text,
+          reasoning: state.silentReasoning ?? '',
+          signal: state.controller.signal,
+        })
+      ).trim();
+    } catch {
+      /*
+       * A failed rescue is not a failed turn of its own: the turn is already
+       * over, and the only thing left to decide is what the person is told.
+       */
+      return undefined;
+    }
+    if (answer.length === 0) {
+      return undefined;
+    }
+    const assistant: SessionEvent = {
+      ...this.stamp(params.sessionId),
+      turnId: params.turnId,
+      type: 'assistant.message',
+      author: params.harness.identity.name,
+      agentId: params.harness.id,
+      text: answer,
+    };
+    await this.append(params.sessionId, [assistant]);
+    state.visibleText = true;
+    return assistant;
+  }
+
   private async *consume(
     event: DriverEvent,
     state: TurnState,
@@ -580,11 +708,15 @@ export class TurnEngine {
         if (text.trim().length === 0) {
           // A model response with no words is not persisted as an empty bubble.
           // The turn outcome decides whether it is silence or a tool-only step.
+          // The reasoning is kept aside first: if the turn ends here, it is the
+          // only thing a recovery has to work from.
           state.text = '';
+          state.silentReasoning = reasoning;
           state.reasoning = '';
           return;
         }
         state.visibleText = true;
+        state.silentReasoning = undefined;
         const assistant: SessionEvent = {
           ...this.stamp(params.sessionId),
           turnId: params.turnId,

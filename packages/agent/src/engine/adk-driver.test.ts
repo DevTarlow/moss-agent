@@ -1406,3 +1406,74 @@ describe('AdkDriver', () => {
     expect(responses).toHaveLength(1);
   });
 });
+
+/*
+ * The rescue for a silent turn. It is deliberately not a turn: no agent, no
+ * session, no tools. A model that has just answered with nothing but reasoning
+ * is asked to write down the reply it worked out, and offering the tools again
+ * would invite it to start the work over rather than finish the answer.
+ */
+describe('AdkDriver recovery', () => {
+  it('asks once, with no tools, and returns only the words', async () => {
+    const model = new ScriptedLlm([
+      [
+        {
+          content: {
+            role: 'model',
+            parts: [
+              {text: 'I had decided to centre the card.', thought: true},
+              {
+                text: 'The card is centred now, with more room between columns.',
+              },
+            ],
+          },
+          turnComplete: true,
+        },
+      ],
+    ]);
+    const driver = new AdkDriver({resolveModel: () => model});
+
+    const answer = await driver.recover({
+      sessionId: 's1',
+      turnId: 't1',
+      profileId: 'writer',
+      harness: harness(),
+      text: 'Make sure it is centered and has good spacing',
+      reasoning: 'The edit landed; say what changed.',
+      signal: new AbortController().signal,
+    });
+
+    expect(answer).toBe(
+      'The card is centred now, with more room between columns.',
+    );
+    const sent = model.requests[0];
+    expect(sent).toBeDefined();
+    // No tools, so the model cannot restart the work instead of answering.
+    expect(sent?.toolsDict).toBeUndefined();
+    const prompt = (sent?.contents ?? [])
+      .flatMap((content) => content.parts ?? [])
+      .map((part) => part.text ?? '')
+      .join('\n');
+    expect(prompt).toContain('Make sure it is centered and has good spacing');
+    expect(prompt).toContain('The edit landed; say what changed.');
+  });
+
+  it('reports a refused request instead of an empty answer', async () => {
+    const model = new ScriptedLlm([
+      [{errorCode: 'model-auth', errorMessage: 'The server refused the key.'}],
+    ]);
+    const driver = new AdkDriver({resolveModel: () => model});
+
+    await expect(
+      driver.recover({
+        sessionId: 's1',
+        turnId: 't1',
+        profileId: 'writer',
+        harness: harness(),
+        text: 'Hi',
+        reasoning: '',
+        signal: new AbortController().signal,
+      }),
+    ).rejects.toThrow('The server refused the key.');
+  });
+});

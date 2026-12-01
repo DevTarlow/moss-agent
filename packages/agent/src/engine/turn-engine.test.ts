@@ -8,6 +8,7 @@ import type {
 } from '../harness/spec.js';
 import type {
   DriverEvent,
+  DriverRecover,
   DriverResume,
   DriverRun,
   TurnDriver,
@@ -47,6 +48,9 @@ class ScriptedDriver implements TurnDriver {
   lastDecisions: DriverResume['decisions'] = [];
   lastRunInstruction: string | undefined;
   lastResumeInstruction: string | undefined;
+  /** What each rescue returns, in order. Empty means the model had nothing. */
+  recoveries: string[] = [];
+  lastRecover: DriverRecover | undefined;
 
   constructor(runs: DriverEvent[][], resumes: DriverEvent[][] = []) {
     this.runs = runs;
@@ -68,6 +72,11 @@ class ScriptedDriver implements TurnDriver {
     for (const event of this.resumes.shift() ?? []) {
       yield event;
     }
+  }
+
+  async recover(input: DriverRecover): Promise<string> {
+    this.lastRecover = input;
+    return this.recoveries.shift() ?? '';
   }
 }
 
@@ -177,9 +186,7 @@ describe('TurnEngine', () => {
     );
 
     const events = await store.read('s1');
-    const completed = events.find(
-      (event) => event.type === 'turn.completed',
-    );
+    const completed = events.find((event) => event.type === 'turn.completed');
     /*
      * `durationMs` is zero here because the test injects a fixed clock. What is
      * asserted is the shape and the counts; the clock is not this test's job.
@@ -641,6 +648,179 @@ describe('TurnEngine', () => {
     expect(events.find((event) => event.type === 'turn.failed')).toMatchObject({
       code: 'silent',
     });
+  });
+
+  /*
+   * The failure a4f2-style: a local model answered with 122 tokens of reasoning
+   * and no words, right after a `write_file` the person had approved. The work
+   * was done; only the sentence was missing. The engine now asks once more with
+   * that reasoning handed back, and stores what it says as an ordinary reply —
+   * the window re-reads the log when the turn ends, so a streamed-only answer
+   * would vanish on the reload that follows.
+   */
+  it('recovers the answer a silent turn thought but did not say', async () => {
+    const driver = new ScriptedDriver([
+      [
+        {type: 'step'},
+        {
+          type: 'message',
+          text: '',
+          reasoning: 'They want the card centred; say I fixed the spacing.',
+        },
+        {type: 'done'},
+      ],
+    ]);
+    driver.recoveries = [
+      'I centred the card and gave the two columns more room.',
+    ];
+    const {engine, store} = engineFor(driver);
+
+    await collect(
+      engine.run({
+        sessionId: 's1',
+        profileId: 'writer',
+        text: 'Make sure it is centered and has good spacing',
+        harness: harness(),
+      }),
+    );
+
+    const events = await store.read('s1');
+    expect(events.map((event) => event.type)).not.toContain('turn.failed');
+    expect(events).toContainEqual(
+      expect.objectContaining({
+        type: 'assistant.message',
+        text: 'I centred the card and gave the two columns more room.',
+      }),
+    );
+    expect(
+      events.find((event) => event.type === 'turn.completed'),
+    ).toBeDefined();
+    // The rescue is the same conversation continued, not a new question.
+    expect(driver.lastRecover).toMatchObject({
+      text: 'Make sure it is centered and has good spacing',
+      reasoning: 'They want the card centred; say I fixed the spacing.',
+    });
+  });
+
+  it('still fails a turn whose recovery is empty too', async () => {
+    const driver = new ScriptedDriver([
+      [
+        {type: 'step'},
+        {type: 'message', text: '', reasoning: 'still thinking'},
+        {type: 'done'},
+      ],
+    ]);
+    driver.recoveries = ['   '];
+    const {engine, store} = engineFor(driver);
+
+    await collect(
+      engine.run({
+        sessionId: 's1',
+        profileId: 'writer',
+        text: 'Hello',
+        harness: harness(),
+      }),
+    );
+
+    const events = await store.read('s1');
+    expect(events.find((event) => event.type === 'turn.failed')).toMatchObject({
+      code: 'silent',
+    });
+    expect(events.map((event) => event.type)).not.toContain(
+      'assistant.message',
+    );
+  });
+
+  it('fails a silent turn when the driver cannot recover', async () => {
+    /*
+     * A driver with no model behind it — a scripted one in a test, or a future
+     * transport — says so by leaving `recover` out. The turn then ends the way
+     * it always did rather than waiting on a request nobody can make.
+     */
+    const driver: TurnDriver = {
+      async *run(): AsyncIterable<DriverEvent> {
+        yield {type: 'step'};
+        yield {type: 'message', text: '', reasoning: 'thinking'};
+        yield {type: 'done'};
+      },
+      async *resume(): AsyncIterable<DriverEvent> {},
+    };
+    const {engine, store} = engineFor(driver);
+
+    await collect(
+      engine.run({
+        sessionId: 's1',
+        profileId: 'writer',
+        text: 'Hello',
+        harness: harness(),
+      }),
+    );
+
+    const events = await store.read('s1');
+    expect(events.find((event) => event.type === 'turn.failed')).toMatchObject({
+      code: 'silent',
+    });
+  });
+
+  /*
+   * A resumed turn has no text of its own — the click on the card is the
+   * message. The person's question comes from the turn's opening, so it is read
+   * back from the log; without it the rescue asks the model to answer nothing.
+   */
+  it('recovers a silent resume with the question that opened the turn', async () => {
+    const driver = new ScriptedDriver(
+      [
+        [
+          {type: 'step'},
+          {
+            type: 'approval.request',
+            callId: 'call-1',
+            tool: 'write_file',
+            args: {path: 'styles.css'},
+          },
+          {type: 'done'},
+        ],
+      ],
+      [
+        [
+          {type: 'step'},
+          {type: 'message', text: '', reasoning: 'The edit landed.'},
+          {type: 'done'},
+        ],
+      ],
+    );
+    driver.recoveries = ['Done — styles.css is centred now.'];
+    const {engine, store} = engineFor(driver);
+    const spec = harness();
+    await collect(
+      engine.run({
+        sessionId: 's1',
+        profileId: 'writer',
+        text: 'Make sure it is centered and has good spacing',
+        harness: spec,
+      }),
+    );
+
+    await collect(
+      engine.approve({
+        sessionId: 's1',
+        callId: 'call-1',
+        confirmed: true,
+        harness: spec,
+      }),
+    );
+
+    expect(driver.lastRecover).toMatchObject({
+      text: 'Make sure it is centered and has good spacing',
+      reasoning: 'The edit landed.',
+    });
+    const events = await store.read('s1');
+    expect(events).toContainEqual(
+      expect.objectContaining({
+        type: 'assistant.message',
+        text: 'Done — styles.css is centred now.',
+      }),
+    );
   });
 
   it('answers a tool call the driver never answered', async () => {
