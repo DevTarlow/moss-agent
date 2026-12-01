@@ -75,7 +75,20 @@ export interface OpenAiCompatLlmOptions {
    */
   streamUsage?: boolean;
   maxOutputTokens?: number;
-  timeoutMs?: number;
+  /**
+   * How long the endpoint may go quiet in the middle of an answer.
+   *
+   * Not a deadline for the request. It used to be one — `AbortSignal.timeout` on
+   * the whole request, body included — and that cut turns which were working: a
+   * local model writing a 12 KB page spends more than two minutes on one
+   * request, and the person was shown the transport's own sentence for an answer
+   * that was arriving normally. The window here starts with the first frame of
+   * the answer and each frame after it starts it again, so only silence is cut.
+   * The wait before the first frame is the prompt being processed, which sends
+   * nothing and can take minutes on a large one; the turn's own budget bounds
+   * that, and this deliberately does not.
+   */
+  stallTimeoutMs?: number;
   /** Injectable for tests; defaults to the global `fetch`. */
   fetchImpl?: typeof fetch;
 }
@@ -109,7 +122,48 @@ interface StreamToolCallAccumulator {
   args: string;
 }
 
-const DEFAULT_TIMEOUT_MS = 120_000;
+const DEFAULT_STALL_MS = 120_000;
+
+/**
+ * The quiet clock around one streamed answer.
+ *
+ * What it times is silence, not duration: an answer that keeps arriving must
+ * never be cut for taking a long time, which is the failure this replaced.
+ */
+class StallClock {
+  private readonly controller = new AbortController();
+  private timer: ReturnType<typeof setTimeout> | undefined;
+  private silent = false;
+
+  constructor(private readonly ms: number) {}
+
+  get signal(): AbortSignal {
+    return this.controller.signal;
+  }
+
+  /**
+   * A frame of the answer arrived, so the endpoint is alive: start the window
+   * again.
+   */
+  beat(): void {
+    clearTimeout(this.timer);
+    this.timer = setTimeout(() => {
+      this.silent = true;
+      this.controller.abort();
+    }, this.ms);
+  }
+
+  /** Whether the cut was this clock's rather than the caller's. */
+  get tripped(): boolean {
+    return this.silent;
+  }
+
+  /** A timer that outlives the request holds the process awake for its window. */
+  stop(): void {
+    clearTimeout(this.timer);
+    this.timer = undefined;
+  }
+}
 
 export class OpenAiCompatLlm extends BaseLlm {
   /**
@@ -128,7 +182,7 @@ export class OpenAiCompatLlm extends BaseLlm {
   private readonly apiKey: string;
   private readonly streamUsage: boolean;
   private readonly maxOutputTokens?: number;
-  private readonly timeoutMs: number;
+  private readonly stallTimeoutMs: number;
   private readonly fetchImpl: typeof fetch;
 
   constructor(options: OpenAiCompatLlmOptions) {
@@ -147,7 +201,7 @@ export class OpenAiCompatLlm extends BaseLlm {
     this.apiKey = options.apiKey ?? '';
     this.streamUsage = options.streamUsage ?? true;
     this.maxOutputTokens = options.maxOutputTokens;
-    this.timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
+    this.stallTimeoutMs = options.stallTimeoutMs ?? DEFAULT_STALL_MS;
     this.fetchImpl = options.fetchImpl ?? globalThis.fetch;
   }
 
@@ -161,38 +215,47 @@ export class OpenAiCompatLlm extends BaseLlm {
     // available; a non-streaming caller just receives the aggregated final
     // response instead of the partial chunks before it.
     const body = this.buildRequestBody(llmRequest, true);
-    let response: Response;
+    const clock = new StallClock(this.stallTimeoutMs);
     try {
-      response = await this.post(body, abortSignal);
-    } catch (error) {
-      /*
-       * ADK catches a thrown model error and raises an event with its own
-       * `UNKNOWN_ERROR` code, losing the reason. A response carrying our code
-       * passes through that layer, so the driver can record `model-auth` or
-       * `model-billing` and the window can offer the key field or the endpoint
-       * instead of a generic failure.
-       */
-      if (
-        error instanceof OpenAiCompatRequestError &&
-        error.turnCode !== undefined
-      ) {
-        yield {errorCode: error.turnCode, errorMessage: error.message};
+      let response: Response;
+      try {
+        response = await this.post(body, clock, abortSignal);
+      } catch (error) {
+        /*
+         * ADK catches a thrown model error and raises an event with its own
+         * `UNKNOWN_ERROR` code, losing the reason. A response carrying our code
+         * passes through that layer, so the driver can record `model-auth` or
+         * `model-billing` and the window can offer the key field or the endpoint
+         * instead of a generic failure.
+         */
+        if (
+          error instanceof OpenAiCompatRequestError &&
+          error.turnCode !== undefined
+        ) {
+          yield {errorCode: error.turnCode, errorMessage: error.message};
+          return;
+        }
+        throw error;
+      }
+
+      if (stream) {
+        yield* this.streamResponse(response, clock, abortSignal);
         return;
       }
-      throw error;
-    }
 
-    if (stream) {
-      yield* this.streamResponse(response, abortSignal);
-      return;
-    }
-
-    let final: LlmResponse | undefined;
-    for await (const chunk of this.streamResponse(response, abortSignal)) {
-      final = chunk;
-    }
-    if (final) {
-      yield final;
+      let final: LlmResponse | undefined;
+      for await (const chunk of this.streamResponse(
+        response,
+        clock,
+        abortSignal,
+      )) {
+        final = chunk;
+      }
+      if (final) {
+        yield final;
+      }
+    } finally {
+      clock.stop();
     }
   }
 
@@ -259,9 +322,19 @@ export class OpenAiCompatLlm extends BaseLlm {
 
   private async post(
     body: Record<string, unknown>,
+    clock: StallClock,
     abortSignal?: AbortSignal,
   ): Promise<Response> {
-    const signal = this.combineSignals(abortSignal);
+    /*
+     * One signal for the request, from two sources that mean different things:
+     * the caller's Stop and this clock's silence. `any` carries whichever fired
+     * as the reason, and the clock has not been armed yet — it starts with the
+     * first frame — so only a Stop can arrive here.
+     */
+    const signal =
+      abortSignal === undefined
+        ? clock.signal
+        : AbortSignal.any([abortSignal, clock.signal]);
     const headers: Record<string, string> = {
       'Content-Type': 'application/json',
       Accept: 'application/json',
@@ -284,7 +357,7 @@ export class OpenAiCompatLlm extends BaseLlm {
         signal,
       });
     } catch (error) {
-      if (abortSignal?.aborted) {
+      if (signal.aborted) {
         throw error;
       }
       const reason = error instanceof Error ? error.message : String(error);
@@ -348,6 +421,7 @@ export class OpenAiCompatLlm extends BaseLlm {
 
   private async *streamResponse(
     response: Response,
+    clock: StallClock,
     abortSignal?: AbortSignal,
   ): AsyncGenerator<LlmResponse, void, undefined> {
     if (!response.body) {
@@ -363,78 +437,111 @@ export class OpenAiCompatLlm extends BaseLlm {
     let finishReason: FinishReason | undefined;
     const toolCalls = new Map<number, StreamToolCallAccumulator>();
 
-    for await (const payload of iterateSseData(response.body)) {
-      if (abortSignal?.aborted) {
+    try {
+      for await (const payload of iterateSseData(response.body)) {
+        if (abortSignal?.aborted) {
+          return;
+        }
+        let chunk: OpenAiStreamChunk;
+        try {
+          chunk = JSON.parse(payload) as OpenAiStreamChunk;
+        } catch {
+          // A keep-alive or malformed frame is not worth failing the turn over.
+          continue;
+        }
+
+        if (chunk.usage) {
+          usage = toUsageMetadata(chunk.usage);
+        }
+
+        const choice = chunk.choices?.[0];
+        if (!choice) {
+          continue;
+        }
+
+        const delta = choice.delta ?? {};
+
+        /*
+         * Words, thinking or a call is the answer arriving; a frame that carries
+         * only a role or a usage count is the request still being set up. How long
+         * a model works before its first token is the same fact as how long it
+         * reads the prompt, so the clock starts on the first answer frame and not
+         * before — a reasoning model that thinks silently for two minutes is
+         * working, not stuck.
+         */
+        if (
+          typeof delta.content === 'string' ||
+          typeof delta.reasoning_content === 'string' ||
+          delta.tool_calls !== undefined
+        ) {
+          clock.beat();
+        }
+
+        /*
+         * Read when the endpoint has a reasoning channel, which is a fact about the
+         * provider rather than a guess: the name is DeepSeek's convention and
+         * llama.cpp emits it under `--reasoning-format deepseek`, while OpenRouter
+         * sends the same idea under a different key and Gemini's layer has no
+         * equivalent. Reading a field that is never sent costs nothing — a `typeof`
+         * check on an absent key — so the flag is what decides whether thinking that
+         * arrived is kept.
+         */
+        if (
+          typeof delta.reasoning_content === 'string' &&
+          delta.reasoning_content
+        ) {
+          reasoning += delta.reasoning_content;
+          yield {
+            content: {
+              role: 'model',
+              parts: [{text: delta.reasoning_content, thought: true}],
+            },
+            partial: true,
+          };
+        }
+
+        if (typeof delta.content === 'string' && delta.content.length > 0) {
+          text += delta.content;
+          yield {
+            content: {role: 'model', parts: [{text: delta.content}]},
+            partial: true,
+          };
+        }
+
+        for (const call of delta.tool_calls ?? []) {
+          const index = call.index ?? 0;
+          const accumulator = toolCalls.get(index) ?? {args: ''};
+          if (call.id) {
+            accumulator.id = call.id;
+          }
+          if (call.function?.name) {
+            accumulator.name = call.function.name;
+          }
+          if (call.function?.arguments) {
+            accumulator.args += call.function.arguments;
+          }
+          toolCalls.set(index, accumulator);
+        }
+
+        if (choice.finish_reason) {
+          finishReason = mapFinishReason(choice.finish_reason);
+        }
+      }
+    } catch (error) {
+      /*
+       * A stopped answer is reported, not thrown: the turn already carries the
+       * text that did arrive, and ADK would turn this into `UNKNOWN_ERROR`, which
+       * is the code that showed the transport's own sentence instead of
+       * anything about the person's server.
+       */
+      if (clock.tripped) {
+        yield {
+          errorCode: 'model-silent',
+          errorMessage: this.silenceSentence(),
+        };
         return;
       }
-      let chunk: OpenAiStreamChunk;
-      try {
-        chunk = JSON.parse(payload) as OpenAiStreamChunk;
-      } catch {
-        // A keep-alive or malformed frame is not worth failing the turn over.
-        continue;
-      }
-
-      if (chunk.usage) {
-        usage = toUsageMetadata(chunk.usage);
-      }
-
-      const choice = chunk.choices?.[0];
-      if (!choice) {
-        continue;
-      }
-
-      const delta = choice.delta ?? {};
-
-      /*
-       * Read when the endpoint has a reasoning channel, which is a fact about the
-       * provider rather than a guess: the name is DeepSeek's convention and
-       * llama.cpp emits it under `--reasoning-format deepseek`, while OpenRouter
-       * sends the same idea under a different key and Gemini's layer has no
-       * equivalent. Reading a field that is never sent costs nothing — a `typeof`
-       * check on an absent key — so the flag is what decides whether thinking that
-       * arrived is kept.
-       */
-      if (
-        typeof delta.reasoning_content === 'string' &&
-        delta.reasoning_content
-      ) {
-        reasoning += delta.reasoning_content;
-        yield {
-          content: {
-            role: 'model',
-            parts: [{text: delta.reasoning_content, thought: true}],
-          },
-          partial: true,
-        };
-      }
-
-      if (typeof delta.content === 'string' && delta.content.length > 0) {
-        text += delta.content;
-        yield {
-          content: {role: 'model', parts: [{text: delta.content}]},
-          partial: true,
-        };
-      }
-
-      for (const call of delta.tool_calls ?? []) {
-        const index = call.index ?? 0;
-        const accumulator = toolCalls.get(index) ?? {args: ''};
-        if (call.id) {
-          accumulator.id = call.id;
-        }
-        if (call.function?.name) {
-          accumulator.name = call.function.name;
-        }
-        if (call.function?.arguments) {
-          accumulator.args += call.function.arguments;
-        }
-        toolCalls.set(index, accumulator);
-      }
-
-      if (choice.finish_reason) {
-        finishReason = mapFinishReason(choice.finish_reason);
-      }
+      throw error;
     }
 
     const parts: Part[] = [];
@@ -473,12 +580,20 @@ export class OpenAiCompatLlm extends BaseLlm {
     };
   }
 
-  private combineSignals(abortSignal?: AbortSignal): AbortSignal | undefined {
-    const timeout = AbortSignal.timeout(this.timeoutMs);
-    if (!abortSignal) {
-      return timeout;
-    }
-    return AbortSignal.any([abortSignal, timeout]);
+  /** What the person is told when their endpoint stopped mid-answer. */
+  private silenceSentence(): string {
+    const minutes = Math.round(this.stallTimeoutMs / 60_000);
+    const seconds = Math.max(1, Math.round(this.stallTimeoutMs / 1_000));
+    const window =
+      minutes >= 1
+        ? `${String(minutes)} minute${minutes === 1 ? '' : 's'}`
+        : `${String(seconds)} second${seconds === 1 ? '' : 's'}`;
+    const cut =
+      `${this.label} sent nothing for ${window} in the middle of its answer, ` +
+      'so the request was stopped.';
+    return this.local
+      ? `${cut} Check that the server is still running, then try again.`
+      : `${cut} Try again; if this repeats, choose another model in Settings → Model server.`;
   }
 }
 

@@ -385,3 +385,127 @@ describe('OpenAiCompatLlm cancellation', () => {
     expect(chunks).toEqual([]);
   });
 });
+
+/*
+ * A request to a local model has no honest deadline.
+ *
+ * The client used to put `AbortSignal.timeout(120s)` on the whole request, body
+ * included, and a turn writing three files spends longer than that on one of
+ * them: the session log of a real Fern & Paw run shows the first file answered
+ * in 111.9 s and the second request cut at exactly 120.0 s, mid-token, with
+ * `UNKNOWN_ERROR` and the transport's own sentence — "The operation was aborted
+ * due to timeout" — for an answer that was arriving normally. What is worth
+ * stopping is silence, so these two tests are the pair: data that keeps arriving
+ * outlives the window, and data that stops is reported as the server's silence.
+ */
+describe('OpenAiCompatLlm and a stream that stops', () => {
+  /** Frames delivered at a pace, so the whole body outlives the quiet window. */
+  function pacedStream(
+    frames: string[],
+    gapMs: number,
+    signal: AbortSignal | undefined,
+  ): ReadableStream<Uint8Array> {
+    const encoder = new TextEncoder();
+    return new ReadableStream<Uint8Array>({
+      start(controller) {
+        // What undici does with the signal: a cut ends the read here. Without
+        // this the stub would keep feeding a stream the client had abandoned,
+        // and the test below would pass whether or not the client cut it.
+        signal?.addEventListener(
+          'abort',
+          () => controller.error(signal.reason),
+          {
+            once: true,
+          },
+        );
+        let index = 0;
+        const send = (): void => {
+          if (index >= frames.length) {
+            controller.close();
+            return;
+          }
+          controller.enqueue(encoder.encode(frames[index++]!));
+          setTimeout(send, gapMs);
+        };
+        setTimeout(send, gapMs);
+      },
+    });
+  }
+
+  it('reads a slow answer to the end while the frames keep coming', async () => {
+    const letters = ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'];
+    const frames = letters.map(
+      (letter) => `data: {"choices":[{"delta":{"content":"${letter}"}}]}\n`,
+    );
+    const llm = new OpenAiCompatLlm({
+      model: 'test-model',
+      baseUrl: 'http://127.0.0.1:8137/v1',
+      // 8 frames 30 ms apart is 270 ms of body against a 120 ms window: a timer
+      // that was a deadline on the request would cut this, and one that is reset
+      // by each frame does not.
+      stallTimeoutMs: 120,
+      fetchImpl: (async (_url: unknown, init: RequestInit = {}) =>
+        new Response(pacedStream(frames, 30, init.signal ?? undefined), {
+          status: 200,
+        })) as unknown as typeof fetch,
+    });
+
+    const responses = await drain(llm);
+
+    expect(responses.some((chunk) => 'errorCode' in (chunk as object))).toBe(
+      false,
+    );
+    const final = responses.at(-1) as {
+      content?: {parts?: Array<{text?: string}>};
+    };
+    expect(final.content?.parts?.[0]?.text).toBe('abcdefgh');
+  });
+
+  it('reports an endpoint that goes quiet instead of the transport sentence', async () => {
+    const encoder = new TextEncoder();
+    const fetchImpl = (async (_url: unknown, init: RequestInit = {}) => {
+      const signal = init.signal ?? undefined;
+      const body = new ReadableStream<Uint8Array>({
+        start(controller) {
+          controller.enqueue(
+            encoder.encode(
+              'data: {"choices":[{"delta":{"content":"start"}}]}\n',
+            ),
+          );
+          // What undici does with the signal: the read rejects, rather than
+          // waiting beside a server that has stopped answering.
+          signal?.addEventListener(
+            'abort',
+            () => controller.error(signal.reason),
+            {
+              once: true,
+            },
+          );
+        },
+      });
+      return new Response(body, {status: 200});
+    }) as unknown as typeof fetch;
+    const llm = new OpenAiCompatLlm({
+      model: 'test-model',
+      baseUrl: 'http://127.0.0.1:8137/v1',
+      stallTimeoutMs: 40,
+      fetchImpl,
+    });
+
+    const responses = await drain(llm);
+
+    // The words that did arrive are kept; the turn shows them beside the error.
+    const first = responses[0] as {
+      content?: {parts?: Array<{text?: string}>};
+    };
+    expect(first.content?.parts?.[0]?.text).toBe('start');
+    expect(responses.at(-1)).toEqual(
+      expect.objectContaining({
+        errorCode: 'model-silent',
+        errorMessage: expect.stringContaining(
+          'sent nothing for 1 second in the middle of its answer',
+        ),
+      }),
+    );
+  });
+});
