@@ -508,6 +508,181 @@ describe('OpenAiCompatLlm and a stream that stops', () => {
       }),
     );
   });
+
+  /**
+   * A body that sends these frames on a clock and closes at `closeAt`.
+   *
+   * The stub ends the read when the request's signal fires, because that is
+   * what undici does; a body that kept feeding a stream the client had
+   * abandoned would let a test pass whether or not anything was cut.
+   */
+  function scheduledStream(
+    frames: Array<{at: number; line: string}>,
+    closeAt: number,
+    signal: AbortSignal | undefined,
+  ): ReadableStream<Uint8Array> {
+    const encoder = new TextEncoder();
+    return new ReadableStream<Uint8Array>({
+      start(controller) {
+        let finished = false;
+        const finish = (error?: unknown): void => {
+          if (finished) {
+            return;
+          }
+          finished = true;
+          if (error === undefined) {
+            controller.close();
+          } else {
+            controller.error(error);
+          }
+        };
+        signal?.addEventListener('abort', () => finish(signal.reason), {
+          once: true,
+        });
+        for (const frame of frames) {
+          setTimeout(() => {
+            if (!finished) {
+              controller.enqueue(encoder.encode(frame.line));
+            }
+          }, frame.at);
+        }
+        setTimeout(() => finish(), closeAt);
+      },
+    });
+  }
+
+  it('does not start the quiet window before the first word', async () => {
+    /*
+     * A local server sends a role frame with no content, and keep-alive
+     * comments, while it reads a large prompt. Neither is the model saying
+     * anything: arming the window on one of them reports a prefill longer than
+     * the window as a dead stream. The turn's own budget owns that wait.
+     */
+    const llm = new OpenAiCompatLlm({
+      model: 'test-model',
+      baseUrl: 'http://127.0.0.1:8137/v1',
+      stallTimeoutMs: 60,
+      fetchImpl: (async (_url: unknown, init: RequestInit = {}) =>
+        new Response(
+          scheduledStream(
+            [
+              {
+                at: 0,
+                line: 'data: {"choices":[{"delta":{"role":"assistant","content":""}}]}\n',
+              },
+              {at: 20, line: ': keep-alive\n'},
+              {
+                at: 40,
+                line: 'data: {"choices":[{"delta":{"content":""}}]}\n',
+              },
+              {at: 80, line: ': keep-alive\n'},
+              // Four times the window after the frames above, so a clock armed
+              // on any of them would have cut the answer before it began.
+              {
+                at: 240,
+                line: 'data: {"choices":[{"delta":{"content":"hello"}}]}\n',
+              },
+              {at: 250, line: 'data: [DONE]\n'},
+            ],
+            400,
+            init.signal ?? undefined,
+          ),
+          {status: 200},
+        )) as unknown as typeof fetch,
+    });
+
+    const responses = await drain(llm);
+
+    expect(responses.some((chunk) => 'errorCode' in (chunk as object))).toBe(
+      false,
+    );
+    const final = responses.at(-1) as {
+      content?: {parts?: Array<{text?: string}>};
+    };
+    expect(final.content?.parts?.[0]?.text).toBe('hello');
+  });
+
+  it('still cuts a stopped answer that keeps sending keep-alive comments', async () => {
+    /*
+     * A comment says the connection is open, not that the model is producing.
+     * A hung server that pings forever must still be reported as silent, or the
+     * only thing left is the turn's budget and a stream nobody can see.
+     */
+    const pings = Array.from({length: 30}, (_, index) => ({
+      at: (index + 1) * 10,
+      line: ': keep-alive\n',
+    }));
+    const llm = new OpenAiCompatLlm({
+      model: 'test-model',
+      baseUrl: 'http://127.0.0.1:8137/v1',
+      stallTimeoutMs: 40,
+      fetchImpl: (async (_url: unknown, init: RequestInit = {}) =>
+        new Response(
+          scheduledStream(
+            [
+              {
+                at: 0,
+                line: 'data: {"choices":[{"delta":{"content":"start"}}]}\n',
+              },
+              ...pings,
+            ],
+            600,
+            init.signal ?? undefined,
+          ),
+          {status: 200},
+        )) as unknown as typeof fetch,
+    });
+
+    const responses = await drain(llm);
+
+    const first = responses[0] as {
+      content?: {parts?: Array<{text?: string}>};
+    };
+    expect(first.content?.parts?.[0]?.text).toBe('start');
+    expect(responses.at(-1)).toEqual(
+      expect.objectContaining({errorCode: 'model-silent'}),
+    );
+  });
+
+  it('does not let an empty delta hold a stopped answer open', async () => {
+    /*
+     * Some servers send a content delta with an empty string as a progress
+     * ping. Beating on it is the bug this pins: a generation that stopped after
+     * its first word would never be seen as stopped.
+     */
+    const empties = Array.from({length: 30}, (_, index) => ({
+      at: (index + 1) * 10,
+      line: 'data: {"choices":[{"delta":{"content":""}}]}\n',
+    }));
+    const llm = new OpenAiCompatLlm({
+      model: 'test-model',
+      baseUrl: 'http://127.0.0.1:8137/v1',
+      stallTimeoutMs: 150,
+      fetchImpl: (async (_url: unknown, init: RequestInit = {}) =>
+        new Response(
+          scheduledStream(
+            [
+              {
+                at: 0,
+                line: 'data: {"choices":[{"delta":{"content":"start"}}]}\n',
+              },
+              ...empties,
+            ],
+            // Just after the last ping: with the window reset by every empty
+            // delta, the stream would end before a quiet window elapsed.
+            340,
+            init.signal ?? undefined,
+          ),
+          {status: 200},
+        )) as unknown as typeof fetch,
+    });
+
+    const responses = await drain(llm);
+
+    expect(responses.at(-1)).toEqual(
+      expect.objectContaining({errorCode: 'model-silent'}),
+    );
+  });
 });
 
 /*

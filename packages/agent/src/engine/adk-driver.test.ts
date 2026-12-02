@@ -41,6 +41,8 @@ const profile: HarnessProfile = {
 
 class ScriptedLlm extends BaseLlm {
   readonly requests: LlmRequest[] = [];
+  /** What each request carried, so cancellation can be pinned to the wire. */
+  readonly signals: Array<AbortSignal | undefined> = [];
   private readonly scripts: Array<LlmResponse[]>;
 
   constructor(scripts: LlmResponse[][]) {
@@ -51,8 +53,10 @@ class ScriptedLlm extends BaseLlm {
   async *generateContentAsync(
     request: LlmRequest,
     _stream?: boolean,
+    abortSignal?: AbortSignal,
   ): AsyncGenerator<LlmResponse> {
     this.requests.push(request);
+    this.signals.push(abortSignal);
     for (const response of this.scripts.shift() ?? []) {
       yield response;
     }
@@ -1471,6 +1475,7 @@ describe('AdkDriver recovery', () => {
       ],
     ]);
     const driver = new AdkDriver({resolveModel: () => model});
+    const signal = new AbortController().signal;
 
     const answer = await driver.recover({
       sessionId: 's1',
@@ -1479,12 +1484,18 @@ describe('AdkDriver recovery', () => {
       harness: harness(),
       text: 'Make sure it is centered and has good spacing',
       reasoning: 'The edit landed; say what changed.',
-      signal: new AbortController().signal,
+      signal,
     });
 
     expect(answer).toBe(
       'The card is centred now, with more room between columns.',
     );
+    /*
+     * The rescue is a request like any other turn's, so the person's Stop and
+     * the turn's deadline reach it: passing the signal is what lets both cancel
+     * an endpoint that would otherwise keep the one-turn lock.
+     */
+    expect(model.signals).toEqual([signal]);
     const sent = model.requests[0];
     expect(sent).toBeDefined();
     // No tools, so the model cannot restart the work instead of answering.

@@ -104,7 +104,9 @@ Each of these is silent when it breaks. That is the whole reason they are listed
     end a turn with reasoning in `thought` parts, no content and no tool call.
     `drive` treats a turn with no visible text and no pending gate as broken: it
     asks once more with the model's own reasoning handed back, stores the reply,
-    and reports `turn.failed` if that is empty too.
+    and reports `turn.failed` if that is empty too. The rescue shares the turn's
+    clock and its Stop: it cannot hold the one-turn lock open, and a reply that
+    lands after either is discarded rather than stored.
 16. **The secrets are a connector's and a hosted provider's key, and the runner
     must be able to read each one.** The headless runner has no `app`, therefore
     no `safeStorage`, so a secret is stored readable only when the user ticks that

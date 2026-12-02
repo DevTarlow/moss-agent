@@ -823,6 +823,130 @@ describe('TurnEngine', () => {
     );
   });
 
+  /*
+   * A Stop during the rescue is a Stop, even when the model's words are already
+   * on their way back. The rescued reply is one aggregated answer, so none of it
+   * has been drawn yet; storing it would put an answer in the conversation and
+   * mark the turn completed after the person said to stop.
+   */
+  it('stores no reply when the person stops during the rescue', async () => {
+    let announced!: () => void;
+    const started = new Promise<void>((resolve) => {
+      announced = resolve;
+    });
+    let finish!: () => void;
+    const answered = new Promise<void>((resolve) => {
+      finish = resolve;
+    });
+    let recoverSignal: AbortSignal | undefined;
+    const driver: TurnDriver = {
+      async *run() {
+        yield {type: 'step'};
+        yield {
+          type: 'message',
+          text: '',
+          reasoning: 'The card is centred; say what changed.',
+        };
+        yield {type: 'done'};
+      },
+      async *resume() {
+        // unused
+      },
+      async recover(input: DriverRecover) {
+        recoverSignal = input.signal;
+        announced();
+        await answered;
+        return 'Late answer.';
+      },
+    };
+    const {engine, store} = engineFor(driver);
+    const running = collect(
+      engine.run({
+        sessionId: 's1',
+        profileId: 'writer',
+        text: 'Centre the card',
+        harness: harness(),
+      }),
+    );
+    await started;
+    expect(engine.abort('s1')).toBe(true);
+    finish();
+    await running;
+
+    expect(recoverSignal?.aborted).toBe(true);
+    const events = await store.read('s1');
+    expect(events.map((event) => event.type)).toContain('turn.aborted');
+    expect(events.map((event) => event.type)).not.toContain(
+      'assistant.message',
+    );
+    expect(events.map((event) => event.type)).not.toContain('turn.completed');
+  });
+
+  /*
+   * The turn's clock covers the rescue too: it is one more model request inside
+   * the same invocation, and an endpoint that accepts it and then goes quiet
+   * must not hold the one-turn lock past the budget the person set.
+   */
+  it("bounds the rescue with the turn's own time budget", async () => {
+    let recovered = false;
+    const driver: TurnDriver = {
+      async *run() {
+        yield {type: 'step'};
+        yield {type: 'message', text: '', reasoning: 'Say what changed.'};
+        yield {type: 'done'};
+      },
+      async *resume() {
+        // unused
+      },
+      async recover(input: DriverRecover) {
+        recovered = true;
+        await new Promise<void>((resolve) => {
+          if (input.signal.aborted) {
+            resolve();
+            return;
+          }
+          // The fallback keeps a regression from hanging the suite: without the
+          // budget the reply still lands, and the assertion below fails.
+          const fallback = setTimeout(resolve, 500);
+          input.signal.addEventListener(
+            'abort',
+            () => {
+              clearTimeout(fallback);
+              resolve();
+            },
+            {once: true},
+          );
+        });
+        return 'A late reply.';
+      },
+    };
+    const {engine, store} = engineFor(driver);
+    const spec = resolveHarness({
+      profile: {...profile, harness: {tools: {budgets: {timeoutMs: 60}}}},
+      app,
+      version: 1,
+    });
+
+    await collect(
+      engine.run({
+        sessionId: 's1',
+        profileId: 'writer',
+        text: 'Hello',
+        harness: spec,
+      }),
+    );
+
+    expect(recovered).toBe(true);
+    const events = await store.read('s1');
+    expect(events.find((event) => event.type === 'turn.failed')).toMatchObject({
+      code: 'timeout',
+    });
+    expect(events.map((event) => event.type)).not.toContain(
+      'assistant.message',
+    );
+    expect(events.map((event) => event.type)).not.toContain('turn.completed');
+  });
+
   it('answers a tool call the driver never answered', async () => {
     const driver = new ScriptedDriver([
       [

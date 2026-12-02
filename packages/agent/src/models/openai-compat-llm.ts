@@ -82,11 +82,15 @@ export interface OpenAiCompatLlmOptions {
    * the whole request, body included — and that cut turns which were working: a
    * local model writing a 12 KB page spends more than two minutes on one
    * request, and the person was shown the transport's own sentence for an answer
-   * that was arriving normally. The window here starts with the first frame of
-   * the answer and each frame after it starts it again, so only silence is cut.
-   * The wait before the first frame is the prompt being processed, which sends
+   * that was arriving normally. The window here starts with the first word of
+   * the answer and each word after it starts it again, so only silence is cut.
+   * The wait before that first word is the prompt being processed, which sends
    * nothing and can take minutes on a large one; the turn's own budget bounds
-   * that, and this deliberately does not.
+   * that, and this deliberately does not. A frame that carries no words — a
+   * role, an empty delta, a usage count — and an SSE keep-alive comment say the
+   * connection is open, not that the model is producing, so neither starts or
+   * resets this window. Counting them would report a working prefill as silent,
+   * and would let a stopped generation keep a stream alive forever.
    */
   stallTimeoutMs?: number;
   /** Injectable for tests; defaults to the global `fetch`. */
@@ -127,8 +131,11 @@ const DEFAULT_STALL_MS = 120_000;
 /**
  * The quiet clock around one streamed answer.
  *
- * What it times is silence, not duration: an answer that keeps arriving must
- * never be cut for taking a long time, which is the failure this replaced.
+ * What it times is silence in the answer, not duration: an answer that keeps
+ * arriving must never be cut for taking a long time, which is the failure this
+ * replaced. Nothing arms it before the first word, because the wait for that
+ * word is prompt processing — the turn's budget owns that, and a window here
+ * would cut a large context that is being read, not a stream that has stopped.
  */
 class StallClock {
   private readonly controller = new AbortController();
@@ -142,8 +149,9 @@ class StallClock {
   }
 
   /**
-   * A frame of the answer arrived, so the endpoint is alive: start the window
-   * again.
+   * A word of the answer arrived, so the model is producing: start the window
+   * again. Only a frame that carries words, thinking or a call calls this — an
+   * empty or role-only frame must not hold a stopped stream open.
    */
   beat(): void {
     clearTimeout(this.timer);
@@ -329,7 +337,7 @@ export class OpenAiCompatLlm extends BaseLlm {
      * One signal for the request, from two sources that mean different things:
      * the caller's Stop and this clock's silence. `any` carries whichever fired
      * as the reason, and the clock has not been armed yet — it starts with the
-     * first frame — so only a Stop can arrive here.
+     * first word of the answer — so only a Stop can arrive here.
      */
     const signal =
       abortSignal === undefined
@@ -463,16 +471,20 @@ export class OpenAiCompatLlm extends BaseLlm {
 
         /*
          * Words, thinking or a call is the answer arriving; a frame that carries
-         * only a role or a usage count is the request still being set up. How long
-         * a model works before its first token is the same fact as how long it
-         * reads the prompt, so the clock starts on the first answer frame and not
-         * before — a reasoning model that thinks silently for two minutes is
-         * working, not stuck.
+         * only a role, an empty delta or a usage count is the request still being
+         * set up or a keep-alive. Those must not restart the quiet window: the
+         * empty role frame a server sends before prompt processing would arm it
+         * during a prefill that is working, and an empty delta would keep a
+         * stopped generation alive forever. How long a model works before its
+         * first word is the same fact as how long it reads the prompt, so the
+         * clock starts at the first word and not before — a reasoning model that
+         * thinks silently for two minutes is working, not stuck.
          */
         if (
-          typeof delta.content === 'string' ||
-          typeof delta.reasoning_content === 'string' ||
-          delta.tool_calls !== undefined
+          (typeof delta.content === 'string' && delta.content.length > 0) ||
+          (typeof delta.reasoning_content === 'string' &&
+            delta.reasoning_content.length > 0) ||
+          (delta.tool_calls?.length ?? 0) > 0
         ) {
           clock.beat();
         }

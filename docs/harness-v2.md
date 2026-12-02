@@ -219,8 +219,11 @@ Rules the engine owns:
   call is asked again with the model's own reasoning handed back — that reasoning
   is usually the decision the answer was built on. The words that come back are
   stored as the reply, under the turn that produced them; only an empty second
-  answer is `turn.failed`. The rescue runs inside the invocation, because the
-  active-turn flag is the lock that keeps a second writer off the log.
+  answer is `turn.failed`. It shares the turn's wall-clock budget and its Stop: a
+  rescue that outlives the budget fails the turn as timed out, and a reply that
+  lands after either is discarded rather than stored. The rescue runs inside the
+  invocation, because the active-turn flag is the lock that keeps a second writer
+  off the log.
 
 The turn engine builds one ADK runner per turn from the pinned spec. The adapter
 maps ADK events to the canonical events above; nothing above the adapter knows

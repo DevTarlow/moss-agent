@@ -257,6 +257,10 @@ function ApprovalCard({
  * The dots are the control rather than a label beside it: while the turn is
  * running they are also the only sign that the model is working, and making a
  * separate button for the same three dots would be two things to look at.
+ *
+ * The button names whose thinking it opens, because "Thinking" alone reads as
+ * the app's own state rather than the model's. The visible words lead the label
+ * so a voice command ("Show thinking") matches what a screen reader announces.
  */
 function Thought({
   text,
@@ -272,6 +276,9 @@ function Thought({
         type="button"
         className="thought-toggle"
         aria-expanded={open}
+        aria-label={
+          open ? 'Hide thinking from the model' : 'Show thinking from the model'
+        }
         onClick={() => {
           setOpen((value) => !value);
         }}

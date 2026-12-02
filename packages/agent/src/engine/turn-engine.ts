@@ -412,25 +412,11 @@ export class TurnEngine {
       if (!state.controller.signal.aborted) {
         state.failure = {message: describeError(error)};
       }
-    } finally {
-      clearTimeout(timer);
     }
 
     try {
       if (state.timedOut) {
-        for (const event of await this.closeDangling(
-          params.sessionId,
-          params.turnId,
-          'The turn ran out of time before this call returned.',
-        )) {
-          yield {type: 'event', event};
-        }
-        yield* this.fail(
-          state,
-          'timeout',
-          'The turn ran out of time. Try a smaller request, or raise the time ' +
-            'budget for this bot.',
-        );
+        yield* this.endTimedOut(params, state);
         return;
       }
       if (state.failure !== undefined) {
@@ -477,10 +463,16 @@ export class TurnEngine {
         }
       }
       /*
-       * A Stop during the rescue is still a Stop. The recovery is one more
-       * request, and the person who pressed Stop while it was in flight gets
-       * the aborted turn they asked for rather than a failure to explain it.
+       * The rescue is one more model request inside this invocation, so the
+       * turn's clock covers it and a Stop during it is still a Stop. The reply
+       * that landed after either one was discarded by the rescue itself, so
+       * this only decides which terminal event the person gets: the timeout
+       * they were already owed, or the aborted turn they asked for.
        */
+      if (state.timedOut) {
+        yield* this.endTimedOut(params, state);
+        return;
+      }
       if (!state.visibleText && state.controller.signal.aborted) {
         yield* this.stop(params, state);
         return;
@@ -517,6 +509,10 @@ export class TurnEngine {
       await this.append(params.sessionId, [completed]);
       yield {type: 'event', event: completed};
     } finally {
+      // The rescue runs before this, so the turn's budget covers it: clearing
+      // the timer with the driver loop would let a rescue hold the one-turn lock
+      // for as long as the endpoint stayed quiet.
+      clearTimeout(timer);
       this.active.delete(params.sessionId);
     }
   }
@@ -547,6 +543,26 @@ export class TurnEngine {
     };
     await this.append(state.sessionId, [event]);
     yield {type: 'event', event};
+  }
+
+  /** The terminal event for a turn whose wall-clock budget ran out. */
+  private async *endTimedOut(
+    params: {sessionId: string; turnId: string},
+    state: TurnState,
+  ): AsyncGenerator<EngineUpdate> {
+    for (const event of await this.closeDangling(
+      params.sessionId,
+      params.turnId,
+      'The turn ran out of time before this call returned.',
+    )) {
+      yield {type: 'event', event};
+    }
+    yield* this.fail(
+      state,
+      'timeout',
+      'The turn ran out of time. Try a smaller request, or raise the time ' +
+        'budget for this bot.',
+    );
   }
 
   /**
@@ -594,7 +610,8 @@ export class TurnEngine {
    * reply would vanish on the reload that follows it.
    *
    * Returns `undefined` when there is nothing to show, including when the driver
-   * cannot recover at all. A model that says nothing twice is a real signal, and
+   * cannot recover at all, or when the person stopped (or the budget ran out)
+   * while it was in flight. A model that says nothing twice is a real signal, and
    * the turn is then reported as failed rather than dressed up as an answer.
    */
   private async recoverSilentTurn(
@@ -644,6 +661,17 @@ export class TurnEngine {
        * A failed rescue is not a failed turn of its own: the turn is already
        * over, and the only thing left to decide is what the person is told.
        */
+      return undefined;
+    }
+    /*
+     * The words can also arrive just after a Stop or the turn's deadline: the
+     * request is one more thing the signal cancels, but a driver whose transport
+     * finished first would hand back a reply anyway. Storing it would leave an
+     * answer in a turn the person ended and report it as completed. A stopped
+     * turn keeps no answer, the same way a stopped stream keeps no partial text —
+     * `drive` then writes the aborted or timed-out ending the signal asked for.
+     */
+    if (state.controller.signal.aborted) {
       return undefined;
     }
     if (answer.length === 0) {
