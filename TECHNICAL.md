@@ -869,7 +869,10 @@ field. The mode is not a grant: `read-only` keeps `SPACE_MUTATING_TOOLS`
 recorded grant — restoring a harness version must give the bot back every tool
 its profile had — and removes them from what the turn is offered. `guidanceForTools`
 reads the offered list rather than the grant, so the prompt and the tool list
-agree, while memory, jobs, skills and connectors stay as the profile left them.
+agree, while memory, jobs and skills stay as the profile left them. A
+connector's grant stays too, but the tools offered from it are narrowed to the
+ones its server annotated read-only — an absent or false `readOnlyHint` is
+excluded, because a trusted connector's call is otherwise ungated.
 `full-access` leaves the grant alone too; the driver turns every rule to
 `never`, including a definition's own gate, which is what makes it "no cards"
 rather than "fewer cards". The mode is part of the spec and therefore part of

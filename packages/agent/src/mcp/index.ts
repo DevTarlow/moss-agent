@@ -16,6 +16,7 @@ export type {
   McpConnectionOptions,
   McpErrorKind,
   McpResolvedSecrets,
+  McpToolAnnotations,
   McpToolInfo,
 } from './client.js';
 

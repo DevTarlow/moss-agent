@@ -11,6 +11,7 @@ import {
   type DriverEvent,
   type DriverResume,
   type DriverRun,
+  type McpToolsetSource,
   type TurnDriver,
 } from '@marimo/agent';
 import type {AgentUiEvent, PermissionMode} from '@marimo/protocol';
@@ -270,6 +271,84 @@ describe('HarnessRuntime', () => {
     await expect(runtime.transcript('s1', 'somebody-else')).rejects.toThrow(
       /another bot/,
     );
+  });
+
+  /*
+   * The read-only ceiling has to reach the connector list, not only the
+   * built-ins. A trusted connector's tools are gate `never`, so without this a
+   * Read Only chat would still be offered every one of them.
+   */
+  it('offers a Read Only chat no connector tool that is not marked read-only', async () => {
+    const {deps} = await setup();
+    const sources = [
+      {
+        server: {
+          id: 'mcp:notes',
+          name: 'notes',
+          transport: 'stdio',
+          command: 'notes-server',
+          args: [],
+          enabled: true,
+          secretStorage: 'keychain',
+          trusted: true,
+        },
+        connection: {callTool: async () => 'ok'},
+        tools: [
+          {
+            name: 'search',
+            description: 'Find a note.',
+            inputSchema: {},
+            annotations: {readOnlyHint: true},
+          },
+          {name: 'write', description: 'Write a note.', inputSchema: {}},
+          {
+            name: 'append',
+            description: 'Append to a note.',
+            inputSchema: {},
+            annotations: {readOnlyHint: false},
+          },
+        ],
+      },
+    ] as unknown as McpToolsetSource[];
+    const runtime = new HarnessRuntime({
+      ...deps,
+      driverFactory: () => new ScriptedDriver([]),
+      mcpServers: () => sources,
+    });
+    const specFor = (permission: PermissionMode) =>
+      resolveHarness({
+        profile: {
+          id: 'reader',
+          name: 'Reader',
+          role: 'Read.',
+          enabledTools: [],
+          enabledSkills: [],
+        },
+        app: {
+          model: {provider: 'local', model: 'local'},
+          allowPrivateNetworkFetch: false,
+          learning: {mode: 'propose', retainTraces: false},
+        },
+        version: 1,
+        conversation: {permission},
+      });
+    const offered = (permission: PermissionMode): string[] =>
+      (
+        runtime as unknown as {
+          mcpToolsFor(harness: ReturnType<typeof resolveHarness>): Array<{
+            name: string;
+          }>;
+        }
+      )
+        .mcpToolsFor(specFor(permission))
+        .map((definition) => definition.name);
+
+    expect(offered('read-only')).toEqual(['mcp_notes_search']);
+    expect(offered('workspace-write')).toEqual([
+      'mcp_notes_search',
+      'mcp_notes_write',
+      'mcp_notes_append',
+    ]);
   });
 
   it('reports a missing profile as a failed turn rather than throwing', async () => {
@@ -549,6 +628,63 @@ describe('HarnessRuntime', () => {
       (event) => event.type === 'turn.started',
     );
     expect(started.map((event) => event.harnessVersion)).toEqual([1, 2]);
+  });
+
+  /*
+   * The mode is part of the frozen spec, so it is part of the hash. Two chats
+   * under different ceilings are two versions, and the ledger has to say which
+   * one a record ran under — a row reading only "v7" cannot answer whether that
+   * turn could write. Restore edits the bot, never the conversation: putting a
+   * version back must not move this chat's mode.
+   */
+  it('records the approval mode and leaves a chat’s mode alone on restore', async () => {
+    const driver = new ScriptedDriver([
+      [{type: 'step'}, {type: 'message', text: 'One'}, {type: 'done'}],
+      [{type: 'step'}, {type: 'message', text: 'Two'}, {type: 'done'}],
+      [{type: 'step'}, {type: 'message', text: 'Three'}, {type: 'done'}],
+      [{type: 'step'}, {type: 'message', text: 'Four'}, {type: 'done'}],
+    ]);
+    const {deps, profileId} = await setup();
+    const runtime = new HarnessRuntime({
+      ...deps,
+      driverFactory: () => driver,
+      versions: new HarnessVersionStore({
+        rootDir: deps.paths.harnessVersions,
+      }),
+      sessionPermission: async (sessionId) =>
+        sessionId === 's1' ? 'read-only' : 'workspace-write',
+    });
+    // One profile, two chats: the ledger is shared, and each record must say
+    // which ceiling its turn ran under.
+    await collect(runtime.run(profileId, 's1', 'One'));
+    await collect(runtime.run(profileId, 's2', 'Two'));
+
+    const report = await runtime.report(profileId);
+    const byVersion = [...report.versions].sort(
+      (left, right) => right.harnessVersion - left.harnessVersion,
+    );
+    expect(byVersion).toHaveLength(2);
+    expect(byVersion.map((version) => version.permission)).toEqual([
+      'workspace-write',
+      'read-only',
+    ]);
+    expect(new Set(byVersion.map((version) => version.hash)).size).toBe(2);
+
+    const readOnly = byVersion.find(
+      (version) => version.permission === 'read-only',
+    );
+    if (readOnly === undefined) {
+      throw new Error('the read-only version was not recorded');
+    }
+    await runtime.restoreHarness(profileId, readOnly.hash);
+
+    // Both chats are still on the modes they chose, and the next turn in each
+    // proves it: a restore that quietly rewrote the session index would show up
+    // here.
+    await collect(runtime.run(profileId, 's1', 'Three'));
+    expect(driver.inputs[2]?.harness.permission).toBe('read-only');
+    await collect(runtime.run(profileId, 's2', 'Four'));
+    expect(driver.inputs[3]?.harness.permission).toBe('workspace-write');
   });
 
   it('answers one conversation’s usage from its own log', async () => {

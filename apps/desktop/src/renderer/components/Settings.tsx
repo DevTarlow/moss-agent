@@ -74,6 +74,7 @@ import {
 import {ANSWER_LENGTH_LABELS} from '../answer-length.js';
 import {chosenPreset} from '../capabilities.js';
 import {describe} from '../describe.js';
+import {permissionLabel} from '../permission-copy.js';
 import {BotAvatar} from './BotAvatar.js';
 import {BotIconGrid} from './BotIconGrid.js';
 import {BotMenu} from './BotMenu.js';
@@ -1689,7 +1690,8 @@ function HarnessCard({
             <div className="harness-version" key={version.hash}>
               <span>
                 {new Date(version.recordedAt).toLocaleString()} · v
-                {version.harnessVersion} ·{' '}
+                {version.harnessVersion} · {permissionLabel(version.permission)}{' '}
+                ·{' '}
                 <code>{version.hash.slice(0, 10)}</code>
               </span>
               {confirming === version.hash ? (

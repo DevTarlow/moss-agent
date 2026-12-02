@@ -234,10 +234,18 @@ export interface HarnessRuntimeOptions {
   sessionPermission?: (
     sessionId: string,
   ) => Promise<PermissionMode | undefined>;
-  /** Opens a conversation for a task, when this install can list one. */
+  /**
+   * Opens a conversation for a task, when this install can list one.
+   *
+   * The permission is the parent chat's, carried into the new conversation:
+   * a task started from a Read Only chat must not run with the bot's full
+   * grant, because the person made that ceiling for this conversation and
+   * starting a task is not how they would leave it.
+   */
   createSession?: (
     profileId: string,
     title: string,
+    permission?: PermissionMode,
   ) => Promise<{id: string; title?: string} | undefined>;
   version?: number;
   now?: () => Date;
@@ -581,7 +589,12 @@ export class HarnessRuntime {
     };
     unreadableLogs: number;
     harnessVersions: number;
-    versions: Array<{hash: string; harnessVersion: number; recordedAt: string}>;
+    versions: Array<{
+      hash: string;
+      harnessVersion: number;
+      permission?: PermissionMode;
+      recordedAt: string;
+    }>;
     pendingProposals: number;
     dismissedProposals: number;
     reviewedConversations: number;
@@ -714,6 +727,9 @@ export class HarnessRuntime {
       versions: ownVersions.map((record) => ({
         hash: record.hash,
         harnessVersion: record.harnessVersion,
+        ...(record.spec.permission === undefined
+          ? {}
+          : {permission: record.spec.permission}),
         recordedAt: record.recordedAt,
       })),
       pendingProposals: proposals,
@@ -2286,11 +2302,14 @@ export class HarnessRuntime {
       return [];
     }
     const allowed = grantedMcpSources(harness.tools.mcpServerIds, sources);
+    const readOnly = permissionOf(harness.permission) === 'read-only';
     const reserved = new Set(CORE_TOOLS.map((tool) => tool.name));
     const definitions: AnyToolDefinition[] = [];
     for (const source of allowed) {
       try {
-        definitions.push(...buildMcpToolDefinitions({...source, reserved}));
+        definitions.push(
+          ...buildMcpToolDefinitions({...source, reserved, readOnly}),
+        );
       } catch {
         /*
          * The manager already reports a collision or a bad name under the
@@ -2441,7 +2460,15 @@ export class HarnessRuntime {
               .join(', ')}.`,
         };
       }
-      const created = await this.options.createSession(target.id, task);
+      const permission =
+        parentSessionId === undefined
+          ? undefined
+          : await this.options.sessionPermission?.(parentSessionId);
+      const created = await this.options.createSession(
+        target.id,
+        task,
+        permission,
+      );
       if (created === undefined) {
         return {
           ok: false,

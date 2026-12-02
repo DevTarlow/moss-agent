@@ -2039,6 +2039,13 @@ export interface HarnessReport {
   versions: Array<{
     hash: string;
     harnessVersion: number;
+    /**
+     * The approval mode that turn ran under.
+     *
+     * Absent on records written before the mode was part of the spec; those
+     * ran under the default and are drawn that way.
+     */
+    permission?: PermissionMode;
     recordedAt: string;
   }>;
   pendingProposals: number;

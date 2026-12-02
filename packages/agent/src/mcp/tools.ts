@@ -60,6 +60,16 @@ export interface McpToolBuildOptions {
   connection: McpServerConnection;
   tools: readonly McpToolInfo[];
   /**
+   * Whether this turn is a Read Only chat.
+   *
+   * The grant stays whole — a restore must give the bot its servers back — so
+   * the mode filters what is offered instead. Only a tool its server annotated
+   * as read-only survives, and an absent or false annotation is excluded: the
+   * hint came from software the user did not write, and guessing in its favour
+   * would make the mode a suggestion rather than a ceiling.
+   */
+  readOnly?: boolean;
+  /**
    * Names this app's own tools already use.
    *
    * Passed in rather than imported so this module does not have to know what the
@@ -152,7 +162,20 @@ function planMcpTools(options: McpToolBuildOptions): PlannedMcpTool[] {
     planned.push({tool, name});
   }
 
-  return planned;
+  return options.readOnly === true
+    ? planned.filter((entry) => isAnnotatedReadOnly(entry.tool))
+    : planned;
+}
+
+/**
+ * Whether a connector marked a tool as read-only.
+ *
+ * Anything else — no annotations, a false hint, a hint from a future protocol
+ * revision this build does not understand — is not read-only. A Read Only chat
+ * must not be widened by a claim it cannot check.
+ */
+function isAnnotatedReadOnly(tool: McpToolInfo): boolean {
+  return tool.annotations?.readOnlyHint === true;
 }
 
 /**

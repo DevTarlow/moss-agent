@@ -73,6 +73,19 @@ export class McpError extends Error {
   }
 }
 
+/**
+ * The annotations from a connector that this app acts on.
+ *
+ * `readOnlyHint` is the only one that changes what a turn is offered: a Read
+ * Only chat keeps its connector grant, but a connector's tool is offered there
+ * only when its server says the call changes nothing. The hint is a claim by
+ * software the user did not write, which is why it is an allowlist — absent
+ * means excluded — rather than permission to widen the mode.
+ */
+export interface McpToolAnnotations {
+  readOnlyHint?: boolean;
+}
+
 /** A tool as the server describes it. */
 export interface McpToolInfo {
   /** The name the *server* calls it — what a call has to use. */
@@ -80,6 +93,8 @@ export interface McpToolInfo {
   description: string;
   /** Its JSON Schema, sanitised for the model's API. */
   inputSchema: Record<string, unknown>;
+  /** The server's own claims about the tool, when it made any. */
+  annotations?: McpToolAnnotations;
 }
 
 /** Values for the names the server declared, resolved from the secret store. */
@@ -188,6 +203,7 @@ export class McpServerConnection {
           name: string;
           description?: string;
           inputSchema?: unknown;
+          annotations?: {readOnlyHint?: boolean};
         }>;
         nextCursor?: string;
       } = await client.listTools(cursor === undefined ? {} : {cursor}, {
@@ -205,6 +221,9 @@ export class McpServerConnection {
             MAX_DESCRIPTION_CHARS,
           ),
           inputSchema: sanitiseSchema(tool.inputSchema),
+          ...(tool.annotations?.readOnlyHint === true
+            ? {annotations: {readOnlyHint: true}}
+            : {}),
         });
       }
 

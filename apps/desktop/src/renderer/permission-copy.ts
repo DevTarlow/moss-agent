@@ -26,7 +26,7 @@ export const PERMISSION_LABELS: Record<PermissionMode, string> = {
  */
 export const PERMISSION_DESCRIPTIONS: Record<PermissionMode, string> = {
   'read-only':
-    'The tools that change this Space or run a command are switched off for this chat.',
+    'The tools that change this Space or run a command are switched off for this chat, and a connector’s tool is offered only when the server marks it read-only.',
   'workspace-write':
     'The default. It asks before replacing or deleting a file, or running a command.',
   'full-access':

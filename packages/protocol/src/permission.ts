@@ -32,8 +32,10 @@ export const DEFAULT_PERMISSION_MODE: PermissionMode = 'workspace-write';
  * The tools a read-only chat does not have. They are the file tools that
  * change something plus the shell, which cannot be confined to reading: this
  * app has no OS sandbox, so an offered `run_shell` is a write waiting to
- * happen. Reads, memory, jobs, skills and connectors are left alone — the mode
- * is about the folder the person gave the bot, not about what the bot is.
+ * happen. Reads, memory, jobs and skills are left alone. A connector's grant
+ * is left alone too, but the tools offered from it are narrowed to the ones
+ * its server annotated read-only: a trusted connector's call is otherwise
+ * ungated, so an unannotated tool would be a write the ceiling never saw.
  */
 export const SPACE_MUTATING_TOOLS: ReadonlySet<string> = new Set([
   'write_file',

@@ -9,6 +9,11 @@
  * rather than copied here, so renaming one turns this check red until the
  * guide is renamed with it.
  *
+ * The approval modes are checked the same way: the three labels the composer
+ * draws are read from `permission-copy.ts`, and each must be quoted in the
+ * guide's approval-mode sentence. A renamed mode is a mode a reader cannot
+ * find.
+ *
  * The Harness card's restore sentence is checked the same way, and as a set of
  * fields: "The Space, the icon, memory and the model endpoint are left alone"
  * and "It leaves the model endpoint, the Space, the icon and memory alone" are
@@ -79,13 +84,15 @@ function describe(set) {
   return [...set].join(', ');
 }
 
-const [readme, learning, settings, documents, protocol] = await Promise.all([
-  read('README.md'),
-  read('apps/desktop/src/renderer/components/Learning.tsx'),
-  read('apps/desktop/src/renderer/components/Settings.tsx'),
-  read('apps/desktop/src/renderer/components/Documents.tsx'),
-  read('packages/protocol/src/index.ts'),
-]);
+const [readme, learning, settings, documents, protocol, permissionCopy] =
+  await Promise.all([
+    read('README.md'),
+    read('apps/desktop/src/renderer/components/Learning.tsx'),
+    read('apps/desktop/src/renderer/components/Settings.tsx'),
+    read('apps/desktop/src/renderer/components/Documents.tsx'),
+    read('packages/protocol/src/index.ts'),
+    read('apps/desktop/src/renderer/permission-copy.ts'),
+  ]);
 
 /* -------------------------------------------------------------------------- */
 /* Labels the window draws                                                     */
@@ -209,6 +216,56 @@ if (commandTitle !== undefined && !readme.includes(`**${commandTitle}**`)) {
     `The Learn command is labelled “${commandTitle}”, but README.md does not ` +
       'quote that label. Name the control the person can actually choose.',
   );
+}
+
+/* -------------------------------------------------------------------------- */
+/* The approval modes                                                          */
+/* -------------------------------------------------------------------------- */
+
+const labelsAt = permissionCopy.indexOf('export const PERMISSION_LABELS');
+const labelsEnd = permissionCopy.indexOf('};', labelsAt);
+const labelsBlock =
+  labelsAt < 0 || labelsEnd < labelsAt
+    ? ''
+    : permissionCopy.slice(labelsAt, labelsEnd);
+const permissionLabels = [
+  ...labelsBlock.matchAll(/^\s*'[a-z-]+':\s*'([^']+)'/gm),
+].map((match) => match[1]);
+if (permissionLabels.length === 0) {
+  fail(
+    'Could not read PERMISSION_LABELS from permission-copy.ts. This guard ' +
+      'reads the labels from the file that draws them; update the guard with ' +
+      'the new shape.',
+  );
+}
+
+/*
+ * Both README bullets name the three modes, and both are read by a person
+ * deciding what a chat will do. Checking only the first would let a rename
+ * leave the other sentence pointing at a label the window no longer draws.
+ */
+for (const [marker, what] of [
+  ['**Approval modes:**', 'approval-mode bullet'],
+  ['**Approvals:**', 'approvals bullet'],
+]) {
+  const at = readme.indexOf(marker);
+  if (at < 0) {
+    fail(
+      `README.md no longer has the ${what}. The guard reads the approval ` +
+        'modes it names from permission-copy.ts.',
+    );
+    continue;
+  }
+  const end = readme.indexOf('\n', at);
+  const sentence = normalizeSpace(readme.slice(at, end < 0 ? undefined : end));
+  for (const label of permissionLabels) {
+    if (!sentence.includes(`**${label}**`)) {
+      fail(
+        `The approval mode is labelled “${label}”, but README.md's ${what} ` +
+          'does not quote it in bold. Rename it in the guide.',
+      );
+    }
+  }
 }
 
 /* -------------------------------------------------------------------------- */

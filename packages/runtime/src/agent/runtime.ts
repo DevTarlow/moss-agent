@@ -1253,6 +1253,7 @@ export class AgentRuntime {
     profileId: string,
     title?: string,
     spaceId?: string,
+    permission?: PermissionMode,
   ): Promise<SessionSummary | undefined> {
     const profile = await this.profileFor(profileId);
     if (!profile) {
@@ -1262,6 +1263,8 @@ export class AgentRuntime {
       profileId,
       title,
       await this.spaceFor(profile, spaceId),
+      undefined,
+      permission,
     );
   }
 
@@ -1551,8 +1554,13 @@ export class AgentRuntime {
         (await this.sessionIndex.getIndexEntry(sessionId))?.workspaceId,
       sessionPermission: async (sessionId) =>
         (await this.sessionIndex.getIndexEntry(sessionId))?.permission,
-      createSession: async (profileId, title) => {
-        const created = await this.createSession(profileId, title);
+      createSession: async (profileId, title, permission) => {
+        const created = await this.createSession(
+          profileId,
+          title,
+          undefined,
+          permission,
+        );
         return created === undefined
           ? undefined
           : {
@@ -1598,6 +1606,7 @@ export class AgentRuntime {
     title: string | undefined,
     workspaceId: string | undefined,
     purpose?: SessionPurpose,
+    permission?: PermissionMode,
   ): Promise<SessionSummary> {
     const state: Record<string, unknown> = {profileId};
     if (title !== undefined && title.length > 0) {
@@ -1615,6 +1624,15 @@ export class AgentRuntime {
       sessionId: randomUUID(),
       state,
     });
+    /*
+     * A conversation someone asked for with a mode starts under it. Writing it
+     * through the same index setter the chooser uses keeps the default as
+     * absence, which is what makes an ordinary chat indistinguishable from one
+     * that predates the field.
+     */
+    if (permission !== undefined) {
+      await this.sessionIndex.setSessionPermission(session.id, permission);
+    }
     const entry = await this.sessionIndex.getIndexEntry(session.id);
     if (entry !== undefined) {
       return summaryOf(entry);
@@ -1628,6 +1646,7 @@ export class AgentRuntime {
       messageCount: 0,
       ...(workspaceId === undefined ? {} : {workspaceId}),
       ...(purpose === undefined ? {} : {purpose}),
+      ...(permission === undefined ? {} : {permission}),
     };
   }
 }

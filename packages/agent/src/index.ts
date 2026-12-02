@@ -26,6 +26,7 @@ export type {
   McpErrorKind,
   McpResolvedSecrets,
   McpToolBuildOptions,
+  McpToolAnnotations,
   McpToolInfo,
 } from './mcp/index.js';
 /*

@@ -144,6 +144,43 @@ describe('AgentRuntime', () => {
     expect(listed?.permission).toBe('read-only');
   });
 
+  /*
+   * A task is a new conversation, so it needs the parent chat's ceiling carried
+   * over. It is created through the same index setter the chooser uses, which
+   * is what makes the mode survive the trip rather than defaulting the task to
+   * Space Write.
+   */
+  it('starts a task under the parent chat’s approval mode', async () => {
+    const agent = runtime({
+      resolveModel: async () => ({
+        ok: false,
+        problem: 'No model in this test.',
+      }),
+    });
+    const target = await agent.createProfile({name: 'Reader'});
+    const parent = await agent.createSession(profileId, 'Parent');
+    if (parent === undefined) {
+      throw new Error('the parent conversation was not created');
+    }
+    await agent.setSessionPermission(profileId, parent.id, 'read-only');
+
+    const started = await agent.harness().startTask(
+      profileId,
+      'Reader',
+      'Read the folder.',
+      parent.id,
+    );
+    expect(started.ok).toBe(true);
+    const task = (await agent.listSessions(target.id)).find(
+      (entry) => entry.title === 'Read the folder.',
+    );
+    expect(task?.permission).toBe('read-only');
+
+    // The background turn fails against the absent model; let it finish before
+    // the test removes the directory it was writing into.
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  });
+
   it('brings a v1 conversation forward into the canonical log', async () => {
     const agent = runtime();
     const summary = await agent.createSession(profileId);

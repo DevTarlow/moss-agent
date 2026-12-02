@@ -317,6 +317,38 @@ describe('running a tool', () => {
  * kind of conversation.
  */
 describe('buildMcpToolDefinitions', () => {
+  /*
+   * A Read Only chat keeps its connector grant — a restore must give a bot its
+   * servers back — but the mode decides what that chat is offered. The hint is
+   * a claim by software the user did not write, so only an explicit read-only
+   * is offered: an absent or false annotation is excluded.
+   */
+  it('offers only annotated read-only tools to a Read Only chat', () => {
+    const names = buildMcpToolDefinitions({
+      server: server({trusted: true}),
+      connection: connection(async () => 'ok'),
+      tools: [
+        {...tool('search'), annotations: {readOnlyHint: true}},
+        tool('write'),
+        {...tool('append'), annotations: {readOnlyHint: false}},
+      ],
+      readOnly: true,
+    }).map((definition) => definition.name);
+    expect(names).toEqual(['mcp_notes_search']);
+  });
+
+  it('offers every connector tool when the chat is not read-only', () => {
+    const names = buildMcpToolDefinitions({
+      server: server({trusted: true}),
+      connection: connection(async () => 'ok'),
+      tools: [
+        {...tool('search'), annotations: {readOnlyHint: true}},
+        tool('write'),
+      ],
+    }).map((definition) => definition.name);
+    expect(names).toEqual(['mcp_notes_search', 'mcp_notes_write']);
+  });
+
   it('gates an untrusted server and not a trusted one', () => {
     const trusted = buildMcpToolDefinitions({
       server: server({trusted: true}),
