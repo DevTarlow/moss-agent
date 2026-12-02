@@ -228,6 +228,8 @@ export function Composer({
   /** A mode write is in flight, so the chooser can say so. */
   const [changingPermission, setChangingPermission] = useState(false);
   const permissionButton = useRef<HTMLButtonElement>(null);
+  /** The risk question itself, for keeping Tab inside it. */
+  const permissionDialog = useRef<HTMLDivElement>(null);
   const [mention, setMention] = useState<MentionState | null>(null);
   /**
    * Where the caret goes once a picked name is in the box.
@@ -459,17 +461,24 @@ export function Composer({
   };
 
   /*
-   * Escape closes the risk question wherever the keyboard is. Without it the
-   * one dialog with a scary button is also the one a person has to find a mouse
-   * to back out of.
+   * Escape closes the risk question wherever the keyboard is, and every close
+   * hands the keyboard back to the chooser. The dialog is opened from a menu
+   * that unmounts, so leaving focus where it was would drop it on the body and
+   * make the next Tab start from the top of the window.
    */
+  const closePermissionConfirm = (): void => {
+    setConfirmingFullAccess(false);
+    permissionButton.current?.focus();
+  };
+
   useEffect(() => {
     if (!confirmingFullAccess) {
       return;
     }
     const onKeyDown = (event: KeyboardEvent): void => {
       if (event.key === 'Escape') {
-        setConfirmingFullAccess(false);
+        event.preventDefault();
+        closePermissionConfirm();
       }
     };
     window.addEventListener('keydown', onKeyDown);
@@ -883,14 +892,56 @@ export function Composer({
 
       {confirmingFullAccess && (
         <div
+          ref={permissionDialog}
           className="permission-backdrop"
           role="dialog"
           aria-modal="true"
           aria-labelledby="permission-confirm-title"
+          aria-describedby="permission-confirm-copy permission-confirm-note"
           onClick={(event) => {
             // The dim area cancels; the card itself does not.
             if (event.target === event.currentTarget) {
-              setConfirmingFullAccess(false);
+              closePermissionConfirm();
+            }
+          }}
+          onKeyDown={(event) => {
+            /*
+             * Two buttons and no browser-native trap: Tab on the last one and
+             * Shift+Tab on the first would otherwise walk into the composer
+             * behind the dim area, where a keystroke can act on a turn the
+             * person cannot see.
+             */
+            if (event.key !== 'Tab') {
+              return;
+            }
+            const focusable =
+              permissionDialog.current?.querySelectorAll<HTMLButtonElement>(
+                'button:not(:disabled)',
+              );
+            if (focusable === undefined || focusable.length === 0) {
+              return;
+            }
+            const first = focusable[0];
+            const last = focusable[focusable.length - 1];
+            if (first === undefined || last === undefined) {
+              return;
+            }
+            const active = document.activeElement;
+            if (event.shiftKey && active === first) {
+              event.preventDefault();
+              last.focus();
+            } else if (!event.shiftKey && active === last) {
+              event.preventDefault();
+              first.focus();
+            } else if (
+              permissionDialog.current === null ||
+              !permissionDialog.current.contains(active)
+            ) {
+              // A click on the card's copy can leave focus on the body; the
+              // next Tab must still land inside the dialog rather than on the
+              // composer behind it.
+              event.preventDefault();
+              (event.shiftKey ? last : first).focus();
             }
           }}
         >
@@ -901,13 +952,13 @@ export function Composer({
             >
               Enable Full Access?
             </h2>
-            <p className="permission-confirm-copy">
+            <p className="permission-confirm-copy" id="permission-confirm-copy">
               In this chat, any tool the bot already has that replaces or
               deletes a file, or runs a command, does so without asking first.
               It still works only inside this Space. Only do this for a task
               you trust.
             </p>
-            <p className="permission-confirm-note">
+            <p className="permission-confirm-note" id="permission-confirm-note">
               A scheduled job still never answers its own approval. Changing
               this back is one click, and the next turn is the one that
               changes.
@@ -918,7 +969,7 @@ export function Composer({
                 className="button button-quiet"
                 autoFocus
                 onClick={() => {
-                  setConfirmingFullAccess(false);
+                  closePermissionConfirm();
                 }}
               >
                 Cancel

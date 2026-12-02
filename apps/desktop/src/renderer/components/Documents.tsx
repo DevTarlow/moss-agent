@@ -119,6 +119,14 @@ export function Documents({
   const [listNotes, setListNotes] = useState<string[]>([]);
   const [query, setQuery] = useState('');
   /**
+   * What the last folder switch did, for the library's live region.
+   *
+   * The chevron and the rows are the visible answer; this is the same answer in
+   * words, because a fold that only moves a triangle is silent to somebody who
+   * cannot see it.
+   */
+  const [announcement, setAnnouncement] = useState('');
+  /**
    * Folders the person has closed in the library.
    *
    * Held here rather than in settings: folding a folder is a way of looking at
@@ -889,7 +897,21 @@ export function Documents({
    * both hold `notes`, and folding one must not fold the other.
    */
   const folderKey = (dir: string): string => `${space?.id ?? 'none'}:${dir}`;
-  const toggleDir = (dir: string): void => {
+  const toggleDir = (dir: string, label: string): void => {
+    /*
+     * A filter holds every folder open, so there is nothing to fold while one
+     * is on. The header is still a live control: choosing it clears the filter
+     * rather than doing nothing, and the next click folds as it always did.
+     */
+    if (filtering) {
+      const folded = collapsedDirs.has(dir);
+      setQuery('');
+      setAnnouncement(
+        `Filter cleared. ${label} is ${folded ? 'folded' : 'open'}.`,
+      );
+      return;
+    }
+    const folding = !collapsedDirs.has(dir);
     setCollapsedDirs((current) => {
       const next = new Set(current);
       if (next.has(dir)) {
@@ -899,6 +921,7 @@ export function Documents({
       }
       return next;
     });
+    setAnnouncement(`${folding ? 'Folded' : 'Opened'} ${label}.`);
   };
   const draft = editor?.text ?? '';
   const dirty = editor !== null && editor.text !== editor.saved;
@@ -1143,16 +1166,15 @@ export function Documents({
                       type="button"
                       className="documents-group-head"
                       aria-expanded={!folded}
-                      disabled={filtering}
                       title={
                         filtering
-                          ? 'Clear the filter to fold folders'
+                          ? 'Clear the filter'
                           : folded
                             ? `Show ${String(group.files.length)} file${group.files.length === 1 ? '' : 's'} in ${group.label}`
                             : `Fold ${group.label}`
                       }
                       onClick={() => {
-                        toggleDir(folderKey(group.dir));
+                        toggleDir(folderKey(group.dir), group.label);
                       }}
                     >
                       <span
@@ -1202,6 +1224,13 @@ export function Documents({
                 );
               })}
             </ul>
+            <span
+              className="documents-live"
+              role="status"
+              aria-live="polite"
+            >
+              {announcement}
+            </span>
           </div>
         )}
 

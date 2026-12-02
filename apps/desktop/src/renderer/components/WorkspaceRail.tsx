@@ -31,6 +31,7 @@ import {useEffect, useMemo, useRef, useState} from 'react';
 import type {AgentProfile, SessionSummary, Workspace} from '@marimo/protocol';
 
 import {clampRailWidth, MAX_RAIL_WIDTH, MIN_RAIL_WIDTH} from '../layout.js';
+import {permissionLabel, permissionTone} from '../permission-copy.js';
 import {
   groupSessions,
   RAIL_SESSIONS_SHOWN,
@@ -369,6 +370,18 @@ export function WorkspaceRail({
           >
             {session.title}
           </button>
+          {/*
+            The mode the chat will ask under, carried in the tone rather than a
+            second word on every row. The tooltip and the accessible name say
+            the label; the dot is what makes a careful chat and an open one
+            distinguishable before either is opened.
+          */}
+          <span
+            className={`rail-row-mode is-${permissionTone(session.permission)}`}
+            role="img"
+            aria-label={`Approval mode: ${permissionLabel(session.permission)}`}
+            title={`Approval mode: ${permissionLabel(session.permission)}`}
+          />
           <span className="rail-row-when">{shortDate(session.updatedAt)}</span>
           <button
             type="button"

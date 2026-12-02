@@ -388,6 +388,26 @@ body.resizing-rail * {
   font-size: var(--text-sm);
 }
 
+/* The chat's approval mode without a second word on every row: the same three
+   tones the composer's chooser uses, with the label in the tooltip and the
+   accessible name. */
+.rail-row-mode {
+  flex: none;
+  align-self: center;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--text-faint);
+}
+
+.rail-row-mode.is-careful {
+  background: var(--accent);
+}
+
+.rail-row-mode.is-open {
+  background: var(--warning);
+}
+
 .rail-row-when {
   flex: none;
   color: var(--text-faint);
