@@ -1,0 +1,49 @@
+/**
+ * How a conversation treats the approvals a turn would otherwise ask for.
+ *
+ * The mode belongs to one chat rather than to the install or the bot: a person
+ * may want a careful chat for tidying a repository and a hands-off chat for
+ * watching a build, without re-deciding the bot's whole tool grant. It is a
+ * ceiling over the profile's grants, not a second grant — `read-only` narrows
+ * what the bot may touch, `full-access` removes the cards the profile would
+ * have raised, and neither can hand the bot a tool the profile never had.
+ *
+ * The values are kebab-case because they sit in a stored document next to
+ * `workspaceId` and `purpose`, not because they are shown: the window draws the
+ * three labels itself.
+ */
+import {z} from 'zod';
+
+export const permissionModeSchema = z.enum([
+  'read-only',
+  'workspace-write',
+  'full-access',
+]);
+
+export type PermissionMode = z.infer<typeof permissionModeSchema>;
+
+/**
+ * Absent means this: every conversation that existed before the field did, and
+ * every new one that has not chosen otherwise.
+ */
+export const DEFAULT_PERMISSION_MODE: PermissionMode = 'workspace-write';
+
+/**
+ * The tools a read-only chat does not have. They are the file tools that
+ * change something plus the shell, which cannot be confined to reading: this
+ * app has no OS sandbox, so an offered `run_shell` is a write waiting to
+ * happen. Reads, memory, jobs, skills and connectors are left alone — the mode
+ * is about the folder the person gave the bot, not about what the bot is.
+ */
+export const SPACE_MUTATING_TOOLS: ReadonlySet<string> = new Set([
+  'write_file',
+  'move_file',
+  'rename_file',
+  'delete_file',
+  'run_shell',
+]);
+
+/** The stored value, with the absent case answered by the default. */
+export function permissionOf(mode: PermissionMode | undefined): PermissionMode {
+  return mode ?? DEFAULT_PERMISSION_MODE;
+}

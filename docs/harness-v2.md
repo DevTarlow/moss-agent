@@ -87,6 +87,7 @@ change halfway through it.
 interface HarnessSpec {
   id: string;
   version: number;
+  permission?: 'read-only' | 'workspace-write' | 'full-access';
   identity: {name: string; role: string; persona?: string};
   contract: string[];
   context: {
@@ -126,6 +127,12 @@ Resolution order: conversation override → profile override → app default →
 built-in default. The answer is stored under
 `harness/versions/<profileId>/<n>.json`, with a parent hash and a canonical hash.
 Rollback is selecting the parent.
+
+`permission` is the conversation's approval mode rather than a profile field.
+It is optional so a record written before the field keeps the hash it was
+recorded under; absent means `workspace-write`. `read-only` removes the tools
+that change a Space from what the turn offers, and `full-access` turns every
+gate to `never` in the driver, including a tool definition's own.
 
 The eight Harness² components map as follows:
 

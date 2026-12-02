@@ -50,13 +50,18 @@ afterEach(async () => {
   );
 });
 
-function harness(root?: string, grants?: string[]): HarnessSpec {
+function harness(
+  root?: string,
+  grants?: string[],
+  permission?: 'read-only' | 'workspace-write' | 'full-access',
+): HarnessSpec {
   return resolveHarness({
     profile:
       grants === undefined ? profile : {...profile, enabledTools: grants},
     app,
     version: 1,
     ...(root === undefined ? {} : {workspaceRoot: root}),
+    ...(permission === undefined ? {} : {conversation: {permission}}),
   });
 }
 
@@ -105,6 +110,21 @@ describe('toolsFor', () => {
         (tool) => tool.name,
       ),
     ).toEqual(['current_time', 'read_file']);
+  });
+
+  /*
+   * The grant is the profile's and stays whole so a ledger restore does not
+   * take tools away; the mode decides what this turn is offered.
+   */
+  it('does not offer the tools that change a Space in a read-only chat', () => {
+    const spec = harness('/tmp/space', undefined, 'read-only');
+    const names = toolsFor(spec).map((entry) => entry.name);
+    expect(names).toEqual(['current_time', 'read_file', 'list_dir']);
+    expect(names).not.toContain('write_file');
+    expect(names).not.toContain('run_shell');
+    // The grant itself is untouched, which is what the harness report restores.
+    expect(spec.tools.grants).toContain('write_file');
+    expect(spec.tools.grants).toContain('run_shell');
   });
 });
 

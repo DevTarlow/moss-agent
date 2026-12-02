@@ -75,7 +75,15 @@ export function createJobRunner(options: JobRunnerOptions): JobRunner {
           return {
             sessionId: id,
             events: forward(
-              options.harness.run(profileId, id, prompt),
+              options.harness.run(
+                profileId,
+                id,
+                prompt,
+                undefined,
+                undefined,
+                undefined,
+                {unattended: true},
+              ),
               options.onEvent,
             ),
           };
@@ -91,7 +99,15 @@ export function createJobRunner(options: JobRunnerOptions): JobRunner {
           return {
             sessionId: id,
             events: forward(
-              options.harness.run(profileId, id, prompt),
+              options.harness.run(
+                profileId,
+                id,
+                prompt,
+                undefined,
+                undefined,
+                undefined,
+                {unattended: true},
+              ),
               options.onEvent,
             ),
           };

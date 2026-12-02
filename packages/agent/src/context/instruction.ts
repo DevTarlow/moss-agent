@@ -15,7 +15,7 @@
  * named. A small model reads the list in prose; the tool JSON alone is not
  * enough, and this session's `write_file` denial is the evidence.
  */
-import {LOCAL_PROVIDER_ID} from '@marimo/protocol';
+import {LOCAL_PROVIDER_ID, permissionOf} from '@marimo/protocol';
 
 import type {HarnessSpec} from '../harness/spec.js';
 import {REMEMBERING_GUIDANCE} from '../memory/guidance.js';
@@ -108,6 +108,32 @@ export function composeHarnessInstruction(
       `You are working in the folder ${harness.workspaceRoot}. Every file tool ` +
         'is confined to it; a path that leaves it is refused, and that refusal ' +
         'is an answer rather than something to work around.',
+    );
+  }
+
+  /*
+   * The mode is a fact about the turn, so the model is told it. Without the
+   * full-access line a model that has read the contract will still ask the
+   * person to approve a call that is already going to run; without the
+   * read-only line it will offer a write it was not given and then apologise.
+   * The default mode adds nothing, because "asks before it replaces or deletes"
+   * is already what the write and delete tools say.
+   */
+  const permission = permissionOf(harness.permission);
+  if (permission === 'full-access') {
+    sections.push(
+      '# Approvals\n\n' +
+        'This chat is set to Full Access: a call that would ordinarily wait ' +
+        'for the person runs without a card. Do not ask for permission, and ' +
+        'do not describe an action as waiting for approval.',
+    );
+  } else if (permission === 'read-only') {
+    sections.push(
+      '# Approvals\n\n' +
+        'This chat is set to Read Only: the tools that change this Space or ' +
+        'run a command are not available here. Do not offer to use them; say ' +
+        'what is switched off and that the approval mode can be changed ' +
+        'beside the message box.',
     );
   }
 

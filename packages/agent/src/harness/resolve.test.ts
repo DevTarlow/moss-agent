@@ -263,4 +263,65 @@ describe('resolveHarness', () => {
     expect(spec.context.compaction.maxContextTokens).toBe(128_000);
     expect(spec.tools.grants).toEqual(['read_file', 'write_file']);
   });
+
+  it('defaults an unchosen conversation to Space Write', () => {
+    const spec = resolveHarness({profile: profile(), app, version: 1});
+    expect(spec.permission).toBe('workspace-write');
+    expect(spec.tools.grants).toEqual(['read_file', 'write_file']);
+  });
+
+  /*
+   * The mode is a ceiling, not a second grant: read-only takes the tools that
+   * change the folder away, and leaves the bot's own reads alone. The guidance
+   * has to follow the same list, or the prompt would advertise a write tool the
+   * turn cannot call.
+   */
+  it('removes the tools that change a Space in a read-only chat', () => {
+    const spec = resolveHarness({
+      profile: profile({
+        enabledTools: [
+          'read_file',
+          'write_file',
+          'move_file',
+          'rename_file',
+          'delete_file',
+          'run_shell',
+          'web_search',
+        ],
+      }),
+      app,
+      version: 1,
+      conversation: {permission: 'read-only'},
+    });
+    expect(spec.permission).toBe('read-only');
+    /*
+     * The grant stays whole: the harness ledger restores `tools.grants` onto the
+     * profile, and a careful chat must not be the version that takes a bot's
+     * write tools away for good.
+     */
+    expect(spec.tools.grants).toEqual([
+      'read_file',
+      'write_file',
+      'move_file',
+      'rename_file',
+      'delete_file',
+      'run_shell',
+      'web_search',
+    ]);
+    expect(spec.tools.guidance).toEqual(['files', 'web']);
+    expect(spec.tools.guidance).not.toContain('shell');
+  });
+
+  it('keeps the grant in a full-access chat and states the mode for the driver', () => {
+    const spec = resolveHarness({
+      profile: profile({enabledTools: ['write_file', 'run_shell']}),
+      app,
+      version: 1,
+      conversation: {permission: 'full-access'},
+    });
+    expect(spec.permission).toBe('full-access');
+    expect(spec.tools.grants).toEqual(['write_file', 'run_shell']);
+    // The gates are still the built-in policy; the mode is what removes them.
+    expect(spec.tools.policy.gates.run_shell).toBe('always');
+  });
 });

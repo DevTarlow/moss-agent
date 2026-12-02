@@ -118,6 +118,18 @@ export function Documents({
    */
   const [listNotes, setListNotes] = useState<string[]>([]);
   const [query, setQuery] = useState('');
+  /**
+   * Folders the person has closed in the library.
+   *
+   * Held here rather than in settings: folding a folder is a way of looking at
+   * a list, not a preference about the app, and a drawer that remembered it
+   * after a restart would hide files the person came back to find. A filtered
+   * library ignores it — a match inside a closed folder that stayed hidden
+   * would read as a filter that missed.
+   */
+  const [collapsedDirs, setCollapsedDirs] = useState<ReadonlySet<string>>(
+    new Set(),
+  );
   const [editor, setEditor] = useState<OpenDocument | null>(null);
   /**
    * A picture opened from the library.
@@ -870,6 +882,24 @@ export function Documents({
     [files, query],
   );
   const groups = useMemo(() => groupFiles(visible), [visible]);
+  /** Whether the filter is in charge, in which case every match is shown. */
+  const filtering = query.trim().length > 0;
+  /*
+   * A directory is a name inside a Space, not a name in the app: two Spaces can
+   * both hold `notes`, and folding one must not fold the other.
+   */
+  const folderKey = (dir: string): string => `${space?.id ?? 'none'}:${dir}`;
+  const toggleDir = (dir: string): void => {
+    setCollapsedDirs((current) => {
+      const next = new Set(current);
+      if (next.has(dir)) {
+        next.delete(dir);
+      } else {
+        next.add(dir);
+      }
+      return next;
+    });
+  };
   const draft = editor?.text ?? '';
   const dirty = editor !== null && editor.text !== editor.saved;
   /** Only markdown has a rendered view; every other text file is source only. */
@@ -1094,39 +1124,83 @@ export function Documents({
                   Nothing in this Space matches “{query.trim()}”.
                 </li>
               )}
-              {groups.map((group) => (
-                <li key={group.dir} className="documents-group">
-                  <p className="documents-group-head">{group.label}</p>
-                  <ul>
-                    {group.files.map((file) => (
-                      <li key={file.path}>
-                        <button
-                          type="button"
-                          className="documents-row"
-                          title={file.path}
-                          data-active={
-                            editor?.path === file.path &&
-                            editor.spaceId === space.id
-                              ? 'true'
-                              : undefined
-                          }
-                          onClick={() => {
-                            openFromLibrary(file);
-                          }}
-                        >
-                          <span className="documents-row-name">
-                            {file.name}
-                          </span>
-                          <span className="documents-row-when">
-                            {formatBytes(file.bytes)} ·{' '}
-                            {modifiedLabel(file.modifiedAt)}
-                          </span>
-                        </button>
-                      </li>
-                    ))}
-                  </ul>
-                </li>
-              ))}
+              {groups.map((group) => {
+                /*
+                 * A filter is a question about the whole Space, so it opens
+                 * every folder it matched into. Folding one while the filter is
+                 * on would hide the row the person is looking for and make the
+                 * filter look wrong.
+                 */
+                const folded =
+                  !filtering && collapsedDirs.has(folderKey(group.dir));
+                return (
+                  <li
+                    key={group.dir}
+                    className="documents-group"
+                    data-collapsed={folded ? 'true' : undefined}
+                  >
+                    <button
+                      type="button"
+                      className="documents-group-head"
+                      aria-expanded={!folded}
+                      disabled={filtering}
+                      title={
+                        filtering
+                          ? 'Clear the filter to fold folders'
+                          : folded
+                            ? `Show ${String(group.files.length)} file${group.files.length === 1 ? '' : 's'} in ${group.label}`
+                            : `Fold ${group.label}`
+                      }
+                      onClick={() => {
+                        toggleDir(folderKey(group.dir));
+                      }}
+                    >
+                      <span
+                        className="documents-group-chevron"
+                        aria-hidden="true"
+                      >
+                        ▾
+                      </span>
+                      <span className="documents-group-label">
+                        {group.label}
+                      </span>
+                      <span className="documents-group-count">
+                        {group.files.length}
+                      </span>
+                    </button>
+                    {!folded && (
+                      <ul>
+                        {group.files.map((file) => (
+                          <li key={file.path}>
+                            <button
+                              type="button"
+                              className="documents-row"
+                              title={file.path}
+                              data-active={
+                                editor?.path === file.path &&
+                                editor.spaceId === space.id
+                                  ? 'true'
+                                  : undefined
+                              }
+                              onClick={() => {
+                                openFromLibrary(file);
+                              }}
+                            >
+                              <span className="documents-row-name">
+                                {file.name}
+                              </span>
+                              <span className="documents-row-when">
+                                {formatBytes(file.bytes)} ·{' '}
+                                {modifiedLabel(file.modifiedAt)}
+                              </span>
+                            </button>
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                  </li>
+                );
+              })}
             </ul>
           </div>
         )}

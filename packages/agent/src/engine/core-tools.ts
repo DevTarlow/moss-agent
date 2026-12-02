@@ -24,6 +24,8 @@ import {dirname, join} from 'node:path';
 
 import {z} from 'zod';
 
+import {permissionOf, SPACE_MUTATING_TOOLS} from '@marimo/protocol';
+
 import {describeLocalTime} from '../clock.js';
 import type {GateRule, HarnessSpec} from '../harness/spec.js';
 import {draftBotTool} from './bot-tools.js';
@@ -584,6 +586,7 @@ export function toolsFor(
   available: ToolAvailability = {},
 ): AnyToolDefinition[] {
   const granted = new Set(harness.tools.grants);
+  const readOnly = permissionOf(harness.permission) === 'read-only';
   return CORE_TOOLS.filter((tool) => {
     /*
      * `load_skill` is the reader, and its grant is the skill itself: the
@@ -598,6 +601,10 @@ export function toolsFor(
         : granted.has(tool.name);
     return (
       offered &&
+      // A read-only chat keeps the profile's grant in the spec so restoring a
+      // version gives the bot back every tool it had, but it offers none of the
+      // ones that would change the folder or run a command.
+      !(readOnly && SPACE_MUTATING_TOOLS.has(tool.name)) &&
       (tool.requiresWorkspace !== true ||
         harness.workspaceRoot !== undefined) &&
       (tool.requiresMemory !== true || available.memory === true) &&

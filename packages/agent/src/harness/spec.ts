@@ -17,8 +17,8 @@
  */
 import {z} from 'zod';
 
-import {agentModelSchema} from '@marimo/protocol';
-import type {AgentModel} from '@marimo/protocol';
+import {agentModelSchema, permissionModeSchema} from '@marimo/protocol';
+import type {AgentModel, PermissionMode} from '@marimo/protocol';
 
 /** Bumped when a field's meaning changes, not when a default does. */
 export const HARNESS_SPEC_VERSION = 1;
@@ -188,6 +188,15 @@ export const harnessSpecSchema = z.object({
   /** The profile this spec was resolved for. */
   id: z.string().min(1),
   version: z.number().int().positive(),
+  /**
+   * How this turn asks before a tool changes something.
+   *
+   * Absent is `workspace-write`, and deliberately optional rather than
+   * defaulted: a version written before the field existed must keep the hash it
+   * was recorded under, or the ledger would hide its own history. New specs
+   * always state it.
+   */
+  permission: permissionModeSchema.optional(),
   identity: z.object({
     name: z.string().trim().min(1),
     /** The app's brief for this bot. Human text; a proposal never edits it. */
@@ -288,6 +297,7 @@ export interface HarnessProfile {
 export interface HarnessConversation {
   model?: AgentModel;
   harness?: HarnessOverrides;
+  permission?: PermissionMode;
 }
 
 /** The app-level facts every profile starts from. */

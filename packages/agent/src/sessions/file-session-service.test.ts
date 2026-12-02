@@ -483,6 +483,65 @@ describe('FileSessionService', () => {
     });
   });
 
+  describe('how a conversation asks for approval', () => {
+    it('round-trips a chosen mode', async () => {
+      await newSession('careful');
+
+      const entry = await service.setSessionPermission('careful', 'read-only');
+
+      expect(entry?.permission).toBe('read-only');
+      expect((await service.getIndexEntry('careful'))?.permission).toBe(
+        'read-only',
+      );
+    });
+
+    /*
+     * Space Write is what absence means, so choosing it writes nothing. Two
+     * conversations that behave the same way should not look different in a
+     * file a person can read.
+     */
+    it('writes the default as absence', async () => {
+      await newSession('ordinary');
+      await service.setSessionPermission('ordinary', 'read-only');
+
+      const entry = await service.setSessionPermission(
+        'ordinary',
+        'workspace-write',
+      );
+
+      expect(entry?.permission).toBeUndefined();
+      expect(Object.hasOwn(entry ?? {}, 'permission')).toBe(false);
+    });
+
+    it('survives another write to the same conversation', async () => {
+      await newSession('careful');
+      await service.setSessionPermission('careful', 'full-access');
+
+      await service.renameSession('careful', 'Watching the build');
+
+      expect((await service.getIndexEntry('careful'))?.permission).toBe(
+        'full-access',
+      );
+    });
+
+    it('leaves the timestamps alone', async () => {
+      await newSession('careful');
+      const before = await service.getIndexEntry('careful');
+
+      await service.setSessionPermission('careful', 'read-only');
+
+      const after = await service.getIndexEntry('careful');
+      expect(after?.updatedAt).toBe(before?.updatedAt);
+    });
+
+    it('reports an unknown conversation rather than inventing an entry', async () => {
+      expect(
+        await service.setSessionPermission('no-such-session', 'read-only'),
+      ).toBeUndefined();
+      expect(await service.getIndex()).toEqual([]);
+    });
+  });
+
   describe('renaming a conversation', () => {
     it('replaces the title the first message produced', async () => {
       const session = await newSession();

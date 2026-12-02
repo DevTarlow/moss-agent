@@ -1171,6 +1171,17 @@ export function App(): React.JSX.Element {
               setShowSettings(true);
             }}
             /*
+             * The mode is a fact about the open conversation, and the chooser
+             * waits while a turn or a card owns it: either has already resolved
+             * its tools, and changing the answer underneath is the one thing the
+             * badge must not do.
+            */
+            permission={agent.sessionPermission}
+            onSetPermission={
+              agent.sessionId === null ? undefined : agent.setPermission
+            }
+            permissionLocked={busy || agent.pending.length > 0}
+            /*
              * Asked for by conversation, not by space: the main process judges
              * every picked file against the space *this* conversation works in —
              * the same one its turn's file tools are confined to — so a file the

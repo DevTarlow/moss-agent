@@ -903,6 +903,14 @@ async function main() {
     if (typeof spacePath !== 'string' || spacePath.length === 0) {
       fail('the window has no Space to read an attached picture from');
     } else {
+      /*
+       * A second folder, so the documents library has something to fold. Made
+       * on disk rather than through the drawer's New file form: the form names
+       * a file in the folder it is given, and the heading this checks only
+       * exists once a file is filed under one.
+       */
+      await mkdir(join(spacePath, 'notes'), {recursive: true});
+      await writeFile(join(spacePath, 'notes', 'plan.md'), '# Plan\n', 'utf8');
       await copyFile(
         join(appRoot, 'public', 'marimo-logo.png'),
         join(spacePath, 'smoke-shot.png'),
@@ -1948,6 +1956,196 @@ async function main() {
       }
 
       /*
+       * The approval mode beside the model badge. The labels are the product's
+       * words for three stored values, and the mode is written per conversation
+       * rather than per bot — a control that opened the wrong list, or one that
+       * drew nothing because the session summary had no mode, is invisible to
+       * every unit test.
+       */
+      const permissionBadge = await until(
+        'the approval badge to appear',
+        async () => {
+          const value = await evaluate(`(() => {
+            const badge = document.querySelector('.composer-permission');
+            return badge === null
+              ? undefined
+              : JSON.stringify({
+                  label:
+                    badge.querySelector('.composer-permission-label')?.textContent.trim() ??
+                    '',
+                });
+          })()`);
+          return value === undefined ? undefined : JSON.parse(value);
+        },
+      );
+      if (permissionBadge.label !== 'Space Write') {
+        fail(
+          `the approval badge does not start on Space Write: ${JSON.stringify(permissionBadge)}`,
+        );
+      } else {
+        await evaluate(`document.querySelector('.composer-permission')?.click()`);
+        const modeMenu = await until(
+          'the approval menu to open',
+          async () => {
+            const value = await evaluate(`(() => {
+              const badge = document.querySelector('.composer-permission');
+              const menu = document.querySelector('.popover');
+              if (badge === null || menu === null) return undefined;
+              return JSON.stringify({
+                modes: [...menu.querySelectorAll('.permission-option')].map(
+                  (entry) => entry.dataset.permission,
+                ),
+                above:
+                  menu.getBoundingClientRect().bottom <=
+                  badge.getBoundingClientRect().top + 1,
+              });
+            })()`);
+            return value === undefined ? undefined : JSON.parse(value);
+          },
+        );
+        const expected = ['read-only', 'workspace-write', 'full-access'];
+        if (JSON.stringify(modeMenu.modes) !== JSON.stringify(expected)) {
+          fail(
+            `the approval menu offers the wrong modes: ${JSON.stringify(modeMenu.modes)}`,
+          );
+        } else if (modeMenu.above !== true) {
+          fail('the approval menu did not open above its trigger');
+        } else {
+          ok(
+            'the approval badge offers Read Only, Space Write and Full Access',
+          );
+
+          /*
+           * Choose one and put it back. The write is a round trip through the
+           * session index, so the badge changing is the proof that the menu,
+           * the IPC call and the list the window draws all agree.
+           */
+          await evaluate(`(() => {
+            const option = [...document.querySelectorAll('.permission-option')].find(
+              (entry) => entry.dataset.permission === 'read-only',
+            );
+            option?.closest('.popover-item')?.click();
+          })()`);
+          const careful = await until(
+            'the badge to say Read Only',
+            async () => {
+              const label = await evaluate(
+                `document.querySelector('.composer-permission-label')?.textContent.trim() ?? null`,
+              );
+              return label === 'Read Only' ? label : undefined;
+            },
+          );
+          if (careful !== 'Read Only') {
+            fail(`the approval badge did not switch: ${String(careful)}`);
+          } else {
+            ok('the approval mode is written, and the badge follows it');
+            await evaluate(
+              `document.querySelector('.composer-permission')?.click()`,
+            );
+            await until('the approval menu to reopen', async () => {
+              const value = await evaluate(
+                `document.querySelector('.popover .permission-option') === null ? undefined : true`,
+              );
+              return value === true ? true : undefined;
+            });
+            await evaluate(`(() => {
+              const option = [...document.querySelectorAll('.permission-option')].find(
+                (entry) => entry.dataset.permission === 'workspace-write',
+              );
+              option?.closest('.popover-item')?.click();
+            })()`);
+            const restored = await until(
+              'the badge to return to Space Write',
+              async () => {
+                const label = await evaluate(
+                  `document.querySelector('.composer-permission-label')?.textContent.trim() ?? null`,
+                );
+                return label === 'Space Write' ? label : undefined;
+              },
+            );
+            if (restored !== 'Space Write') {
+              fail(`the approval mode did not return: ${String(restored)}`);
+            }
+
+            /*
+             * Full Access is the one mode that asks before it is written. The
+             * dialog is the only thing between a menu click and a chat that has
+             * stopped asking, so Cancel has to leave the badge — and the stored
+             * mode — exactly where it was.
+             */
+            await evaluate(
+              `document.querySelector('.composer-permission')?.click()`,
+            );
+            await until('the approval menu to reopen', async () => {
+              const value = await evaluate(
+                `document.querySelector('.popover .permission-option') === null ? undefined : true`,
+              );
+              return value === true ? true : undefined;
+            });
+            await evaluate(`(() => {
+              const option = [...document.querySelectorAll('.permission-option')].find(
+                (entry) => entry.dataset.permission === 'full-access',
+              );
+              option?.closest('.popover-item')?.click();
+            })()`);
+            const risk = await until(
+              'the Full Access risk question',
+              async () => {
+                const value = await evaluate(`(() => {
+                  const dialog = document.querySelector('.permission-backdrop');
+                  if (dialog === null) return undefined;
+                  return JSON.stringify({
+                    title:
+                      dialog.querySelector('.permission-confirm-title')?.textContent.trim() ??
+                      '',
+                    buttons: [...dialog.querySelectorAll('button')].map((button) =>
+                      (button.textContent ?? '').trim(),
+                    ),
+                  });
+                })()`);
+                return value === undefined ? undefined : JSON.parse(value);
+              },
+            );
+            if (
+              risk.title !== 'Enable Full Access?' ||
+              !risk.buttons.includes('Cancel') ||
+              !risk.buttons.includes('Enable Full Access')
+            ) {
+              fail(`the Full Access risk question is wrong: ${JSON.stringify(risk)}`);
+            } else {
+              await evaluate(`(() => {
+                const cancel = [...document.querySelectorAll(
+                  '.permission-confirm-actions button',
+                )].find((button) => (button.textContent ?? '').trim() === 'Cancel');
+                cancel?.click();
+              })()`);
+              const closed = await until(
+                'the risk question to close',
+                async () =>
+                  (await evaluate(
+                    `document.querySelector('.permission-backdrop') === null`,
+                  )) === true
+                    ? true
+                    : undefined,
+              );
+              const after = await evaluate(
+                `document.querySelector('.composer-permission-label')?.textContent.trim() ?? null`,
+              );
+              if (closed !== true || after !== 'Space Write') {
+                fail(
+                  `Cancel changed the approval mode: ${String(after)}`,
+                );
+              } else {
+                ok(
+                  'Full Access asks for confirmation, and Cancel leaves the mode alone',
+                );
+              }
+            }
+          }
+        }
+      }
+
+      /*
        * The documents drawer, which is the other half of "a Space owns things":
        * the folder's files, listed and editable in the window. What is asserted
        * here is that the surface exists, opens, and that its left edge resizes
@@ -1992,6 +2190,92 @@ async function main() {
           fail(`the drawer says nothing about what it is: ${opened.text}`);
         } else {
           ok('the documents drawer opens onto the space it is about');
+
+          /*
+           * A folder heading folds its rows away and opens them again. The
+           * heading exists only when a file is filed under one, which is why
+           * the smoke run made `notes/plan.md` above; a control that was drawn
+           * without rows to hide would pass a shape check and still be useless.
+           */
+          const folded = await until('the notes folder to fold', async () => {
+            const value = await evaluate(`(() => {
+              const notes = [...document.querySelectorAll('.documents-group')].find(
+                (group) =>
+                  (group.querySelector('.documents-group-label')?.textContent ?? '').trim() ===
+                  'notes',
+              );
+              if (notes === undefined) return undefined;
+              notes.querySelector('.documents-group-head')?.click();
+              return JSON.stringify({found: true});
+            })()`);
+            return value === undefined ? undefined : JSON.parse(value);
+          }).catch(() => undefined);
+          const foldedState = await until(
+            'the notes folder to hide its rows',
+            async () => {
+              const value = await evaluate(`(() => {
+                const notes = [...document.querySelectorAll('.documents-group')].find(
+                  (group) =>
+                    (group.querySelector('.documents-group-label')?.textContent ?? '').trim() ===
+                    'notes',
+                );
+                if (notes === undefined) return undefined;
+                return JSON.stringify({
+                  collapsed: notes.dataset.collapsed === 'true',
+                  rows: notes.querySelectorAll('.documents-row').length,
+                  expanded:
+                    notes
+                      .querySelector('.documents-group-head')
+                      ?.getAttribute('aria-expanded') ?? null,
+                });
+              })()`);
+              return value === undefined ? undefined : JSON.parse(value);
+            },
+          );
+          if (
+            folded?.found !== true ||
+            foldedState.collapsed !== true ||
+            foldedState.rows !== 0 ||
+            foldedState.expanded !== 'false'
+          ) {
+            fail(
+              `the notes folder did not fold: ${JSON.stringify(foldedState)}`,
+            );
+          } else {
+            await evaluate(`(() => {
+              const notes = [...document.querySelectorAll('.documents-group')].find(
+                (group) =>
+                  (group.querySelector('.documents-group-label')?.textContent ?? '').trim() ===
+                  'notes',
+              );
+              notes?.querySelector('.documents-group-head')?.click();
+            })()`);
+            const reopened = await until('the notes folder to reopen', async () => {
+              const value = await evaluate(`(() => {
+                const notes = [...document.querySelectorAll('.documents-group')].find(
+                  (group) =>
+                    (group.querySelector('.documents-group-label')?.textContent ?? '').trim() ===
+                    'notes',
+                );
+                if (notes === undefined) return undefined;
+                return JSON.stringify({
+                  rows: notes.querySelectorAll('.documents-row').length,
+                  expanded:
+                    notes
+                      .querySelector('.documents-group-head')
+                      ?.getAttribute('aria-expanded') ?? null,
+                });
+              })()`);
+              return value === undefined ? undefined : JSON.parse(value);
+            });
+            if (reopened.rows !== 1 || reopened.expanded !== 'true') {
+              fail(
+                `the notes folder did not reopen: ${JSON.stringify(reopened)}`,
+              );
+            } else {
+              ok('a folder in the documents library folds and opens again');
+            }
+          }
 
           /*
            * A picture in the library is a picture, not a failed text read.

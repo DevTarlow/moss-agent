@@ -8,8 +8,12 @@
  * network access off is not something a bot's document can undo, and
  * `run_shell` cannot lose its approval gate because a profile said so.
  */
-import {agentModelSchema} from '@marimo/protocol';
-import type {AgentModel} from '@marimo/protocol';
+import {
+  agentModelSchema,
+  permissionOf,
+  SPACE_MUTATING_TOOLS,
+} from '@marimo/protocol';
+import type {AgentModel, PermissionMode} from '@marimo/protocol';
 
 import {DEFAULT_HARNESS} from './defaults.js';
 import {guidanceForTools, harnessSpecSchema} from './spec.js';
@@ -34,6 +38,8 @@ export interface ResolveHarnessInput {
     model?: AgentModel;
     /** Only `context` is read from a conversation; see below. */
     harness?: HarnessOverrides;
+    /** How this chat asks for approval; absent is the app's default. */
+    permission?: PermissionMode;
   };
   app: HarnessAppDefaults;
   /** A version is assigned by the store, not invented here. */
@@ -207,7 +213,19 @@ export function resolveHarness(input: ResolveHarnessInput): HarnessSpec {
     input.conversation?.model ?? input.profile.model ?? input.app.model,
   );
 
+  /*
+   * The conversation mode is a ceiling over the profile's grant. The grant is
+   * recorded whole — restoring a harness version must give the bot back every
+   * tool the profile had, not the ones a careful chat happened to offer — and
+   * the guidance is built from the tools this turn can actually use, so the
+   * prompt does not advertise a write the mode removed.
+   */
+  const permission = permissionOf(input.conversation?.permission);
   const grants = [...input.profile.enabledTools];
+  const offered =
+    permission === 'read-only'
+      ? grants.filter((tool) => !SPACE_MUTATING_TOOLS.has(tool))
+      : grants;
   const mcpServerIds = input.profile.mcpServerIds ?? 'all';
   const connectorsAvailable =
     hasConnectors && (mcpServerIds === 'all' || mcpServerIds.length > 0);
@@ -252,6 +270,7 @@ export function resolveHarness(input: ResolveHarnessInput): HarnessSpec {
   return deepFreeze(harnessSpecSchema.parse({
     id: input.profile.id,
     version: input.version,
+    permission,
     identity: {
       name: input.profile.name,
       role: input.profile.role,
@@ -264,7 +283,7 @@ export function resolveHarness(input: ResolveHarnessInput): HarnessSpec {
     context,
     tools: {
       grants,
-      guidance: guidanceForTools(grants, connectorsAvailable),
+      guidance: guidanceForTools(offered, connectorsAvailable),
       mcpServerIds,
       policy,
       budgets,

@@ -30,6 +30,7 @@ import {
   imageMimeType,
   MAX_ATTACHMENT_BYTES,
   MAX_ATTACHMENTS,
+  permissionOf,
 } from '@marimo/protocol';
 
 import type {GateRule, HarnessSpec} from '../harness/spec.js';
@@ -965,10 +966,20 @@ ${task}`,
     sessionId: string,
   ): FunctionTool<never>[] {
     return definitions.map((definition) => {
-      const rule = strongerGate(
-        definition.gate ?? 'never',
-        gateFor(harness, definition.name),
-      );
+      /*
+       * A full-access chat states its policy in the spec, and it means every
+       * card, including the ones a tool definition raises itself. Taking the
+       * weaker of the two here is the whole difference between "fewer prompts"
+       * and "no prompts": `strongerGate` below would keep `delete_file` and
+       * `create_job` asking.
+       */
+      const rule: GateRule =
+        permissionOf(harness.permission) === 'full-access'
+          ? 'never'
+          : strongerGate(
+              definition.gate ?? 'never',
+              gateFor(harness, definition.name),
+            );
       return new FunctionTool({
         name: definition.name,
         description: definition.description,

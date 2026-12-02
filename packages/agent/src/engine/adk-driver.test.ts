@@ -8,6 +8,7 @@ import {afterEach, describe, expect, it} from 'vitest';
 import {MemoryStore} from '../memory/memory-store.js';
 import {OpenAiCompatLlm} from '../models/openai-compat-llm.js';
 import {resolveHarness} from '../harness/resolve.js';
+import type {PermissionMode} from '@marimo/protocol';
 import type {
   HarnessAppDefaults,
   HarnessProfile,
@@ -111,13 +112,18 @@ afterEach(async () => {
   );
 });
 
-function harness(workspaceRoot?: string, grants?: string[]): HarnessSpec {
+function harness(
+  workspaceRoot?: string,
+  grants?: string[],
+  permission?: PermissionMode,
+): HarnessSpec {
   return resolveHarness({
     profile:
       grants === undefined ? profile : {...profile, enabledTools: grants},
     app,
     version: 1,
     ...(workspaceRoot === undefined ? {} : {workspaceRoot}),
+    ...(permission === undefined ? {} : {conversation: {permission}}),
   });
 }
 
@@ -884,6 +890,39 @@ describe('AdkDriver', () => {
       events.find((update) => update.type === 'approval.request'),
     ).toMatchObject({tool: 'delete_file', args: {path: 'gone.md'}});
     expect(events.map((update) => update.type)).not.toContain('tool.result');
+  });
+
+  /*
+   * Full Access is the one mode that removes the card rather than the tool. The
+   * delete is deliberately the call used here: it is the one every other
+   * sentence in the app says always asks, so if the mode can silence that, it
+   * can silence the rest.
+   */
+  it('runs a delete without a card in a full-access chat', async () => {
+    const dir = await workDir();
+    await writeFile(join(dir, 'gone.md'), 'x', 'utf8');
+    const model = new ScriptedLlm([
+      [call('delete_file', {path: 'gone.md'})],
+      [text('Deleted.')],
+    ]);
+    const driver = new AdkDriver({resolveModel: () => model});
+    const events = await collect(
+      driver.run({
+        sessionId: 's1',
+        turnId: 't1',
+        profileId: 'writer',
+        text: 'Delete gone.md',
+        harness: harness(dir, ['delete_file'], 'full-access'),
+        history: [],
+        signal: new AbortController().signal,
+      }),
+    );
+    expect(events.map((update) => update.type)).not.toContain(
+      'approval.request',
+    );
+    expect(events.find((update) => update.type === 'tool.result')).toMatchObject(
+      {ok: true},
+    );
   });
 
   /*

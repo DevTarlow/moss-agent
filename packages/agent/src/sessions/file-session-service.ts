@@ -18,7 +18,15 @@ import {BaseSessionService} from '@google/adk';
 
 import {z} from 'zod';
 
-import type {SessionPurpose, SessionSource} from '@marimo/protocol';
+import {
+  DEFAULT_PERMISSION_MODE,
+  permissionModeSchema,
+} from '@marimo/protocol';
+import type {
+  PermissionMode,
+  SessionPurpose,
+  SessionSource,
+} from '@marimo/protocol';
 
 import {
   assertWritable,
@@ -95,6 +103,15 @@ export interface SessionIndexEntry {
    * were when it was made.
    */
   agentIds?: string[];
+  /**
+   * How this conversation asks before a tool changes something.
+   *
+   * Absent is `workspace-write`, the mode every conversation had before the
+   * field existed. It lives on the index rather than in the turn log because a
+   * turn reads it while assembling its harness, and the index is the one
+   * document both engines already read before a turn starts.
+   */
+  permission?: PermissionMode;
 }
 
 /**
@@ -139,6 +156,14 @@ const sessionIndexEntrySchema = z
      * schema is lenient.
      */
     agentIds: z.array(z.string().min(1)).optional(),
+    /*
+     * A mode this build does not know is dropped rather than refused, for the
+     * reason `purpose` above is: the schema is checked once for the whole
+     * index, and an enum that rejected a value from a newer build would
+     * quarantine every conversation over one field. Absent is the default,
+     * which is the safe answer for a mode nobody can name here.
+     */
+    permission: permissionModeSchema.optional().catch(undefined),
   })
   .passthrough();
 
@@ -262,6 +287,36 @@ export class FileSessionService extends BaseSessionService {
         delete entry.agentIds;
       } else {
         entry.agentIds = [...agentIds];
+      }
+      await this.writeIndex(index);
+      return entry;
+    });
+  }
+
+  /**
+   * Sets one conversation's approval mode.
+   *
+   * The default is written as absence, exactly like an empty participant list:
+   * a conversation that has not chosen otherwise and one that chose the default
+   * are the same conversation, and storing the default would make the older
+   * ones look different for no reason. `updatedAt` is left alone for the same
+   * reason as every other filing write — a mode is a decision about the chat,
+   * not something that happened in it.
+   */
+  async setSessionPermission(
+    sessionId: string,
+    permission: PermissionMode,
+  ): Promise<SessionIndexEntry | undefined> {
+    return await this.withLock(async () => {
+      const index = await this.readIndex();
+      const entry = index.sessions[sessionId];
+      if (!entry) {
+        return undefined;
+      }
+      if (permission === DEFAULT_PERMISSION_MODE) {
+        delete entry.permission;
+      } else {
+        entry.permission = permission;
       }
       await this.writeIndex(index);
       return entry;

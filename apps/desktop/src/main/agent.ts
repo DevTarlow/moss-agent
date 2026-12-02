@@ -70,6 +70,7 @@ import type {
   ModelServerStatus,
   McpStatus,
   PendingGate,
+  PermissionMode,
   ProfileCatalog,
   RecallModelStatus,
   RecallPiece,
@@ -1637,6 +1638,27 @@ export class AgentService {
       return agentIds.length > 1 ? {...rest, agentIds} : rest;
     }
     return await this.runtime.setParticipants(profileId, sessionId, agentIds);
+  }
+
+  /**
+   * Sets one conversation's approval mode.
+   *
+   * The index is the one document the v2 turn path and the rail both read, so a
+   * write there is enough for the next turn and needs no log event of its own:
+   * the turn that follows records the mode in its frozen harness. A mode set on
+   * a v1 conversation takes effect when it is brought forward, which is the
+   * same moment every other v2-only fact starts applying to it.
+   */
+  async setSessionPermission(
+    profileId: string,
+    sessionId: string,
+    permission: PermissionMode,
+  ): Promise<SessionSummary> {
+    return await this.runtime.setSessionPermission(
+      profileId,
+      sessionId,
+      permission,
+    );
   }
 
   /** The folder a conversation works in, for judging an attached file. */

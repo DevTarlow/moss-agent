@@ -13,7 +13,7 @@ import {
   type DriverRun,
   type TurnDriver,
 } from '@marimo/agent';
-import type {AgentUiEvent} from '@marimo/protocol';
+import type {AgentUiEvent, PermissionMode} from '@marimo/protocol';
 
 import {ProfileStore} from '../profiles.js';
 import {SettingsStore} from '../settings.js';
@@ -45,6 +45,7 @@ afterEach(async () => {
 class ScriptedDriver implements TurnDriver {
   readonly runs: DriverEvent[][];
   readonly resumes: DriverEvent[][];
+  readonly inputs: DriverRun[] = [];
   runCalls = 0;
   resumeCalls = 0;
 
@@ -53,7 +54,8 @@ class ScriptedDriver implements TurnDriver {
     this.resumes = resumes;
   }
 
-  async *run(_input: DriverRun): AsyncIterable<DriverEvent> {
+  async *run(input: DriverRun): AsyncIterable<DriverEvent> {
+    this.inputs.push(input);
     this.runCalls += 1;
     for (const event of this.runs.shift() ?? []) {
       yield event;
@@ -208,6 +210,55 @@ describe('HarnessRuntime', () => {
     expect(transcript).toHaveLength(2);
     expect(transcript[0]).toMatchObject({role: 'user', text: 'Hi'});
     expect(transcript[1]).toMatchObject({role: 'assistant', text: 'Hello'});
+  });
+
+  /*
+   * The mode is a fact about the conversation, resolved into the frozen harness
+   * the driver receives. An unattended run may narrow it but never widen it:
+   * full access is the one mode that would let a scheduled job answer its own
+   * approval, which is the invariant that makes jobs safe.
+   */
+  it('resolves a conversation mode, and never lets a job use full access', async () => {
+    const driver = new ScriptedDriver([
+      [{type: 'message', text: 'One'}, {type: 'done'}],
+      [{type: 'message', text: 'Two'}, {type: 'done'}],
+      [{type: 'message', text: 'Three'}, {type: 'done'}],
+      [{type: 'message', text: 'Four'}, {type: 'done'}],
+    ]);
+    const {deps, profileId} = await setup();
+    let mode: PermissionMode = 'full-access';
+    const runtime = new HarnessRuntime({
+      ...deps,
+      driverFactory: () => driver,
+      versions: new HarnessVersionStore({
+        rootDir: deps.paths.harnessVersions,
+      }),
+      sessionPermission: async () => mode,
+    });
+
+    await collect(runtime.run(profileId, 's1', 'One'));
+    expect(driver.inputs[0]?.harness.permission).toBe('full-access');
+
+    mode = 'read-only';
+    await collect(runtime.run(profileId, 's1', 'Two'));
+    expect(driver.inputs[1]?.harness.permission).toBe('read-only');
+
+    // A narrower mode survives an unattended run; only full access is refused.
+    await collect(
+      runtime.run(profileId, 's1', 'Three', undefined, undefined, undefined, {
+        unattended: true,
+      }),
+    );
+    expect(driver.inputs[2]?.harness.permission).toBe('read-only');
+
+    mode = 'full-access';
+    await collect(
+      runtime.run(profileId, 's1', 'Four', undefined, undefined, undefined, {
+        unattended: true,
+      }),
+    );
+    expect(driver.inputs[3]?.harness.permission).toBe('workspace-write');
+    expect(driver.inputs[3]?.harness.tools.grants).toEqual(['current_time']);
   });
 
   it('refuses to read a conversation as another bot', async () => {

@@ -238,12 +238,55 @@ body.resizing-documents * {
 }
 
 .documents-group-head {
-  margin: 0 var(--space-2) var(--space-1);
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  width: 100%;
+  margin: 0 0 var(--space-1);
+  padding: var(--space-1) var(--space-2);
+  border: none;
+  border-radius: var(--radius-sm);
+  background: none;
   color: var(--text-faint);
   font-size: var(--text-xs);
   letter-spacing: 0.04em;
   text-transform: uppercase;
+  text-align: left;
+  cursor: pointer;
+}
+
+.documents-group-head:hover:not(:disabled) {
+  background: var(--surface-hover);
+  color: var(--text-muted);
+}
+
+/* A filter owns which rows are shown, so the folders' own switches are off
+   rather than looking pressed and doing nothing. */
+.documents-group-head:disabled {
+  cursor: default;
+}
+
+.documents-group-chevron {
+  flex: none;
+  width: 0.9em;
+  color: var(--text-faint);
+  transition: transform var(--transition-fast);
+}
+
+.documents-group[data-collapsed='true'] .documents-group-chevron {
+  transform: rotate(-90deg);
+}
+
+.documents-group-label {
+  min-width: 0;
   overflow-wrap: anywhere;
+}
+
+.documents-group-count {
+  flex: none;
+  margin-left: auto;
+  color: var(--text-faint);
+  font-variant-numeric: tabular-nums;
 }
 
 .documents-row {

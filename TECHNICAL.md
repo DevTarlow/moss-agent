@@ -861,6 +861,39 @@ could talk its way past the switch the person never turned on. `rename_file` is
 not in that refused pair: it can neither overwrite nor leave the folder, so it is
 a capability a bot may _ask_ for, and the person's click is still the grant.
 
+**A conversation can lower or raise the approval bar without changing the bot.**
+The chooser beside the composer writes `permission` on the session index, where
+absent is `workspace-write` — the behaviour every conversation had before the
+field. The mode is not a grant: `read-only` keeps `SPACE_MUTATING_TOOLS`
+(`write_file`, `move_file`, `rename_file`, `delete_file`, `run_shell`) in the
+recorded grant — restoring a harness version must give the bot back every tool
+its profile had — and removes them from what the turn is offered. `guidanceForTools`
+reads the offered list rather than the grant, so the prompt and the tool list
+agree, while memory, jobs, skills and connectors stay as the profile left them.
+`full-access` leaves the grant alone too; the driver turns every rule to
+`never`, including a definition's own gate, which is what makes it "no cards"
+rather than "fewer cards". The mode is part of the spec and therefore part of
+the hash, but it is optional in the schema so a harness record written before
+the field keeps the hash it was stored under. The prompt carries a short
+`# Approvals` block for the two non-default modes: a full-access turn is told
+not to ask for a card that will not come, and a read-only turn is told what it
+cannot do here rather than being left to infer it from a shorter tool list.
+The default mode adds nothing, because the write and delete tools already say
+what they ask.
+
+The mode belongs to one chat rather than to the profile because the question it
+answers is about the work in front of the person, and because two chats with the
+same bot may reasonably want different answers. A helper inherits it: `ask_agent`
+resolves through the parent's session. A task started by `start_task` is its own
+conversation and follows that conversation's mode, which is the same fact as a
+person switching chats. A scheduled job does not get `full-access`, however the
+conversation is set: `job-runner` passes `unattended`, and `prepare` falls back
+to `workspace-write` only for that mode — a `read-only` chat stays read-only,
+because the ceiling may move down but never up. That is invariant 11, not a
+second policy. The same rule is why the chooser waits while a turn or a card is
+live: the running turn already resolved its tools, and a mode changed underneath
+a pending card would answer a question nobody asked.
+
 **A fresh install starts in a folder the app made, not in the home directory.**
 `defaultWorkspace` is `<home>/Marimo`, and `WorkspaceStore` creates it when it
 seeds the document. The old default was the home directory itself, and the failure

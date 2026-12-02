@@ -34,6 +34,7 @@ import type {
   ThemeMode,
   AgentUiEvent,
   PendingGate,
+  PermissionMode,
   SessionSummary,
   ToolCallRecord,
   TranscriptMessage,
@@ -251,6 +252,14 @@ export interface AgentController {
    */
   sessionPurpose: SessionSummary['purpose'];
   /**
+   * How the open conversation asks for approval; absent is the default.
+   *
+   * Read off the session summary like the purpose, so the badge survives a
+   * reload and a conversation opened from somewhere else already shows the
+   * mode the file records.
+   */
+  sessionPermission: PermissionMode | undefined;
+  /**
    * Switches to another bot, and lands on its newest conversation.
    *
    * The switch is the same `profiles.select` Settings uses; what this adds is
@@ -318,6 +327,13 @@ export interface AgentController {
    * was. An empty list means "just the agent that owns it".
    */
   setParticipants: (sessionId: string, agentIds: string[]) => Promise<void>;
+  /**
+   * Sets how the open conversation asks for approval.
+   *
+   * A fact about this chat rather than the bot: the profile's grant is
+   * untouched, and the next turn resolves against the mode the window shows.
+   */
+  setPermission: (permission: PermissionMode) => Promise<void>;
   /** Deletes a conversation, and lands somewhere sensible if it was open. */
   removeSession: (sessionId: string) => Promise<void>;
 }
@@ -1410,6 +1426,34 @@ export function useAgent(
   );
 
   /**
+   * Sets how the open conversation asks for approval.
+   *
+   * The stored entry comes back like every other session write, so the badge
+   * reflects what the file says rather than what was pressed. A failure leaves
+   * the previous mode on screen and reports why.
+   */
+  const setPermission = useCallback(
+    async (permission: PermissionMode): Promise<void> => {
+      if (profile === undefined || sessionId === null) {
+        return;
+      }
+      try {
+        const {session} = await window.marimo.call('sessions.setPermission', {
+          profileId: profile.id,
+          sessionId,
+          permission,
+        });
+        setSessions((current) =>
+          current.map((entry) => (entry.id === session.id ? session : entry)),
+        );
+      } catch (failure) {
+        reportError(describe(failure));
+      }
+    },
+    [profile, sessionId],
+  );
+
+  /**
    * Deletes a conversation, and lands somewhere sensible.
    *
    * The list is re-read rather than filtered locally, because the question the
@@ -1487,6 +1531,16 @@ export function useAgent(
     (entry) => entry.id === sessionId,
   )?.purpose;
 
+  /*
+   * The open conversation's approval mode, derived like the purpose above: a
+   * reloaded window draws the badge from the index rather than from a piece of
+   * state that belonged to the previous render. Absent is the default, which
+   * the badge spells out rather than leaving blank.
+   */
+  const sessionPermission = sessions.find(
+    (entry) => entry.id === sessionId,
+  )?.permission;
+
   return {
     ready,
     error,
@@ -1515,6 +1569,7 @@ export function useAgent(
     newSession,
     startBotBuilder,
     sessionPurpose,
+    sessionPermission,
     selectProfile,
     openConversation,
     dismissError: () => {
@@ -1533,6 +1588,7 @@ export function useAgent(
     moveSession,
     renameSession,
     setParticipants,
+    setPermission,
     removeSession,
   };
 }

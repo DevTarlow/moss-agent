@@ -61,7 +61,12 @@ import {
   activeModelEndpoint,
   MAIN_AGENT_NAME,
 } from '@marimo/protocol';
-import type {BotDraft, ProviderId, SessionPurpose} from '@marimo/protocol';
+import type {
+  BotDraft,
+  PermissionMode,
+  ProviderId,
+  SessionPurpose,
+} from '@marimo/protocol';
 import type {
   AgentProfile,
   AgentUiEvent,
@@ -1161,6 +1166,27 @@ export class AgentRuntime {
     return summaryOf(requireEntry(entry, sessionId));
   }
 
+  /**
+   * Sets one conversation's approval mode.
+   *
+   * A metadata write, so it needs no model and no host: the next turn reads the
+   * mode while it resolves its harness, exactly as it reads the folder. It is
+   * deliberately not a profile change — the bot's tool grant is untouched, and
+   * a careful chat beside a hands-off one is the point.
+   */
+  async setSessionPermission(
+    profileId: string,
+    sessionId: string,
+    permission: PermissionMode,
+  ): Promise<SessionSummary> {
+    await this.assertIndexOwned(sessionId, profileId);
+    const entry = await this.sessionIndex.setSessionPermission(
+      sessionId,
+      permission,
+    );
+    return summaryOf(requireEntry(entry, sessionId));
+  }
+
   async renameSession(
     profileId: string,
     sessionId: string,
@@ -1523,6 +1549,8 @@ export class AgentRuntime {
       memoryProposals: this.proposals,
       sessionSpace: async (sessionId) =>
         (await this.sessionIndex.getIndexEntry(sessionId))?.workspaceId,
+      sessionPermission: async (sessionId) =>
+        (await this.sessionIndex.getIndexEntry(sessionId))?.permission,
       createSession: async (profileId, title) => {
         const created = await this.createSession(profileId, title);
         return created === undefined
@@ -1671,5 +1699,8 @@ function summaryOf(entry: SessionIndexEntry): SessionSummary {
     ...(entry.agentIds !== undefined && entry.agentIds.length > 1
       ? {agentIds: entry.agentIds}
       : {}),
+    ...(entry.permission === undefined
+      ? {}
+      : {permission: entry.permission}),
   };
 }

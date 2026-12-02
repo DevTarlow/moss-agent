@@ -80,6 +80,44 @@ describe('the override document', () => {
 });
 
 describe('the spec schema', () => {
+  /*
+   * The permission field arrived after harness versions were already on disk.
+   * It is optional and has no default on purpose: a default would be added by
+   * the parser, change the canonical JSON, and make every older record fail its
+   * own hash check — hiding the ledger rather than migrating it.
+   */
+  it('reads a record written before permission existed without inventing one', () => {
+    const parsed = harnessSpecSchema.parse({
+      id: 'writer',
+      version: 1,
+      identity: {name: 'Writer', role: 'Write.'},
+      contract: ['Be honest.'],
+      context: {
+        memory: {scopes: ['person'], policy: 'all', softLimit: 8192},
+        skills: {enabled: [], advertise: true},
+        compaction: {maxContextTokens: 96000, reserve: 8000},
+        spaceContext: true,
+      },
+      tools: {
+        grants: [],
+        guidance: [],
+        mcpServerIds: 'all',
+        policy: {gates: {}, network: 'default'},
+        budgets: {
+          maxSteps: 24,
+          maxToolCalls: 32,
+          maxDelegations: 3,
+          timeoutMs: 600000,
+        },
+      },
+      collaborators: {mode: 'lead', delegates: [], maxDepth: 1},
+      model: {provider: 'deepseek', model: 'deepseek-chat'},
+      plugins: ['redaction'],
+      learning: {mode: 'propose', retainTraces: false},
+    });
+    expect(parsed).not.toHaveProperty('permission');
+  });
+
   it('refuses a model that is only half a pair', () => {
     const parsed = harnessSpecSchema.safeParse({
       id: 'writer',

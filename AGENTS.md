@@ -311,6 +311,22 @@ because the person is explicitly choosing full control there; the gates that ask
 before a command and before a delete are unchanged, and `request_tool` still
 refuses both.
 
+**The approval mode is a ceiling for one chat, and it is not a third grant.** The
+chooser beside the composer writes `permission` on the session index — `read-only`,
+`workspace-write` (stored as absence, the default) or `full-access`. `read-only`
+keeps the profile's grant whole in the spec — a harness restore must not take a
+bot's write tools away — and removes `write_file`, `move_file`, `rename_file`,
+`delete_file` and `run_shell` from what the turn offers; the prompt's guidance is
+built from that offered list, while memory, jobs, skills and connectors are
+untouched. `full-access` removes every approval card, including a tool
+definition's own gate, but only for tools the profile already grants. A
+scheduled job passes `unattended`, and
+`prepare` refuses `full-access` there while keeping a narrower mode: invariant 11
+outranks the setting. The mode is in the frozen spec, so a turn's hash answers
+what it ran under; it is optional in the stored schema so older harness records
+keep their hashes. A mode change waits while a turn or a card is live, because
+that turn already resolved its tools.
+
 **Deleting is one file, for good, and asked every time.** `delete_file` takes no
 folder and no recursive flag, and `unlink` is the whole implementation — there is
 no bin, so the approval card is the only undo. `move_file` is the rename for the

@@ -302,6 +302,14 @@ export function registerIpcHandler(dependencies: IpcDependencies): void {
       ),
     }),
 
+    'sessions.setPermission': async (params) => ({
+      session: await agent().setSessionPermission(
+        params.profileId,
+        params.sessionId,
+        params.permission,
+      ),
+    }),
+
     /*
      * A space's documents.
      *

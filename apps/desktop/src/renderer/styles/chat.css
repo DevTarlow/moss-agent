@@ -3678,6 +3678,156 @@ body.resizing-rail * {
 }
 
 /*
+ * How this chat asks before a tool changes something.
+ *
+ * Beside the model badge rather than inside the `+` menu: it is a fact about
+ * the turn being typed, and a person deciding whether to send a message should
+ * be able to see whether it will stop for a card. The dot carries the mode at a
+ * glance — quiet for Space Write, cool for Read Only, a warning for Full
+ * Access — while the label is what the menu is for.
+ */
+.composer-permission {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  max-width: 32%;
+  padding: var(--space-1) var(--space-2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-pill);
+  background: var(--surface);
+  color: var(--text-muted);
+  font-size: var(--text-xs);
+  white-space: nowrap;
+}
+
+.composer-permission:hover:not(:disabled) {
+  background: var(--surface-hover);
+  border-color: var(--accent-border);
+  color: var(--text);
+}
+
+.composer-permission:disabled {
+  color: var(--text-faint);
+  cursor: default;
+}
+
+.composer-permission-dot {
+  flex: none;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--text-faint);
+}
+
+.composer-permission.is-careful .composer-permission-dot {
+  background: var(--accent);
+}
+
+.composer-permission.is-open {
+  border-color: var(--warning);
+  color: var(--warning);
+}
+
+.composer-permission.is-open .composer-permission-dot {
+  background: var(--warning);
+}
+
+.composer-permission-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.composer-permission-chevron {
+  flex: none;
+  color: var(--text-faint);
+  font-size: 0.7em;
+}
+
+/* The menu's rows are two lines: the label a person is choosing, then what it
+   means for the bot's own tools. A single-line menu made Read Only and Space
+   Write look like a preference rather than a change in what happens. */
+.permission-option {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  text-align: left;
+}
+
+.permission-option-label {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-2);
+  color: var(--text);
+  font-size: var(--text-sm);
+}
+
+.permission-option-current {
+  color: var(--text-faint);
+  font-size: var(--text-xs);
+}
+
+.permission-option-note {
+  max-width: 26rem;
+  color: var(--text-muted);
+  font-size: var(--text-xs);
+  line-height: 1.4;
+}
+
+/*
+ * The Full Access question. A dialog rather than a second menu item because the
+ * consequence is not the label: it is that the cards stop appearing, and that
+ * deserves a sentence the person has to read before the button.
+ */
+.permission-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: var(--space-4);
+  background: rgb(0 0 0 / 45%);
+}
+
+.permission-confirm {
+  width: min(36rem, 100%);
+  padding: var(--space-3);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  box-shadow: 0 18px 48px rgb(0 0 0 / 35%);
+}
+
+.permission-confirm-title {
+  margin: 0 0 var(--space-2);
+  color: var(--text);
+  font-size: var(--text-base);
+}
+
+.permission-confirm-copy {
+  margin: 0 0 var(--space-2);
+  color: var(--text);
+  font-size: var(--text-sm);
+  line-height: 1.5;
+}
+
+.permission-confirm-note {
+  margin: 0 0 var(--space-3);
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+  line-height: 1.5;
+}
+
+.permission-confirm-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--space-2);
+}
+
+/*
  * The microphone, and the stop-speaking button in the same footprint, sit
  * beside `+`: both act on the message rather than sending it. The recording and
  * speaking states are a filled accent so neither can be mistaken for a button

@@ -9,15 +9,15 @@
  * the control you reach for next is where the one you just pressed was.
  *
  * The foot row is where the actions that act on the *message* live: `+` on the
- * left, the keyboard hint in the middle, the model picker on the right. The
- * textarea grows with what is in it up to a point, because a prompt worth
- * sending is often more than one line and a box that scrolls after two lines
- * hides the question the user is still writing.
+ * left, the keyboard hint in the middle, the approval chooser and the model
+ * badge on the right. The textarea grows with what is in it up to a point,
+ * because a prompt worth sending is often more than one line and a box that
+ * scrolls after two lines hides the question the user is still writing.
  *
- * The model picker is here rather than in Settings because it is a fact about
- * *this* conversation: which model answers the question being typed. It chooses
- * for the conversation only, and the popover offers the way back to the agent's
- * model, so using it once does not pin the chat for good.
+ * The model badge is here as well as in Settings because it reports a fact
+ * about the turn being typed, and it is the route to the card that changes it.
+ * The approval chooser is beside it for the same reason: whether this message
+ * will stop for a card is part of deciding to send it.
  *
  * `+` is on the left of the same row, for the things a message can carry that
  * are not typed: a file to hand over, and the commands that act on the
@@ -39,12 +39,26 @@
  */
 import {useEffect, useRef, useState} from 'react';
 
-import type {CommandId, PickedFile, SkippedFile} from '@marimo/protocol';
+import {permissionOf} from '@marimo/protocol';
+import type {
+  CommandId,
+  PermissionMode,
+  PickedFile,
+  SkippedFile,
+} from '@marimo/protocol';
 
 import {composeMessage, describeSkipped} from '../attachments.js';
 import {describe} from '../describe.js';
 import type {VoiceInput} from '../hooks/useVoiceInput.js';
 import {addressedAgent, mentionAt} from '../mentions.js';
+import {
+  needsRiskConfirmation,
+  PERMISSION_DESCRIPTIONS,
+  PERMISSION_ORDER,
+  permissionLabel,
+  permissionTitle,
+  permissionTone,
+} from '../permission-copy.js';
 import {appendTranscript} from '../voice-insert.js';
 import {MicButton} from './MicButton.js';
 import {TOOLS_OFF_BADGE} from '../model-copy.js';
@@ -78,6 +92,9 @@ export function Composer({
   modelState,
   modelTools,
   onOpenModelServer,
+  permission,
+  onSetPermission,
+  permissionLocked,
   onPickFiles,
   commands,
   onRunCommand,
@@ -137,6 +154,29 @@ export function Composer({
   /** Opens Settings → Model server. The badge is the route to managing it. */
   onOpenModelServer?: () => void;
   /**
+   * How this conversation asks before a tool changes something.
+   *
+   * Absent is the default (`Space Write`), which is also what every conversation
+   * that predates the setting means. The chooser is beside the model badge
+   * because both are facts about the turn being typed, not about the app.
+   */
+  permission?: PermissionMode;
+  /**
+   * Applies a mode to this conversation.
+   *
+   * Absent when there is no conversation to apply it to, in which case the
+   * chooser is not drawn at all rather than shown and refused.
+   */
+  onSetPermission?: (permission: PermissionMode) => Promise<void>;
+  /**
+   * Whether the mode must wait: a turn is in flight, or a card is on screen.
+   *
+   * The running turn already resolved its tools, and a card belongs to that
+   * resolution. Changing the mode underneath either would answer a question the
+   * person is not being asked, so the control waits rather than lying.
+   */
+  permissionLocked?: boolean;
+  /**
    * Asks for files, judged against the space this conversation works in.
    *
    * Rejects with a sentence when there is no space to attach from; answers with
@@ -179,6 +219,15 @@ export function Composer({
   /** The command being run, so the row can say so while it does. */
   const [running, setRunning] = useState<CommandId | null>(null);
   const [menu, setMenu] = useState<PopoverAnchor | null>(null);
+  /** The approval chooser's menu, while it is open. */
+  const [permissionMenu, setPermissionMenu] = useState<PopoverAnchor | null>(
+    null,
+  );
+  /** The risk question for Full Access, which is one step before the write. */
+  const [confirmingFullAccess, setConfirmingFullAccess] = useState(false);
+  /** A mode write is in flight, so the chooser can say so. */
+  const [changingPermission, setChangingPermission] = useState(false);
+  const permissionButton = useRef<HTMLButtonElement>(null);
   const [mention, setMention] = useState<MentionState | null>(null);
   /**
    * Where the caret goes once a picked name is in the box.
@@ -409,6 +458,60 @@ export function Composer({
     }
   };
 
+  /*
+   * Escape closes the risk question wherever the keyboard is. Without it the
+   * one dialog with a scary button is also the one a person has to find a mouse
+   * to back out of.
+   */
+  useEffect(() => {
+    if (!confirmingFullAccess) {
+      return;
+    }
+    const onKeyDown = (event: KeyboardEvent): void => {
+      if (event.key === 'Escape') {
+        setConfirmingFullAccess(false);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown);
+    };
+  }, [confirmingFullAccess]);
+
+  const applyPermission = async (mode: PermissionMode): Promise<void> => {
+    setPermissionMenu(null);
+    if (onSetPermission === undefined || changingPermission) {
+      return;
+    }
+    setChangingPermission(true);
+    try {
+      await onSetPermission(mode);
+    } finally {
+      setChangingPermission(false);
+    }
+  };
+
+  /**
+   * What a click in the menu does.
+   *
+   * Full Access is the only mode that asks a second question: it is the one
+   * that removes the cards the other two exist to produce, and a menu item that
+   * silently stopped asking would be a click with a consequence the person did
+   * not see. The other two are written straight away.
+   */
+  const choosePermission = (mode: PermissionMode): void => {
+    if (mode === permissionOf(permission)) {
+      setPermissionMenu(null);
+      return;
+    }
+    if (needsRiskConfirmation(mode)) {
+      setPermissionMenu(null);
+      setConfirmingFullAccess(true);
+      return;
+    }
+    void applyPermission(mode);
+  };
+
   const voiceNote = voice?.note ?? null;
   const shownNote =
     note ?? (voiceNote === null ? null : {text: voiceNote, failed: false});
@@ -620,6 +723,42 @@ export function Composer({
             {hint}
           </span>
 
+          {onSetPermission !== undefined && (
+            <button
+              ref={permissionButton}
+              type="button"
+              className={`composer-permission is-${permissionTone(permission)}`}
+              aria-label={`Approval mode: ${permissionLabel(permission)}`}
+              aria-haspopup="menu"
+              aria-expanded={permissionMenu !== null}
+              title={
+                permissionLocked === true
+                  ? 'Wait for this turn to finish before changing how it asks.'
+                  : permissionTitle(permission)
+              }
+              disabled={permissionLocked === true || changingPermission}
+              onClick={() => {
+                const rect = permissionButton.current?.getBoundingClientRect();
+                setPermissionMenu(
+                  permissionMenu !== null || rect === undefined
+                    ? null
+                    : {top: rect.top, bottom: rect.bottom, left: rect.left},
+                );
+              }}
+            >
+              <span
+                className="composer-permission-dot"
+                aria-hidden="true"
+              />
+              <span className="composer-permission-label">
+                {permissionLabel(permission)}
+              </span>
+              <span className="composer-permission-chevron" aria-hidden="true">
+                ▾
+              </span>
+            </button>
+          )}
+
           {modelLabel !== undefined && (
             <button
               type="button"
@@ -708,6 +847,96 @@ export function Composer({
             </PopoverItem>
           ))}
         </Popover>
+      )}
+
+      {permissionMenu !== null && (
+        <Popover
+          anchor={permissionMenu}
+          label="Approval mode"
+          onClose={() => {
+            setPermissionMenu(null);
+          }}
+        >
+          <span className="popover-label">How this chat asks</span>
+          {PERMISSION_ORDER.map((mode) => (
+            <PopoverItem
+              key={mode}
+              onSelect={() => {
+                choosePermission(mode);
+              }}
+            >
+              <span className="permission-option" data-permission={mode}>
+                <span className="permission-option-label">
+                  {permissionLabel(mode)}
+                  {mode === permissionOf(permission) && (
+                    <span className="permission-option-current">current</span>
+                  )}
+                </span>
+                <span className="permission-option-note">
+                  {PERMISSION_DESCRIPTIONS[mode]}
+                </span>
+              </span>
+            </PopoverItem>
+          ))}
+        </Popover>
+      )}
+
+      {confirmingFullAccess && (
+        <div
+          className="permission-backdrop"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="permission-confirm-title"
+          onClick={(event) => {
+            // The dim area cancels; the card itself does not.
+            if (event.target === event.currentTarget) {
+              setConfirmingFullAccess(false);
+            }
+          }}
+        >
+          <div className="permission-confirm">
+            <h2
+              className="permission-confirm-title"
+              id="permission-confirm-title"
+            >
+              Enable Full Access?
+            </h2>
+            <p className="permission-confirm-copy">
+              In this chat, any tool the bot already has that replaces or
+              deletes a file, or runs a command, does so without asking first.
+              It still works only inside this Space. Only do this for a task
+              you trust.
+            </p>
+            <p className="permission-confirm-note">
+              A scheduled job still never answers its own approval. Changing
+              this back is one click, and the next turn is the one that
+              changes.
+            </p>
+            <div className="permission-confirm-actions">
+              <button
+                type="button"
+                className="button button-quiet"
+                autoFocus
+                onClick={() => {
+                  setConfirmingFullAccess(false);
+                }}
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                className="button button-danger"
+                disabled={changingPermission}
+                onClick={() => {
+                  setConfirmingFullAccess(false);
+                  void applyPermission('full-access');
+                }}
+              >
+                Enable Full Access
+              </button>
+            </div>
+          </div>
+        </div>
       )}
     </div>
   );

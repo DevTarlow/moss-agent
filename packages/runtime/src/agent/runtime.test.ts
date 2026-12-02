@@ -118,6 +118,32 @@ describe('AgentRuntime', () => {
     expect(sessions.map((entry) => entry.id)).toContain(session?.id);
   });
 
+  /*
+   * The approval mode is metadata, like the folder and the title: it is written
+   * through the same index and read back by the next turn, so it must work on an
+   * install whose model server is not answering.
+   */
+  it('stores one conversation’s approval mode without a model', async () => {
+    const agent = runtime();
+    const session = await agent.createSession(profileId, 'Careful');
+    expect(session).toBeDefined();
+    if (session === undefined) {
+      return;
+    }
+
+    const updated = await agent.setSessionPermission(
+      profileId,
+      session.id,
+      'read-only',
+    );
+    expect(updated.permission).toBe('read-only');
+
+    const listed = (await agent.listSessions(profileId)).find(
+      (entry) => entry.id === session.id,
+    );
+    expect(listed?.permission).toBe('read-only');
+  });
+
   it('brings a v1 conversation forward into the canonical log', async () => {
     const agent = runtime();
     const summary = await agent.createSession(profileId);

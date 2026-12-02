@@ -51,6 +51,25 @@ function hostedHarness(enabledTools: string[] = ['read_file', 'current_time']) {
   });
 }
 
+/** The same bot under one of the three approval modes. */
+function modeHarness(
+  permission: 'read-only' | 'workspace-write' | 'full-access',
+) {
+  return resolveHarness({
+    profile: {
+      id: 'writer',
+      name: 'Writer',
+      role: 'Write for the person.',
+      enabledTools: ['read_file', 'write_file', 'run_shell'],
+      enabledSkills: [],
+    },
+    app,
+    version: 1,
+    workspaceRoot: '/space',
+    conversation: {permission},
+  });
+}
+
 const read = {
   name: 'read_file',
   description: 'Read a UTF-8 text file inside the workspace.',
@@ -250,6 +269,37 @@ describe('composeHarnessInstruction tool list', () => {
  * about the person, and the instruction that says so is only carried when the
  * turn can write to it.
  */
+describe('the conversation approval mode', () => {
+  it('tells a full-access turn that no card is coming', () => {
+    const text = composeHarnessInstruction(modeHarness('full-access'), {
+      tools: [read, write],
+    });
+    expect(text).toContain('# Approvals');
+    expect(text).toContain('runs without a card');
+    expect(text).toContain('Do not ask for permission');
+  });
+
+  it('tells a read-only turn what it cannot do here', () => {
+    const text = composeHarnessInstruction(modeHarness('read-only'), {
+      tools: [read],
+    });
+    expect(text).toContain('# Approvals');
+    expect(text).toContain('Read Only');
+    expect(text).toContain('not available here');
+  });
+
+  /*
+   * The default mode is what every tool description already says, so repeating
+   * it here would be a paragraph of prompt paid for on every ordinary turn.
+   */
+  it('says nothing extra for the default mode', () => {
+    const text = composeHarnessInstruction(modeHarness('workspace-write'), {
+      tools: [read, write],
+    });
+    expect(text).not.toContain('# Approvals');
+  });
+});
+
 describe('remembering the person', () => {
   const update = {
     name: 'update_memory',

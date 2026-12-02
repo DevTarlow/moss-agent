@@ -19,10 +19,16 @@ import type {
   MemorySupersede,
   CompactResult,
   PendingGate,
+  PermissionMode,
   StoredSkill,
   TranscriptMessage,
 } from '@marimo/protocol';
-import {activeModelEndpoint, workContextTokens} from '@marimo/protocol';
+import {
+  activeModelEndpoint,
+  DEFAULT_PERMISSION_MODE,
+  permissionOf,
+  workContextTokens,
+} from '@marimo/protocol';
 import {
   AdkDriver,
   buildMcpToolDefinitions,
@@ -224,6 +230,10 @@ export interface HarnessRuntimeOptions {
   memoryProposals?: MemoryProposalStore;
   /** The index's Space for a session that has no v2 log yet. */
   sessionSpace?: (sessionId: string) => Promise<string | undefined>;
+  /** The index's approval mode for the conversation, when it has chosen one. */
+  sessionPermission?: (
+    sessionId: string,
+  ) => Promise<PermissionMode | undefined>;
   /** Opens a conversation for a task, when this install can list one. */
   createSession?: (
     profileId: string,
@@ -259,6 +269,14 @@ interface SessionState {
 export interface TurnRunOptions {
   /** Images the message carries, already judged against the Space. */
   attachments?: readonly Attachment[];
+  /**
+   * A run nobody is watching — a scheduled job, today.
+   *
+   * It may use a conversation's narrower mode, but never `full-access`: there
+   * is nobody there to have meant it, and an unattended run that stopped asking
+   * would be the one approval the app cannot take back.
+   */
+  unattended?: boolean;
 }
 
 /**
@@ -298,6 +316,15 @@ export class HarnessRuntime {
   private readonly skillUsage: SkillUsageStore;
   private readonly feedback: FeedbackStore;
   private readonly states = new Map<string, SessionState>();
+  /**
+   * Sessions currently running a turn nobody is watching.
+   *
+   * A job passes `unattended`, and a helper the job's turn delegates to calls
+   * `prepare` again without carrying that option. The set is how the fact
+   * survives the delegation and is cleared on every path out, including a
+   * thrown generator.
+   */
+  private readonly unattendedSessions = new Set<string>();
   /** ADK sessions left parked on a helper gate, keyed by parent session. */
   private readonly helperSessions = new Map<string, unknown>();
   /** Task conversations opened by start_task; they may not start another. */
@@ -334,6 +361,33 @@ export class HarnessRuntime {
 
   /** Runs one turn in one conversation. */
   async *run(
+    profileId: string,
+    sessionId: string,
+    text: string,
+    addressedProfileId?: string,
+    instruction?: string,
+    purpose?: 'bot-builder',
+    turn: TurnRunOptions = {},
+  ): AsyncGenerator<AgentUiEvent> {
+    if (turn.unattended === true) {
+      this.unattendedSessions.add(sessionId);
+    }
+    try {
+      yield* this.runTurn(
+        profileId,
+        sessionId,
+        text,
+        addressedProfileId,
+        instruction,
+        purpose,
+        turn,
+      );
+    } finally {
+      this.unattendedSessions.delete(sessionId);
+    }
+  }
+
+  private async *runTurn(
     profileId: string,
     sessionId: string,
     text: string,
@@ -2068,6 +2122,22 @@ export class HarnessRuntime {
       this.options.versions === undefined
         ? undefined
         : await this.options.versions.latestFor(profile.id);
+    /*
+     * The conversation's mode, read fresh like its Space: a card answered after
+     * the person changed the mode is a new turn, and it must resolve what the
+     * window says now. Full access is refused to a run nobody is watching,
+     * while a narrower mode still applies to it — the ceiling only moves down.
+     */
+    const storedPermission =
+      sessionId === undefined
+        ? undefined
+        : await this.options.sessionPermission?.(sessionId);
+    const permission =
+      permissionOf(storedPermission) === 'full-access' &&
+      sessionId !== undefined &&
+      this.unattendedSessions.has(sessionId)
+        ? DEFAULT_PERMISSION_MODE
+        : permissionOf(storedPermission);
     const resolveInput = {
       profile: {
         id: profile.id,
@@ -2083,6 +2153,7 @@ export class HarnessRuntime {
           ? {}
           : {harness: policyOverrides(profile.policy)}),
       },
+      conversation: {permission},
       app: {
         model,
         /*

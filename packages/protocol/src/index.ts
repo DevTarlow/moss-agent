@@ -15,6 +15,8 @@ import {parseCron} from './cron.js';
 import {mcpServerSchema, mcpServersAreDistinct} from './mcp.js';
 import {attachmentSchema, MAX_ATTACHMENTS} from './attachments.js';
 import {companionAnswerLengthSchema} from './answer-length.js';
+import {permissionModeSchema} from './permission.js';
+import type {PermissionMode} from './permission.js';
 import {
   leftOverModelIdSchema,
   modelServerPatchSchema,
@@ -52,6 +54,18 @@ export {
   companionAnswerLengthSchema,
 } from './answer-length.js';
 export type {CompanionAnswerLength} from './answer-length.js';
+/*
+ * A conversation's approval mode. Re-exported here rather than imported from
+ * its own module by each surface, because the window, the main process and the
+ * agent all read the same three values.
+ */
+export {
+  DEFAULT_PERMISSION_MODE,
+  permissionModeSchema,
+  permissionOf,
+  SPACE_MUTATING_TOOLS,
+} from './permission.js';
+export type {PermissionMode} from './permission.js';
 /*
  * Spoken replies: the preference, what the model is doing and the audio a reply
  * returns. Re-exported here because every window imports the contract from this
@@ -1824,6 +1838,15 @@ export interface SessionSummary {
    * not who they were when it was created.
    */
   agentIds?: string[];
+  /**
+   * How this conversation asks before a tool changes something.
+   *
+   * Absent is `workspace-write`, which is what every conversation did before
+   * the field existed and what a new one does until somebody chooses otherwise.
+   * It is a fact about one chat rather than about the bot, so two chats with
+   * the same bot can be careful and hands-off at the same time.
+   */
+  permission?: PermissionMode;
 }
 
 /* -------------------------------------------------------------------------- */
@@ -3795,6 +3818,19 @@ export const agentCallSchemas = {
     /* The lead first. An empty list means "just the agent that owns it". */
     agentIds: z.array(z.string().min(1)),
   }),
+  /*
+   * Sets how one conversation asks for approval.
+   *
+   * Named by conversation because the answer is about this chat: the profile
+   * still owns the tool grant, and this only decides how much of it is used and
+   * which cards it raises. A mode that is the default is written as absence,
+   * which is what every conversation older than the field already carries.
+   */
+  'sessions.setPermission': z.object({
+    profileId: z.string().min(1),
+    sessionId: z.string().min(1),
+    permission: permissionModeSchema,
+  }),
 
   /*
    * Recall: the model that finds things by meaning.
@@ -4023,6 +4059,7 @@ export interface AgentCallResults {
   'modelServer.setKey': {settings: PublicSettings};
   'modelServer.removeLeftOver': ModelServerStatus;
   'sessions.setParticipants': {session: SessionSummary};
+  'sessions.setPermission': {session: SessionSummary};
   /*
    * `notes` for the same reason `recall.query` has one: a library that hit its
    * cap and said nothing reads as a folder that holds exactly that much. The
