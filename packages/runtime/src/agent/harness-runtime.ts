@@ -18,10 +18,12 @@ import type {
   LearningProposal,
   MemorySupersede,
   CompactResult,
+  ModelRoute,
   PendingGate,
   PermissionMode,
   StoredSkill,
   TranscriptMessage,
+  TurnRoute,
 } from '@marimo/protocol';
 import {
   activeModelEndpoint,
@@ -72,6 +74,7 @@ import {MemoryProposalStore} from '../memory-proposals.js';
 import {SkillUsageStore} from '../skill-usage.js';
 import type {ResolvedModelEndpoint} from '../model-server.js';
 import type {AppPaths} from '../paths.js';
+import type {RouteIntent} from './router.js';
 import {FileEventStore} from '../events/file-event-store.js';
 import type {HarnessVersionStore} from '../harness-versions.js';
 import type {ProfileStore} from '../profiles.js';
@@ -188,7 +191,17 @@ export interface HarnessRuntimeOptions {
    * the task; the probe knows whether the server is up and what it is serving.
    * Absent is a test that never makes a request.
    */
-  resolveModel?: () => Promise<ResolvedModelEndpoint>;
+  resolveModel?: (intent: RouteIntent) => Promise<ResolvedModelEndpoint>;
+  /** The conversation's pinned route, when it has one; absent means Auto. */
+  sessionRoute?: (sessionId: string) => Promise<ModelRoute | undefined>;
+  /**
+   * Remembers an endpoint that refused a turn.
+   *
+   * The event names the pair that ran and the code the engine reported; the
+   * router decides whether that is worth a memo. Optional because a test has no
+   * router and a failure there should not be a special case.
+   */
+  onTurnFailed?: (model: AgentModel, code: string | undefined) => void;
   /** Injected by tests; the app builds a real ADK driver. */
   driverFactory?: (config: AgentConfig) => TurnDriver;
   /** Injected by tests; the app writes to the v2 log directory. */
@@ -257,6 +270,8 @@ interface Prepared {
   config: AgentConfig;
   /** The pair this turn actually runs on. Helpers inherit it. */
   model: AgentModel;
+  /** How that pair was chosen, when routing chose it. */
+  route?: TurnRoute;
   harness: HarnessSpec;
   workspaceRoot: string;
   spaceId?: string;
@@ -265,6 +280,18 @@ interface Prepared {
   jobs?: JobService;
   /** The version this turn's harness was edited from, when it is new. */
   parentVersion?: number;
+}
+
+/** What one prepare call knows beyond the profile and the conversation. */
+interface PrepareTurn {
+  /** The message, for the classifier. Absent for a call that is not a turn. */
+  text?: string;
+  /** How many pictures the message carries. */
+  attachments?: number;
+  /** Resume the pending turn: resolve its frozen pair, never re-choose. */
+  pinned?: boolean;
+  /** A summary, a review or a helper: the ordinary model, no verification. */
+  background?: boolean;
 }
 
 interface SessionState {
@@ -421,7 +448,10 @@ export class HarnessRuntime {
           `"${answering}" is not in this conversation.`,
         );
       }
-      prepared = await this.prepare(answering, sessionId);
+      prepared = await this.prepare(answering, sessionId, {
+        text,
+        attachments: turn.attachments?.length ?? 0,
+      });
     } catch (error) {
       yield failed(sessionId, error);
       return;
@@ -467,12 +497,13 @@ export class HarnessRuntime {
     const state = this.stateFor(sessionId, prepared.config);
     state.driver.current = this.driverFor(prepared, sessionId);
     try {
-      yield* projectTurn(
+      for await (const event of projectTurn(
         state.engine.run({
           sessionId,
           profileId,
           text: attached.text,
           harness: prepared.harness,
+          ...(prepared.route === undefined ? {} : {route: prepared.route}),
           ...(instruction === undefined ? {} : {instruction}),
           ...(attached.attachments.length === 0
             ? {}
@@ -486,7 +517,17 @@ export class HarnessRuntime {
           },
         }),
         sessionId,
-      );
+      )) {
+        /*
+         * A refused key or an empty account is a fact about the endpoint, not
+         * about this turn, so the next route tries that endpoint last. The
+         * event is still yielded unchanged: the person sees the same sentence.
+         */
+        if (event.type === 'turn.failed') {
+          this.options.onTurnFailed?.(prepared.model, event.code);
+        }
+        yield event;
+      }
     } catch (error) {
       yield failed(sessionId, busyOr(error));
     }
@@ -542,6 +583,7 @@ export class HarnessRuntime {
       prepared = await this.prepare(
         gate.agentId ?? profileId,
         params.sessionId,
+        {pinned: true},
       );
     } catch (error) {
       yield failed(params.sessionId, error);
@@ -993,7 +1035,9 @@ export class HarnessRuntime {
       '',
       conversation,
     ].join('\n');
-    const prepared = await this.prepare(profileId, sessionId);
+    const prepared = await this.prepare(profileId, sessionId, {
+      background: true,
+    });
     const summary = (
       await (this.options.answerer?.(prompt) ?? this.askOnce(prepared, prompt))
     ).trim();
@@ -1234,7 +1278,7 @@ export class HarnessRuntime {
     if (owner === undefined) {
       return {remembered: 0, waiting: [], events: 0};
     }
-    const prepared = await this.prepare(owner, sessionId);
+    const prepared = await this.prepare(owner, sessionId, {background: true});
     /*
      * Anything left in the queue predates facts being written straight through.
      * Applying it here, with the same memory the review is about to read, means
@@ -1419,6 +1463,7 @@ export class HarnessRuntime {
         const prepared = await this.prepare(
           proposal.profileId,
           proposal.sessionId ?? undefined,
+          {background: true},
         );
         const report = await prepared.memory.update(
           {
@@ -2058,6 +2103,7 @@ export class HarnessRuntime {
   private async prepare(
     profileId: string,
     sessionId?: string,
+    turn: PrepareTurn = {},
   ): Promise<Prepared> {
     const settings = await this.options.settings.load();
     const profile = (await this.options.profiles.profiles()).find(
@@ -2085,14 +2131,54 @@ export class HarnessRuntime {
     }
 
     /*
-     * Which model answers. The endpoint is the authority now: a local server
-     * names the model it is serving and the window it has, a hosted provider is
-     * read from settings with its key, and a stored pair from an earlier turn is
-     * history rather than a destination. A resume and a helper both resolve
-     * again, because a settings change between a card and its answer is the
-     * person's decision about where the conversation goes next.
+     * The conversation's mode, read fresh like its Space: a card answered after
+     * the person changed the mode is a new turn, and it must resolve what the
+     * window says now. Full access is refused to a run nobody is watching,
+     * while a narrower mode still applies to it — the ceiling only moves down.
+     */
+    const storedPermission =
+      sessionId === undefined
+        ? undefined
+        : await this.options.sessionPermission?.(sessionId);
+    const permission =
+      permissionOf(storedPermission) === 'full-access' &&
+      sessionId !== undefined &&
+      this.unattendedSessions.has(sessionId)
+        ? DEFAULT_PERMISSION_MODE
+        : permissionOf(storedPermission);
+
+    /*
+     * Which model answers, and why.
+     *
+     * The endpoint is still the authority — a local server names what it is
+     * serving — but which endpoint is now a decision: a chat may pin a tier, and
+     * an Auto turn is classified from the message it is about to answer. A
+     * resume passes the pair the pending turn froze, so answering a card cannot
+     * move the conversation to a model the engine's hash check would refuse. A
+     * call that is not a turn (a summary, a review, a helper) asks for the
+     * ordinary model without verifying every tier: it is not the place to fail
+     * over, and its prompt is not the person's message.
      */
     const configured = activeModelEndpoint(settings.modelServer);
+    const pending = turn.pinned === true ? lastTurnStart(events) : undefined;
+    if (turn.pinned === true && pending === undefined) {
+      throw new HarnessRuntimeError(
+        'This turn has no recorded model to resume.',
+      );
+    }
+    const intent: RouteIntent =
+      pending !== undefined
+        ? {pinned: pending.model}
+        : turn.background === true
+          ? {background: true}
+          : {
+              ...(sessionId === undefined
+                ? {}
+                : {route: await this.options.sessionRoute?.(sessionId)}),
+              text: turn.text ?? '',
+              attachments: turn.attachments ?? 0,
+              readOnly: permission === 'read-only',
+            };
     const endpoint =
       this.options.resolveModel === undefined
         ? {
@@ -2103,7 +2189,7 @@ export class HarnessRuntime {
             contextTokens: configured.contextTokens,
             apiKey: '',
           }
-        : await this.options.resolveModel();
+        : await this.options.resolveModel(intent);
     if (!endpoint.ok) {
       throw new HarnessRuntimeError(endpoint.problem);
     }
@@ -2138,22 +2224,6 @@ export class HarnessRuntime {
       this.options.versions === undefined
         ? undefined
         : await this.options.versions.latestFor(profile.id);
-    /*
-     * The conversation's mode, read fresh like its Space: a card answered after
-     * the person changed the mode is a new turn, and it must resolve what the
-     * window says now. Full access is refused to a run nobody is watching,
-     * while a narrower mode still applies to it — the ceiling only moves down.
-     */
-    const storedPermission =
-      sessionId === undefined
-        ? undefined
-        : await this.options.sessionPermission?.(sessionId);
-    const permission =
-      permissionOf(storedPermission) === 'full-access' &&
-      sessionId !== undefined &&
-      this.unattendedSessions.has(sessionId)
-        ? DEFAULT_PERMISSION_MODE
-        : permissionOf(storedPermission);
     const resolveInput = {
       profile: {
         id: profile.id,
@@ -2201,6 +2271,7 @@ export class HarnessRuntime {
       profile,
       config,
       model,
+      ...(endpoint.route === undefined ? {} : {route: endpoint.route}),
       harness,
       workspaceRoot,
       memory,
@@ -2380,7 +2451,9 @@ export class HarnessRuntime {
     }
     const target = resolved.target;
     try {
-      const prepared = await this.prepare(target.id, sessionId);
+      const prepared = await this.prepare(target.id, sessionId, {
+        background: true,
+      });
       const skills = this.skillToolsFor(target.id);
       return {
         harness: prepared.harness,
@@ -2594,7 +2667,9 @@ export class HarnessRuntime {
         };
       }
       const owner = profiles.find((profile) => profile.id === ownerProfileId);
-      const prepared = await this.prepare(target.id);
+      const prepared = await this.prepare(target.id, undefined, {
+        background: true,
+      });
       /*
        * No skill index here. The bot being asked has no tools, so advertising a
        * skill it cannot load would be the prompt claiming a capability the turn
@@ -2716,6 +2791,26 @@ function ownerOf(
     events.find((event) => event.type === 'session.created')?.profileId ??
     events.find((event) => event.type === 'turn.started')?.profileId
   );
+}
+
+/**
+ * The newest turn's opening.
+ *
+ * A resume resolves the pair it froze rather than choosing again: the engine
+ * refuses a resume whose harness hash moved, and the pair is part of that hash.
+ * The newest opening is the pending turn — a newer message would have abandoned
+ * the card before this call could find it.
+ */
+function lastTurnStart(
+  events: readonly import('@marimo/agent').SessionEvent[],
+): Extract<import('@marimo/agent').SessionEvent, {type: 'turn.started'}> | undefined {
+  for (let index = events.length - 1; index >= 0; index -= 1) {
+    const event = events[index];
+    if (event?.type === 'turn.started') {
+      return event;
+    }
+  }
+  return undefined;
 }
 
 function reviewEvents(

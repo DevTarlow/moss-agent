@@ -1182,6 +1182,23 @@ export function App(): React.JSX.Element {
             }
             permissionLocked={busy || agent.pending.length > 0}
             /*
+             * The route chooser exists only when there is more than one model
+             * to choose between: with routing off the active endpoint answers
+             * every turn, and a menu of three labels that resolve to the same
+             * endpoint is a control that does nothing.
+            */
+            route={
+              settings?.routing.enabled === true
+                ? agent.sessionRoute
+                : undefined
+            }
+            onSetRoute={
+              settings?.routing.enabled === true && agent.sessionId !== null
+                ? agent.setRoute
+                : undefined
+            }
+            routeLocked={busy || agent.pending.length > 0}
+            /*
              * Asked for by conversation, not by space: the main process judges
              * every picked file against the space *this* conversation works in —
              * the same one its turn's file tools are confined to — so a file the

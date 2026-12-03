@@ -17,17 +17,27 @@
  * payload only says whether one is stored. That is invariant 8 at the one place
  * this build could break it.
  */
-import {useEffect, useRef} from 'react';
+import {useEffect, useRef, useState} from 'react';
 
-import {MODEL_PROVIDER_IDS, MODEL_PROVIDERS} from '@marimo/protocol';
+import {
+  MODEL_PROVIDER_IDS,
+  MODEL_PROVIDERS,
+  MODEL_TIER_LABELS,
+  MODEL_TIERS,
+  priceKey,
+} from '@marimo/protocol';
 import type {
   ModelProviderId,
+  ModelTier,
   PublicSettings,
+  RoutingSettingsPatch,
   SecretStorage,
 } from '@marimo/protocol';
 
 import {useModelServer} from '../hooks/useModelServer.js';
 import {cannotCallTools, TOOLS_OFF_CARD} from '../model-copy.js';
+import {describe} from '../describe.js';
+import {formatTokenPrice} from '../money.js';
 
 /**
  * The llama.cpp invocation the guide is built and tested against.
@@ -51,6 +61,7 @@ export function ModelServerForm({
   settings,
   onSettings,
   onStatusChange,
+  showRouting = true,
 }: {
   settings: PublicSettings;
   /** The write's own answer, so this form and the window cannot disagree. */
@@ -66,6 +77,14 @@ export function ModelServerForm({
     ready: boolean;
     testing: boolean;
   }) => void;
+  /**
+   * The routing block is a Settings question, not a first-run one.
+   *
+   * The first run's job is to get one endpoint answering; asking which model is
+   * the cheap one before there is an ordinary one is a question with no answer
+   * yet. Settings draws the block, so the first run turns it off.
+   */
+  showRouting?: boolean;
 }): React.JSX.Element {
   const editor = useModelServer(settings, onSettings);
   const status = settings.modelServerStatus;
@@ -73,6 +92,52 @@ export function ModelServerForm({
   const ready = status.state === 'ready' && !editor.dirty;
   const local = editor.provider === 'local';
   const busy = editor.testing || editor.savingKey;
+  const routing = settings.routing;
+  const [routingProblem, setRoutingProblem] = useState<string | null>(null);
+
+  /**
+   * Writes one part of the routing block.
+   *
+   * The store merges tier by tier and price by price, so a row sends only its
+   * own tier: a stale copy of the others in this window cannot overwrite a
+   * choice made in another one.
+   */
+  const saveRouting = async (patch: RoutingSettingsPatch): Promise<void> => {
+    setRoutingProblem(null);
+    try {
+      const {settings: updated} = await window.marimo.call('settings.set', {
+        patch: {routing: patch},
+      });
+      onSettings(updated);
+    } catch (failure) {
+      setRoutingProblem(describe(failure));
+    }
+  };
+
+  /** The price the app knows for a tier's model, from either source. */
+  const priceOf = (tier: ModelTier): string | undefined => {
+    const choice = routing.tiers[tier];
+    if (choice === undefined) {
+      return undefined;
+    }
+    const typed = settings.pricing[priceKey(choice.provider, choice.model)];
+    if (typed !== undefined) {
+      return formatTokenPrice(typed);
+    }
+    if (status.provider !== choice.provider) {
+      return undefined;
+    }
+    const wanted =
+      choice.model.length > 0 ? choice.model : (status.model ?? '');
+    const card = status.catalog?.find((entry) => entry.id === wanted);
+    return card?.inputPerMillion === undefined ||
+      card.outputPerMillion === undefined
+      ? undefined
+      : formatTokenPrice({
+          inputPerMillion: card.inputPerMillion,
+          outputPerMillion: card.outputPerMillion,
+        });
+  };
 
   useEffect(() => {
     onStatusChange?.({
@@ -341,6 +406,113 @@ export function ModelServerForm({
               }.`}
         </em>
       </div>
+
+      {showRouting && (
+      <div className="model-routing" data-model-routing="">
+        <label className="settings-check">
+          <input
+            type="checkbox"
+            checked={routing.enabled}
+            aria-label="Choose a model for each kind of work"
+            onChange={(event) => {
+              void saveRouting({enabled: event.target.checked});
+            }}
+          />
+          <span>
+            <span className="settings-tool">
+              Choose a model for each kind of work
+            </span>
+          </span>
+        </label>
+        <em className="settings-why">
+          With this off, the endpoint above answers every turn. With it on, a
+          chat can ask for Quick, Standard or Deep, and Auto picks one from the
+          message. Nothing here is chosen by price; the price beside a model is
+          there so two can be compared.
+        </em>
+
+        {routing.enabled && (
+          <div className="model-routing-tiers">
+            {MODEL_TIERS.map((tier) => {
+              const choice = routing.tiers[tier];
+              const provider = choice?.provider ?? 'local';
+              const price = priceOf(tier);
+              return (
+                <div className="model-routing-row" key={tier} data-tier={tier}>
+                  <span className="model-routing-name">
+                    {MODEL_TIER_LABELS[tier]}
+                  </span>
+                  <select
+                    className="settings-input"
+                    aria-label={`${MODEL_TIER_LABELS[tier]} provider`}
+                    value={provider}
+                    onChange={(event) => {
+                      void saveRouting({
+                        tiers: {
+                          [tier]: {
+                            provider: event.target.value as ModelProviderId,
+                            model: choice?.model ?? '',
+                          },
+                        },
+                      });
+                    }}
+                  >
+                    {MODEL_PROVIDER_IDS.map((id) => (
+                      <option value={id} key={id}>
+                        {MODEL_PROVIDERS[id].label}
+                      </option>
+                    ))}
+                  </select>
+                  <input
+                    key={`${tier}:${provider}`}
+                    className="settings-input"
+                    type="text"
+                    spellCheck={false}
+                    aria-label={`${MODEL_TIER_LABELS[tier]} model`}
+                    defaultValue={choice?.model ?? ''}
+                    placeholder={
+                      tier === 'standard'
+                        ? 'The endpoint’s own model'
+                        : 'Same as Standard'
+                    }
+                    onBlur={(event) => {
+                      const model = event.target.value.trim();
+                      if (model === (choice?.model ?? '')) {
+                        return;
+                      }
+                      void saveRouting({
+                        tiers: {[tier]: {provider, model}},
+                      });
+                    }}
+                    onKeyDown={(event) => {
+                      if (event.key === 'Enter') {
+                        event.currentTarget.blur();
+                      }
+                    }}
+                  />
+                  <span className="model-routing-price">{price ?? ''}</span>
+                  {tier !== 'standard' && choice !== undefined && (
+                    <button
+                      type="button"
+                      className="button button-quiet"
+                      onClick={() => {
+                        void saveRouting({tiers: {[tier]: null}});
+                      }}
+                    >
+                      Use Standard
+                    </button>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        )}
+
+        {routingProblem !== null && (
+          <p className="settings-problem">{routingProblem}</p>
+        )}
+      </div>
+      )}
 
       <div
         className={`model-server-status is-${status.state}`}

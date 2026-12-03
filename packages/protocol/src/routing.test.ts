@@ -8,13 +8,16 @@
 import {describe, expect, it} from 'vitest';
 
 import {
+  classifyTurn,
   defaultRoutingSettings,
   isModelTier,
   mergeRoutingSettings,
   modelRouteSchema,
   modelTierSchema,
   routeOf,
+  routeCandidates,
   routingSettingsSchema,
+  tierIsAssigned,
 } from '../src/routing.js';
 
 describe('routing settings', () => {
@@ -69,5 +72,85 @@ describe('routing settings', () => {
 
     // A patch that mentions neither keeps both the switch and the tiers.
     expect(mergeRoutingSettings(cleared, {})).toEqual(cleared);
+  });
+});
+
+describe('the Auto classifier', () => {
+  it('sends a picture to Deep', () => {
+    expect(
+      classifyTurn({text: 'what is this?', attachments: 1, readOnly: true}),
+    ).toEqual({tier: 'deep', reason: 'the message carries a picture'});
+  });
+
+  it('sends code and the work words to Deep', () => {
+    expect(
+      classifyTurn({text: '```js\nf()\n```', attachments: 0, readOnly: true})
+        .tier,
+    ).toBe('deep');
+    expect(
+      classifyTurn({text: 'refactor the loader', attachments: 0, readOnly: true})
+        .tier,
+    ).toBe('deep');
+    expect(
+      classifyTurn({text: 'review this', attachments: 0, readOnly: true}).tier,
+    ).toBe('deep');
+  });
+
+  it('sends a long message to Deep', () => {
+    expect(
+      classifyTurn({text: 'x'.repeat(401), attachments: 0, readOnly: true})
+        .tier,
+    ).toBe('deep');
+  });
+
+  it('sends a short question in a Read Only chat to Quick', () => {
+    const decision = classifyTurn({
+      text: 'what does this file do?',
+      attachments: 0,
+      readOnly: true,
+    });
+    expect(decision.tier).toBe('quick');
+    expect(decision.reason).toContain('short question');
+  });
+
+  it('keeps a short question in a writing chat on Standard, because it may change a file', () => {
+    expect(
+      classifyTurn({text: 'what does this file do?', attachments: 0, readOnly: false})
+        .tier,
+    ).toBe('standard');
+  });
+});
+
+describe('candidate order', () => {
+  const active = {provider: 'local' as const, model: ''};
+
+  it('tries the tier, then Standard, then the endpoint it would have used', () => {
+    const routing = {
+      enabled: true,
+      tiers: {
+        quick: {provider: 'openai' as const, model: 'gpt-5-mini'},
+        standard: {provider: 'anthropic' as const, model: 'claude-sonnet-4'},
+      },
+    };
+    expect(routeCandidates('quick', routing, active)).toEqual([
+      {provider: 'openai', model: 'gpt-5-mini'},
+      {provider: 'anthropic', model: 'claude-sonnet-4'},
+      active,
+    ]);
+  });
+
+  it('tries one pair once', () => {
+    const routing = {
+      enabled: true,
+      tiers: {standard: active},
+    };
+    expect(routeCandidates('standard', routing, active)).toEqual([active]);
+  });
+
+  it('knows which tiers have a model of their own', () => {
+    const routing = defaultRoutingSettings();
+    expect(tierIsAssigned('standard', routing)).toBe(true);
+    expect(tierIsAssigned('quick', routing)).toBe(false);
+    expect(tierIsAssigned('deep', routing)).toBe(false);
   });
 });

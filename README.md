@@ -131,6 +131,21 @@ In Settings → **Model server**, switch the source to a hosted provider (OpenAI
 
 If a provider refuses the key, the chat says so and offers **Update API key**, which opens the Model server card. If the account is out of credit or over its quota, it says that instead and offers **Model settings**, because the fix is the provider's billing page or another endpoint. The app checks a local server on its own every twenty seconds; it calls a hosted provider only when you press **Test connection**, when the window opens, or when a turn needs the model name.
 
+### Which model answers
+
+If you have more than one model — a small one on this computer and a larger one at a provider, say — Settings → **Model server** can give one to each kind of work. Turn on **Choose a model for each kind of work** and fill in up to three: **Quick**, **Standard** and **Deep**. Standard is the endpoint you already chose until you name another, and Quick and Deep fall back to Standard until you fill them in, so turning the switch on changes nothing by itself. The price beside a model, when the app knows it, is there to compare them; nothing is picked because it is cheaper.
+
+Each chat then has a chooser beside the approval mode: **Auto**, **Quick**, **Standard** or **Deep**. **Auto** reads the message rather than guessing broadly:
+
+- a picture, a code block, or a request that asks for work (implement, refactor, review, audit, plan, debug, test) goes to **Deep**;
+- a message longer than about 400 characters goes to **Deep**;
+- a short question in a **Read Only** chat may go to **Quick**;
+- everything else is **Standard**.
+
+Choosing a tier pins it: **Deep** means this chat always asks the Deep model, until you set it back to **Auto**.
+
+If the model a turn went to refuses — a revoked key, an account out of credit, a model the provider no longer lists — the next one in line answers instead: Standard, then the endpoint the app was on before. A turn records the model it actually started on and never moves to another one halfway through an answer.
+
 ### Old model files
 An install from before this change may still have old chat files: **Qwen2.5 VL 7B**, the app's own llama.cpp engine, or the **LFM3 1.7B**, **LFM3 VL 2B**, **LFM3 Audio 2B** and **LFM3 Omni 2B** files. They are not used any more. Settings → **Model server** lists whichever are still there, and **Remove…** deletes one after you confirm. Recall's files are under `model/recall/`, the voice model under `model/tts/` and the voice-input model under `model/listen/`; none of those is in that list.
 
@@ -142,6 +157,7 @@ An install from before this change may still have old chat files: **Qwen2.5 VL 7
 - **Approvals:** A command, a save over a file that already exists, a move onto a name already taken, or any delete waits for your answer. A new file is written without asking. The chooser beside the composer changes this for one chat: **Read Only** hides the tools that change the Space or run a command and offers only connector tools the server marks read-only, **Space Write** is the default, and **Full Access** stops asking in that chat. A scheduled job never uses Full Access, and one that hits an approval stays paused with the request surviving a restart.
 - **Tool switches:** Every built-in tool is a switch in Settings. A tool that is off is not offered to the model at all, rather than refused when the model proposes it. The first run's two grants are repeated in Settings as **Standard** and **Power user**: choosing one writes the whole list, and every switch stays there to tune.
 - **Connector secrets:** A connector's secret is in your system keychain, except one you let a background job read; that one is stored in the app's data folder so the worker can read it.
+- **Model routing:** If **Quick** or **Deep** names a hosted provider, a turn routed there sends the conversation to that provider, even when the active endpoint is this computer. A turn routed to this computer stays here. The routing card and the chat's own chooser say which model answers, and nothing is routed by price.
 - **Clean reset:** **Reset Marimo Bot** at the bottom of Settings wipes the app's config folder, downloaded voice/Recall models, and keys without touching your Space folders or your external model server files.
 
 ## Getting started
@@ -200,6 +216,8 @@ Yes. Settings has its Role, Persona, tools, Space and icon. The bot's history ca
 
 Only where you ask it to. A web search sends the query, a page fetch goes to the address it was given, and a connector receives what it is asked to do. The conversation itself, including this computer's date and time zone, goes to the model endpoint in Settings: a server on this computer in the local setup, or the hosted provider you chose. A spoken reply is made on this computer. Voice input records only while the microphone button is on, transcribes the audio on this computer, and sends only the finished text, and only if you send it.
 
+If you set up **Quick** or **Deep** on a hosted provider, a turn that routes there goes to that provider even when the active endpoint is this computer. The routing card names the provider; a turn routed to this computer stays here.
+
 Recall's download contacts Hugging Face for its model and GitHub for its search program. The voice model and the voice-input model each contact Hugging Face once, when you press their buttons. The update check contacts GitHub only when you press the button.
 
 ### What is still missing?
@@ -213,6 +231,7 @@ Recall's download contacts Hugging Face for its model and GitHub for its search 
 - **Local network servers:** Local mode only allows `localhost`/`127.0.0.1`/`::1` and has no API key field. To hit a `llama.cpp` server on another machine on your LAN, use the hosted/custom endpoint over HTTPS.
 - **API dialect:** Hosted providers must speak the OpenAI chat-completions format (Anthropic and Gemini are accessed through their OpenAI-compatible endpoints).
 - **Scheduled jobs:** Jobs are recurring only (no one-off timers yet). The background worker does not have a browser, so jobs that require web search only run while the main app window is open.
+- **Model routing is a rule, not a judge.** **Auto** picks from the message — a picture, code, the work words, length, and whether the chat can write — rather than asking a model, so a turn can go to Quick when it needed more. The chooser beside the composer pins the right tier for a chat, and a turn that has started is never moved to a different model.
 - **Voice languages:** Both spoken replies and voice input are English-only in this build. Voice input transcribes after you stop speaking (up to a 60-second cap), not live word-by-word.
 - **Work in progress:** Discord integration, notes, and to-do lists are partially built but not exposed in the UI yet.
 

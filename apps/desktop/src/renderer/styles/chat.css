@@ -3896,6 +3896,50 @@ body.resizing-rail * {
   gap: var(--space-3);
 }
 
+/*
+ * The routing block: one switch, then a row per tier of provider, model and
+ * price. The price is its own line rather than a fourth column, because a
+ * "$3.00 per 1M in, $10.00 per 1M out" string in a narrow card squeezes the
+ * model field it is describing.
+ */
+.model-routing {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding-top: var(--space-3);
+  border-top: 1px solid var(--border);
+}
+
+.model-routing-tiers {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.model-routing-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.model-routing-name {
+  flex: none;
+  width: 4.5rem;
+  color: var(--text);
+  font-size: var(--text-sm);
+}
+
+.model-routing-row .settings-input {
+  flex: 1 1 8rem;
+}
+
+.model-routing-price {
+  flex: 1 1 100%;
+  color: var(--text-muted);
+  font-size: var(--text-xs);
+}
+
 .model-server-status {
   display: flex;
   align-items: flex-start;

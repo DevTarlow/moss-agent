@@ -39,6 +39,7 @@ import {readdir, rm} from 'node:fs/promises';
 import {join} from 'node:path';
 
 import type {
+  ActiveModelEndpoint,
   LeftOverModelId,
   ModelCard,
   ModelProviderId,
@@ -46,6 +47,8 @@ import type {
   ModelServerSettings,
   ModelServerStatus,
   StoredSettings,
+  TierChoice,
+  TurnRoute,
 } from '@marimo/protocol';
 import {
   activeModelEndpoint,
@@ -66,6 +69,13 @@ export type ResolvedModelEndpoint =
       contextTokens: number;
       /** Empty for the local endpoint, which takes no key. */
       apiKey: string;
+      /**
+       * How the pair was chosen, when a router chose it.
+       *
+       * Absent for the endpoint the person picked directly. The turn records it
+       * beside the pair, so the reason travels with the answer.
+       */
+      route?: TurnRoute;
     }
   | {ok: false; problem: string};
 
@@ -230,6 +240,121 @@ export class ModelServer {
     };
   }
 
+  /**
+   * One chosen pair, resolved — what a routed turn needs and `resolve()` is not.
+   *
+   * `resolve()` answers for the endpoint in settings. A router asks about a pair
+   * a tier named, which may be a different model on the same endpoint or a
+   * different provider, and it asks *before* the turn is written so a dead
+   * candidate is skipped rather than recorded as the one that ran.
+   *
+   * `verify` is the difference between a route and a resume. A route asks the
+   * endpoint what it serves (`/models`), because that is what lets a turn fail
+   * over before it starts; a resume keeps the pair the pending turn froze and
+   * only needs the address and the key, like any hosted turn. The local
+   * endpoint probes either way: its process can stop between two turns.
+   */
+  async resolvePair(
+    pair: TierChoice,
+    options: {verify?: boolean} = {},
+  ): Promise<ResolvedModelEndpoint> {
+    const settings = await this.options.readSettings();
+    const base = settings.modelServer.configs[pair.provider];
+    const endpoint: ActiveModelEndpoint = {
+      provider: pair.provider,
+      ...base,
+      // A blank model is "whatever the endpoint serves", so the config answers.
+      model: pair.model.length > 0 ? pair.model : base.model,
+    };
+
+    if (endpoint.provider === LOCAL_PROVIDER_ID) {
+      /*
+       * A local server serves one model, so its probe is the authority and the
+       * tier's model is a hint rather than a request. Naming a second local
+       * model in a tier is not an error; it is the same server answering.
+       */
+      const probe = await this.probeEndpoint(endpoint);
+      if (probe.endpoint === undefined) {
+        return {
+          ok: false,
+          problem: probe.status.detail ?? nothingListening(probe.status.url),
+        };
+      }
+      return {ok: true, ...probe.endpoint};
+    }
+
+    const key = await this.readKeyFor(endpoint);
+    if (!key.ok) {
+      return key;
+    }
+
+    if (options.verify === true) {
+      const probe = await this.probeEndpoint(endpoint);
+      if (probe.endpoint === undefined) {
+        return {
+          ok: false,
+          problem:
+            probe.status.detail ??
+            `The provider at ${endpoint.url} did not answer.`,
+        };
+      }
+      /*
+       * A named model the provider does not list is refused before a turn sends
+       * words to it. An empty list is not evidence — some gateways answer 404 to
+       * `/models` and the probe has already refused that — so the check is only
+       * made when the endpoint actually listed something.
+       */
+      if (
+        pair.model.length > 0 &&
+        probe.status.models.length > 0 &&
+        !probe.status.models.includes(pair.model)
+      ) {
+        return {
+          ok: false,
+          problem:
+            `${MODEL_PROVIDERS[endpoint.provider].label} does not list ` +
+            `${pair.model}. Check the model name in Settings → Model server.`,
+        };
+      }
+      return {ok: true, ...probe.endpoint};
+    }
+
+    /*
+     * No probe: the address and the model are settings, and the key was just
+     * read. The window comes from the last probe of this endpoint when it
+     * described this model, and from the config otherwise — the same fallback a
+     * hosted turn has always used.
+     */
+    const cached =
+      this.cached?.key === keyFor(settings.modelServer)
+        ? this.cached.probe
+        : undefined;
+    const listed = cached?.status.catalog?.find(
+      (entry) => entry.id === endpoint.model,
+    );
+    const model = endpoint.model;
+    if (model.length === 0) {
+      const probe = await this.probeEndpoint(endpoint);
+      if (probe.endpoint === undefined) {
+        return {
+          ok: false,
+          problem:
+            probe.status.detail ??
+            `The provider at ${endpoint.url} did not name a model.`,
+        };
+      }
+      return {ok: true, ...probe.endpoint};
+    }
+    return {
+      ok: true,
+      provider: endpoint.provider,
+      baseUrl: endpoint.url,
+      model,
+      contextTokens: listed?.contextTokens ?? endpoint.contextTokens,
+      apiKey: key.value,
+    };
+  }
+
   /** The card's copy of the situation, cached for a few seconds. */
   async status(): Promise<ModelServerStatus> {
     const settings = await this.options.readSettings();
@@ -332,6 +457,20 @@ export class ModelServer {
 
   private async probeNow(settings: ModelServerSettings): Promise<Probe> {
     const endpoint = activeModelEndpoint(settings);
+    const leftOver = await this.leftOver();
+    return endpoint.provider === LOCAL_PROVIDER_ID
+      ? await this.probeLocal(endpoint, leftOver)
+      : await this.probeHosted(endpoint, leftOver);
+  }
+
+  /**
+   * One endpoint, probed without touching the badge's cache.
+   *
+   * A routed candidate is not the endpoint the card is about, and letting its
+   * probe overwrite the cached status would make the badge describe whichever
+   * tier happened to be checked last.
+   */
+  private async probeEndpoint(endpoint: ActiveModelEndpoint): Promise<Probe> {
     const leftOver = await this.leftOver();
     return endpoint.provider === LOCAL_PROVIDER_ID
       ? await this.probeLocal(endpoint, leftOver)

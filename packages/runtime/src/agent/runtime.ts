@@ -62,7 +62,9 @@ import {
   MAIN_AGENT_NAME,
 } from '@marimo/protocol';
 import type {
+  AgentModel,
   BotDraft,
+  ModelRoute,
   PermissionMode,
   ProviderId,
   SessionPurpose,
@@ -107,6 +109,7 @@ import {RuntimeSkillService} from '../skill-service.js';
 import {WorkspaceStore, workspaceRootFor} from '../workspaces.js';
 import type {ResolvedModelEndpoint} from '../model-server.js';
 import {HarnessRuntime} from './harness-runtime.js';
+import type {RouteIntent} from './router.js';
 import {HarnessVersionStore} from '../harness-versions.js';
 
 /** The services the app has that the agent's tools can use, if any. */
@@ -138,7 +141,14 @@ export interface AgentRuntimeOptions {
    * path run in the window and in the headless runner. Absent in a test that
    * never makes a request.
    */
-  resolveModel?: () => Promise<ResolvedModelEndpoint>;
+  resolveModel?: (intent: RouteIntent) => Promise<ResolvedModelEndpoint>;
+  /**
+   * Remembers an endpoint that refused a turn.
+   *
+   * The app owns one router for the process; the runtime reports the pair a
+   * failed turn used so the next route can try it last. Absent in a test.
+   */
+  onTurnFailed?: (model: AgentModel, code: string | undefined) => void;
   /**
    * The rest of the app's tools, resolved per profile and folder.
    *
@@ -1187,6 +1197,23 @@ export class AgentRuntime {
     return summaryOf(requireEntry(entry, sessionId));
   }
 
+  /**
+   * Pins one conversation's model tier, or puts it back on Auto.
+   *
+   * A metadata write like the approval mode: the next turn reads it while it
+   * resolves its route, the bot and the install are untouched, and two chats
+   * with the same bot can answer from different models.
+   */
+  async setSessionRoute(
+    profileId: string,
+    sessionId: string,
+    route: ModelRoute,
+  ): Promise<SessionSummary> {
+    await this.assertIndexOwned(sessionId, profileId);
+    const entry = await this.sessionIndex.setSessionRoute(sessionId, route);
+    return summaryOf(requireEntry(entry, sessionId));
+  }
+
   async renameSession(
     profileId: string,
     sessionId: string,
@@ -1538,6 +1565,9 @@ export class AgentRuntime {
       ...(this.options.resolveModel === undefined
         ? {}
         : {resolveModel: this.options.resolveModel}),
+      ...(this.options.onTurnFailed === undefined
+        ? {}
+        : {onTurnFailed: this.options.onTurnFailed}),
       recallFor: async (profileId, workspaceRoot) =>
         (await this.options.services?.(profileId, workspaceRoot))
           ?.recallService,
@@ -1554,6 +1584,8 @@ export class AgentRuntime {
         (await this.sessionIndex.getIndexEntry(sessionId))?.workspaceId,
       sessionPermission: async (sessionId) =>
         (await this.sessionIndex.getIndexEntry(sessionId))?.permission,
+      sessionRoute: async (sessionId) =>
+        (await this.sessionIndex.getIndexEntry(sessionId))?.route,
       createSession: async (profileId, title, permission) => {
         const created = await this.createSession(
           profileId,
@@ -1721,5 +1753,6 @@ function summaryOf(entry: SessionIndexEntry): SessionSummary {
     ...(entry.permission === undefined
       ? {}
       : {permission: entry.permission}),
+    ...(entry.route === undefined ? {} : {route: entry.route}),
   };
 }

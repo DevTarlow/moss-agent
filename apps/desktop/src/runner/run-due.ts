@@ -46,6 +46,7 @@ import {
   JobScheduler,
   JobStore,
   McpManager,
+  ModelRouter,
   ModelServer,
   modelDir,
   modelSecretFile,
@@ -279,15 +280,19 @@ export async function runDue(options: {
    * nothing to do never dials anything.
    */
   let models: ModelServer | undefined;
+  let router: ModelRouter | undefined;
 
   const agent: AgentRuntime = new AgentRuntime({
     paths,
     appName: PRODUCT_NAME,
-    resolveModel: async () => {
-      if (models === undefined) {
-        return {ok: false, problem: 'The model server probe is not ready yet.'};
+    resolveModel: async (intent) => {
+      if (router === undefined) {
+        return {ok: false, problem: 'The model router is not ready yet.'};
       }
-      return await models.resolve();
+      return await router.resolve(intent);
+    },
+    onTurnFailed: (model, code) => {
+      router?.markFailed(model, code);
     },
     /*
      * What the servers are offering, read per turn rather than captured: a
@@ -313,6 +318,22 @@ export async function runDue(options: {
     log: (line) => {
       console.log(line);
     },
+  });
+
+  /*
+   * The same router the window runs, over this process's settings and probe.
+   * It is a second router with its own short memory, which is correct: a
+   * refusal seen by a background job says nothing about the window's route.
+   */
+  router = new ModelRouter({
+    readSettings: async () => {
+      const settings = await agent.settings();
+      return {modelServer: settings.modelServer, routing: settings.routing};
+    },
+    resolvePair: async (pair, options) =>
+      models === undefined
+        ? {ok: false, problem: 'The model server probe is not ready yet.'}
+        : await models.resolvePair(pair, options),
   });
 
   /*

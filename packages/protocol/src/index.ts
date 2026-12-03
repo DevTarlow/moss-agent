@@ -25,9 +25,11 @@ import {
 import type {ModelServerStatus} from './model-server.js';
 import {pricingSettingsPatchSchema, pricingSettingsSchema} from './pricing.js';
 import {
+  modelRouteSchema,
   routingSettingsPatchSchema,
   routingSettingsSchema,
 } from './routing.js';
+import type {ModelRoute} from './routing.js';
 import {secretStorageSchema} from './mcp.js';
 import {
   speechOverrideSchema,
@@ -265,18 +267,23 @@ export type {
  * can be tested without building a turn.
  */
 export {
+  classifyTurn,
   defaultRoutingSettings,
   isModelTier,
   mergeRoutingSettings,
   MODEL_ROUTES,
+  MODEL_TIER_LABELS,
   MODEL_TIERS,
   modelRouteSchema,
   modelTierSchema,
   modelTiersSchema,
   routeOf,
+  routeCandidates,
   routingSettingsPatchSchema,
   routingSettingsSchema,
+  tierIsAssigned,
   tierChoiceSchema,
+  turnRouteSchema,
 } from './routing.js';
 export type {
   ModelRoute,
@@ -284,7 +291,10 @@ export type {
   ModelTiers,
   RoutingSettings,
   RoutingSettingsPatch,
+  TierDecision,
   TierChoice,
+  TurnIntent,
+  TurnRoute,
 } from './routing.js';
 export {
   defaultPricingSettings,
@@ -1919,6 +1929,15 @@ export interface SessionSummary {
    * the same bot can be careful and hands-off at the same time.
    */
   permission?: PermissionMode;
+  /**
+   * The model tier this chat pinned, or absent for Auto.
+   *
+   * A fact about one conversation, like its approval mode: the same bot can be
+   * pinned to Deep in the chat where it is improving a codebase and left on
+   * Auto where somebody is asking a question. Absent is Auto and is also every
+   * conversation written before the chooser existed.
+   */
+  route?: ModelRoute;
 }
 
 /* -------------------------------------------------------------------------- */
@@ -3910,6 +3929,16 @@ export const agentCallSchemas = {
     sessionId: z.string().min(1),
     permission: permissionModeSchema,
   }),
+  /*
+   * The chat's model tier, or `auto` to follow the router again. A metadata
+   * write like the approval mode: it needs no model and no host, and the next
+   * turn reads it while resolving its route.
+   */
+  'sessions.setRoute': z.object({
+    profileId: z.string().min(1),
+    sessionId: z.string().min(1),
+    route: modelRouteSchema,
+  }),
 
   /*
    * Recall: the model that finds things by meaning.
@@ -4139,6 +4168,7 @@ export interface AgentCallResults {
   'modelServer.removeLeftOver': ModelServerStatus;
   'sessions.setParticipants': {session: SessionSummary};
   'sessions.setPermission': {session: SessionSummary};
+  'sessions.setRoute': {session: SessionSummary};
   /*
    * `notes` for the same reason `recall.query` has one: a library that hit its
    * cap and said nothing reads as a folder that holds exactly that much. The

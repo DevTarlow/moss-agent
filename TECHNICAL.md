@@ -205,6 +205,27 @@ rule, and the old rule existed because the app was the one starting a specific
 model; when the endpoint is the authority, freezing yesterday's address would be
 a request to a process that may not exist.
 
+**A turn's model is a route, resolved before the turn is written.**
+`settings.routing` names up to three pairs — Quick, Standard and Deep — and a
+chat may pin one on the session index. With the switch off, the active endpoint
+is resolved exactly as before and no route is recorded. With it on,
+`ModelRouter` in `packages/runtime/src/agent/router.ts` either takes the chat's
+pin or classifies the message deterministically — a picture, a code fence, the
+work words, length, and whether the chat is Read Only — then orders the
+candidates: the tier, Standard, and the endpoint the app was on before routing.
+Each candidate is resolved with a pre-turn check (a local probe, or a hosted
+`/models` list that must contain the named model) and the first that answers
+becomes the pair in `turn.started`; the decision is recorded beside it as
+`route: {tier, reason, auto}`. Nothing is chosen by price. There is no mid-turn
+swap: the pair is in the harness hash, a reasoning model's replayed content is
+not portable, and a resume resolves the frozen pair rather than choosing again,
+because re-choosing would trip the engine's hash refusal. A refused credential
+or an empty account is remembered in the process for ten minutes so the next
+route tries that endpoint last; the memo is a hint rather than a wall, and the
+skipped candidates are still tried when every healthy one fails. A call that is
+not a turn — a summary, a review, a helper — resolves Standard without
+verification and records no route: its prompt is not the person's message.
+
 **The key is a file, not a setting.** The catalogue in
 `packages/protocol/src/providers.ts` carries `requiresApiKey` and `streamUsage`,
 because the transport must not invent either. Each provider's key is

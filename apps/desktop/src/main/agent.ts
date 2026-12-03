@@ -25,6 +25,7 @@ import {
   JobScheduler,
   JobStore,
   McpManager,
+  ModelRouter,
   ModelServer,
   modelDir,
   secretReaderFor,
@@ -67,6 +68,7 @@ import type {
   McpServer,
   ModelKeyState,
   ModelProviderId,
+  ModelRoute,
   ModelServerStatus,
   McpStatus,
   PendingGate,
@@ -197,6 +199,11 @@ export class AgentService {
    * is only read once the runtime exists.
    */
   private readonly models: ModelServer;
+  /**
+   * One router for the process: it keeps the short memory of an endpoint that
+   * refused a key, so every turn must ask the same object.
+   */
+  private readonly router: ModelRouter;
   /**
    * The voice model, when the person has downloaded it.
    *
@@ -363,6 +370,18 @@ export class AgentService {
       },
     });
 
+    this.router = new ModelRouter({
+      readSettings: async () => {
+        const settings = await this.runtime.settings();
+        return {
+          modelServer: settings.modelServer,
+          routing: settings.routing,
+        };
+      },
+      resolvePair: async (pair, options) =>
+        await this.models.resolvePair(pair, options),
+    });
+
     this.speech = new SpeechHost({
       dir: ttsDir({userData: paths.userData}),
       readSettings: async () => (await this.runtime.settings()).speech,
@@ -406,7 +425,10 @@ export class AgentService {
        * person can change while the app is open, so the runtime asks the probe
        * per turn rather than reading a copy taken at startup.
        */
-      resolveModel: async () => await this.models.resolve(),
+      resolveModel: async (intent) => await this.router.resolve(intent),
+      onTurnFailed: (model, code) => {
+        this.router.markFailed(model, code);
+      },
       recall: {
         stop: async () => {
           await this.recall.stop();
@@ -1659,6 +1681,21 @@ export class AgentService {
       sessionId,
       permission,
     );
+  }
+
+  /**
+   * Pins one conversation's model tier, or puts it back on Auto.
+   *
+   * The same shape as the approval mode, and for the same reason: the next turn
+   * reads the index while resolving its route, so no log event and no restart is
+   * needed for the choice to apply.
+   */
+  async setSessionRoute(
+    profileId: string,
+    sessionId: string,
+    route: ModelRoute,
+  ): Promise<SessionSummary> {
+    return await this.runtime.setSessionRoute(profileId, sessionId, route);
   }
 
   /** The folder a conversation works in, for judging an attached file. */

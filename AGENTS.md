@@ -246,6 +246,17 @@ Each of these is silent when it breaks. That is the whole reason they are listed
     transcript whose clip id is stale is dropped before it reaches a composer.
     The model is English-only, MIT-licensed, and uses no GPU memory.
 
+30. **A routed turn's frozen pair is the pair that answered, and failover
+    happens before the turn starts.** The router resolves a candidate with a
+    pre-turn check — a local probe, or a hosted `/models` list — and only then
+    does the engine write `turn.started`; a candidate that refused is skipped
+    and named in the sentence when every one did. There is no mid-turn swap: the
+    pair is in the harness hash, a reasoning model's replayed content is not
+    portable to another provider, and a resume resolves the pair the pending
+    turn froze rather than choosing again. A chat's pin lives on the session
+    index, not in the profile, and Auto is a deterministic rule rather than a
+    second model's judgement.
+
 ## Documents
 
 Every file the app owns carries a `version` and is read through

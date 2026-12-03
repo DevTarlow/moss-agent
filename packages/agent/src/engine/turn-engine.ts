@@ -13,7 +13,7 @@
  */
 import {randomUUID} from 'node:crypto';
 
-import type {AgentModel, Attachment} from '@marimo/protocol';
+import type {AgentModel, Attachment, TurnRoute} from '@marimo/protocol';
 
 import {harnessHash} from '../harness/version.js';
 import type {HarnessSpec} from '../harness/spec.js';
@@ -41,6 +41,8 @@ export interface RunParams {
   instruction?: string;
   /** Images this message carries, as paths relative to the Space. */
   attachments?: readonly Attachment[];
+  /** How the model was chosen, when routing chose it. */
+  route?: TurnRoute;
   /** Session metadata, when this turn is the first in a new conversation. */
   session?: {title: string; spaceId?: string; purpose?: 'bot-builder'};
 }
@@ -218,6 +220,7 @@ export class TurnEngine {
           harnessVersion: params.harness.version,
           harnessHash: harnessHash(params.harness),
           model: modelPair(params.harness.model),
+          ...(params.route === undefined ? {} : {route: params.route}),
           ...(params.instruction === undefined
             ? {}
             : {instruction: params.instruction}),

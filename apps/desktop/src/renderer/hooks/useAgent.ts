@@ -33,6 +33,7 @@ import type {
   PickedFile,
   ThemeMode,
   AgentUiEvent,
+  ModelRoute,
   PendingGate,
   PermissionMode,
   SessionSummary,
@@ -260,6 +261,13 @@ export interface AgentController {
    */
   sessionPermission: PermissionMode | undefined;
   /**
+   * The model tier this chat pinned; absent is Auto.
+   *
+   * Read off the session summary like the approval mode, so the chooser
+   * survives a reload and shows what the index records.
+   */
+  sessionRoute: ModelRoute | undefined;
+  /**
    * Switches to another bot, and lands on its newest conversation.
    *
    * The switch is the same `profiles.select` Settings uses; what this adds is
@@ -334,6 +342,13 @@ export interface AgentController {
    * untouched, and the next turn resolves against the mode the window shows.
    */
   setPermission: (permission: PermissionMode) => Promise<void>;
+  /**
+   * Pins the open conversation's model tier, or `auto` to follow the router.
+   *
+   * The next turn reads it while resolving its route; the bot and the install
+   * are untouched.
+   */
+  setRoute: (route: ModelRoute) => Promise<void>;
   /** Deletes a conversation, and lands somewhere sensible if it was open. */
   removeSession: (sessionId: string) => Promise<void>;
 }
@@ -1454,6 +1469,34 @@ export function useAgent(
   );
 
   /**
+   * Pins this chat's model tier, or puts it back on Auto.
+   *
+   * The stored entry comes back like every other session write, so the chooser
+   * reflects the index rather than the click. A route change waits while a turn
+   * or a card is live, because that turn already resolved its model.
+   */
+  const setRoute = useCallback(
+    async (route: ModelRoute): Promise<void> => {
+      if (profile === undefined || sessionId === null) {
+        return;
+      }
+      try {
+        const {session} = await window.marimo.call('sessions.setRoute', {
+          profileId: profile.id,
+          sessionId,
+          route,
+        });
+        setSessions((current) =>
+          current.map((entry) => (entry.id === session.id ? session : entry)),
+        );
+      } catch (failure) {
+        reportError(describe(failure));
+      }
+    },
+    [profile, sessionId],
+  );
+
+  /**
    * Deletes a conversation, and lands somewhere sensible.
    *
    * The list is re-read rather than filtered locally, because the question the
@@ -1540,6 +1583,7 @@ export function useAgent(
   const sessionPermission = sessions.find(
     (entry) => entry.id === sessionId,
   )?.permission;
+  const sessionRoute = sessions.find((entry) => entry.id === sessionId)?.route;
 
   return {
     ready,
@@ -1570,6 +1614,7 @@ export function useAgent(
     startBotBuilder,
     sessionPurpose,
     sessionPermission,
+    sessionRoute,
     selectProfile,
     openConversation,
     dismissError: () => {
@@ -1589,6 +1634,7 @@ export function useAgent(
     renameSession,
     setParticipants,
     setPermission,
+    setRoute,
     removeSession,
   };
 }

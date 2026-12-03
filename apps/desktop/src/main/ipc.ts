@@ -310,6 +310,14 @@ export function registerIpcHandler(dependencies: IpcDependencies): void {
       ),
     }),
 
+    'sessions.setRoute': async (params) => ({
+      session: await agent().setSessionRoute(
+        params.profileId,
+        params.sessionId,
+        params.route,
+      ),
+    }),
+
     /*
      * A space's documents.
      *

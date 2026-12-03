@@ -12,7 +12,12 @@
  */
 import {z} from 'zod';
 
-import {agentModelSchema, attachmentSchema, MAX_ATTACHMENTS} from '@marimo/protocol';
+import {
+  agentModelSchema,
+  attachmentSchema,
+  MAX_ATTACHMENTS,
+  turnRouteSchema,
+} from '@marimo/protocol';
 
 export const tokenUsageSchema = z.object({
   promptTokens: z.number().int().nonnegative(),
@@ -65,6 +70,14 @@ export const turnStartedSchema = z.object({
   harnessVersion: z.number().int().positive(),
   harnessHash: z.string().min(1),
   model: agentModelSchema,
+  /**
+   * How that pair was chosen, when routing chose it.
+   *
+   * Absent for a turn from an endpoint-only settings file, and absent on a
+   * resume because the opening was already written. Not part of the harness
+   * hash: the pair is the fact, and this is the reasoning kept beside it.
+   */
+  route: turnRouteSchema.optional(),
   /** Prompt text for this turn only, so a resume can replay it. */
   instruction: z.string().min(1).optional(),
 });

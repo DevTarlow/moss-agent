@@ -79,6 +79,7 @@ export function SetupModelServer({
         settings={settings}
         onSettings={onSettings}
         onStatusChange={setState}
+        showRouting={false}
       />
 
       {toolsOff && (
