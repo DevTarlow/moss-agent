@@ -374,6 +374,18 @@ export function registerIpcHandler(dependencies: IpcDependencies): void {
     'computer.test': async () => await agent().computerTest(),
     'computer.clear': async () => await agent().computerClear(),
 
+    'plugins.list': async () => ({plugins: await agent().plugins()}),
+    'plugins.addConnector': async (params) => {
+      const servers = await agent().addPluginConnector(
+        params.pluginId,
+        params.name,
+      );
+      return {servers, statuses: agent().mcpStatuses()};
+    },
+    'plugins.openFolder': async () => ({
+      opened: await agent().openPluginsFolder(),
+    }),
+
     'memory.proposals': async () => ({
       proposals: await agent().memoryProposals(),
       dismissed: await agent().dismissedMemory(),

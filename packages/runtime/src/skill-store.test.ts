@@ -445,4 +445,31 @@ describe('SkillStore', () => {
       '{"version": 1, "skills": [',
     );
   });
+
+  it('merges a plugin skill read-only and refuses to save over it', async () => {
+    const pluginRoot = join(dir, 'plugin-skills');
+    const folder = join(pluginRoot, 'plugin-tidy');
+    await mkdir(folder, {recursive: true});
+    await writeFile(
+      join(folder, 'SKILL.md'),
+      '---\nname: plugin-tidy\ndescription: Tidy a folder.\n---\nDo it.\n',
+      'utf8',
+    );
+    const withPlugin = new SkillStore({
+      root: root(),
+      pluginRoots: async () => [{root: pluginRoot, plugin: 'focus'}],
+    });
+    const loaded = await withPlugin.load();
+    expect(loaded.find((skill) => skill.name === 'plugin-tidy')).toMatchObject({
+      origin: 'focus',
+      readOnly: true,
+    });
+    await expect(
+      withPlugin.save({
+        name: 'plugin-tidy',
+        description: 'Mine.',
+        instructions: 'Do it differently.',
+      }),
+    ).rejects.toThrow('plugin skill');
+  });
 });

@@ -56,6 +56,7 @@ import type {
   PublicSettings,
   SkillDraft,
   SkillHistoryEntry,
+  PluginInfo,
   StoredSkill,
   UpdateCheck,
 } from '@marimo/protocol';
@@ -81,6 +82,7 @@ import {BotMenu} from './BotMenu.js';
 import {Connectors} from './Connectors.js';
 import {ControlChoice} from './ControlChoice.js';
 import {Computer} from './Computer.js';
+import {Plugins} from './Plugins.js';
 import {Jobs} from './Jobs.js';
 import {Learning} from './Learning.js';
 import {UsageCard} from './Usage.js';
@@ -106,6 +108,7 @@ interface Loaded {
    * answer to what is in it.
    */
   skills: StoredSkill[];
+  plugins: PluginInfo[];
   profile: AgentProfile | undefined;
   statuses: Record<string, McpStatus>;
   /** Whether the floating companion is on screen. */
@@ -238,6 +241,7 @@ export function Settings({
       );
       const catalog = await window.marimo.call('profiles.catalog', {});
       const {skills} = await window.marimo.call('skills.list', {});
+      const {plugins} = await window.marimo.call('plugins.list', {});
       const statuses = await window.marimo.call('mcp.statuses', {});
       const companion = await window.marimo.call('companion.status', {});
       const {workspaces, activeWorkspaceId} = await window.marimo.call(
@@ -249,6 +253,7 @@ export function Settings({
         catalog,
         profile,
         skills,
+        plugins,
         statuses,
         companionVisible: companion.visible,
         activeSpaceName: workspaces.find(
@@ -1469,7 +1474,20 @@ export function Settings({
           }}
         />
 
-        <Memory opened={opened} onToggle={fold} />
+        <Memory
+          opened={opened}
+          onToggle={fold}
+          memoryProvider={loaded.settings.memoryProvider}
+          providers={loaded.plugins
+            .filter(
+              (plugin) =>
+                plugin.enabled && plugin.contributions.memory,
+            )
+            .map((plugin) => ({id: plugin.id, title: plugin.title}))}
+          onChange={() => {
+            void load();
+          }}
+        />
         {/*
           Recall sits beside memory because it is the same subject from the other
           end: memory is what the agent writes down, recall is how it finds it
@@ -1487,6 +1505,16 @@ export function Settings({
           servers={loaded.settings.mcpServers}
           statuses={loaded.statuses}
           encryptionAvailable={loaded.settings.encryptionAvailable}
+          pluginConnectors={loaded.plugins
+            .filter((plugin) => plugin.enabled)
+            .flatMap((plugin) =>
+              plugin.contributions.connectors.map((connector) => ({
+                plugin: plugin.id,
+                id: connector.id,
+                name: connector.name,
+                transport: connector.transport,
+              })),
+            )}
           opened={opened}
           onToggle={fold}
           onChange={() => {
@@ -1501,6 +1529,16 @@ export function Settings({
         */}
         <Computer
           enabled={loaded.settings.computer.enabled}
+          opened={opened}
+          onToggle={fold}
+          onChange={() => {
+            void load();
+          }}
+        />
+
+        <Plugins
+          plugins={loaded.plugins}
+          enabled={loaded.settings.plugins.enabled}
           opened={opened}
           onToggle={fold}
           onChange={() => {
@@ -2004,8 +2042,14 @@ function SkillsCard({
                 <span>
                   <code className="settings-tool">{skill.name}</code>
                   <em className="settings-why">{skill.description}</em>
+                  {skill.origin === undefined ? null : (
+                    <em className="settings-muted">
+                      From the “{skill.origin}” plugin; read-only.
+                    </em>
+                  )}
                 </span>
               </label>
+              {skill.readOnly === true ? null : (
               <div className="skills-actions">
                 <button
                   type="button"
@@ -2088,6 +2132,7 @@ function SkillsCard({
                   </button>
                 )}
               </div>
+              )}
               {history?.id === skill.id && (
                 <div className="skills-history">
                   {history.error !== null ? (

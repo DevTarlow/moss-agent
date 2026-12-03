@@ -175,7 +175,7 @@ Each of these is silent when it breaks. That is the whole reason they are listed
     sleeps it or writes a pid file. The model-shaped child process is recall's
     own engine under `LocalModelService`; computer use starts `xdotool` for an
     approved action, and a plugin's declared command will run only when that
-    plugin is enabled. A probe is a read: `resolve()` for a local
+    plugin is enabled (invariant 34). A probe is a read: `resolve()` for a local
     turn or one with routing off, `resolvePair()` for a routed candidate,
     `status()` cached for the badge, and a watcher that emits only when
     something the person can see changed. `poll()` refreshes a local server and
@@ -232,12 +232,13 @@ Each of these is silent when it breaks. That is the whole reason they are listed
     files only while speech is off. The text front end is the pure-TypeScript
     misaki port plus CMU and the rule fallback — **not espeak-ng**, which is
     GPLv3. This build speaks English (11 of the model's 118 voices); another
-    language is a frontend, not a label. Settings is version 11: version 6 added
+    language is a frontend, not a label. Settings is version 12: version 6 added
     `speed`, version 7 added the `listen` block for voice input, version 8 added
     hosted providers and one config per endpoint, version 9 added model
     routing and the price list, both off by default, version 10 added the
-    routing rules and the long-context threshold, and version 11 added the
-    computer-use switch, off.
+    routing rules and the long-context threshold, version 11 added the
+    computer-use switch, off, and version 12 added the plugin switches and the
+    memory-provider choice, both off/empty.
 
 29. **Voice input is CPU-only, one surface owns the microphone, and the model is
     a verified download.** The five pinned graphs live under
@@ -299,6 +300,38 @@ Each of these is silent when it breaks. That is the whole reason they are listed
     Linux/X11 with `xdotool`; an unavailable driver is a sentence in the card
     and in the tool result, not a silent no-op. Deleting the conversation
     deletes its pictures.
+
+34. **A plugin is a folder the app reads, never code it imports.** The manifest
+    lives at `userData/plugins/<name>/plugin.json`, and the folder name and the
+    manifest name have to agree. `PluginStore` lists malformed and future
+    manifests with their problem instead of skipping them; `PluginHost` answers
+    only for the names in `settings.plugins.enabled`. Its four contributions
+    reuse existing paths: a connector preset is added through the Connectors
+    card (trust and secret stay the connector's), a skill is read-only from the
+    plugin's `skills/` and merged after the person's own, hooks are commands,
+    and one memory provider is a command. Every command runs with no shell, the
+    plugin folder as its working directory, a bounded timeout, and the person's
+    permissions. A plugin cannot grant a tool, write a profile, answer an
+    approval or remove a gate.
+
+35. **A hook may make a turn more careful, never less.** `UserPromptSubmit` may
+    allow or block; `PreToolUse` may allow, deny or ask; `PostToolUse` only
+    observes. A tool hook is skipped on a resume because the person already
+    answered the card this call waited on, and its `ask` is suppressed in a
+    Full Access chat while its `deny` still applies. A prompt hook that cannot
+    answer is logged and the turn continues; a tool hook that cannot answer
+    denies the call; a post hook that cannot answer is ignored. A hook never
+    changes a tool's arguments or adds context to a prompt.
+
+36. **A memory provider is a deliberate replacement, and the files stay.**
+    `settings.memoryProvider` names one enabled plugin with a memory command;
+    `MemoryLike` is the narrow surface the turn, its tools and the review use.
+    The provider answers `read`, `update`, `prune`, `forget` and optionally
+    `provenance` over JSON, and the app does not parse its document. While it is
+    selected the built-in `memory.md` files are not read or written; switching
+    back, or switching the plugin off, restores them exactly. A provider that
+    cannot answer is a sentence in the tool or the card, not a reason to rewrite
+    memory.
 
 ## Documents
 

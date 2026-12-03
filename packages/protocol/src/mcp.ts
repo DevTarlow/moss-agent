@@ -84,8 +84,7 @@ export type McpSecretRef = z.infer<typeof mcpSecretRefSchema>;
  */
 const HTTP_URL_PATTERN = /^https?:\/\/\S+$/iu;
 
-export const mcpServerSchema = z
-  .object({
+export const mcpServerFieldsSchema = z.object({
     /** Stable identity. `mcp:<name>` when it names a server, so deletes and edits survive a rename. */
     id: z.string().trim().min(1),
     name: z
@@ -144,8 +143,15 @@ export const mcpServerSchema = z
      * path as `write_file` — one gate, not a second kind.
      */
     trusted: z.boolean(),
-  })
-  .superRefine((server, context) => {
+  });
+
+export function refineMcpServer(
+  server: Pick<
+    z.infer<typeof mcpServerFieldsSchema>,
+    'transport' | 'command' | 'url'
+  >,
+  context: z.RefinementCtx,
+): void {
     /*
      * The transport decides which fields are required, and the complaint is
      * attached to the field the user has to fill in rather than to the object —
@@ -171,14 +177,17 @@ export const mcpServerSchema = z
       return;
     }
 
-    if (!HTTP_URL_PATTERN.test(server.url)) {
-      context.addIssue({
-        code: 'custom',
-        path: ['url'],
-        message: 'The URL has to start with http:// or https://.',
-      });
-    }
-  });
+  if (!HTTP_URL_PATTERN.test(server.url)) {
+    context.addIssue({
+      code: 'custom',
+      path: ['url'],
+      message: 'The URL has to start with http:// or https://.',
+    });
+  }
+}
+
+export const mcpServerSchema =
+  mcpServerFieldsSchema.superRefine(refineMcpServer);
 
 export type McpServer = z.infer<typeof mcpServerSchema>;
 

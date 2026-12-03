@@ -48,6 +48,14 @@ export interface AppPaths {
    * deleting the conversation should take them with it.
    */
   computer: string;
+  /**
+   * The plugin folders the app reads.
+   *
+   * One folder per plugin, each with a `plugin.json`; the app never writes
+   * here, and enabling a plugin is the consent to run the commands its manifest
+   * declares.
+   */
+  plugins: string;
   /** Window geometry, rail widths, theme, and the plain preferences. */
   settings: string;
   /**
@@ -212,6 +220,7 @@ export function resolveAppPaths(
     harnessVersions: join(userData, 'harness', 'versions'),
     checkpoints: join(userData, 'checkpoints'),
     computer: join(userData, 'computer'),
+    plugins: join(userData, 'plugins'),
     settings: join(userData, 'settings.json'),
     secretsDir,
     profiles: join(userData, 'profiles.json'),

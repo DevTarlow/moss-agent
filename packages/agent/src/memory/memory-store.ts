@@ -190,6 +190,25 @@ export interface PruneReport {
   personUntouched: boolean;
 }
 
+/**
+ * The memory surface the turn, its tools and the review use.
+ *
+ * The file store implements it; a plugin's memory provider does too, which is
+ * what makes "keep memory somewhere else" one seam rather than a second copy of
+ * every caller. Deliberately narrow: the store's paths, backups and adoption are
+ * implementation, and a provider is not asked to reproduce them.
+ */
+export interface MemoryLike {
+  read(): Promise<string>;
+  readForPrompt(): Promise<string>;
+  bytes(): Promise<number>;
+  readonly softLimitBytes: number;
+  update(update: MemoryUpdate, source?: MemorySource): Promise<UpdateReport>;
+  prune(request: MemoryPruneRequest): Promise<PruneReport>;
+  forget(request: MemoryForgetRequest): Promise<ForgetReport>;
+  provenance(): Promise<MemoryProvenanceEntry[]>;
+}
+
 /** A profile id has to be one path segment, so it cannot escape the workspace. */
 function safeProfileId(profileId: string | undefined): string {
   const candidate = (profileId ?? DEFAULT_PROFILE_ID).trim();
@@ -228,7 +247,7 @@ export function resolvePersonMemoryFile(
   return join(personMemoryRoot, safeProfileId(profileId), MEMORY_FILE_NAME);
 }
 
-export class MemoryStore {
+export class MemoryStore implements MemoryLike {
   private root: string;
   private profileId: string;
   private readonly personRoot: string | undefined;

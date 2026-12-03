@@ -138,12 +138,26 @@ export function Connectors({
   servers,
   statuses,
   encryptionAvailable,
+  pluginConnectors = [],
   opened,
   onToggle,
   onChange,
 }: {
   servers: McpServer[];
   statuses: Record<string, McpStatus>;
+  /**
+   * Connectors a plugin offers, not connectors it has added.
+   *
+   * Pressing Add copies the preset into this document, where the normal secret
+   * and trust controls take over. A plugin never connects to anything behind the
+   * person's back.
+   */
+  pluginConnectors?: Array<{
+    plugin: string;
+    id: string;
+    name: string;
+    transport: string;
+  }>;
   /**
    * Whether this machine has a keychain at all.
    *
@@ -194,6 +208,40 @@ export function Connectors({
         extra tools to a model, which is why nothing from it runs unasked. Until
         you trust one, every tool it offers asks your permission before it runs.
       </p>
+
+      {pluginConnectors.length > 0 && (
+        <div className="connector-presets" data-plugin-connectors="">
+          <h4 className="settings-group">From plugins</h4>
+          {pluginConnectors.map((preset) => {
+            const added = servers.some((server) => server.id === preset.id);
+            return (
+              <div className="connector-preset" key={preset.id}>
+                <span>
+                  {preset.name}{' '}
+                  <em className="settings-muted">
+                    from {preset.plugin} · {preset.transport}
+                  </em>
+                </span>
+                <button
+                  type="button"
+                  className="button button-quiet"
+                  disabled={added || busy}
+                  onClick={() => {
+                    void run(async () => {
+                      await window.marimo.call('plugins.addConnector', {
+                        pluginId: preset.plugin,
+                        name: preset.name,
+                      });
+                    });
+                  }}
+                >
+                  {added ? 'Added' : 'Add'}
+                </button>
+              </div>
+            );
+          })}
+        </div>
+      )}
 
       {servers.length === 0 && draft === null && (
         <p className="settings-muted">No connectors yet.</p>

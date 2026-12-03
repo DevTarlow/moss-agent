@@ -58,6 +58,7 @@ A **Space** is just a folder on your computer. Marimo Bot can only read and writ
 - **Approval modes:** The control beside the model badge sets how this chat asks for confirmation, for this conversation only. **Read Only** hides the tools that change the Space or run a command, **Space Write** is the default and asks before a file is replaced or deleted, or a command runs, and **Full Access** stops asking for that chat once you confirm **Enable Full Access?**. In a Read Only chat, a connector's tool is offered only when the server marks it read-only. The mode is a ceiling on the bot's own tool switches: it cannot give the bot a tool the bot does not have, and a scheduled job never uses Full Access.
 - **Images:** Attach screenshots, diagrams, or photos using the `+` button or by mentioning a filename in your Space. Any vision-capable model can read them.
 - **Computer use:** Off by default. When you turn it on in Settings → **Computer use** and give a bot **Look at the screen** or **Control the computer**, it can take a picture of the screen and, in an X11 session with `xdotool`, move the mouse, click, scroll and type. Every look and every action asks for approval unless the chat is Full Access, and a Read Only chat may look but not act.
+- **Plugins:** A folder with a `plugin.json` under the app’s data folder can offer connector presets and read-only skills, answer lifecycle hooks, and keep memory. Nothing is enabled until you switch it on, the card shows every command it may run, and the app never downloads or updates one.
 
 Drag the drawer's left edge to widen it, and the divider above the editor to give the open file more room. Both are remembered.
 
@@ -99,6 +100,20 @@ This is the widest permission in the app, so it has three layers and all three a
 **Look at the screen** captures the primary display, downsizes it to 1280 pixels wide and sends it to the model with the tool result. **Control the computer** takes `x` and `y` in that picture's pixels, so it must look before it clicks; a screenshot older than five minutes is refused. The actions are click, double-click, right-click, move, scroll up or down, type and key (for a chord such as `ctrl+s`).
 
 Computer control is Linux/X11 only in this build and needs `xdotool` installed. The card says which half is missing before a model tries. A Wayland session, Windows and macOS are refused with a sentence; the driver seam is there for a later one. The headless runner never has the driver, so a scheduled job has no computer tools. **Test screen capture** proves the capture path without keeping the picture, and **Clear screenshots** deletes every screenshot the app has taken.
+
+### Plugins
+A plugin is a folder, not an install package. Put it under the app’s data folder — Settings → **Plugins** has **Open plugins folder** and **Reload** — and it appears in the card with its version, author and what it contributes. Nothing runs until you enable it. The app never downloads, updates or removes a plugin, and there is no marketplace or ClawHub: the folder is the whole install.
+
+A `plugin.json` can contribute four things:
+
+- **connector presets.** Settings → **Connectors** lists them under **From plugins**. **Add** copies one into your connector list, where the normal trust switch and secret storage apply. A plugin never connects to anything behind your back.
+- **read-only skills.** Every folder under the plugin’s `skills/` with a `SKILL.md` becomes a skill. It is marked “From <plugin>; read-only” in the **Skills** card, and the bot’s existing skill switch grants it. The plugin’s folder is not written to; save your own version under a different name.
+- **lifecycle hooks.** A command may answer **UserPromptSubmit** (allow or block the turn), **PreToolUse** (allow, deny, or ask for an approval card) and **PostToolUse** (observe the result). A hook can never grant a tool, answer an approval or remove a gate; a prompt hook that fails is logged and the turn continues, a tool hook that fails denies the call.
+- **a memory store.** Choose it in Settings → **Memory** under **Where memory is kept**. One provider at a time replaces the app’s markdown files for every bot; switching back leaves those files untouched. The app does not parse the provider’s document, so the Memory card shows only what it reports.
+
+The card shows every command a plugin may run. A plugin command runs with your permissions and is not sandboxed, so only enable one you trust. A command that does not finish inside its timeout is killed, and a plugin with a malformed or newer manifest is listed with its problem instead of being half-read.
+
+A small, safe example is in [docs/plugins/example](./docs/plugins/example/plugin.json). Copy the folder into the plugins folder to see the card, its skill and its allow-only hook, then switch it off or remove the folder.
 
 ### Companion, voice, and scheduled jobs
 - **Floating companion:** The moss ball floats above your other windows and shares the same active conversation as the main window. Settings chooses how long its answers are, how many messages float above it, whether it floats above other windows, and whether clicks pass through the empty space around it.
@@ -181,6 +196,7 @@ An install from before this change may still have old chat files: **Qwen2.5 VL 7
 - **Connector secrets:** A connector's secret is in your system keychain, except one you let a background job read; that one is stored in the app's data folder so the worker can read it.
 - **Model routing:** If **Quick** or **Deep** names a hosted provider, a turn routed there sends the conversation to that provider, even when the active endpoint is this computer. A turn routed to this computer stays here. The routing card and the chat's own chooser say which model answers, and nothing is routed by price.
 - **Computer use:** A screenshot is whatever is on the screen — other apps, messages and notifications included. It goes to the model that answers the turn, and to that provider when the turn is routed there. Pictures are kept in `computer/` under the app's data folder, deleted with the conversation, and only the newest one is sent again on a later turn. The switch, the bot's tool grant and the approval card are three separate permissions.
+- **Plugins:** A plugin’s hook or memory command runs on this computer with your permissions and can reach whatever that command reaches. A connector preset is only a suggestion until **Add** copies it into Connectors; then its secret and trust are the connector’s, not the plugin’s. The memory provider replaces the app’s files for every bot until you switch back; those files are not edited or deleted by switching.
 - **Clean reset:** **Reset Marimo Bot** at the bottom of Settings wipes the app's config folder, downloaded voice/Recall models, and keys without touching your Space folders or your external model server files.
 
 ## Getting started
@@ -249,6 +265,8 @@ If you set up **Quick** or **Deep** on a hosted provider, a turn that routes the
 
 A **Look at the screen** result is a picture, and it goes to the model that answers the turn in the same way the words do. **Control the computer** runs `xdotool` on this computer and sends nothing itself.
 
+**A plugin’s commands run on this computer.** A hook or memory provider may contact a service you configured, and a connector you added from a preset receives whatever its tools are asked to do. The app does not send anything to a plugin author.
+
 Recall's download contacts Hugging Face for its model and GitHub for its search program. The voice model and the voice-input model each contact Hugging Face once, when you press their buttons. The update check contacts GitHub only when you press the button.
 
 ### What is still missing?
@@ -264,6 +282,7 @@ Recall's download contacts Hugging Face for its model and GitHub for its search 
 - **Scheduled jobs:** Jobs are recurring only (no one-off timers yet). The background worker does not have a browser, so jobs that require web search only run while the main app window is open.
 - **Model routing is a rule, not a judge.** **Auto** picks from the message and the conversation — a picture, code, the work words, length, a token estimate, and whether the chat can write — rather than asking a model, so a turn can go to Quick when it needed more. The chooser beside the composer pins the right tier for a chat, and a turn that has started is never moved to a different model.
 - **Computer control is Linux/X11 only.** It needs an X11 session and `xdotool`; a Wayland session, Windows and macOS are refused with a sentence. Screen capture still works through Electron where the desktop allows it. The headless runner never has the driver, so a scheduled job cannot look or act.
+- **Plugins are local folders, and their commands are not sandboxed.** There is no marketplace, no download and no update. A hook cannot change a tool’s arguments or add context to a prompt, only allow, block, deny or ask. One memory provider is active at a time, for the whole install.
 - **Undo covers the file tools, for a while.** A turn's copies are kept for the last 20 of that conversation; a file edited since the turn is left alone, and a command's own writes cannot be known, so a turn that used `run_shell` cannot fully undo what it did.
 - **Cost is only as good as the price.** A provider that reports no token counts shows no cost, a model with no price shows tokens only, and a price you set is not applied back to turns that already finished. The figures are US dollars per million tokens.
 - **Voice languages:** Both spoken replies and voice input are English-only in this build. Voice input transcribes after you stop speaking (up to a 60-second cap), not live word-by-word.
@@ -276,6 +295,7 @@ Recall's download contacts Hugging Face for its model and GitHub for its search 
 - **Disk space:** ~6.5 GB for the tested model and vision projector. Optional built-in features: Recall (310 MB text / 865 MB with media), spoken replies (~92 MB), voice input (~158 MB). An install from an older version keeps its leftover chat files until you remove them in Settings → **Model server**.
 - **Hardware:** A GPU is recommended for local models, though `llama.cpp` can run on CPU. A microphone is only needed for voice input.
 - **Computer control:** A Linux/X11 session with `xdotool` installed. Screen capture alone needs no extra package.
+- **Plugins:** Whatever a plugin’s own commands need — a Node.js or Python runtime, for example. The app supplies none of it.
 
 ## For developers
 
@@ -289,7 +309,7 @@ Marimo Bot is not a fork of another agent. Its shape owes a debt to five project
 
 | Project | What it showed |
 | --- | --- |
-| [PilotDeck](https://github.com/OpenBMB/PilotDeck) | A workspace as the unit: its own files, memory and skills, so parallel projects do not bleed into each other. Memory that can be read, corrected and rolled back. One agent core behind several front-ends, and a switch for letting the bot use the computer. |
+| [PilotDeck](https://github.com/OpenBMB/PilotDeck) | A workspace as the unit: its own files, memory and skills, so parallel projects do not bleed into each other. Memory that can be read, corrected and rolled back. One agent core behind several front-ends, a switch for letting the bot use the computer, and a `plugin.json` that extends an install without changing its core. |
 | [Claude Code Router](https://github.com/musistudio/claude-code-router) | Routing a request by what it is — ordinary, background, reasoning, long context — rather than sending everything to one model. |
 | [Hermes Agent](https://github.com/NousResearch/hermes-agent) | An agent that lives on the machine it was given, keeps what it learns across sessions, and writes down its own procedures as skills. |
 | [OpenBot](https://github.com/CopilotKit/OpenBot) | A bot hosted by its owner, using the model and tools already on the machine instead of shipping its own. |

@@ -61,12 +61,14 @@ import {
   type JobService,
   type LearningToolService,
   type McpToolsetSource,
+  type MemoryLike,
   type RecallLookup,
   type ReviewProposal,
   type SkillToolService,
   type WebSearchProvider,
   type TurnDriver,
   type ToolContext,
+  type TurnHooks,
 } from '@marimo/agent';
 
 import type {MemoryProposal} from '@marimo/protocol';
@@ -236,6 +238,8 @@ export interface HarnessRuntimeOptions {
   ) => Promise<JobService | undefined>;
   /** Search, when this install has a provider. */
   webSearch?: WebSearchProvider;
+  /** A plugin's lifecycle checks, when this process has plugins. */
+  hooks?: TurnHooks;
   /**
    * The desktop driver, when this process has one.
    *
@@ -263,6 +267,17 @@ export interface HarnessRuntimeOptions {
    * leave it out and get the old private one.
    */
   memoryProposals?: MemoryProposalStore;
+  /**
+   * Where this profile's memory lives, when the app supplies a provider.
+   *
+   * Absent is the file store, which is what every install had before a plugin
+   * could keep memory. The factory is read per turn, so switching providers is
+   * the next turn's fact rather than a running turn's surprise.
+   */
+  memoryFor?: (
+    profileId: string,
+    workspaceRoot: string,
+  ) => Promise<MemoryLike | undefined>;
   /** The index's Space for a session that has no v2 log yet. */
   sessionSpace?: (sessionId: string) => Promise<string | undefined>;
   /** The index's approval mode for the conversation, when it has chosen one. */
@@ -299,7 +314,7 @@ interface Prepared {
   harness: HarnessSpec;
   workspaceRoot: string;
   spaceId?: string;
-  memory: MemoryStore;
+  memory: MemoryLike;
   recall?: RecallLookup;
   jobs?: JobService;
   /** The version this turn's harness was edited from, when it is new. */
@@ -1423,7 +1438,7 @@ export class HarnessRuntime {
    */
   private async adoptPendingMemory(
     profileId?: string,
-    memory?: MemoryStore,
+    memory?: MemoryLike,
   ): Promise<void> {
     const pending = (await this.proposals.load()).proposals.filter(
       (proposal) => profileId === undefined || proposal.profileId === profileId,
@@ -1474,7 +1489,7 @@ export class HarnessRuntime {
   /** One profile's memory store, when the profile still exists. */
   private async memoryStoreForId(
     profileId: string,
-  ): Promise<MemoryStore | undefined> {
+  ): Promise<MemoryLike | undefined> {
     const profile = (await this.options.profiles.profiles()).find(
       (candidate) => candidate.id === profileId,
     );
@@ -1752,23 +1767,41 @@ export class HarnessRuntime {
     }
   }
 
-  /** The memory store for one profile, without building a model or a host. */
-  private async memoryStoreFor(profile: AgentProfile): Promise<MemoryStore> {
+  /**
+   * The memory this profile and folder use.
+   *
+   * The file store is the default; a plugin's provider, when the person chose
+   * one, replaces it here and nowhere else. The factory reads settings per turn,
+   * so switching providers changes the next turn rather than the running one.
+   */
+  private async memoryFor(
+    profileId: string,
+    workspaceRoot: string,
+  ): Promise<MemoryLike> {
+    const supplied = await this.options.memoryFor?.(profileId, workspaceRoot);
+    if (supplied !== undefined) {
+      return supplied;
+    }
     const settings = await this.options.settings.load();
+    return new MemoryStore({
+      workspaceRoot,
+      personMemoryRoot: this.options.paths.personMemoryDir,
+      profileId,
+      ...(settings.memorySoftLimitBytes === undefined
+        ? {}
+        : {softLimitBytes: settings.memorySoftLimitBytes}),
+    });
+  }
+
+  /** The memory store for one profile, without building a model or a host. */
+  private async memoryStoreFor(profile: AgentProfile): Promise<MemoryLike> {
     const workspaces = await this.options.workspaces.load();
     const spaceId =
       profile.spaceId ?? workspaces.activeWorkspaceId ?? undefined;
     const workspaceRoot =
       workspaceRootFor(workspaces, spaceId) ??
       this.options.paths.defaultWorkspace;
-    return new MemoryStore({
-      workspaceRoot,
-      personMemoryRoot: this.options.paths.personMemoryDir,
-      profileId: profile.id,
-      ...(settings.memorySoftLimitBytes === undefined
-        ? {}
-        : {softLimitBytes: settings.memorySoftLimitBytes}),
-    });
+    return await this.memoryFor(profile.id, workspaceRoot);
   }
 
   /**
@@ -2261,14 +2294,7 @@ export class HarnessRuntime {
     }
     const config = resolved.config;
 
-    const memory = new MemoryStore({
-      workspaceRoot,
-      personMemoryRoot: this.options.paths.personMemoryDir,
-      profileId: profile.id,
-      ...(settings.memorySoftLimitBytes === undefined
-        ? {}
-        : {softLimitBytes: settings.memorySoftLimitBytes}),
-    });
+    const memory = await this.memoryFor(profile.id, workspaceRoot);
 
     const previous =
       this.options.versions === undefined
@@ -2344,6 +2370,9 @@ export class HarnessRuntime {
     const engine = new TurnEngine({
       store: this.store,
       driver,
+      ...(this.options.hooks === undefined
+        ? {}
+        : {hooks: this.options.hooks}),
       ...(this.options.now === undefined ? {} : {now: this.options.now}),
       ...(this.options.createId === undefined
         ? {}
@@ -2363,6 +2392,9 @@ export class HarnessRuntime {
     return new AdkDriver({
       resolveModel: () => this.llmFor(prepared.config),
       computerRoot: this.options.paths.computer,
+      ...(this.options.hooks === undefined
+        ? {}
+        : {hooks: this.options.hooks}),
       mcpTools: (harness) => this.mcpToolsFor(harness),
       resolveHelper: async (agent, signal) =>
         await this.helperFor(agent, sessionId, signal),

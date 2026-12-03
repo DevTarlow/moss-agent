@@ -20,7 +20,7 @@
  * entry; a wrong one is a belief the agent carries into every conversation.
  */
 import {splitMemory} from './memory-store.js';
-import type {MemoryStore} from './memory-store.js';
+import type {MemoryLike} from './memory-store.js';
 
 /** The one layer a personal detail belongs in, whatever its shape. */
 const SECTION = 'About the user';
@@ -278,7 +278,7 @@ export function personalFactsIn(text: string): PersonalFact[] {
  * an unreadable file as no capture rather than as a failed turn.
  */
 export async function rememberPersonalDetails(
-  store: MemoryStore,
+  store: MemoryLike,
   text: string,
 ): Promise<PersonalCapture> {
   const facts = personalFactsIn(text);

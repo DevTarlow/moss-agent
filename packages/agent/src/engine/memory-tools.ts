@@ -12,7 +12,7 @@
 import {z} from 'zod';
 
 import {memorySizeWarning} from '../memory/size.js';
-import type {MemoryStore} from '../memory/memory-store.js';
+import type {MemoryLike} from '../memory/memory-store.js';
 import {
   describeToolError,
   outcome,
@@ -21,7 +21,7 @@ import {
   type ToolOutcome,
 } from './tool-contract.js';
 
-function memoryOf(context: ToolContext): MemoryStore | undefined {
+function memoryOf(context: ToolContext): MemoryLike | undefined {
   return context.memory;
 }
 

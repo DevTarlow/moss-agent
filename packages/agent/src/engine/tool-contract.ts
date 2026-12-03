@@ -21,7 +21,7 @@ import type {
 } from '@marimo/protocol';
 
 import type {GateRule} from '../harness/spec.js';
-import type {MemoryStore} from '../memory/memory-store.js';
+import type {MemoryLike} from '../memory/memory-store.js';
 import type {LearningToolService} from './learning-tools.js';
 import type {JobService} from '../tools/job-tools.js';
 import type {RecallLookup} from '../tools/recall-tools.js';
@@ -114,7 +114,7 @@ export interface ToolContext {
   workspaceRoot: string;
   signal: AbortSignal;
   /** Present only when this turn has a memory store. */
-  memory?: MemoryStore;
+  memory?: MemoryLike;
   /** Present only when this profile may load and save skills. */
   skills?: SkillToolService;
   /** Present only when this runtime can reach another bot. */

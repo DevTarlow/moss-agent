@@ -74,6 +74,7 @@ import type {
   ModelServerStatus,
   McpStatus,
   PendingGate,
+  PluginInfo,
   PermissionMode,
   ProfileCatalog,
   RecallModelStatus,
@@ -94,6 +95,10 @@ import type {
   WorkspaceState,
 } from '@marimo/protocol';
 import type {JobService} from '@marimo/agent';
+
+import {mkdir} from 'node:fs/promises';
+
+import {shell} from 'electron';
 
 import {modelSecretStore, secretStore} from './secrets.js';
 import {shouldUseV2} from './harness-route.js';
@@ -1103,6 +1108,29 @@ export class AgentService {
     await this.runtime.updateSettings({mcpServers: next});
     await this.applyMcpServers();
     return next;
+  }
+
+  /** The plugin folders and what each contributes, for the one Settings card. */
+  async plugins(): Promise<PluginInfo[]> {
+    return await this.runtime.plugins();
+  }
+
+  /** Adds a plugin's connector preset through the ordinary connector write. */
+  async addPluginConnector(
+    pluginId: string,
+    name: string,
+  ): Promise<McpServer[]> {
+    const result = await this.runtime.pluginConnector(pluginId, name);
+    if ('problem' in result) {
+      throw new Error(result.problem);
+    }
+    return await this.setMcpServer(result.server);
+  }
+
+  /** Creates the plugins folder if needed and shows it in the file manager. */
+  async openPluginsFolder(): Promise<boolean> {
+    await mkdir(this.options.paths.plugins, {recursive: true});
+    return (await shell.openPath(this.options.paths.plugins)) === '';
   }
 
   async removeMcpServer(serverId: string): Promise<McpServer[]> {

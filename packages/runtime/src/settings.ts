@@ -32,6 +32,7 @@ import {
   defaultCompanionSettings,
   defaultListenSettings,
   defaultPricingSettings,
+  defaultPluginSettings,
   defaultRoutingSettings,
   defaultSpeechSettings,
   DEFAULT_MEMORY_REVIEW_EVENTS,
@@ -43,6 +44,7 @@ import {
   MODEL_PROVIDER_IDS,
   modelServerSettingsSchema,
   pricingSettingsSchema,
+  pluginSettingsSchema,
   recallSettingsSchema,
   routingSettingsSchema,
   settingsPatchSchema,
@@ -76,6 +78,8 @@ export function defaultStoredSettings(): StoredSettings {
     // Nothing priced. OpenRouter reports its own; every other provider needs
     // the person to say, and an empty list means "not known", never zero.
     pricing: defaultPricingSettings(),
+    plugins: defaultPluginSettings(),
+    memoryProvider: '',
     appearance: defaultAppearance(),
     allowPrivateNetworkFetch: false,
     mcpServers: [],
@@ -158,11 +162,13 @@ export function defaultStoredSettings(): StoredSettings {
  * endpoint and one config per endpoint. Version 9 adds model routing (three
  * named tiers, off) and the price list (empty). Version 10 adds the routing
  * rules and the long-context threshold, defaulted to what version 9 did. Version
- * 11 adds the computer-use switch, off. A settings file is still read
+ * 11 adds the computer-use switch, off. Version 12 adds the plugin switches,
+ * off, and the memory provider choice, empty for the app's own files. A settings
+ * file is still read
  * leniently, but a newer version is refused so a future build's file is not
  * overwritten by this one.
  */
-const SETTINGS_VERSION = 11;
+const SETTINGS_VERSION = 12;
 
 /**
  * The versions below this one, step by step.
@@ -392,6 +398,22 @@ const SETTINGS_MIGRATIONS: readonly DocumentMigration[] = [
       };
     },
   },
+  {
+    from: 11,
+    to: 12,
+    summary: 'added the plugin switches and the memory provider choice',
+    migrate(document) {
+      return {
+        ...document,
+        /*
+         * No plugin is enabled and memory is the app's own files, which is
+         * exactly what version 11 did.
+         */
+        plugins: defaultPluginSettings(),
+        memoryProvider: '',
+      };
+    },
+  },
 ];
 
 /** One place for how the settings document is read and checked for writing. */
@@ -589,6 +611,11 @@ export class SettingsStore {
             computerSettingsSchema,
             defaults.computer,
             rawObject['computer'],
+          ),
+          plugins: fillBlock(
+            pluginSettingsSchema,
+            defaults.plugins,
+            rawObject['plugins'],
           ),
         }
       : raw;

@@ -148,6 +148,7 @@ export {
 export type {
   ForgetReport,
   MemoryForgetRequest,
+  MemoryLike,
   MemoryPruneRequest,
   MemoryScope,
   MemorySelection,
@@ -156,6 +157,8 @@ export type {
   MemoryUpdate,
   MemoryProposal as ReviewProposal,
   PersonalCapture,
+  PruneReport,
+  UpdateReport,
   PersonalFact,
   RecalledBullet,
   ReviewEvent,
@@ -278,6 +281,14 @@ export {AdkDriver, adkAgentName} from './engine/adk-driver.js';
 export type {AdkDriverOptions} from './engine/adk-driver.js';
 export {CORE_TOOLS, gateFor, toolsFor} from './engine/core-tools.js';
 export type {AnyToolDefinition} from './engine/core-tools.js';
+export type {
+  PostToolHookInput,
+  PromptDecision,
+  PromptHookInput,
+  ToolHookInput,
+  ToolUseDecision,
+  TurnHooks,
+} from './engine/hooks.js';
 export {
   COMPUTER_TOOLS,
   controlComputerTool,

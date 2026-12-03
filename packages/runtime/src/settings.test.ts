@@ -172,7 +172,7 @@ describe('SettingsStore', () => {
     const raw = JSON.parse(
       await readFile(join(dir, 'settings.json'), 'utf8'),
     ) as Record<string, unknown>;
-    expect(raw['version']).toBe(11);
+    expect(raw['version']).toBe(12);
     expect(raw['localModels']).toBeUndefined();
     expect(raw['modelServer']).toBeDefined();
     expect(raw['speech']).toEqual(defaultSpeechSettings());
@@ -241,7 +241,7 @@ describe('SettingsStore', () => {
     const raw = JSON.parse(
       await readFile(join(dir, 'settings.json'), 'utf8'),
     ) as Record<string, unknown>;
-    expect(raw['version']).toBe(11);
+    expect(raw['version']).toBe(12);
   });
 
   it('adds routing and an empty price list to a version 8 file', async () => {
@@ -263,7 +263,7 @@ describe('SettingsStore', () => {
     const raw = JSON.parse(
       await readFile(join(dir, 'settings.json'), 'utf8'),
     ) as Record<string, unknown>;
-    expect(raw['version']).toBe(11);
+    expect(raw['version']).toBe(12);
     expect(raw['routing']).toEqual(defaultRoutingSettings());
   });
 
@@ -294,7 +294,7 @@ describe('SettingsStore', () => {
     const raw = JSON.parse(
       await readFile(join(dir, 'settings.json'), 'utf8'),
     ) as Record<string, unknown>;
-    expect(raw['version']).toBe(11);
+    expect(raw['version']).toBe(12);
   });
 
   it('adds the computer switch off to a version 10 file', async () => {
@@ -310,8 +310,27 @@ describe('SettingsStore', () => {
     const raw = JSON.parse(
       await readFile(join(dir, 'settings.json'), 'utf8'),
     ) as Record<string, unknown>;
-    expect(raw['version']).toBe(11);
+    expect(raw['version']).toBe(12);
     expect(raw['computer']).toEqual({enabled: false});
+  });
+
+  it('adds the plugin switches and the app memory provider to a version 11 file', async () => {
+    await writeFile(
+      join(dir, 'settings.json'),
+      JSON.stringify({version: 11, sidebarWidth: 308}),
+      'utf8',
+    );
+
+    const settings = await store.load();
+    expect(settings.sidebarWidth).toBe(308);
+    expect(settings.plugins).toEqual({enabled: []});
+    expect(settings.memoryProvider).toBe('');
+    const raw = JSON.parse(
+      await readFile(join(dir, 'settings.json'), 'utf8'),
+    ) as Record<string, unknown>;
+    expect(raw['version']).toBe(12);
+    expect(raw['plugins']).toEqual({enabled: []});
+    expect(raw['memoryProvider']).toBe('');
   });
 
   it('merges routing by tier and forgets a price set to null', async () => {
@@ -418,7 +437,7 @@ describe('SettingsStore', () => {
     const raw = JSON.parse(
       await readFile(join(dir, 'settings.json'), 'utf8'),
     ) as Record<string, unknown>;
-    expect(raw['version']).toBe(11);
+    expect(raw['version']).toBe(12);
     expect(raw['setupSeen']).toBe(true);
     expect(raw['providers']).toBeUndefined();
     expect(raw['availableModels']).toBeUndefined();
@@ -529,7 +548,7 @@ describe('SettingsStore', () => {
     const raw = JSON.parse(
       await readFile(join(dir, 'settings.json'), 'utf8'),
     ) as Record<string, unknown>;
-    expect(raw['version']).toBe(11);
+    expect(raw['version']).toBe(12);
     expect(raw['listen']).toEqual(defaultListenSettings());
   });
 

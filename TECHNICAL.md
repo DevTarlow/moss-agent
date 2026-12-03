@@ -286,6 +286,45 @@ Input is Linux/X11 with `xdotool`, refused with a sentence on Wayland, another
 platform, or a missing tool. The refusal is in `inputAvailability`, not in a
 prompt, and the Settings card draws the same sentence before a model tries.
 
+**A plugin is a folder the app reads, never code it imports.** The manifest at
+`userData/plugins/<name>/plugin.json` is validated by
+`packages/protocol/src/plugin.ts`; `PluginStore` in
+`packages/runtime/src/plugins/store.ts` lists every folder, including the
+malformed ones, and a folder whose name and manifest disagree or whose manifest
+is from a newer app is shown with that problem and cannot be enabled.
+`PluginHost` answers the four contributions for the enabled names in
+`settings.plugins.enabled`, reading the settings at call time so a switch is a
+next-turn fact rather than a restart.
+
+The four contributions reuse paths the app already trusts:
+
+- **Connectors.** A manifest preset is not a connection. **Add** in the
+  Connectors card calls `plugins.addConnector`, which fills the four fields the
+  manifest may not (`id` from the name, enabled, untrusted, keychain) and writes
+  it through the ordinary connector path, so its trust switch and secret store
+  are the connector's own.
+- **Skills.** `SkillStore` gains a `pluginRoots` supplier; a plugin skill is
+  merged after the person's own, marked `origin`/`readOnly`, and a save over its
+  name is refused. The profile's `enabledSkills` grant is unchanged.
+- **Hooks.** `PluginHooks` runs the manifest's commands with one JSON object on
+  stdin and one on stdout. `UserPromptSubmit` may block; `PreToolUse` may deny
+  or ask (the driver calls `requestConfirmation` only when the tool was not
+  already gated, and skips the hook on a resume); `PostToolUse` is observed and
+  its failure is logged. Failures are fail-open for the prompt, fail-closed for
+  a tool, and ignored after one, because a broken plugin must not brick every
+  conversation while a tool refusal the person can see is safe.
+- **Memory.** `MemoryLike` is the narrow surface the turn, its tools and the
+  review use. `PluginMemoryStore` implements it over the manifest's command with
+  `protocol: 1` and `read`, `update`, `prune`, `forget`, `provenance`. The
+  built-in files are untouched while a provider is chosen; a provider that is
+  switched off or disappears falls back to them.
+
+Every command runs with the plugin's folder as its working directory, no shell,
+a bounded timeout and a capped stdout/stderr. Nothing is sandboxed: enabling a
+plugin is the consent to run code as the person, and the card shows the exact
+commands. A plugin cannot grant a tool, write a profile, answer an approval or
+remove a gate.
+
 **A turn's price is frozen on its opening, and its cost is integer
 micro-dollars.** `turn.started` carries the price — the person's list first, then
 the endpoint's listing — and `turn.completed` carries `costMicroUsd`, computed as
@@ -1438,6 +1477,12 @@ erase each other.
 Off is the whole migration: an install that never turns it on has no computer
 tools in the catalogue, no grant to make and no card to answer, so every turn
 is exactly the turn version 10 ran.
+
+**Version 12 adds the plugin switches and the memory-provider choice.**
+`plugins` is `{enabled}`, empty on upgrade; `memoryProvider` is `''`, meaning the
+app's own files. A version 11 install therefore has no plugin commands, no
+plugin skills and no provider, exactly as before; the plugin folder may already
+exist and is simply disabled until the person enables it.
 
 ### Voice input is a second small model, on the CPU
 

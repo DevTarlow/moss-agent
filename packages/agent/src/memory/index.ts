@@ -21,6 +21,7 @@ export {
 export type {
   ForgetReport,
   MemoryForgetRequest,
+  MemoryLike,
   MemoryPruneRequest,
   MemoryScope,
   MemorySource,

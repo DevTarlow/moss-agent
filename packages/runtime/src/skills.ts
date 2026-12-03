@@ -71,6 +71,16 @@ export interface SkillStoreOptions {
    * user can act on.
    */
   reserved?: readonly string[];
+  /**
+   * Skill folders a plugin contributes.
+   *
+   * Read per load rather than captured, because switching a plugin on or off
+   * changes the library and the Settings card reads it again afterwards. The
+   * person's own skill wins a name collision; a plugin skill is read-only.
+   */
+  pluginRoots?: () => Promise<
+    readonly {root: string; plugin: string}[]
+  >;
 }
 
 /** Thrown when a draft takes a name the app already ships. */
@@ -155,14 +165,15 @@ export class SkillStore {
   async load(): Promise<StoredSkill[]> {
     await this.importLegacy();
 
-    let entries;
+    let entries: import('node:fs').Dirent[];
     try {
       entries = await readdir(this.options.root, {withFileTypes: true});
     } catch (failure) {
       if (isMissing(failure)) {
-        return [];
+        entries = [];
+      } else {
+        throw failure;
       }
-      throw failure;
     }
 
     const skills: StoredSkill[] = [];
@@ -196,6 +207,49 @@ export class SkillStore {
         instructions: parsed.instructions,
         createdAt: (info?.mtime ?? new Date()).toISOString(),
       });
+    }
+
+    /*
+     * Plugin skills come after the person's own, so a name collision keeps the
+     * procedure they wrote. A plugin skill is read-only: its folder belongs to
+     * the plugin, not to the app, and the editor hides the actions for it.
+     */
+    for (const source of (await this.options.pluginRoots?.()) ?? []) {
+      let pluginEntries;
+      try {
+        pluginEntries = await readdir(source.root, {withFileTypes: true});
+      } catch {
+        continue;
+      }
+      for (const entry of [...pluginEntries].sort((left, right) =>
+        left.name.localeCompare(right.name),
+      )) {
+        if (!entry.isDirectory() || entry.name.startsWith('.')) {
+          continue;
+        }
+        const file = join(source.root, entry.name, SKILL_FILE);
+        let text: string;
+        try {
+          text = await readFile(file, 'utf8');
+        } catch {
+          continue;
+        }
+        const parsed = parseSkillMarkdown(text, entry.name);
+        if (parsed === undefined || seen.has(parsed.name)) {
+          continue;
+        }
+        seen.add(parsed.name);
+        const info = await stat(file).catch(() => undefined);
+        skills.push({
+          id: `${source.plugin}:${entry.name}`,
+          name: parsed.name,
+          description: parsed.description,
+          instructions: parsed.instructions,
+          createdAt: (info?.mtime ?? new Date()).toISOString(),
+          origin: source.plugin,
+          readOnly: true,
+        });
+      }
     }
     return skills.sort((a, b) => a.name.localeCompare(b.name));
   }
@@ -239,6 +293,11 @@ export class SkillStore {
 
       const current = await this.load();
       const byName = current.find((skill) => skill.name === name);
+      if (byName?.readOnly === true) {
+        throw new Error(
+          `"${name}" is a plugin skill. Save yours under a different name.`,
+        );
+      }
       const byId =
         id === undefined ? undefined : current.find((skill) => skill.id === id);
       /*
