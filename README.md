@@ -102,6 +102,8 @@ Run `llama.cpp`, LM Studio, Ollama, or another OpenAI-compatible server on your 
 
 For local setups, the app only allows `localhost`, `127.0.0.1`, or `::1` so your data cannot accidentally leave your machine. The address is tidied up: `localhost:8080` becomes `http://localhost:8080/v1`, and a trailing slash is ignored.
 
+After **Test connection**, the models the endpoint reports appear as a row of choices, each with its window and — when the endpoint publishes one — its price. Typing a model name still works for anything the endpoint does not list.
+
 **Tested local setup:**
 This build is developed and tested with **Gemma 4 12B IT** (`UD-Q4_K_XL`, ~6.3 GB) plus its vision projector (`mmproj-F16.gguf`) via [llama.cpp](https://github.com/ggml-org/llama.cpp):
 
@@ -170,7 +172,7 @@ There is no public release binary yet. On Linux, it builds to a standalone AppIm
 When you launch the app for the first time, a short setup wizard walks you through:
 
 1. **Access level:** Choose **Regular** (everyday tools) or **Power setup** (adds file management, command execution, scheduled jobs, and bot handoffs). You can toggle individual tools anytime in Settings.
-2. **Model connection:** Point it at your running local server (`http://127.0.0.1:8080/v1`) or enter a hosted provider API key and test the connection.
+2. **Model connection:** Pick where the model runs — **This computer** for your own server, or a hosted provider — then point it at the address (`http://127.0.0.1:8080/v1` for llama.cpp) or paste the API key, and test the connection. The models the endpoint reports become choices you can click; anything else is still a typed name.
 3. **Space and bots:** Keep the default `Marimo` folder or pick an existing project folder, and optionally set up a starter bot.
 
 The wizard also asks what you want to do—files, the web, writing, code, bots, pictures or jobs. Those answers choose which steps appear and which starter bot is suggested; they grant no tools. **Continue** on the model step stays disabled until the endpoint answers, and **Set this up later** closes the flow so Settings can connect it. Every step has a Back button, so an earlier answer can be changed without starting over.

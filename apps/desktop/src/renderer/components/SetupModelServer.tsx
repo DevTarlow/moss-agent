@@ -80,6 +80,7 @@ export function SetupModelServer({
         onSettings={onSettings}
         onStatusChange={setState}
         showRouting={false}
+        variant="onboarding"
       />
 
       {toolsOff && (

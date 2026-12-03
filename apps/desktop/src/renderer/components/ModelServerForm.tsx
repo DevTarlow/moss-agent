@@ -37,7 +37,7 @@ import type {
 import {useModelServer} from '../hooks/useModelServer.js';
 import {cannotCallTools, TOOLS_OFF_CARD} from '../model-copy.js';
 import {describe} from '../describe.js';
-import {formatTokenPrice} from '../money.js';
+import {formatTokens, formatTokenPrice} from '../money.js';
 
 /**
  * The llama.cpp invocation the guide is built and tested against.
@@ -62,6 +62,7 @@ export function ModelServerForm({
   onSettings,
   onStatusChange,
   showRouting = true,
+  variant = 'compact',
 }: {
   settings: PublicSettings;
   /** The write's own answer, so this form and the window cannot disagree. */
@@ -85,6 +86,15 @@ export function ModelServerForm({
    * yet. Settings draws the block, so the first run turns it off.
    */
   showRouting?: boolean;
+  /**
+   * How the source is chosen.
+   *
+   * The first run draws the providers as cards, because that step is the whole
+   * question and a dropdown hides nine of the ten answers behind one click. The
+   * Settings card keeps the compact list: there the provider is a field in a
+   * block of fields, not the subject of the screen.
+   */
+  variant?: 'compact' | 'onboarding';
 }): React.JSX.Element {
   const editor = useModelServer(settings, onSettings);
   const status = settings.modelServerStatus;
@@ -244,30 +254,62 @@ export function ModelServerForm({
 
   return (
     <div className="model-server-form" data-model-server-form="">
-      <label className="settings-field">
-        <span>Source</span>
-        <select
-          className="settings-input"
-          value={editor.provider}
-          aria-label="Model source"
-          disabled={busy}
-          onChange={(event) => {
-            const next = MODEL_PROVIDER_IDS.find(
-              (id) => id === event.target.value,
-            );
-            if (next !== undefined) {
-              void editor.setProvider(next as ModelProviderId);
-            }
-          }}
-        >
-          {MODEL_PROVIDER_IDS.map((id) => (
-            <option key={id} value={id}>
-              {MODEL_PROVIDERS[id].label}
-            </option>
-          ))}
-        </select>
-        <em className="settings-why">{editor.descriptor.blurb}</em>
-      </label>
+      {variant === 'onboarding' ? (
+        <div className="settings-field">
+          <span>Where the model runs</span>
+          <div
+            className="provider-cards"
+            role="radiogroup"
+            aria-label="Where the model runs"
+          >
+            {MODEL_PROVIDER_IDS.map((id) => (
+              <button
+                key={id}
+                type="button"
+                className="provider-card"
+                role="radio"
+                aria-checked={editor.provider === id}
+                disabled={busy}
+                onClick={() => {
+                  void editor.setProvider(id);
+                }}
+              >
+                <span className="provider-card-label">
+                  {MODEL_PROVIDERS[id].label}
+                </span>
+                <span className="provider-card-blurb">
+                  {MODEL_PROVIDERS[id].blurb}
+                </span>
+              </button>
+            ))}
+          </div>
+        </div>
+      ) : (
+        <label className="settings-field">
+          <span>Source</span>
+          <select
+            className="settings-input"
+            value={editor.provider}
+            aria-label="Model source"
+            disabled={busy}
+            onChange={(event) => {
+              const next = MODEL_PROVIDER_IDS.find(
+                (id) => id === event.target.value,
+              );
+              if (next !== undefined) {
+                void editor.setProvider(next as ModelProviderId);
+              }
+            }}
+          >
+            {MODEL_PROVIDER_IDS.map((id) => (
+              <option key={id} value={id}>
+                {MODEL_PROVIDERS[id].label}
+              </option>
+            ))}
+          </select>
+          <em className="settings-why">{editor.descriptor.blurb}</em>
+        </label>
+      )}
 
       <div className="settings-field">
         <span>{local ? 'Address' : 'Base URL'}</span>
@@ -437,6 +479,51 @@ export function ModelServerForm({
             <option value={model} key={model} />
           ))}
         </datalist>
+        {status.state === 'ready' &&
+          status.models.length > 0 &&
+          status.models.length <= 6 && (
+            <div
+              className="model-chips"
+              role="group"
+              aria-label="Models the endpoint reports"
+            >
+              {status.models.map((model) => {
+                const card = status.catalog?.find(
+                  (entry) => entry.id === model,
+                );
+                const chosen =
+                  editor.model.length > 0
+                    ? editor.model === model
+                    : status.model === model;
+                return (
+                  <button
+                    key={model}
+                    type="button"
+                    className="model-chip"
+                    aria-pressed={chosen}
+                    disabled={busy}
+                    onClick={() => {
+                      void editor.chooseModel(model);
+                    }}
+                  >
+                    <span>{model}</span>
+                    {card?.contextTokens !== undefined && (
+                      <em>{formatTokens(card.contextTokens)} tokens</em>
+                    )}
+                    {card?.inputPerMillion !== undefined &&
+                      card.outputPerMillion !== undefined && (
+                        <em>
+                          {formatTokenPrice({
+                            inputPerMillion: card.inputPerMillion,
+                            outputPerMillion: card.outputPerMillion,
+                          })}
+                        </em>
+                      )}
+                  </button>
+                );
+              })}
+            </div>
+          )}
         <em className="settings-why">
           Leave this blank to use the first model the endpoint reports. A server
           or provider that lists several models can be pointed at one by name.

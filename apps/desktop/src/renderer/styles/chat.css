@@ -3961,6 +3961,78 @@ body.resizing-rail * {
 }
 
 /*
+ * The provider cards of the first run, and the chips for the models an endpoint
+ * reports. A card is a whole answer where a select showed one line of it; a chip
+ * is a model, its window and its price where a datalist showed only names.
+ */
+.provider-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(15rem, 1fr));
+  gap: var(--space-2);
+}
+
+.provider-card {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+  color: var(--text-muted);
+  text-align: left;
+}
+
+.provider-card:hover:not(:disabled) {
+  border-color: var(--accent-border);
+  background: var(--surface-hover);
+}
+
+.provider-card[aria-checked='true'] {
+  border-color: var(--accent);
+  color: var(--text);
+}
+
+.provider-card-label {
+  color: var(--text);
+  font-size: var(--text-sm);
+}
+
+.provider-card-blurb {
+  font-size: var(--text-xs);
+  line-height: 1.4;
+}
+
+.model-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+}
+
+.model-chip {
+  display: inline-flex;
+  flex-direction: column;
+  gap: 1px;
+  padding: var(--space-1) var(--space-2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+  color: var(--text);
+  font-size: var(--text-xs);
+  text-align: left;
+}
+
+.model-chip em {
+  color: var(--text-muted);
+  font-style: normal;
+  font-size: var(--text-xs);
+}
+
+.model-chip[aria-pressed='true'] {
+  border-color: var(--accent);
+}
+
+/*
  * The Usage card: four period cells, then a table by model and a list by
  * conversation. The columns are fixed on the right so numbers line up; the
  * model name is the only column that may wrap.

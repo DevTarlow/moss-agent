@@ -49,6 +49,13 @@ export interface ModelServerEditor {
   setUrl: (value: string) => void;
   model: string;
   setModel: (value: string) => void;
+  /**
+   * Picks one of the models the endpoint reported, and saves it.
+   *
+   * Separate from `setModel` + `save` because a click writes the value it was
+   * given: `save` reads this hook's state, which has not re-rendered yet.
+   */
+  chooseModel: (value: string) => Promise<void>;
   context: string;
   setContext: (value: string) => void;
   /** The key's stored form, which is a preference and saves immediately. */
@@ -304,6 +311,21 @@ export function useModelServer(
     }
   }, [dirty, onSettings, read, settings, url, writeConfig]);
 
+  const chooseModel = useCallback(
+    async (value: string): Promise<void> => {
+      setModel(value);
+      try {
+        const {settings: saved} = await window.marimo.call('settings.set', {
+          patch: {modelServer: {configs: {[endpoint.provider]: {model: value}}}},
+        });
+        onSettings(saved);
+      } catch (failure) {
+        setProblem(describe(failure));
+      }
+    },
+    [endpoint.provider, onSettings],
+  );
+
   return {
     provider: endpoint.provider,
     descriptor,
@@ -312,6 +334,7 @@ export function useModelServer(
     setUrl,
     model,
     setModel,
+    chooseModel,
     context,
     setContext,
     keyStorage: endpoint.keyStorage,

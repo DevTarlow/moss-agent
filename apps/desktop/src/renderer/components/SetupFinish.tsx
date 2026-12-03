@@ -16,7 +16,11 @@
  */
 import {useEffect, useState} from 'react';
 
-import {activeModelEndpoint, MODEL_PROVIDERS} from '@marimo/protocol';
+import {
+  activeModelEndpoint,
+  MODEL_PROVIDERS,
+  turnPrice,
+} from '@marimo/protocol';
 import type {
   AgentProfile,
   PublicSettings,
@@ -25,6 +29,7 @@ import type {
 
 import {goalEffects} from '../setup-goals.js';
 import type {SetupDirection, SetupGoalId} from '../setup-goals.js';
+import {formatTokenPrice} from '../money.js';
 
 export function SetupFinish({
   settings,
@@ -77,6 +82,19 @@ export function SetupFinish({
     endpoint.model.length > 0
       ? endpoint.model
       : (settings.modelServerStatus.model ?? 'The endpoint’s default model');
+  const modelName =
+    endpoint.model.length > 0
+      ? endpoint.model
+      : (settings.modelServerStatus.model ?? '');
+  const price =
+    modelName.length > 0
+      ? turnPrice({
+          provider: endpoint.provider,
+          model: modelName,
+          pricing: settings.pricing,
+          catalog: settings.modelServerStatus.catalog,
+        })
+      : undefined;
 
   const jobsValue =
     service === null
@@ -115,6 +133,16 @@ export function SetupFinish({
             {endpoint.provider === 'local'
               ? `This computer — ${endpoint.url}`
               : `${MODEL_PROVIDERS[endpoint.provider].label} — ${endpoint.url}`}
+          </dd>
+        </div>
+        <div className="setup-summary-row">
+          <dt>Price</dt>
+          <dd>
+            {endpoint.provider === 'local'
+              ? 'Runs on this computer; its turns are counted in tokens, not dollars.'
+              : price === undefined
+                ? 'No price known. Add one in Settings → Model server.'
+                : formatTokenPrice(price)}
           </dd>
         </div>
         <div className="setup-summary-row">
