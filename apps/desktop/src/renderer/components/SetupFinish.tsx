@@ -40,6 +40,7 @@ export function SetupFinish({
   accessLabel,
   onBack,
   onStart,
+  onOpenModelServer,
 }: {
   settings: PublicSettings;
   direction: SetupDirection;
@@ -50,6 +51,8 @@ export function SetupFinish({
   accessLabel: string;
   onBack: () => void;
   onStart: () => void;
+  /** Opens Settings on the Model server card. */
+  onOpenModelServer: () => void;
 }): React.JSX.Element {
   const effects = goalEffects(goals);
   const [service, setService] = useState<ServiceStatus | null>(null);
@@ -143,6 +146,21 @@ export function SetupFinish({
               : price === undefined
                 ? 'No price known. Add one in Settings → Model server.'
                 : formatTokenPrice(price)}
+          </dd>
+        </div>
+        <div className="setup-summary-row">
+          <dt>Routing</dt>
+          <dd>
+            {settings.routing.enabled
+              ? 'Quick, Standard and Deep each use their own model; Auto chooses one from the message.'
+              : 'One model answers every turn. Quick, Standard and Deep can each use a different model, and Auto can choose per message.'}{' '}
+            <button
+              type="button"
+              className="button button-quiet button-small"
+              onClick={onOpenModelServer}
+            >
+              Open Settings → Model server
+            </button>
           </dd>
         </div>
         <div className="setup-summary-row">

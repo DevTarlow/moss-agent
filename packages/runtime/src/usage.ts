@@ -10,6 +10,10 @@
  * weeks: a Monday-morning reader asking "this week" and getting two days because
  * the calendar turned over is a worse answer than a rolling window that says
  * what it is. "Today" is the local day, which is the one the person is in.
+ *
+ * The install-wide summary rides the same scan: every session is read once, and
+ * the owner filter only decides what belongs to the per-bot breakdown. Counting
+ * all bots therefore costs no second pass over the logs.
  */
 import type {EventStore, SessionEvent} from '@marimo/agent';
 import type {
@@ -18,6 +22,7 @@ import type {
   UsageReport,
   UsageTotals,
 } from '@marimo/protocol';
+import {LOCAL_PROVIDER_ID} from '@marimo/protocol';
 
 const DAY_MS = 86_400_000;
 
@@ -30,6 +35,7 @@ type Terminal = Extract<
 function emptyTotals(): UsageTotals {
   return {
     turns: 0,
+    localTurns: 0,
     promptTokens: 0,
     completionTokens: 0,
     totalTokens: 0,
@@ -50,8 +56,12 @@ function addTurn(
   into: UsageTotals,
   usage: Terminal['usage'],
   cost: number | undefined,
+  local: boolean,
 ): void {
   into.turns += 1;
+  if (local) {
+    into.localTurns += 1;
+  }
   if (usage === undefined) {
     into.unmeasuredTurns += 1;
     return;
@@ -90,6 +100,7 @@ export async function buildUsageReport(options: {
   const nowMs = now.getTime();
   const todayKey = localDayKey(now);
 
+  const install = emptyTotals();
   const all = emptyTotals();
   const today = emptyTotals();
   const week = emptyTotals();
@@ -109,18 +120,21 @@ export async function buildUsageReport(options: {
     const owner =
       events.find((event) => event.type === 'session.created')?.profileId ??
       events.find((event) => event.type === 'turn.started')?.profileId;
-    if (owner !== options.profileId) {
+    if (owner === undefined) {
       continue;
     }
+    const mine = owner === options.profileId;
 
-    const conversation: UsageConversationRow = {
-      sessionId: id,
-      title: lastTitle(events),
-      turns: 0,
-      totalTokens: 0,
-      costMicroUsd: 0,
-      unpricedTurns: 0,
-    };
+    const conversation: UsageConversationRow | undefined = mine
+      ? {
+          sessionId: id,
+          title: lastTitle(events),
+          turns: 0,
+          totalTokens: 0,
+          costMicroUsd: 0,
+          unpricedTurns: 0,
+        }
+      : undefined;
     let started: Started | undefined;
 
     for (const event of events) {
@@ -136,7 +150,18 @@ export async function buildUsageReport(options: {
         continue;
       }
 
-      addTurn(all, event.usage, event.costMicroUsd);
+      const local = started?.model.provider === LOCAL_PROVIDER_ID;
+      /*
+       * The summary row is the same scan with the owner filter lifted: every
+       * session is already read here, so counting all bots costs no extra I/O.
+       */
+      addTurn(install, event.usage, event.costMicroUsd, local);
+      if (!mine || conversation === undefined) {
+        started = undefined;
+        continue;
+      }
+
+      addTurn(all, event.usage, event.costMicroUsd, local);
       conversation.turns += 1;
       if (event.usage !== undefined) {
         conversation.totalTokens += event.usage.totalTokens;
@@ -152,18 +177,18 @@ export async function buildUsageReport(options: {
       const at = Date.parse(event.at);
       if (Number.isFinite(at)) {
         if (localDayKey(new Date(at)) === todayKey) {
-          addTurn(today, event.usage, event.costMicroUsd);
+          addTurn(today, event.usage, event.costMicroUsd, local);
         }
         if (at >= nowMs - 7 * DAY_MS) {
-          addTurn(week, event.usage, event.costMicroUsd);
+          addTurn(week, event.usage, event.costMicroUsd, local);
         }
         if (at >= nowMs - 30 * DAY_MS) {
-          addTurn(month, event.usage, event.costMicroUsd);
+          addTurn(month, event.usage, event.costMicroUsd, local);
         }
       }
 
       if (started?.unattended === true) {
-        addTurn(unattended, event.usage, event.costMicroUsd);
+        addTurn(unattended, event.usage, event.costMicroUsd, local);
       }
       if (started !== undefined) {
         const key = `${started.model.provider}\u0000${started.model.model}`;
@@ -172,7 +197,7 @@ export async function buildUsageReport(options: {
           model: started.model.model,
           ...emptyTotals(),
         };
-        addTurn(row, event.usage, event.costMicroUsd);
+        addTurn(row, event.usage, event.costMicroUsd, local);
         if (started.pricing !== undefined) {
           row.price = started.pricing;
         }
@@ -184,12 +209,13 @@ export async function buildUsageReport(options: {
       started = undefined;
     }
 
-    if (conversation.turns > 0) {
+    if (conversation !== undefined && conversation.turns > 0) {
       conversations.push(conversation);
     }
   }
 
   return {
+    install,
     all,
     today,
     week,

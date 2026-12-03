@@ -628,7 +628,9 @@ function CheckpointRow({
       <div className="bubble-checkpoint">
         {changed}
         {files > 0 && !checkpoint.canUndo
-          ? ' The copies are gone, so it cannot be put back.'
+          ? checkpoint.skipped === 'too-large'
+            ? ' A file was too large to copy, so this turn cannot be put back.'
+            : ' The copies are gone, so it cannot be put back.'
           : ''}
       </div>
     );

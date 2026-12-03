@@ -29,6 +29,13 @@ export interface CheckpointTurn {
   files: CheckpointFile[];
   /** False after an undo, or when a skipped file makes the whole undo partial. */
   canUndo: boolean;
+  /**
+   * Why no copy was kept for a file, when that is what stops the undo.
+   *
+   * A file over the copy cap was never read, so "the copies are gone" would
+   * name the wrong cause; the window says it was too large instead.
+   */
+  skipped?: 'too-large';
   /** True when a command ran in the turn and its file changes were not seen. */
   ranCommand: boolean;
 }

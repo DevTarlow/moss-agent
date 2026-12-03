@@ -125,7 +125,8 @@ export interface PluginInfo {
     connectors: PluginConnectorInfo[];
     skills: string[];
     hooks: Array<{event: PluginHookEvent; command: string}>;
-    memory: boolean;
+    /** The memory command as the card shows it, when one is contributed. */
+    memory?: string;
   };
 }
 

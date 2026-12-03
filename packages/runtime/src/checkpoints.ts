@@ -158,6 +158,9 @@ export class CheckpointStore {
       ) {
         continue;
       }
+      const skipped = manifest.entries.find(
+        (entry) => entry.skipped !== undefined,
+      )?.skipped;
       turns.push([
         {
           turnId: manifest.turnId,
@@ -170,6 +173,7 @@ export class CheckpointStore {
             manifest.undoneAt === undefined &&
             manifest.entries.length > 0 &&
             manifest.entries.every((entry) => entry.skipped === undefined),
+          ...(skipped === undefined ? {} : {skipped}),
           ranCommand: manifest.commands.length > 0,
         },
         manifest.createdAt,

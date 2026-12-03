@@ -1077,6 +1077,10 @@ export function App(): React.JSX.Element {
             onSettings={setSettings}
             onStartBuilder={startBuilderFromSetup}
             onClose={closeSetup}
+            onOpenModelServer={() => {
+              setSettingsSection(MODEL_SERVER_SECTION);
+              setShowSettings(true);
+            }}
           />
         ) : (
           <>

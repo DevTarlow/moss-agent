@@ -4181,6 +4181,28 @@ body.resizing-rail * {
   gap: var(--space-3);
 }
 
+.usage-summary {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-2);
+  align-items: baseline;
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+  color: var(--text-muted);
+  font-size: var(--text-xs);
+}
+
+.usage-summary-label {
+  color: var(--text);
+  font-size: var(--text-sm);
+}
+
+.usage-summary-cost {
+  color: var(--text);
+}
+
 .usage-periods {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));

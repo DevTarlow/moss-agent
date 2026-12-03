@@ -168,6 +168,27 @@ describe('CheckpointStore', () => {
     });
   });
 
+  it('names a file too large to copy as the reason the turn cannot be undone', async () => {
+    await writeFile(
+      join(space, 'big.bin'),
+      Buffer.alloc(8 * 1024 * 1024 + 1, 'a'),
+    );
+    const checkpoints = store();
+    await writer(checkpoints).capture({
+      action: 'write',
+      path: 'big.bin',
+      content: 'new\n',
+    });
+
+    const turns = await checkpoints.turnsForSession(SESSION, space);
+    expect(turns[0]).toMatchObject({
+      turnId: TURN,
+      canUndo: false,
+      skipped: 'too-large',
+      files: [{path: 'big.bin', action: 'write', restorable: false}],
+    });
+  });
+
   it('keeps the last twenty turns and forgets the oldest', async () => {
     const checkpoints = store();
     for (let index = 0; index < 21; index += 1) {

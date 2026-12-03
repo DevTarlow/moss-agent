@@ -83,12 +83,19 @@ export function UsageCard({profileId}: {profileId: string}): React.JSX.Element {
     return <p className="settings-muted">Reading the logs…</p>;
   }
 
-  const localTurns = report.byModel
-    .filter((row) => row.provider === 'local')
-    .reduce((sum, row) => sum + row.turns, 0);
-
   return (
     <div className="usage-card" data-usage-card="">
+      {report.install.turns > 0 && (
+        <div className="usage-summary" data-usage-summary="">
+          <span className="usage-summary-label">All bots</span>
+          <span>{turnsLabel(report.install.turns)}</span>
+          <span>{formatTokens(report.install.totalTokens)} tokens</span>
+          <span className="usage-summary-cost">
+            {costLabel(report.install, report.install.localTurns)}
+          </span>
+        </div>
+      )}
+
       <div className="usage-periods">
         {PERIODS.map(([label, key]) => (
           <div className="usage-period" key={key} data-usage-period={key}>
@@ -100,14 +107,18 @@ export function UsageCard({profileId}: {profileId: string}): React.JSX.Element {
               {formatTokens(report[key].totalTokens)} tokens
             </span>
             <span className="usage-period-cost">
-              {costLabel(report[key], localTurns)}
+              {costLabel(report[key], report[key].localTurns)}
             </span>
           </div>
         ))}
       </div>
 
       {report.all.turns === 0 ? (
-        <p className="settings-muted">No turn has finished yet.</p>
+        <p className="settings-muted">
+          {report.install.turns === 0
+            ? 'No turn has finished yet.'
+            : 'This bot has no finished turn yet.'}
+        </p>
       ) : (
         <>
           <h4 className="usage-heading">By model</h4>
@@ -141,7 +152,7 @@ export function UsageCard({profileId}: {profileId: string}): React.JSX.Element {
                       ? 'This computer'
                       : formatTokenPrice(row.price)}
                 </span>
-                <span>{costLabel(row, row.provider === 'local' ? row.turns : 0)}</span>
+                <span>{costLabel(row, row.localTurns)}</span>
               </div>
             ))}
           </div>
@@ -169,7 +180,7 @@ export function UsageCard({profileId}: {profileId: string}): React.JSX.Element {
             <p className="settings-muted">
               {turnsLabel(report.unattended.turns)} came from scheduled jobs, and
               cost{' '}
-              {costLabel(report.unattended, 0)}.
+              {costLabel(report.unattended, report.unattended.localTurns)}.
             </p>
           )}
         </>

@@ -1096,7 +1096,8 @@ export function Settings({
             <UsageCard profileId={loaded.profile.id} />
           ) : (
             <p className="settings-muted">
-              Tokens and cost for this bot’s finished turns.
+              Tokens and cost for this bot’s finished turns, with the
+              install-wide total above.
             </p>
           )}
         </SettingsSection>
@@ -1481,7 +1482,8 @@ export function Settings({
           providers={loaded.plugins
             .filter(
               (plugin) =>
-                plugin.enabled && plugin.contributions.memory,
+                plugin.enabled &&
+                plugin.contributions.memory !== undefined,
             )
             .map((plugin) => ({id: plugin.id, title: plugin.title}))}
           onChange={() => {

@@ -148,9 +148,10 @@ export function Plugins({
               .
             </p>
           )}
-          {plugin.contributions.memory && (
+          {plugin.contributions.memory !== undefined && (
             <p className="settings-muted">
-              Offers a memory store; choose it in Memory.
+              Runs this command for memory: {plugin.contributions.memory}.
+              Choose the plugin in Memory to use it.
             </p>
           )}
         </div>

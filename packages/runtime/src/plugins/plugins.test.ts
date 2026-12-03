@@ -195,7 +195,7 @@ describe('PluginHost', () => {
         contributes: {
           skills: true,
           hooks: [{event: 'PreToolUse', command: 'node'}],
-          memory: {command: 'node'},
+          memory: {command: 'node', args: ['memory.js']},
         },
       }),
     );
@@ -207,6 +207,9 @@ describe('PluginHost', () => {
       {root: join(root, 'focus', 'skills'), plugin: 'focus'},
     ]);
     expect(await host.hookCommands()).toHaveLength(1);
+    expect((await host.list())[0]?.contributions.memory).toBe(
+      'node memory.js',
+    );
     expect(await host.memoryProvider()).toMatchObject({plugin: 'focus'});
 
     const off = new PluginHost({

@@ -15,6 +15,8 @@ import type {TokenPrice} from './pricing.js';
 export interface UsageTotals {
   /** Turns that ended, including failed and stopped ones that used tokens. */
   turns: number;
+  /** How many of those turns ran on the local endpoint, which has no bill. */
+  localTurns: number;
   promptTokens: number;
   completionTokens: number;
   totalTokens: number;
@@ -43,8 +45,10 @@ export interface UsageConversationRow {
 }
 
 export interface UsageReport {
-  /** Every bot turn on this computer, since the logs began. */
+  /** This bot's turns since the logs began. */
   all: UsageTotals;
+  /** Every bot's turns on this computer, since the logs began. */
+  install: UsageTotals;
   today: UsageTotals;
   /** The last seven days, by elapsed time rather than calendar week. */
   week: UsageTotals;

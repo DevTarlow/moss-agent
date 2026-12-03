@@ -103,7 +103,14 @@ export class PluginHost {
             event: hook.event,
             command: [hook.command, ...hook.args].join(' '),
           })),
-          memory: manifest?.contributes.memory !== undefined,
+          ...(manifest?.contributes.memory === undefined
+            ? {}
+            : {
+                memory: [
+                  manifest.contributes.memory.command,
+                  ...manifest.contributes.memory.args,
+                ].join(' '),
+              }),
         },
       });
     }

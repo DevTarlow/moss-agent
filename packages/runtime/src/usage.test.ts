@@ -104,6 +104,7 @@ describe('buildUsageReport', () => {
 
     expect(report.all).toMatchObject({
       turns: 1,
+      localTurns: 0,
       promptTokens: 10,
       completionTokens: 5,
       totalTokens: 15,
@@ -111,12 +112,19 @@ describe('buildUsageReport', () => {
       unpricedTurns: 0,
       unmeasuredTurns: 0,
     });
+    expect(report.install).toMatchObject({
+      turns: 1,
+      localTurns: 0,
+      totalTokens: 15,
+      costMicroUsd: 70,
+    });
     expect(report.today.turns).toBe(1);
     expect(report.byModel).toEqual([
       {
         provider: 'openai',
         model: 'gpt-5',
         turns: 1,
+        localTurns: 0,
         promptTokens: 10,
         completionTokens: 5,
         totalTokens: 15,
@@ -196,8 +204,45 @@ describe('buildUsageReport', () => {
     ]);
 
     expect(report.all).toMatchObject({turns: 1, totalTokens: 2, costMicroUsd: 3});
+    expect(report.install).toMatchObject({
+      turns: 2,
+      totalTokens: 202,
+      costMicroUsd: 303,
+    });
     expect(report.unattended).toMatchObject({turns: 1, costMicroUsd: 3});
     expect(report.byModel.map((row) => row.model)).toEqual(['gpt-5']);
+  });
+
+  it('counts local turns in each period rather than all time', async () => {
+    const local = {provider: 'local' as const, model: 'served'};
+    const report = await reportFor([
+      {
+        id: 's1',
+        events: [
+          created('s1', 'writer', 'Local work'),
+          ...turn({
+            sessionId: 's1',
+            turnId: 't1',
+            at: '2026-03-10T09:00:00.000Z',
+            model: local,
+            usage: {promptTokens: 1, completionTokens: 1, totalTokens: 2},
+          }),
+          ...turn({
+            sessionId: 's1',
+            turnId: 't2',
+            at: '2026-03-01T09:00:00.000Z',
+            model: local,
+            usage: {promptTokens: 1, completionTokens: 1, totalTokens: 2},
+          }),
+        ],
+      },
+    ]);
+
+    expect(report.all.localTurns).toBe(2);
+    expect(report.install.localTurns).toBe(2);
+    expect(report.today.localTurns).toBe(1);
+    expect(report.week.localTurns).toBe(1);
+    expect(report.month.localTurns).toBe(2);
   });
 
   it('puts a turn in the rolling windows it falls in', async () => {

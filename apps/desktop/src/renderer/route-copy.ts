@@ -43,5 +43,5 @@ export function routeTitle(route: ModelRoute | undefined): string {
   const chosen = routeOf(route);
   return chosen === 'auto'
     ? 'Model route: Auto. Settings → Model server decides which models it may choose from.'
-    : `Model route: ${ROUTE_LABELS[chosen]}. Change it in Settings → Model server.`;
+    : `Model route: ${ROUTE_LABELS[chosen]}. Change it in this menu; the models each tier uses are in Settings → Model server.`;
 }
