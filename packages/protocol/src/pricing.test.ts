@@ -8,12 +8,14 @@
 import {describe, expect, it} from 'vitest';
 
 import {
+  costMicroUsd,
   defaultPricingSettings,
   MAX_PRICED_MODELS,
   mergePricingSettings,
   priceKey,
   pricingSettingsSchema,
   tokenPriceSchema,
+  turnPrice,
 } from '../src/pricing.js';
 
 describe('the price list', () => {
@@ -69,5 +71,66 @@ describe('the price list', () => {
     });
     // Forgetting a pair that is not there is not an error.
     expect(mergePricingSettings(forgotten, {missing: null})).toEqual(forgotten);
+  });
+});
+
+describe('pricing a turn', () => {
+  const catalog = [
+    {
+      id: 'gpt-5',
+      contextTokens: 128_000,
+      inputPerMillion: 3,
+      outputPerMillion: 15,
+    },
+  ];
+
+  it('prefers the person’s own price over the listing', () => {
+    expect(
+      turnPrice({
+        provider: 'openai',
+        model: 'gpt-5',
+        pricing: {
+          'openai/gpt-5': {inputPerMillion: 1.25, outputPerMillion: 10},
+        },
+        catalog,
+      }),
+    ).toEqual({inputPerMillion: 1.25, outputPerMillion: 10});
+  });
+
+  it('uses the listing when the person has not priced the model', () => {
+    expect(
+      turnPrice({
+        provider: 'openai',
+        model: 'gpt-5',
+        pricing: {},
+        catalog,
+      }),
+    ).toEqual({inputPerMillion: 3, outputPerMillion: 15});
+  });
+
+  it('is unknown when neither source prices the model', () => {
+    expect(
+      turnPrice({
+        provider: 'local',
+        model: 'gemma',
+        pricing: {},
+      }),
+    ).toBeUndefined();
+  });
+
+  it('turns tokens and a per-million price into integer micro-dollars', () => {
+    expect(
+      costMicroUsd(
+        {promptTokens: 1000, completionTokens: 500},
+        {inputPerMillion: 3, outputPerMillion: 15},
+      ),
+    ).toBe(3000 + 7500);
+    // A fraction of a micro-dollar rounds rather than accumulates.
+    expect(
+      costMicroUsd(
+        {promptTokens: 1, completionTokens: 0},
+        {inputPerMillion: 0.5, outputPerMillion: 0},
+      ),
+    ).toBe(1);
   });
 });

@@ -13,7 +13,13 @@
  */
 import {randomUUID} from 'node:crypto';
 
-import type {AgentModel, Attachment, TurnRoute} from '@marimo/protocol';
+import {costMicroUsd} from '@marimo/protocol';
+import type {
+  AgentModel,
+  Attachment,
+  TokenPrice,
+  TurnRoute,
+} from '@marimo/protocol';
 
 import {harnessHash} from '../harness/version.js';
 import type {HarnessSpec} from '../harness/spec.js';
@@ -26,6 +32,7 @@ import {
   roundDecided,
   turnIdOf,
 } from './events.js';
+import {addUsage} from './events.js';
 import type {SessionEvent, TokenUsage, TurnOutcome} from './events.js';
 
 export type EngineUpdate =
@@ -43,6 +50,10 @@ export interface RunParams {
   attachments?: readonly Attachment[];
   /** How the model was chosen, when routing chose it. */
   route?: TurnRoute;
+  /** The price the opening froze, so the turn's cost survives a resume. */
+  pricing?: TokenPrice;
+  /** A run nobody was watching: a scheduled job, today. */
+  unattended?: boolean;
   /** Session metadata, when this turn is the first in a new conversation. */
   session?: {title: string; spaceId?: string; purpose?: 'bot-builder'};
 }
@@ -113,6 +124,8 @@ interface TurnState {
   silentReasoning?: string;
   visibleText: boolean;
   usage?: TokenUsage;
+  /** The price the opening froze, for the tokens this invocation uses. */
+  pricing?: TokenPrice;
   failure?: {message: string; code?: string};
 }
 
@@ -221,6 +234,8 @@ export class TurnEngine {
           harnessHash: harnessHash(params.harness),
           model: modelPair(params.harness.model),
           ...(params.route === undefined ? {} : {route: params.route}),
+          ...(params.pricing === undefined ? {} : {pricing: params.pricing}),
+          ...(params.unattended === true ? {unattended: true} : {}),
           ...(params.instruction === undefined
             ? {}
             : {instruction: params.instruction}),
@@ -239,6 +254,7 @@ export class TurnEngine {
         history: [...before, ...opening],
         mode: 'run',
         text: params.text,
+        ...(params.pricing === undefined ? {} : {pricing: params.pricing}),
         ...(params.attachments === undefined || params.attachments.length === 0
           ? {}
           : {attachments: [...params.attachments]}),
@@ -320,6 +336,9 @@ export class TurnEngine {
         history: after,
         mode: 'resume',
         decisions,
+        ...(started?.type !== 'turn.started' || started.pricing === undefined
+          ? {}
+          : {pricing: started.pricing}),
         ...(started?.type !== 'turn.started' ||
         started.instruction === undefined
           ? {}
@@ -341,6 +360,7 @@ export class TurnEngine {
     instruction?: string;
     attachments?: readonly Attachment[];
     decisions?: readonly GateDecision[];
+    pricing?: TokenPrice;
   }): AsyncGenerator<EngineUpdate> {
     const state: TurnState = {
       turnId: params.turnId,
@@ -358,6 +378,7 @@ export class TurnEngine {
       text: '',
       reasoning: '',
       visibleText: false,
+      ...(params.pricing === undefined ? {} : {pricing: params.pricing}),
     };
     this.seedCalls(state, params.history);
     this.active.set(params.sessionId, state);
@@ -507,6 +528,9 @@ export class TurnEngine {
         turnId: params.turnId,
         type: 'turn.completed',
         ...(state.usage === undefined ? {} : {usage: state.usage}),
+        ...(this.costOf(state) === undefined
+          ? {}
+          : {costMicroUsd: this.costOf(state)}),
         outcome: this.outcome(state),
       };
       await this.append(params.sessionId, [completed]);
@@ -531,6 +555,19 @@ export class TurnEngine {
     };
   }
 
+  /**
+   * What the invocation's tokens cost at the price the opening froze.
+   *
+   * Absent when either half is missing: a provider that reports no usage and a
+   * model nobody has priced are different unknowns, and a zero would claim the
+   * turn was free.
+   */
+  private costOf(state: TurnState): number | undefined {
+    return state.usage === undefined || state.pricing === undefined
+      ? undefined
+      : costMicroUsd(state.usage, state.pricing);
+  }
+
   private async *fail(
     state: TurnState,
     code: string,
@@ -542,6 +579,10 @@ export class TurnEngine {
       type: 'turn.failed',
       code,
       message,
+      ...(state.usage === undefined ? {} : {usage: state.usage}),
+      ...(this.costOf(state) === undefined
+        ? {}
+        : {costMicroUsd: this.costOf(state)}),
       outcome: this.outcome(state),
     };
     await this.append(state.sessionId, [event]);
@@ -590,6 +631,10 @@ export class TurnEngine {
       ...this.stamp(params.sessionId),
       turnId: params.turnId,
       type: 'turn.aborted',
+      ...(state.usage === undefined ? {} : {usage: state.usage}),
+      ...(this.costOf(state) === undefined
+        ? {}
+        : {costMicroUsd: this.costOf(state)}),
       outcome: this.outcome(state),
     };
     await this.append(params.sessionId, [event]);
@@ -846,7 +891,13 @@ export class TurnEngine {
         return;
       }
       case 'usage': {
-        state.usage = event.usage;
+        /*
+         * Summed, not replaced: one turn can make several model requests
+         * (a tool round-trip is another one), and each is billed its own prompt.
+         * Keeping only the last request's counts made a three-step turn report
+         * a third of what it used.
+         */
+        state.usage = addUsage(state.usage, event.usage);
         return;
       }
       case 'error': {

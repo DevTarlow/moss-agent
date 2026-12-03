@@ -16,3 +16,24 @@ export function formatTokenPrice(price: {
 }): string {
   return `${formatUsdPerMillion(price.inputPerMillion)} in, ${formatUsdPerMillion(price.outputPerMillion)} out`;
 }
+
+/**
+ * A turn's or a total's cost, from integer micro-dollars.
+ *
+ * Four decimals below a cent because a single turn is usually fractions of one;
+ * two above it, because a total is read as money rather than measured. Zero is
+ * `$0` rather than `$0.0000`: a free local turn should not look like a rounded
+ * one.
+ */
+export function formatCost(microUsd: number): string {
+  const usd = microUsd / 1_000_000;
+  if (usd === 0) {
+    return '$0';
+  }
+  return usd < 0.01 ? `$${usd.toFixed(4)}` : `$${usd.toFixed(2)}`;
+}
+
+/** Thousands separated by hand, so the figure does not follow the OS locale. */
+export function formatTokens(tokens: number): string {
+  return String(tokens).replace(/\B(?=(\d{3})+(?!\d))/gu, ',');
+}

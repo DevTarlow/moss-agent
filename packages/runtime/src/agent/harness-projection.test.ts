@@ -233,6 +233,44 @@ describe('transcriptFromEvents', () => {
     });
     expect(transcript[2]).toMatchObject({error: 'The model failed.'});
   });
+
+  it('puts the frozen route and the turn’s cost on the answer it ended', () => {
+    const transcript = transcriptFromEvents([
+      event({id: 'u1', type: 'user.message', turnId: 't1', text: 'Refactor it'}),
+      event({
+        id: 's1',
+        type: 'turn.started',
+        turnId: 't1',
+        profileId: 'writer',
+        harnessVersion: 1,
+        harnessHash: 'h',
+        model: {provider: 'openai', model: 'gpt-5'},
+        route: {
+          tier: 'deep',
+          reason: 'the message asks for work a small model is likely to get wrong',
+          auto: true,
+        },
+      }),
+      event({
+        id: 'a1',
+        type: 'assistant.message',
+        turnId: 't1',
+        author: 'Writer',
+        text: 'Done.',
+      }),
+      event({
+        id: 'c1',
+        type: 'turn.completed',
+        turnId: 't1',
+        usage: {promptTokens: 10, completionTokens: 5, totalTokens: 15},
+        costMicroUsd: 70,
+      }),
+    ]);
+    expect(transcript[1]).toMatchObject({
+      route: {tier: 'deep', auto: true},
+      costMicroUsd: 70,
+    });
+  });
 });
 
 describe('textOfResult', () => {

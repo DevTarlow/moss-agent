@@ -9,7 +9,11 @@
  */
 import {useCallback, useEffect, useLayoutEffect, useRef, useState} from 'react';
 
-import {DRAFT_BOT_TOOL, readAttachedFiles} from '@marimo/protocol';
+import {
+  DRAFT_BOT_TOOL,
+  MODEL_TIER_LABELS,
+  readAttachedFiles,
+} from '@marimo/protocol';
 import type {
   AgentProfile,
   PendingGate,
@@ -17,6 +21,7 @@ import type {
 } from '@marimo/protocol';
 
 import {gateCopy} from '../gate-copy.js';
+import {formatCost} from '../money.js';
 import {shouldFollow, shouldOfferJump} from '../scroll.js';
 import {participantFor} from '../participants.js';
 import {Copy, Markdown} from './Markdown.js';
@@ -435,6 +440,33 @@ function Message({
             <Markdown text={message.text} />
             <div className="bubble-actions">
               <Copy text={message.text} what="answer" />
+              {/*
+               * What the turn used: the tier it was routed to and what its
+               * tokens cost, when the app knows either. Read from the stored
+               * message so it survives a reload, like the "Noted" mark.
+               */}
+              {(message.route !== undefined ||
+                message.costMicroUsd !== undefined) && (
+                <span
+                  className="bubble-cost"
+                  title={
+                    message.route === undefined
+                      ? undefined
+                      : `Routed to ${MODEL_TIER_LABELS[message.route.tier]}: ${message.route.reason}`
+                  }
+                >
+                  {[
+                    message.route === undefined
+                      ? undefined
+                      : MODEL_TIER_LABELS[message.route.tier],
+                    message.costMicroUsd === undefined
+                      ? undefined
+                      : formatCost(message.costMicroUsd),
+                  ]
+                    .filter((part): part is string => part !== undefined)
+                    .join(' · ')}
+                </span>
+              )}
               {onSpeak !== undefined && (
                 <button
                   type="button"

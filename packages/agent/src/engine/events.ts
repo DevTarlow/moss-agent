@@ -16,6 +16,7 @@ import {
   agentModelSchema,
   attachmentSchema,
   MAX_ATTACHMENTS,
+  tokenPriceSchema,
   turnRouteSchema,
 } from '@marimo/protocol';
 
@@ -26,6 +27,21 @@ export const tokenUsageSchema = z.object({
 });
 
 export type TokenUsage = z.infer<typeof tokenUsageSchema>;
+
+/** Adds one model request's tokens to the turn's running total. */
+export function addUsage(
+  total: TokenUsage | undefined,
+  step: TokenUsage,
+): TokenUsage {
+  if (total === undefined) {
+    return step;
+  }
+  return {
+    promptTokens: total.promptTokens + step.promptTokens,
+    completionTokens: total.completionTokens + step.completionTokens,
+    totalTokens: total.totalTokens + step.totalTokens,
+  };
+}
 
 const base = {
   id: z.string().min(1),
@@ -78,6 +94,16 @@ export const turnStartedSchema = z.object({
    * hash: the pair is the fact, and this is the reasoning kept beside it.
    */
   route: turnRouteSchema.optional(),
+  /**
+   * The price this turn's tokens are costed at, frozen with the pair.
+   *
+   * On the opening rather than recomputed at the end: a person who edits the
+   * price list while a turn runs should not change what the turn that already
+   * started cost, and a resumed card must use the price it was opened under.
+   */
+  pricing: tokenPriceSchema.optional(),
+  /** A run nobody was watching: a scheduled job, today. */
+  unattended: z.boolean().optional(),
   /** Prompt text for this turn only, so a resume can replay it. */
   instruction: z.string().min(1).optional(),
 });
@@ -186,6 +212,8 @@ export const turnCompletedSchema = z.object({
   ...turnBase,
   type: z.literal('turn.completed'),
   usage: tokenUsageSchema.optional(),
+  /** The tokens above, at the price the opening froze. Absent when unpriced. */
+  costMicroUsd: z.number().int().nonnegative().optional(),
   outcome: turnOutcomeSchema.optional(),
 });
 
@@ -194,12 +222,22 @@ export const turnFailedSchema = z.object({
   type: z.literal('turn.failed'),
   code: z.string().min(1).optional(),
   message: z.string().min(1),
+  /**
+   * What the request used before it failed, when the provider reported it.
+   *
+   * A failed turn was still paid for; dropping its tokens made a dashboard
+   * describe the successful half of the work and call it the whole.
+   */
+  usage: tokenUsageSchema.optional(),
+  costMicroUsd: z.number().int().nonnegative().optional(),
   outcome: turnOutcomeSchema.optional(),
 });
 
 export const turnAbortedSchema = z.object({
   ...turnBase,
   type: z.literal('turn.aborted'),
+  usage: tokenUsageSchema.optional(),
+  costMicroUsd: z.number().int().nonnegative().optional(),
   outcome: turnOutcomeSchema.optional(),
 });
 

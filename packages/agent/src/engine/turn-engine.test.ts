@@ -200,6 +200,85 @@ describe('TurnEngine', () => {
     });
   });
 
+  it('sums the tokens of every model request in a turn', async () => {
+    const driver = new ScriptedDriver([
+      [
+        {type: 'step'},
+        {
+          type: 'usage',
+          usage: {promptTokens: 10, completionTokens: 5, totalTokens: 15},
+        },
+        {type: 'tool.call', callId: 'c1', tool: 'read_file', args: {}},
+        {
+          type: 'tool.result',
+          callId: 'c1',
+          tool: 'read_file',
+          ok: true,
+          result: 'x',
+        },
+        {type: 'step'},
+        {
+          type: 'usage',
+          usage: {promptTokens: 20, completionTokens: 7, totalTokens: 27},
+        },
+        {type: 'message', text: 'Done.'},
+        {type: 'done'},
+      ],
+    ]);
+    const {engine, store} = engineFor(driver);
+
+    await collect(
+      engine.run({
+        sessionId: 's1',
+        profileId: 'writer',
+        text: 'Read it.',
+        harness: harness(),
+      }),
+    );
+
+    const completed = (await store.read('s1')).find(
+      (event) => event.type === 'turn.completed',
+    );
+    // Two requests, each billed its own prompt: 30 in, 12 out.
+    expect(completed).toMatchObject({
+      usage: {promptTokens: 30, completionTokens: 12, totalTokens: 42},
+    });
+  });
+
+  it('prices the summed tokens at the price the opening froze', async () => {
+    const driver = new ScriptedDriver([
+      [
+        {type: 'step'},
+        {
+          type: 'usage',
+          usage: {promptTokens: 10, completionTokens: 5, totalTokens: 15},
+        },
+        {type: 'message', text: 'Done.'},
+        {type: 'done'},
+      ],
+    ]);
+    const {engine, store} = engineFor(driver);
+
+    await collect(
+      engine.run({
+        sessionId: 's1',
+        profileId: 'writer',
+        text: 'Hi.',
+        harness: harness(),
+        pricing: {inputPerMillion: 2, outputPerMillion: 10},
+      }),
+    );
+
+    const events = await store.read('s1');
+    expect(events.find((event) => event.type === 'turn.started')).toMatchObject(
+      {pricing: {inputPerMillion: 2, outputPerMillion: 10}},
+    );
+    // 10 × $2/1M + 5 × $10/1M = 70 micro-dollars.
+    expect(events.find((event) => event.type === 'turn.completed')).toMatchObject(
+      {costMicroUsd: 70},
+    );
+  });
+
   it('stores the turn instruction and replays it on resume', async () => {
     const driver = new ScriptedDriver(
       [
@@ -387,6 +466,73 @@ describe('TurnEngine', () => {
       'turn.completed',
     ]);
     expect(await engine.pendingGates('s1')).toEqual([]);
+  });
+
+  it('prices a resumed turn at the price its opening froze', async () => {
+    const driver = new ScriptedDriver(
+      [
+        [
+          {type: 'step'},
+          {
+            type: 'usage',
+            usage: {promptTokens: 10, completionTokens: 5, totalTokens: 15},
+          },
+          {
+            type: 'approval.request',
+            callId: 'call-1',
+            tool: 'write_file',
+            args: {path: 'a.md'},
+            hint: 'Replace a.md',
+          },
+          {type: 'done'},
+        ],
+      ],
+      [
+        [
+          {type: 'step'},
+          {
+            type: 'usage',
+            usage: {promptTokens: 10, completionTokens: 5, totalTokens: 15},
+          },
+          {
+            type: 'tool.result',
+            callId: 'call-1',
+            tool: 'write_file',
+            ok: true,
+            result: 'wrote a.md',
+          },
+          {type: 'message', text: 'Done.'},
+          {type: 'done'},
+        ],
+      ],
+    );
+    const {engine, store} = engineFor(driver);
+    const spec = harness();
+    await collect(
+      engine.run({
+        sessionId: 's1',
+        profileId: 'writer',
+        text: 'Write a.md',
+        harness: spec,
+        pricing: {inputPerMillion: 2, outputPerMillion: 10},
+      }),
+    );
+
+    await collect(
+      engine.approve({
+        sessionId: 's1',
+        callId: 'call-1',
+        confirmed: true,
+        harness: spec,
+      }),
+    );
+
+    const completed = (await store.read('s1')).find(
+      (event) => event.type === 'turn.completed',
+    );
+    // The resume's own request, at the price the opening froze (10 × $2 + 5 ×
+    // $10 = 70 micro-dollars), even though `approve` was given no price.
+    expect(completed).toMatchObject({usage: {promptTokens: 10}, costMicroUsd: 70});
   });
 
   it('waits for every card in a round before resuming', async () => {

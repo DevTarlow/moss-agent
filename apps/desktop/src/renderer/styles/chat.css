@@ -2859,6 +2859,14 @@ body.resizing-rail * {
   color: var(--text-faint);
 }
 
+/* The route and the cost of one answer, beside Copy. Faint because it is a
+   measurement, not a control, and only drawn when one of the two is known. */
+.bubble-cost {
+  font-size: var(--text-xs);
+  color: var(--text-faint);
+  white-space: nowrap;
+}
+
 .bubble-correction {
   display: flex;
   flex-direction: column;
@@ -3938,6 +3946,129 @@ body.resizing-rail * {
   flex: 1 1 100%;
   color: var(--text-muted);
   font-size: var(--text-xs);
+}
+
+/* The two price boxes and their two buttons, wrapped rather than squeezed. */
+.price-fields {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: var(--space-2);
+}
+
+.price-fields .settings-field {
+  flex: 1 1 8rem;
+}
+
+/*
+ * The Usage card: four period cells, then a table by model and a list by
+ * conversation. The columns are fixed on the right so numbers line up; the
+ * model name is the only column that may wrap.
+ */
+.usage-card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.usage-periods {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: var(--space-2);
+}
+
+.usage-period {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+}
+
+.usage-period-label {
+  color: var(--text-muted);
+  font-size: var(--text-xs);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.usage-period-turns {
+  color: var(--text);
+  font-size: var(--text-sm);
+}
+
+.usage-period-tokens,
+.usage-period-cost {
+  color: var(--text-muted);
+  font-size: var(--text-xs);
+}
+
+.usage-heading {
+  margin: var(--space-2) 0 0;
+  color: var(--text);
+  font-size: var(--text-sm);
+}
+
+.usage-table {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.usage-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1.4fr) 3.5rem minmax(0, 1.2fr) minmax(0, 1fr) 4.5rem;
+  gap: var(--space-2);
+  align-items: baseline;
+  padding: var(--space-1) 0;
+  font-size: var(--text-xs);
+  color: var(--text-muted);
+}
+
+.usage-row.is-head {
+  color: var(--text-faint);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.usage-model {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+
+.usage-model em {
+  color: var(--text-muted);
+  font-style: normal;
+  font-size: var(--text-xs);
+}
+
+.usage-conversations {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+.usage-conversations li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  gap: var(--space-2);
+  font-size: var(--text-xs);
+  color: var(--text-muted);
+}
+
+.usage-conversation-title {
+  color: var(--text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .model-server-status {

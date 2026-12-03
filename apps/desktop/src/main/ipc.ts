@@ -666,6 +666,9 @@ export function registerIpcHandler(dependencies: IpcDependencies): void {
     'harness.report': async (params) =>
       await agent().harnessReport(params.profileId),
 
+    'usage.report': async (params) =>
+      await agent().usageReport(params.profileId),
+
     'skills.history': async (params) => ({
       entries: await agent().skillHistory(params.id),
     }),

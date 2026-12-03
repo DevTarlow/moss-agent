@@ -23,7 +23,9 @@ import type {
   PermissionMode,
   StoredSkill,
   TranscriptMessage,
+  TokenPrice,
   TurnRoute,
+  UsageReport,
 } from '@marimo/protocol';
 import {
   activeModelEndpoint,
@@ -81,6 +83,7 @@ import type {ProfileStore} from '../profiles.js';
 import type {SettingsStore} from '../settings.js';
 import {RuntimeSkillService} from '../skill-service.js';
 import {SkillStore} from '../skills.js';
+import {buildUsageReport} from '../usage.js';
 import {workspaceRootFor} from '../workspaces.js';
 import type {WorkspaceStore} from '../workspaces.js';
 import {resolveAgentConfig} from './resolve.js';
@@ -272,6 +275,8 @@ interface Prepared {
   model: AgentModel;
   /** How that pair was chosen, when routing chose it. */
   route?: TurnRoute;
+  /** What that pair's tokens cost, when the app has a price for them. */
+  pricing?: TokenPrice;
   harness: HarnessSpec;
   workspaceRoot: string;
   spaceId?: string;
@@ -504,6 +509,10 @@ export class HarnessRuntime {
           text: attached.text,
           harness: prepared.harness,
           ...(prepared.route === undefined ? {} : {route: prepared.route}),
+          ...(prepared.pricing === undefined
+            ? {}
+            : {pricing: prepared.pricing}),
+          ...(turn.unattended === true ? {unattended: true} : {}),
           ...(instruction === undefined ? {} : {instruction}),
           ...(attached.attachments.length === 0
             ? {}
@@ -785,6 +794,21 @@ export class HarnessRuntime {
         harnessVersions: this.options.paths.harnessVersions,
       },
     };
+  }
+
+  /**
+   * What this bot's turns used, for the Usage card.
+   *
+   * A read over the same logs the Harness card scans, grouped by period, model
+   * and conversation. It writes nothing and needs no model, so a card can open
+   * while a turn is running.
+   */
+  async usageReport(profileId: string): Promise<UsageReport> {
+    return await buildUsageReport({
+      store: this.store,
+      profileId,
+      ...(this.options.now === undefined ? {} : {now: this.options.now}),
+    });
   }
 
   /**
@@ -2197,6 +2221,12 @@ export class HarnessRuntime {
       provider: endpoint.provider,
       model: endpoint.model,
     };
+    /*
+     * A resume keeps the price the opening froze: the person's edit to the
+     * price list while a card sat on screen should not change what the turn
+     * they already started cost.
+     */
+    const pricing = pending?.pricing ?? endpoint.pricing;
 
     const resolved = await resolveAgentConfig({
       settings,
@@ -2271,6 +2301,7 @@ export class HarnessRuntime {
       profile,
       config,
       model,
+      ...(pricing === undefined ? {} : {pricing}),
       ...(endpoint.route === undefined ? {} : {route: endpoint.route}),
       harness,
       workspaceRoot,

@@ -29,7 +29,8 @@ import {
   routingSettingsPatchSchema,
   routingSettingsSchema,
 } from './routing.js';
-import type {ModelRoute} from './routing.js';
+import type {ModelRoute, TurnRoute} from './routing.js';
+import type {UsageReport} from './usage.js';
 import {secretStorageSchema} from './mcp.js';
 import {
   speechOverrideSchema,
@@ -297,6 +298,7 @@ export type {
   TurnRoute,
 } from './routing.js';
 export {
+  costMicroUsd,
   defaultPricingSettings,
   MAX_PRICED_MODELS,
   mergePricingSettings,
@@ -304,12 +306,19 @@ export {
   pricingSettingsPatchSchema,
   pricingSettingsSchema,
   tokenPriceSchema,
+  turnPrice,
 } from './pricing.js';
 export type {
   PricingSettings,
   PricingSettingsPatch,
   TokenPrice,
 } from './pricing.js';
+export type {
+  UsageConversationRow,
+  UsageModelRow,
+  UsageReport,
+  UsageTotals,
+} from './usage.js';
 export {
   attachmentKindSchema,
   attachmentSchema,
@@ -2055,6 +2064,23 @@ export interface TranscriptMessage {
    */
   markedWrong?: boolean;
   /**
+   * What the turn cost, when the app had a price for its model.
+   *
+   * Rides the transcript like `markedWrong`, so reopening a conversation shows
+   * the same figure the window drew when the answer arrived. Absent is "not
+   * priced": a local server has no bill, and a model with no price is unknown
+   * rather than free.
+   */
+  costMicroUsd?: number;
+  /**
+   * How the model was chosen, when routing chose it.
+   *
+   * The tier and the reason, so a reopened conversation can still say "Deep"
+   * beside an answer that came from the Deep model without re-deriving the
+   * classifier from the message.
+   */
+  route?: TurnRoute;
+  /**
    * How many earlier messages this summary replaced.
    *
    * Present only on the one message a compaction wrote, and what makes the
@@ -3004,6 +3030,8 @@ export type AgentUiEvent =
       sessionId: string;
       messageId: string;
       usage?: TokenUsage;
+      /** The tokens above at the price the turn opened under, when priced. */
+      costMicroUsd?: number;
       /**
        * Which surface started the turn, when one did.
        *
@@ -3506,6 +3534,8 @@ export const agentCallSchemas = {
    * acted on is re-read afterwards, which is what shows the summary card.
    */
   'harness.report': z.object({profileId: z.string().min(1)}),
+  /* What this bot's turns used, read from the same logs the Harness card reads. */
+  'usage.report': z.object({profileId: z.string().min(1)}),
   'harness.restore': z.object({
     profileId: z.string().min(1),
     hash: z.string().min(1),
@@ -4065,6 +4095,7 @@ export interface AgentCallResults {
   'sessions.rename': {session: SessionSummary};
   'sessions.compact': CompactResult;
   'harness.report': HarnessReport;
+  'usage.report': UsageReport;
   'harness.restore': {restored: true};
   'sessions.usage': SessionUsage;
   'updates.check': UpdateCheck;

@@ -44,6 +44,7 @@ describe('ModelServer', () => {
     overrides: {
       cacheMs?: number;
       readKey?: (provider: ModelProviderId) => Promise<SecretRead>;
+      pricing?: Record<string, {inputPerMillion: number; outputPerMillion: number}>;
     } = {},
   ): ModelServer {
     const {provider = 'local', ...config} = settings;
@@ -58,7 +59,10 @@ describe('ModelServer', () => {
     };
     return new ModelServer({
       modelRoot: dir,
-      readSettings: async () => ({modelServer}),
+      readSettings: async () => ({
+        modelServer,
+        pricing: overrides.pricing ?? {},
+      }),
       fetchImpl,
       ...overrides,
     });
@@ -397,7 +401,7 @@ describe('ModelServer', () => {
       ]);
     });
 
-    it('omits a price the listing cannot mean', async () => {
+  it('omits a price the listing cannot mean', async () => {
       const probe = client(
         {...hosted, model: ''},
         (async () =>
@@ -411,6 +415,59 @@ describe('ModelServer', () => {
       expect(status.state).toBe('ready');
       // No window and no usable price: there is nothing to put in a catalogue.
       expect(status.catalog).toBeUndefined();
+    });
+
+    it('prices a hosted turn from the person’s list, over the listing', async () => {
+      const probe = client(
+        {...hosted, model: 'gpt-5-mini'},
+        (async () =>
+          json({
+            data: [
+              {
+                id: 'gpt-5-mini',
+                pricing: {prompt: '0.000001', completion: '0.000002'},
+              },
+            ],
+          })) as unknown as typeof fetch,
+        {
+          readKey: key('sk-secret'),
+          pricing: {
+            'openai/gpt-5-mini': {inputPerMillion: 0.5, outputPerMillion: 1},
+          },
+        },
+      );
+
+      await probe.status();
+      const resolved = await probe.resolve();
+      expect(resolved.ok && resolved.pricing).toEqual({
+        inputPerMillion: 0.5,
+        outputPerMillion: 1,
+      });
+    });
+
+    it('takes the listing’s price when the person has none', async () => {
+      const probe = client(
+        {...hosted, model: 'gpt-5-mini'},
+        (async () =>
+          json({
+            data: [
+              {
+                id: 'gpt-5-mini',
+                pricing: {prompt: '0.000001', completion: '0.000002'},
+              },
+            ],
+          })) as unknown as typeof fetch,
+        {readKey: key('sk-secret')},
+      );
+
+      // The listing is read by a status probe; a hosted turn with a model name
+      // does not probe, so the catalogue has to be there already.
+      await probe.status();
+      const resolved = await probe.resolve();
+      expect(resolved.ok && resolved.pricing).toEqual({
+        inputPerMillion: 1,
+        outputPerMillion: 2,
+      });
     });
 
     it('sends the key as a bearer token', async () => {

@@ -67,6 +67,7 @@ If you do the same kind of work repeatedly, you can create dedicated **bots** (f
 - **When a model only thinks:** A reasoning model can end a response with its private reasoning and no words, which used to leave an empty bubble. The app now asks it once more with that reasoning handed back, and shows you the reply it should have written; a second silent answer is reported as a failed turn rather than invented. The three dots above an answer open the model's thinking, and while a turn is running they pulse, so the same dots show it is still working.
 - **Skills:** Reusable procedures saved as `SKILL.md` files (e.g., how you format reports or edit drafts). Bots only load the full steps when a task matches, keeping prompts lean. Settings has a **Skills** card with one switch per skill, and **Learn a skill** in the composer's `+` menu after a conversation asks the bot to write one; it is shown to you and saved only once you approve it.
 - **Version history:** Every bot and skill keeps a history of changes so you can roll back to an earlier version anytime. Settings → **Harness**, the bot's history card, shows the conversations, turns, tokens, skills and jobs for the current bot and restores an earlier version of its name, Role, Persona, tools, skills, connectors and how it runs. It leaves the model endpoint, the Space, the icon and memory alone.
+- **What turns cost:** An answer records what it cost when the app knows a price — the endpoint's own listing (OpenRouter publishes one), or a figure you type under **Price for this model** in Settings → **Model server**. Settings → **Usage** totals today, the last seven days, the last thirty days and all time, by model and by conversation, and separates what scheduled jobs used. A model on this computer has no bill, so its turns are counted in tokens; a model with no price shows tokens only.
 - **Removing a bot:** Removing one asks first. It takes the bot's chats, jobs and memory with it, the files it wrote in your Spaces stay, and the last bot stays because something has to answer.
 
 ### Memory and Recall
@@ -135,6 +136,8 @@ If a provider refuses the key, the chat says so and offers **Update API key**, w
 
 If you have more than one model — a small one on this computer and a larger one at a provider, say — Settings → **Model server** can give one to each kind of work. Turn on **Choose a model for each kind of work** and fill in up to three: **Quick**, **Standard** and **Deep**. Standard is the endpoint you already chose until you name another, and Quick and Deep fall back to Standard until you fill them in, so turning the switch on changes nothing by itself. The price beside a model, when the app knows it, is there to compare them; nothing is picked because it is cheaper.
 
+If the endpoint does not publish prices, or you know a better one, **Price for this model** takes dollars per million input and output tokens. A price you type is used before the endpoint's listing.
+
 Each chat then has a chooser beside the approval mode: **Auto**, **Quick**, **Standard** or **Deep**. **Auto** reads the message rather than guessing broadly:
 
 - a picture, a code block, or a request that asks for work (implement, refactor, review, audit, plan, debug, test) goes to **Deep**;
@@ -184,6 +187,12 @@ Not for the local setup. The model runs in a server you start on your own comput
 
 The app downloads no chat model. It downloads Recall's search model (310 MB, or 865 MB with media search) only if you turn Recall on, the voice model (about 92 MB) only if you turn spoken replies on, and the voice-input model (about 158 MB) only if you turn voice input on. The chat model is whatever you loaded in your server, or whatever model you name at a hosted provider. Settings → **Model server** lists any old chat files from an earlier version so you can remove them.
 
+### How much does a turn cost?
+
+Whatever the endpoint charges, and only when the app knows the price. A hosted provider's listing supplies one when it publishes prices (OpenRouter does), and **Price for this model** in Settings → **Model server** supplies one for the providers that do not. Each answer shows what its turn cost when a price was known, and Settings → **Usage** totals today, seven days, thirty days and all time, by model and by conversation, with scheduled jobs counted separately.
+
+A turn on this computer has no bill, so it is counted in tokens rather than dollars. A provider that reports no token counts shows no cost either, and a model with no price shows tokens only. All figures are US dollars per million tokens; nothing is converted between currencies.
+
 ### Can I use it without making a bot?
 
 Yes. Marimo Bot is useful on its own, and bots are for work you repeat. The setup only offers the bot step when a goal asks for one, and the `+` beside Bots makes one later.
@@ -232,6 +241,7 @@ Recall's download contacts Hugging Face for its model and GitHub for its search 
 - **API dialect:** Hosted providers must speak the OpenAI chat-completions format (Anthropic and Gemini are accessed through their OpenAI-compatible endpoints).
 - **Scheduled jobs:** Jobs are recurring only (no one-off timers yet). The background worker does not have a browser, so jobs that require web search only run while the main app window is open.
 - **Model routing is a rule, not a judge.** **Auto** picks from the message — a picture, code, the work words, length, and whether the chat can write — rather than asking a model, so a turn can go to Quick when it needed more. The chooser beside the composer pins the right tier for a chat, and a turn that has started is never moved to a different model.
+- **Cost is only as good as the price.** A provider that reports no token counts shows no cost, a model with no price shows tokens only, and a price you set is not applied back to turns that already finished. The figures are US dollars per million tokens.
 - **Voice languages:** Both spoken replies and voice input are English-only in this build. Voice input transcribes after you stop speaking (up to a 60-second cap), not live word-by-word.
 - **Work in progress:** Discord integration, notes, and to-do lists are partially built but not exposed in the UI yet.
 

@@ -226,6 +226,28 @@ skipped candidates are still tried when every healthy one fails. A call that is
 not a turn — a summary, a review, a helper — resolves Standard without
 verification and records no route: its prompt is not the person's message.
 
+**A turn's price is frozen on its opening, and its cost is integer
+micro-dollars.** `turn.started` carries the price — the person's list first, then
+the endpoint's listing — and `turn.completed` carries `costMicroUsd`, computed as
+prompt tokens times the input price plus completion tokens times the output
+price. That product is already micro-dollars, because a price is quoted per
+million. Usage is the sum of every model request in the turn, not the last one:
+a tool round-trip is a second request and each is billed its own prompt, and
+keeping only the final counts described a three-step turn as a third of what it
+used. A failed or stopped turn keeps the tokens it reported, so the dashboard
+describes the whole bill rather than the successful half. A resumed turn reads
+the price from its opening, so editing the price list while a card sat on screen
+changes the next turn and not the one already started.
+
+**The Usage card is a scan of the logs, not a second counter.** `buildUsageReport`
+in `packages/runtime/src/usage.ts` reads the bot's canonical logs once and groups
+the terminal events by period, model and conversation. It counts two unknowns
+apart: a provider that reported no tokens is `unmeasured`, and a model with no
+price is `unpriced`. The periods are elapsed time — today is the local day, and
+seven and thirty days are rolling windows rather than calendar ones — and the
+card names an unpriced figure instead of drawing a zero. A local endpoint has no
+bill, so its turns are counted in tokens and never priced.
+
 **The key is a file, not a setting.** The catalogue in
 `packages/protocol/src/providers.ts` carries `requiresApiKey` and `streamUsage`,
 because the transport must not invent either. Each provider's key is

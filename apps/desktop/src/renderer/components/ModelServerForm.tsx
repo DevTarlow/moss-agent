@@ -93,7 +93,7 @@ export function ModelServerForm({
   const local = editor.provider === 'local';
   const busy = editor.testing || editor.savingKey;
   const routing = settings.routing;
-  const [routingProblem, setRoutingProblem] = useState<string | null>(null);
+  const [formProblem, setFormProblem] = useState<string | null>(null);
 
   /**
    * Writes one part of the routing block.
@@ -103,15 +103,81 @@ export function ModelServerForm({
    * choice made in another one.
    */
   const saveRouting = async (patch: RoutingSettingsPatch): Promise<void> => {
-    setRoutingProblem(null);
+    setFormProblem(null);
     try {
       const {settings: updated} = await window.marimo.call('settings.set', {
         patch: {routing: patch},
       });
       onSettings(updated);
     } catch (failure) {
-      setRoutingProblem(describe(failure));
+      setFormProblem(describe(failure));
     }
+  };
+
+  /*
+   * The price the app knows for a tier's model, and the one the person types
+   * for the model this card is pointed at. Separately kept from the routing
+   * block: one save must not send the other's fields back.
+   */
+  const pricedModel =
+    editor.model.trim().length > 0
+      ? editor.model.trim()
+      : status.provider === editor.provider
+        ? (status.model ?? '')
+        : '';
+  const pricedKey =
+    pricedModel.length > 0 ? priceKey(editor.provider, pricedModel) : '';
+  const typedPrice = pricedKey.length > 0 ? settings.pricing[pricedKey] : undefined;
+  const [priceDraft, setPriceDraft] = useState({input: '', output: ''});
+
+  useEffect(() => {
+    setPriceDraft({
+      input: typedPrice === undefined ? '' : String(typedPrice.inputPerMillion),
+      output: typedPrice === undefined ? '' : String(typedPrice.outputPerMillion),
+    });
+  }, [typedPrice]);
+
+  const savePricing = async (
+    patch: Record<
+      string,
+      {inputPerMillion: number; outputPerMillion: number} | null
+    >,
+  ): Promise<void> => {
+    setFormProblem(null);
+    try {
+      const {settings: updated} = await window.marimo.call('settings.set', {
+        patch: {pricing: patch},
+      });
+      onSettings(updated);
+    } catch (failure) {
+      setFormProblem(describe(failure));
+    }
+  };
+
+  const saveTypedPrice = async (): Promise<void> => {
+    if (pricedKey.length === 0) {
+      return;
+    }
+    if (priceDraft.input.trim() === '' && priceDraft.output.trim() === '') {
+      await savePricing({[pricedKey]: null});
+      return;
+    }
+    const input = Number(priceDraft.input);
+    const output = Number(priceDraft.output);
+    if (
+      !Number.isFinite(input) ||
+      !Number.isFinite(output) ||
+      input < 0 ||
+      output < 0
+    ) {
+      setFormProblem(
+        'Enter two prices in dollars per million tokens, or leave both empty.',
+      );
+      return;
+    }
+    await savePricing({
+      [pricedKey]: {inputPerMillion: input, outputPerMillion: output},
+    });
   };
 
   /** The price the app knows for a tier's model, from either source. */
@@ -377,6 +443,77 @@ export function ModelServerForm({
         </em>
       </div>
 
+      {pricedKey.length > 0 && (
+        <div className="settings-field">
+          <span>Price for this model</span>
+          <div className="price-fields">
+            <label className="settings-field">
+              <span>Input, USD per 1M</span>
+              <input
+                className="settings-input"
+                type="number"
+                min={0}
+                step={0.01}
+                value={priceDraft.input}
+                aria-label="Input price, dollars per million tokens"
+                placeholder="From the endpoint"
+                onChange={(event) => {
+                  setPriceDraft((current) => ({
+                    ...current,
+                    input: event.target.value,
+                  }));
+                }}
+              />
+            </label>
+            <label className="settings-field">
+              <span>Output, USD per 1M</span>
+              <input
+                className="settings-input"
+                type="number"
+                min={0}
+                step={0.01}
+                value={priceDraft.output}
+                aria-label="Output price, dollars per million tokens"
+                placeholder="From the endpoint"
+                onChange={(event) => {
+                  setPriceDraft((current) => ({
+                    ...current,
+                    output: event.target.value,
+                  }));
+                }}
+              />
+            </label>
+            <button
+              type="button"
+              className="button button-quiet"
+              disabled={busy}
+              onClick={() => {
+                void saveTypedPrice();
+              }}
+            >
+              Save price
+            </button>
+            {typedPrice !== undefined && (
+              <button
+                type="button"
+                className="button button-quiet"
+                disabled={busy}
+                onClick={() => {
+                  void savePricing({[pricedKey]: null});
+                }}
+              >
+                Use the endpoint’s
+              </button>
+            )}
+          </div>
+          <em className="settings-why">
+            Dollars per million tokens, used by the Usage card. A price typed
+            here is used before the endpoint’s own. Leave both empty to follow
+            the endpoint.
+          </em>
+        </div>
+      )}
+
       <div className="settings-field">
         <span>Context window</span>
         <input
@@ -508,10 +645,11 @@ export function ModelServerForm({
           </div>
         )}
 
-        {routingProblem !== null && (
-          <p className="settings-problem">{routingProblem}</p>
-        )}
       </div>
+      )}
+
+      {formProblem !== null && (
+        <p className="settings-problem">{formProblem}</p>
       )}
 
       <div

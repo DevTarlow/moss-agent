@@ -87,6 +87,7 @@ import type {
   SpokenAudio,
   StoredSkill,
   TranscriptMessage,
+  UsageReport,
   Workspace,
   WorkspaceState,
 } from '@marimo/protocol';
@@ -1462,6 +1463,11 @@ export class AgentService {
       outcomes: report.outcomes,
       paths: report.paths,
     };
+  }
+
+  /** What this bot's turns used, for the Usage card. */
+  async usageReport(profileId: string): Promise<UsageReport> {
+    return await this.runtime.harness().usageReport(profileId);
   }
 
   async sessionUsage(

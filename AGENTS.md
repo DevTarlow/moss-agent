@@ -257,6 +257,15 @@ Each of these is silent when it breaks. That is the whole reason they are listed
     index, not in the profile, and Auto is a deterministic rule rather than a
     second model's judgement.
 
+31. **A turn's price is frozen with it, and its cost is the sum of its
+    requests.** `turn.started` records the price and `turn.completed` the cost in
+    integer micro-dollars; usage is added across every model request in the turn
+    rather than replaced by the last one, and a failed or stopped turn keeps the
+    tokens it managed to report. A resumed turn uses the price its opening froze,
+    so editing the price list changes the next turn and never rewrites history.
+    The Usage card scans the logs and counts "no tokens reported" and "no price"
+    as two different unknowns; neither is zero.
+
 ## Documents
 
 Every file the app owns carries a `version` and is read through

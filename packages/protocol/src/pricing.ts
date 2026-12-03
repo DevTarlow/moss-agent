@@ -16,6 +16,8 @@
  */
 import {z} from 'zod';
 
+import type {ModelCard} from './model-server.js';
+
 /**
  * One model's price.
  *
@@ -90,4 +92,51 @@ export function mergePricingSettings(
     }
   }
   return merged;
+}
+
+/**
+ * The price for one pair, from the two sources the app has.
+ *
+ * The person's own figure wins over the endpoint's listing: they typed it for a
+ * reason the listing cannot know (a negotiated rate, a cached-input discount the
+ * app does not model). A model neither source prices is `undefined` rather than
+ * zero, which is what keeps the card from claiming free work nobody made free.
+ */
+export function turnPrice(options: {
+  provider: string;
+  model: string;
+  pricing: PricingSettings;
+  /** What the endpoint said about this model, when it said anything. */
+  catalog?: readonly ModelCard[];
+}): TokenPrice | undefined {
+  const typed = options.pricing[priceKey(options.provider, options.model)];
+  if (typed !== undefined) {
+    return typed;
+  }
+  const card = options.catalog?.find((entry) => entry.id === options.model);
+  return card?.inputPerMillion === undefined ||
+    card.outputPerMillion === undefined
+    ? undefined
+    : {
+        inputPerMillion: card.inputPerMillion,
+        outputPerMillion: card.outputPerMillion,
+      };
+}
+
+/**
+ * What one request cost, in integer micro-dollars.
+ *
+ * A price is dollars per million tokens, so a token count times that price is
+ * already micro-dollars: `tokens × price` is `(tokens / 1e6) × price × 1e6`.
+ * Integers rather than floats because a dashboard that adds a thousand turns
+ * should not gain a cent from binary rounding.
+ */
+export function costMicroUsd(
+  usage: {promptTokens: number; completionTokens: number},
+  price: TokenPrice,
+): number {
+  return Math.round(
+    usage.promptTokens * price.inputPerMillion +
+      usage.completionTokens * price.outputPerMillion,
+  );
 }

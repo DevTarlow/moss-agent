@@ -82,6 +82,7 @@ import {Connectors} from './Connectors.js';
 import {ControlChoice} from './ControlChoice.js';
 import {Jobs} from './Jobs.js';
 import {Learning} from './Learning.js';
+import {UsageCard} from './Usage.js';
 import {Memory} from './Memory.js';
 import {ModelServerSection} from './ModelServerSection.js';
 import type {PopoverAnchor} from './Popover.js';
@@ -1073,6 +1074,23 @@ export function Settings({
           ) : (
             <p className="settings-muted">
               What the rebuilt engine has recorded for this bot.
+            </p>
+          )}
+        </SettingsSection>
+
+        {/*
+          What this bot's turns used.
+
+          Beside Harness because they read the same logs: the Harness card is
+          what the engine recorded, and this is what those turns cost. It is a
+          read with no controls, so it can open while a turn is running.
+        */}
+        <SettingsSection title="Usage" opened={opened} onToggle={fold}>
+          {opened.has('Usage') && loaded.profile !== undefined ? (
+            <UsageCard profileId={loaded.profile.id} />
+          ) : (
+            <p className="settings-muted">
+              Tokens and cost for this bot’s finished turns.
             </p>
           )}
         </SettingsSection>

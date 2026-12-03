@@ -46,8 +46,10 @@ import type {
   ModelServerConfig,
   ModelServerSettings,
   ModelServerStatus,
+  PricingSettings,
   StoredSettings,
   TierChoice,
+  TokenPrice,
   TurnRoute,
 } from '@marimo/protocol';
 import {
@@ -56,6 +58,7 @@ import {
   LOCAL_PROVIDER_ID,
   MODEL_PROVIDERS,
   providerFailureKind,
+  turnPrice,
 } from '@marimo/protocol';
 
 import type {SecretRead} from './secrets.js';
@@ -76,6 +79,13 @@ export type ResolvedModelEndpoint =
        * beside the pair, so the reason travels with the answer.
        */
       route?: TurnRoute;
+      /**
+       * What this model's tokens cost, from the price list or the endpoint.
+       *
+       * Absent for the local endpoint, which has no bill, and for a model
+       * neither source prices. The turn freezes it on its opening.
+       */
+      pricing?: TokenPrice;
     }
   | {ok: false; problem: string};
 
@@ -83,7 +93,7 @@ export interface ModelServerOptions {
   /** The directory old chat files live under (`model/` beside user data). */
   modelRoot: string;
   /** The settings, read per call so a change applies to the next turn. */
-  readSettings: () => Promise<Pick<StoredSettings, 'modelServer'>>;
+  readSettings: () => Promise<Pick<StoredSettings, 'modelServer' | 'pricing'>>;
   /**
    * One hosted provider's key, already decrypted by the process that owns the
    * keychain.
@@ -212,7 +222,15 @@ export class ModelServer {
             `The provider at ${endpoint.url} did not name a model.`,
         };
       }
-      return {ok: true, ...probe.endpoint};
+      return {
+        ok: true,
+        ...probe.endpoint,
+        ...pricedField(settings.pricing, {
+          provider: endpoint.provider,
+          model: probe.endpoint.model,
+          catalog: probe.status.catalog,
+        }),
+      };
     }
 
     /*
@@ -237,6 +255,11 @@ export class ModelServer {
       model: endpoint.model,
       contextTokens,
       apiKey: key.value,
+      ...pricedField(settings.pricing, {
+        provider: endpoint.provider,
+        model: endpoint.model,
+        catalog: cached?.status.catalog,
+      }),
     };
   }
 
@@ -316,7 +339,15 @@ export class ModelServer {
             `${pair.model}. Check the model name in Settings → Model server.`,
         };
       }
-      return {ok: true, ...probe.endpoint};
+      return {
+        ok: true,
+        ...probe.endpoint,
+        ...pricedField(settings.pricing, {
+          provider: endpoint.provider,
+          model: probe.endpoint.model,
+          catalog: probe.status.catalog,
+        }),
+      };
     }
 
     /*
@@ -352,6 +383,11 @@ export class ModelServer {
       model,
       contextTokens: listed?.contextTokens ?? endpoint.contextTokens,
       apiKey: key.value,
+      ...pricedField(settings.pricing, {
+        provider: endpoint.provider,
+        model,
+        catalog: cached?.status.catalog,
+      }),
     };
   }
 
@@ -1052,6 +1088,27 @@ function perMillion(value: unknown): number | undefined {
     return undefined;
   }
   return Math.round(raw * 1_000_000 * 1_000_000) / 1_000_000;
+}
+
+/**
+ * The `pricing` field a resolved endpoint carries, when there is a price.
+ *
+ * A local endpoint never gets one: there is no bill to attach to the tokens, and
+ * a stored zero would make every local turn claim it was free at a price nobody
+ * set. A hosted model that neither the person nor the listing priced carries
+ * none, which is what keeps the Usage card saying "not priced" rather than a
+ * number it invented.
+ */
+function pricedField(
+  pricing: PricingSettings,
+  options: {
+    provider: ModelProviderId;
+    model: string;
+    catalog?: readonly ModelCard[];
+  },
+): {pricing?: TokenPrice} {
+  const price = turnPrice({...options, pricing});
+  return price === undefined ? {} : {pricing: price};
 }
 
 function asRecord(value: unknown): Record<string, unknown> {
