@@ -120,6 +120,9 @@ describe('ModelServer', () => {
     expect(status.provider).toBe('local');
     expect(status.model).toBe('qwen3-8b');
     expect(status.models).toEqual(['qwen3-8b']);
+    // The listing's own window is kept beside the name, so a router can size a
+    // model it is not currently pointed at.
+    expect(status.catalog).toEqual([{id: 'qwen3-8b', contextTokens: 65_536}]);
     // /props is the server's own answer and wins over the model listing.
     expect(status.contextTokens).toBe(32_768);
     expect(status.contextSource).toBe('server');
@@ -357,6 +360,57 @@ describe('ModelServer', () => {
       expect(calls).toEqual(['https://api.openai.com/v1/models']);
       expect(status.tools).toBeUndefined();
       expect(status.vision).toBeUndefined();
+    });
+
+    it('carries the window and the price a provider lists for each model', async () => {
+      const probe = client(
+        {
+          provider: 'openrouter',
+          url: 'https://openrouter.ai/api/v1',
+          model: '',
+        },
+        (async () =>
+          json({
+            data: [
+              {
+                id: 'anthropic/claude-sonnet-4',
+                context_length: 200_000,
+                pricing: {prompt: '0.000003', completion: '0.000015'},
+              },
+              // A listing that describes one model and only names another.
+              {id: 'free/model'},
+            ],
+          })) as unknown as typeof fetch,
+        {readKey: key('sk-or-secret')},
+      );
+
+      const status = await probe.status();
+      expect(status.state).toBe('ready');
+      expect(status.catalog).toEqual([
+        {
+          id: 'anthropic/claude-sonnet-4',
+          contextTokens: 200_000,
+          inputPerMillion: 3,
+          outputPerMillion: 15,
+        },
+        {id: 'free/model'},
+      ]);
+    });
+
+    it('omits a price the listing cannot mean', async () => {
+      const probe = client(
+        {...hosted, model: ''},
+        (async () =>
+          json({
+            data: [{id: 'gpt-5-mini', pricing: {prompt: '-1', completion: 'free'}}],
+          })) as unknown as typeof fetch,
+        {readKey: key('sk-secret')},
+      );
+
+      const status = await probe.status();
+      expect(status.state).toBe('ready');
+      // No window and no usable price: there is nothing to put in a catalogue.
+      expect(status.catalog).toBeUndefined();
     });
 
     it('sends the key as a bearer token', async () => {

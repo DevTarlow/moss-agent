@@ -242,6 +242,7 @@ export type {
   ActiveModelEndpoint,
   LeftOverModelId,
   ModelAddressRead,
+  ModelCard,
   ModelServerConfig,
   ModelServerPatch,
   ModelServerSettings,

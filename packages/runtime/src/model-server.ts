@@ -40,6 +40,7 @@ import {join} from 'node:path';
 
 import type {
   LeftOverModelId,
+  ModelCard,
   ModelProviderId,
   ModelServerConfig,
   ModelServerSettings,
@@ -129,6 +130,9 @@ interface Probe {
 interface ModelEntry {
   id: string;
   maxModelLen?: number;
+  /** Dollars per million tokens, converted from the listing's per-token price. */
+  inputPerMillion?: number;
+  outputPerMillion?: number;
 }
 
 interface Props {
@@ -450,6 +454,7 @@ export class ModelServer {
         url,
         model,
         models: entries.map((entry) => entry.id),
+        ...catalogField(entries),
         contextTokens,
         contextSource: reported === undefined ? 'settings' : 'server',
         ...(props.tools === undefined
@@ -621,6 +626,7 @@ export class ModelServer {
         url: endpoint.url,
         model,
         models: entries.map((entry) => entry.id),
+        ...catalogField(entries),
         contextTokens,
         contextSource: reported === undefined ? 'settings' : 'server',
         leftOver,
@@ -841,12 +847,72 @@ function readModels(body: unknown): ModelEntry[] {
     const maxModelLen =
       positiveNumber(model['max_model_len']) ??
       positiveNumber(model['context_length']);
+    /*
+     * OpenRouter publishes its prices in the listing, as dollars per token
+     * written as a decimal string. Direct providers publish none, and a listing
+     * that says "-1" or "free" is saying "unknown", not "negative" — so anything
+     * that is not a finite non-negative number is omitted rather than coerced.
+     */
+    const pricing = asRecord(model['pricing']);
+    const inputPerMillion = perMillion(pricing['prompt']);
+    const outputPerMillion = perMillion(pricing['completion']);
     entries.push({
       id,
       ...(maxModelLen === undefined ? {} : {maxModelLen}),
+      ...(inputPerMillion === undefined ? {} : {inputPerMillion}),
+      ...(outputPerMillion === undefined ? {} : {outputPerMillion}),
     });
   }
   return entries;
+}
+
+/**
+ * The catalogue a status carries, when the listing carried more than names.
+ *
+ * A list of bare ids would repeat `models` and teach a reader nothing, so it is
+ * absent in that case: the card checks `catalog` for a window or a price and
+ * draws nothing when there is nothing to say.
+ */
+function catalogField(entries: ModelEntry[]): {catalog?: ModelCard[]} {
+  const described = entries.filter(
+    (entry) =>
+      entry.maxModelLen !== undefined ||
+      entry.inputPerMillion !== undefined ||
+      entry.outputPerMillion !== undefined,
+  );
+  if (described.length === 0) {
+    return {};
+  }
+  return {
+    catalog: entries.map((entry) => ({
+      id: entry.id,
+      ...(entry.maxModelLen === undefined
+        ? {}
+        : {contextTokens: entry.maxModelLen}),
+      ...(entry.inputPerMillion === undefined
+        ? {}
+        : {inputPerMillion: entry.inputPerMillion}),
+      ...(entry.outputPerMillion === undefined
+        ? {}
+        : {outputPerMillion: entry.outputPerMillion}),
+    })),
+  };
+}
+
+/**
+ * A per-token price from a listing, as dollars per million tokens.
+ *
+ * The listing's unit is per token; every card and every sum in the app is per
+ * million, so the conversion happens once here rather than at each reader.
+ * Rounded to six decimals because a float times a million is otherwise a price
+ * with a tail of binary noise.
+ */
+function perMillion(value: unknown): number | undefined {
+  const raw = typeof value === 'string' ? Number(value) : value;
+  if (typeof raw !== 'number' || !Number.isFinite(raw) || raw < 0) {
+    return undefined;
+  }
+  return Math.round(raw * 1_000_000 * 1_000_000) / 1_000_000;
 }
 
 function asRecord(value: unknown): Record<string, unknown> {
