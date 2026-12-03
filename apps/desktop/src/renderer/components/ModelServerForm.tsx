@@ -30,6 +30,7 @@ import type {
   ModelProviderId,
   ModelTier,
   PublicSettings,
+  RoutingRuleKey,
   RoutingSettingsPatch,
   SecretStorage,
 } from '@marimo/protocol';
@@ -56,6 +57,49 @@ const TESTED_SERVER_COMMAND = [
   '  -ctk q8_0 -ctv q8_0 \\',
   '  --jinja --host 127.0.0.1 --port 8080',
 ].join('\n');
+
+/**
+ * The rows under the three tiers, in the order the classifier tries them.
+ *
+ * A separate list rather than `ROUTING_RULE_KEYS` alone because the words the
+ * person reads are not the words the router uses: "planning" is a message with
+ * code or a request to build, fix or review something, and "background" is a
+ * helper bot or a memory review. The `shortQuestion` row is last because it is
+ * the weakest signal and the one the other rows suppress.
+ */
+const ROUTING_RULE_ROWS: ReadonlyArray<{
+  key: RoutingRuleKey;
+  label: string;
+  blurb: string;
+}> = [
+  {
+    key: 'picture',
+    label: 'A message with a picture',
+    blurb: 'Vision is a property of the model, not of this setting.',
+  },
+  {
+    key: 'planning',
+    label: 'Code, or a request to build, fix or review',
+    blurb: 'The work words and the code fence Auto already recognises.',
+  },
+  {
+    key: 'longContext',
+    label: 'A long conversation',
+    blurb:
+      'Estimated at four characters per token. Standard means no long-context rule.',
+  },
+  {
+    key: 'shortQuestion',
+    label: 'A short question in a Read Only chat',
+    blurb: 'Quick is safe there because the chat cannot change anything.',
+  },
+  {
+    key: 'background',
+    label: 'A helper bot or a background look',
+    blurb:
+      'A memory review, or a bot handing a piece of work to another bot.',
+  },
+];
 
 export function ModelServerForm({
   settings,
@@ -729,6 +773,83 @@ export function ModelServerForm({
                 </div>
               );
             })}
+          </div>
+        )}
+
+        {routing.enabled && (
+          <div className="model-routing-rules">
+            <h4 className="model-routing-heading">When Auto chooses</h4>
+            <p className="settings-why">
+              Auto reads the message and the conversation, never a second model.
+              A rule set to Standard means Auto does not treat that kind of work
+              specially.
+            </p>
+            {ROUTING_RULE_ROWS.map((row) => (
+              <div className="model-routing-rule" key={row.key}>
+                <div className="model-routing-rule-text">
+                  <span className="model-routing-name">{row.label}</span>
+                  <em className="settings-why">{row.blurb}</em>
+                </div>
+                <select
+                  className="settings-input"
+                  aria-label={`${row.label} tier`}
+                  value={routing.rules[row.key]}
+                  onChange={(event) => {
+                    void saveRouting({
+                      rules: {
+                        [row.key]: event.target.value as ModelTier,
+                      },
+                    });
+                  }}
+                >
+                  {MODEL_TIERS.map((tier) => (
+                    <option value={tier} key={tier}>
+                      {MODEL_TIER_LABELS[tier]}
+                    </option>
+                  ))}
+                </select>
+                {row.key === 'longContext' && (
+                  <label className="model-routing-threshold">
+                    <span>Over</span>
+                    <input
+                      key={String(routing.longContextTokens)}
+                      className="settings-input"
+                      type="number"
+                      min={1_000}
+                      max={1_000_000}
+                      step={1_000}
+                      defaultValue={routing.longContextTokens}
+                      aria-label="Long-context threshold in tokens"
+                      onBlur={(event) => {
+                        const value = Number(event.target.value);
+                        if (
+                          Number.isFinite(value) &&
+                          value >= 1_000 &&
+                          value <= 1_000_000 &&
+                          value !== routing.longContextTokens
+                        ) {
+                          void saveRouting({longContextTokens: value});
+                        } else {
+                          event.target.value = String(
+                            routing.longContextTokens,
+                          );
+                        }
+                      }}
+                      onKeyDown={(event) => {
+                        if (event.key === 'Enter') {
+                          event.currentTarget.blur();
+                        }
+                      }}
+                    />
+                    <span>tokens</span>
+                  </label>
+                )}
+              </div>
+            ))}
+            <p className="settings-muted">
+              A tier with no model falls back to Standard, and a chat’s own
+              chooser wins over every rule.
+            </p>
           </div>
         )}
 

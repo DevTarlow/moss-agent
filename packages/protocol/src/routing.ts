@@ -79,6 +79,63 @@ export const modelTiersSchema = z.object({
 export type ModelTiers = z.infer<typeof modelTiersSchema>;
 
 /**
+ * The situations Auto can recognise, in the order the router asks about them.
+ *
+ * These are the categories Claude Code Router routes by, narrowed to the ones a
+ * turn in this app can actually be in: there is no separate web-search model
+ * here (the search is a tool any model can call), and no "think" mode (a turn
+ * either carries a reasoning part the server produced or it does not).
+ */
+export const ROUTING_RULE_KEYS = [
+  'picture',
+  'planning',
+  'longContext',
+  'shortQuestion',
+  'background',
+] as const;
+
+export const routingRuleKeySchema = z.enum(ROUTING_RULE_KEYS);
+
+export type RoutingRuleKey = z.infer<typeof routingRuleKeySchema>;
+
+/**
+ * What each kind of work asks for.
+ *
+ * The values are tiers rather than models, because the three tier rows are the
+ * only place a model is named: a rule says "this kind of work is the Deep kind",
+ * and the Deep row decides which Deep means. Every default reproduces the
+ * behaviour the build had before these rules existed — a picture and planning
+ * are Deep, a short question in a Read Only chat is Quick, a background look is
+ * Standard — except `longContext`, which starts at Standard, meaning "no
+ * long-context rule". Turning routing on therefore changes nothing until the
+ * person assigns a model and chooses a rule.
+ */
+export const routingRulesSchema = z.object({
+  picture: modelTierSchema.default('deep'),
+  planning: modelTierSchema.default('deep'),
+  longContext: modelTierSchema.default('standard'),
+  shortQuestion: modelTierSchema.default('quick'),
+  background: modelTierSchema.default('standard'),
+});
+
+export type RoutingRules = z.infer<typeof routingRulesSchema>;
+
+export const DEFAULT_ROUTING_RULES: RoutingRules = Object.freeze(
+  routingRulesSchema.parse({}),
+);
+
+/**
+ * The conversation size at which the long-context rule is considered.
+ *
+ * An estimate, not a tokenizer reading: the router sees the stored events and
+ * the message, and four characters per token is close enough to decide "this is
+ * a long conversation". The default is the same 12K the app keeps as its
+ * working window for a 16K local server, so the rule fires while there is still
+ * room rather than after a provider has refused the request.
+ */
+export const DEFAULT_LONG_CONTEXT_TOKENS = 12_000;
+
+/**
  * The routing block.
  *
  * `enabled` is the one switch. `tiers.standard` absent means the active
@@ -89,12 +146,24 @@ export type ModelTiers = z.infer<typeof modelTiersSchema>;
 export const routingSettingsSchema = z.object({
   enabled: z.boolean().default(false),
   tiers: modelTiersSchema.default({}),
+  rules: routingRulesSchema.default(DEFAULT_ROUTING_RULES),
+  longContextTokens: z
+    .number()
+    .int()
+    .min(1_000)
+    .max(1_000_000)
+    .default(DEFAULT_LONG_CONTEXT_TOKENS),
 });
 
 export type RoutingSettings = z.infer<typeof routingSettingsSchema>;
 
 export function defaultRoutingSettings(): RoutingSettings {
-  return {enabled: false, tiers: {}};
+  return {
+    enabled: false,
+    tiers: {},
+    rules: DEFAULT_ROUTING_RULES,
+    longContextTokens: DEFAULT_LONG_CONTEXT_TOKENS,
+  };
 }
 
 /**
@@ -112,6 +181,25 @@ export const routingSettingsPatchSchema = z.object({
       standard: tierChoiceSchema.nullable().optional(),
       deep: tierChoiceSchema.nullable().optional(),
     })
+    .optional(),
+  /*
+   * One rule at a time rather than the whole block: a two-window save must not
+   * turn a rule the other window just changed back into its default.
+   */
+  rules: z
+    .object({
+      picture: modelTierSchema.optional(),
+      planning: modelTierSchema.optional(),
+      longContext: modelTierSchema.optional(),
+      shortQuestion: modelTierSchema.optional(),
+      background: modelTierSchema.optional(),
+    })
+    .optional(),
+  longContextTokens: z
+    .number()
+    .int()
+    .min(1_000)
+    .max(1_000_000)
     .optional(),
 });
 
@@ -133,7 +221,19 @@ export function mergeRoutingSettings(
       tiers[tier] = value;
     }
   }
-  return {enabled: patch.enabled ?? current.enabled, tiers};
+  const rules: RoutingRules = {...current.rules};
+  for (const key of ROUTING_RULE_KEYS) {
+    const value = patch.rules?.[key];
+    if (value !== undefined) {
+      rules[key] = value;
+    }
+  }
+  return {
+    enabled: patch.enabled ?? current.enabled,
+    tiers,
+    rules,
+    longContextTokens: patch.longContextTokens ?? current.longContextTokens,
+  };
 }
 
 /** The words the window draws for a tier, and the router's sentences. */
@@ -166,11 +266,24 @@ export interface TurnIntent {
   attachments: number;
   /** Whether the chat is Read Only, which is what makes Quick safe for a question. */
   readOnly: boolean;
+  /**
+   * The replayed conversation plus this message, estimated in tokens.
+   *
+   * Absent when the caller has no history to measure (a test, or a surface that
+   * is not a turn); the long-context rule then simply does not fire.
+   */
+  contextTokens?: number;
 }
 
 export interface TierDecision {
   tier: ModelTier;
   reason: string;
+}
+
+/** The preferences the classifier reads, and the threshold for long context. */
+export interface ClassifyOptions {
+  rules?: RoutingRules;
+  longContextTokens?: number;
 }
 
 /**
@@ -191,33 +304,68 @@ const HAS_CODE_FENCE = /```/u;
  * Which kind of model a turn looks like it needs.
  *
  * The order is the order of certainty: a picture needs a model that can see,
- * code and the work words need a model that can plan, length alone is a weaker
- * signal, and Quick is chosen only where a wrong answer is cheap — a short
- * question in a chat that cannot write anything.
+ * code and the work words need a model that can plan, a conversation that is
+ * already long needs a model that can hold it, and Quick is chosen only where a
+ * wrong answer is cheap — a short question in a chat that cannot write
+ * anything.
+ *
+ * **A rule set to Standard is not a decision.** It means the person does not
+ * want this kind of work treated specially, so the classifier falls through to
+ * the next rule instead of claiming a tier the person did not assign. That is
+ * also why a message with code or a work word cannot become Quick merely
+ * because Planning was set to Standard: its condition is still recognised, and
+ * the short-question rule is skipped for it.
  */
-export function classifyTurn(intent: TurnIntent): TierDecision {
-  if (intent.attachments > 0) {
-    return {tier: 'deep', reason: 'the message carries a picture'};
+export function classifyTurn(
+  intent: TurnIntent,
+  options: ClassifyOptions = {},
+): TierDecision {
+  const rules = options.rules ?? DEFAULT_ROUTING_RULES;
+  const threshold = options.longContextTokens ?? DEFAULT_LONG_CONTEXT_TOKENS;
+
+  if (intent.attachments > 0 && rules.picture !== 'standard') {
+    return {tier: rules.picture, reason: 'the message carries a picture'};
   }
-  if (HAS_CODE_FENCE.test(intent.text)) {
-    return {tier: 'deep', reason: 'the message contains code'};
+
+  const planning = planningReason(intent.text);
+  if (planning !== undefined && rules.planning !== 'standard') {
+    return {tier: rules.planning, reason: planning};
   }
-  if (ASKS_FOR_WORK.test(intent.text)) {
+
+  if (
+    (intent.contextTokens ?? 0) >= threshold &&
+    rules.longContext !== 'standard'
+  ) {
+    return {tier: rules.longContext, reason: 'the conversation is long'};
+  }
+
+  if (
+    planning === undefined &&
+    intent.readOnly &&
+    intent.text.trim().length < 200 &&
+    rules.shortQuestion !== 'standard'
+  ) {
     return {
-      tier: 'deep',
-      reason: 'the message asks for work a small model is likely to get wrong',
-    };
-  }
-  if (intent.text.trim().length > 400) {
-    return {tier: 'deep', reason: 'a long request'};
-  }
-  if (intent.readOnly && intent.text.trim().length < 200) {
-    return {
-      tier: 'quick',
+      tier: rules.shortQuestion,
       reason: 'a short question in a chat that cannot change anything',
     };
   }
+
   return {tier: 'standard', reason: 'an ordinary request'};
+}
+
+/** Why this message looks like planning work, or undefined when it does not. */
+function planningReason(text: string): string | undefined {
+  if (HAS_CODE_FENCE.test(text)) {
+    return 'the message contains code';
+  }
+  if (ASKS_FOR_WORK.test(text)) {
+    return 'the message asks for work a small model is likely to get wrong';
+  }
+  if (text.trim().length > 400) {
+    return 'a long request';
+  }
+  return undefined;
 }
 
 /**

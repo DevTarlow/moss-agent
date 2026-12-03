@@ -213,9 +213,10 @@ a request to a process that may not exist.
 chat may pin one on the session index. With the switch off, the active endpoint
 is resolved exactly as before and no route is recorded. With it on,
 `ModelRouter` in `packages/runtime/src/agent/router.ts` either takes the chat's
-pin or classifies the message deterministically — a picture, a code fence, the
-work words, length, and whether the chat is Read Only — then orders the
-candidates: the tier, Standard, and the endpoint the app was on before routing.
+pin or applies the ordered rules the person chose — a picture, a code fence or
+the work words, a long conversation, a short question in a Read Only chat — then
+orders the candidates: the tier, Standard, and the endpoint the app was on
+before routing.
 Each candidate is resolved with a pre-turn check (a local probe, or a hosted
 `/models` list that must contain the named model) and the first that answers
 becomes the pair in `turn.started`; the decision is recorded beside it as
@@ -226,8 +227,28 @@ because re-choosing would trip the engine's hash refusal. A refused credential
 or an empty account is remembered in the process for ten minutes so the next
 route tries that endpoint last; the memo is a hint rather than a wall, and the
 skipped candidates are still tried when every healthy one fails. A call that is
-not a turn — a summary, a review, a helper — resolves Standard without
-verification and records no route: its prompt is not the person's message.
+not a turn — a summary, a review, a helper — follows the Background rule
+without verification and records no route: its prompt is not the person's
+message, and that rule is what lets a Deep planning turn hand work to a Quick
+helper.
+
+**A rule names a tier; the tier names the model.** `settings.routing.rules` is
+five tiers — `picture`, `planning`, `longContext`, `shortQuestion`,
+`background` — defaulted so a version 9 route is unchanged: pictures and
+planning are Deep, a short Read Only question is Quick, a background call is
+Standard, and `longContext` is Standard, which means the rule does not fire. A
+rule set to Standard is not a decision; the classifier falls through to the next
+rule rather than claiming a tier the person did not choose. The conditions are
+the ones the old classifier had (a picture, a code fence, the work words, more
+than 400 characters, a Read Only message under 200 characters) plus the
+long-context condition: `estimatePromptTokens` in
+`packages/runtime/src/agent/prompt-size.ts` sums the replayed text, reasoning,
+tool calls and results at four characters per token, adds the new message and a
+2,000-token instruction allowance, and compares it with
+`longContextTokens` (default 12,000). It is deliberately an estimate and it errs
+high: firing a turn early is cheaper than firing after a provider has refused
+the request. A rule that names a tier with no model falls back to Standard and
+the recorded reason says so.
 
 **A turn's price is frozen on its opening, and its cost is integer
 micro-dollars.** `turn.started` carries the price — the person's list first, then
@@ -1368,6 +1389,14 @@ million tokens, empty on upgrade. Both are filled block by block and merged one
 tier or one pair at a time, so a hand-edited tier costs that tier rather than the
 file. With the switch off and no tier assigned, a version 8 install answers from
 exactly the endpoint it answered from before.
+
+**Version 10 adds the routing rules, and still changes no turn by itself.**
+`routing` gains `rules` and `longContextTokens`, filled from the same defaults
+the classifier uses: `picture` and `planning` Deep, `shortQuestion` Quick,
+`background` Standard, `longContext` Standard (no rule), threshold 12,000. A
+version 9 file upgrades to exactly the routes it had; a rule is merged key by
+key and the threshold on its own, so two windows editing different rules cannot
+erase each other.
 
 ### Voice input is a second small model, on the CPU
 

@@ -51,6 +51,14 @@ export interface RouteIntent {
   attachments?: number;
   readOnly?: boolean;
   /**
+   * The replayed conversation plus the message, estimated in tokens.
+   *
+   * The long-context rule needs a size, and the router is the right place to
+   * ask it: a rule that never fires because nothing measured the conversation
+   * would be a switch with no effect.
+   */
+  contextTokens?: number;
+  /**
    * The pair a pending turn already froze.
    *
    * A resume must resolve this pair, not a newly chosen one: the engine refuses
@@ -140,7 +148,18 @@ export class ModelRouter {
     }
 
     if (intent.background === true) {
-      const ordinary = settings.routing.tiers.standard ?? activePair;
+      /*
+       * A background call — a memory review, or a helper doing work for a
+       * planning turn — follows its own preference. That is the "strong main,
+       * light sub" arrangement: the turn can be on Deep while the helper it
+       * hands a piece of work to is on Quick. A tier the person did not assign
+       * falls back to Standard, exactly as an Auto turn does.
+       */
+      const preferred = settings.routing.rules.background;
+      const ordinary =
+        settings.routing.tiers[preferred] ??
+        settings.routing.tiers.standard ??
+        activePair;
       return await this.options.resolvePair(ordinary, {verify: false});
     }
 
@@ -149,11 +168,20 @@ export class ModelRouter {
     let reason: string;
     let auto = false;
     if (requested === 'auto') {
-      const decision = classifyTurn({
-        text: intent.text ?? '',
-        attachments: intent.attachments ?? 0,
-        readOnly: intent.readOnly === true,
-      });
+      const decision = classifyTurn(
+        {
+          text: intent.text ?? '',
+          attachments: intent.attachments ?? 0,
+          readOnly: intent.readOnly === true,
+          ...(intent.contextTokens === undefined
+            ? {}
+            : {contextTokens: intent.contextTokens}),
+        },
+        {
+          rules: settings.routing.rules,
+          longContextTokens: settings.routing.longContextTokens,
+        },
+      );
       tier = decision.tier;
       reason = decision.reason;
       auto = true;

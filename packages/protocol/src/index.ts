@@ -270,6 +270,8 @@ export type {
  */
 export {
   classifyTurn,
+  DEFAULT_LONG_CONTEXT_TOKENS,
+  DEFAULT_ROUTING_RULES,
   defaultRoutingSettings,
   isModelTier,
   mergeRoutingSettings,
@@ -279,6 +281,9 @@ export {
   modelRouteSchema,
   modelTierSchema,
   modelTiersSchema,
+  ROUTING_RULE_KEYS,
+  routingRuleKeySchema,
+  routingRulesSchema,
   routeOf,
   routeCandidates,
   routingSettingsPatchSchema,
@@ -288,9 +293,12 @@ export {
   turnRouteSchema,
 } from './routing.js';
 export type {
+  ClassifyOptions,
   ModelRoute,
   ModelTier,
   ModelTiers,
+  RoutingRuleKey,
+  RoutingRules,
   RoutingSettings,
   RoutingSettingsPatch,
   TierDecision,

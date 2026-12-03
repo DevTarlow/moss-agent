@@ -8,7 +8,10 @@
  */
 import {describe, expect, it} from 'vitest';
 
-import {defaultModelServerSettings} from '@marimo/protocol';
+import {
+  defaultModelServerSettings,
+  defaultRoutingSettings,
+} from '@marimo/protocol';
 import type {
   ModelProviderId,
   RoutingSettings,
@@ -43,7 +46,7 @@ function settingsOf(
 }
 
 function enabled(tiers: RoutingSettings['tiers']): RoutingSettings {
-  return {enabled: true, tiers};
+  return {...defaultRoutingSettings(), enabled: true, tiers};
 }
 
 /** A resolver that answers every pair, in the shape the probe returns. */
@@ -87,7 +90,8 @@ describe('ModelRouter', () => {
   it('asks the active endpoint and nothing else when routing is off', async () => {
     const answers = resolver();
     const router = new ModelRouter({
-      readSettings: async () => settingsOf({enabled: false, tiers: {}}),
+      readSettings: async () =>
+        settingsOf({...defaultRoutingSettings(), enabled: false}),
       resolvePair: answers.resolve,
     });
 
@@ -102,7 +106,8 @@ describe('ModelRouter', () => {
   it('uses the endpoint resolver itself when routing is off', async () => {
     let activeCalls = 0;
     const router = new ModelRouter({
-      readSettings: async () => settingsOf({enabled: false, tiers: {}}),
+      readSettings: async () =>
+        settingsOf({...defaultRoutingSettings(), enabled: false}),
       resolvePair: async () => {
         throw new Error('the off switch must not resolve a pair');
       },
@@ -251,6 +256,58 @@ describe('ModelRouter', () => {
         verify: false,
       },
     ]);
+  });
+
+  it('lets a background call follow the background rule', async () => {
+    const answers = resolver();
+    const router = new ModelRouter({
+      readSettings: async () => {
+        const routing = enabled({
+          quick: {provider: 'openai', model: 'gpt-5-mini'},
+          standard: {provider: 'anthropic', model: 'claude-sonnet-4'},
+        });
+        return settingsOf({
+          ...routing,
+          rules: {...routing.rules, background: 'quick'},
+        });
+      },
+      resolvePair: answers.resolve,
+    });
+
+    await router.resolve({background: true});
+    expect(answers.calls[0]).toEqual({
+      pair: {provider: 'openai', model: 'gpt-5-mini'},
+      verify: false,
+    });
+  });
+
+  it('sends a long conversation to the long-context tier', async () => {
+    const answers = resolver();
+    const router = new ModelRouter({
+      readSettings: async () => {
+        const routing = enabled({
+          deep: {provider: 'openai', model: 'gpt-5'},
+        });
+        return settingsOf({
+          ...routing,
+          rules: {...routing.rules, longContext: 'deep'},
+          longContextTokens: 10_000,
+        });
+      },
+      resolvePair: answers.resolve,
+    });
+
+    const resolved = await router.resolve({
+      text: 'what changed?',
+      readOnly: true,
+      contextTokens: 10_000,
+    });
+    expect(resolved.ok && resolved.route).toEqual({
+      tier: 'deep',
+      reason: 'the conversation is long',
+      auto: true,
+    });
+    expect(pairKey(answers.calls[0]!.pair)).toBe('openai/gpt-5');
   });
 
   it('says why a pinned tier with no model used Standard', async () => {

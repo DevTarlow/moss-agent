@@ -78,6 +78,7 @@ import type {ResolvedModelEndpoint} from '../model-server.js';
 import type {AppPaths} from '../paths.js';
 import type {CheckpointStore} from '../checkpoints.js';
 import type {RouteIntent} from './router.js';
+import {estimatePromptTokens} from './prompt-size.js';
 import {FileEventStore} from '../events/file-event-store.js';
 import type {HarnessVersionStore} from '../harness-versions.js';
 import type {ProfileStore} from '../profiles.js';
@@ -2211,6 +2212,7 @@ export class HarnessRuntime {
               text: turn.text ?? '',
               attachments: turn.attachments ?? 0,
               readOnly: permission === 'read-only',
+              contextTokens: estimatePromptTokens(events, turn.text ?? ''),
             };
     const endpoint =
       this.options.resolveModel === undefined

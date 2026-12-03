@@ -151,11 +151,12 @@ export function defaultStoredSettings(): StoredSettings {
  * input: the switch, the microphone, auto-send and auto-stop. Version 8 adds
  * hosted model providers beside the local endpoint: the block becomes an active
  * endpoint and one config per endpoint. Version 9 adds model routing (three
- * named tiers, off) and the price list (empty). A settings file is still read
- * leniently, but a newer version is refused so a future build's file is not
- * overwritten by this one.
+ * named tiers, off) and the price list (empty). Version 10 adds the routing
+ * rules and the long-context threshold, defaulted to what version 9 did. A
+ * settings file is still read leniently, but a newer version is refused so a
+ * future build's file is not overwritten by this one.
  */
-const SETTINGS_VERSION = 9;
+const SETTINGS_VERSION = 10;
 
 /**
  * The versions below this one, step by step.
@@ -347,6 +348,26 @@ const SETTINGS_MIGRATIONS: readonly DocumentMigration[] = [
          */
         routing: defaultRoutingSettings(),
         pricing: defaultPricingSettings(),
+      };
+    },
+  },
+  {
+    from: 9,
+    to: 10,
+    summary: 'added the routing rules and the long-context threshold',
+    migrate(document) {
+      return {
+        ...document,
+        /*
+         * The rules reproduce version 9 exactly — pictures and planning are
+         * Deep, a short Read Only question is Quick, a background look is
+         * Standard, long context is off — so upgrading changes no turn's route.
+         */
+        routing: fillBlock(
+          routingSettingsSchema,
+          defaultRoutingSettings(),
+          document['routing'],
+        ),
       };
     },
   },

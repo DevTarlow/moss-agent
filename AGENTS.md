@@ -230,10 +230,11 @@ Each of these is silent when it breaks. That is the whole reason they are listed
     files only while speech is off. The text front end is the pure-TypeScript
     misaki port plus CMU and the rule fallback — **not espeak-ng**, which is
     GPLv3. This build speaks English (11 of the model's 118 voices); another
-    language is a frontend, not a label. Settings is version 9: version 6 added
+    language is a frontend, not a label. Settings is version 10: version 6 added
     `speed`, version 7 added the `listen` block for voice input, version 8 added
-    hosted providers and one config per endpoint, and version 9 added model
-    routing and the price list, both off by default.
+    hosted providers and one config per endpoint, version 9 added model
+    routing and the price list, both off by default, and version 10 added the
+    routing rules and the long-context threshold.
 
 29. **Voice input is CPU-only, one surface owns the microphone, and the model is
     a verified download.** The five pinned graphs live under
@@ -256,7 +257,12 @@ Each of these is silent when it breaks. That is the whole reason they are listed
     portable to another provider, and a resume resolves the pair the pending
     turn froze rather than choosing again. A chat's pin lives on the session
     index, not in the profile, and Auto is a deterministic rule rather than a
-    second model's judgement.
+    second model's judgement. The rules choose a *tier* — picture, planning,
+    long context, short question, background — and the tiers are still the only
+    place a model is named. A rule set to Standard does not fire; a long-context
+    decision uses the four-characters-per-token estimate of the replayed
+    conversation, not the provider's token count, and the reason says so. The
+    background rule is what lets a Deep turn hand work to a Quick helper.
 
 31. **A turn's price is frozen with it, and its cost is the sum of its
     requests.** `turn.started` records the price and `turn.completed` the cost in

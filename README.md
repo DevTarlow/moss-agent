@@ -141,12 +141,16 @@ If you have more than one model — a small one on this computer and a larger on
 
 If the endpoint does not publish prices, or you know a better one, **Price for this model** takes dollars per million input and output tokens. A price you type is used before the endpoint's listing.
 
-Each chat then has a chooser beside the approval mode: **Auto**, **Quick**, **Standard** or **Deep**. **Auto** reads the message rather than guessing broadly:
+Each chat then has a chooser beside the approval mode: **Auto**, **Quick**, **Standard** or **Deep**. **Auto** reads the message and the conversation rather than guessing broadly, and **When Auto chooses** in the same card is where you say which tier each kind of work gets:
 
-- a picture, a code block, or a request that asks for work (implement, refactor, review, audit, plan, debug, test) goes to **Deep**;
-- a message longer than about 400 characters goes to **Deep**;
+- a message with a picture goes to the tier you chose (Deep by default);
+- a code block, or a request that asks for work (implement, refactor, review, audit, plan, debug, test), or a message longer than about 400 characters goes to the tier you chose (Deep by default);
+- a conversation over the token threshold you set — estimated at four characters per token, 12,000 by default — goes to the tier you chose. Standard means no long-context rule, which is the default;
 - a short question in a **Read Only** chat may go to **Quick**;
+- a helper bot doing work for this chat, or a background memory review, uses the tier you chose for it (Standard by default). That is the cheap-sub-agent arrangement: a planning turn on Deep can hand work to a helper on Quick;
 - everything else is **Standard**.
+
+A tier with no model falls back to Standard, and a rule set to Standard means Auto does not treat that kind of work specially. A picture on a local server still needs a model whose projector can see it; routing cannot give a model eyes.
 
 Choosing a tier pins it: **Deep** means this chat always asks the Deep model, until you set it back to **Auto**.
 
@@ -243,7 +247,7 @@ Recall's download contacts Hugging Face for its model and GitHub for its search 
 - **Local network servers:** Local mode only allows `localhost`/`127.0.0.1`/`::1` and has no API key field. To hit a `llama.cpp` server on another machine on your LAN, use the hosted/custom endpoint over HTTPS.
 - **API dialect:** Hosted providers must speak the OpenAI chat-completions format (Anthropic and Gemini are accessed through their OpenAI-compatible endpoints).
 - **Scheduled jobs:** Jobs are recurring only (no one-off timers yet). The background worker does not have a browser, so jobs that require web search only run while the main app window is open.
-- **Model routing is a rule, not a judge.** **Auto** picks from the message — a picture, code, the work words, length, and whether the chat can write — rather than asking a model, so a turn can go to Quick when it needed more. The chooser beside the composer pins the right tier for a chat, and a turn that has started is never moved to a different model.
+- **Model routing is a rule, not a judge.** **Auto** picks from the message and the conversation — a picture, code, the work words, length, a token estimate, and whether the chat can write — rather than asking a model, so a turn can go to Quick when it needed more. The chooser beside the composer pins the right tier for a chat, and a turn that has started is never moved to a different model.
 - **Undo covers the file tools, for a while.** A turn's copies are kept for the last 20 of that conversation; a file edited since the turn is left alone, and a command's own writes cannot be known, so a turn that used `run_shell` cannot fully undo what it did.
 - **Cost is only as good as the price.** A provider that reports no token counts shows no cost, a model with no price shows tokens only, and a price you set is not applied back to turns that already finished. The figures are US dollars per million tokens.
 - **Voice languages:** Both spoken replies and voice input are English-only in this build. Voice input transcribes after you stop speaking (up to a 60-second cap), not live word-by-word.
@@ -264,11 +268,12 @@ Recall's download contacts Hugging Face for its model and GitHub for its search 
 
 ## Where the ideas came from
 
-Marimo Bot is not a fork of another agent. Its shape owes a debt to four projects, and design is all that travelled: no code, assets, models or skills from any of them are in this repository. The third-party software and downloaded models the app does use are listed in [NOTICE](./NOTICE).
+Marimo Bot is not a fork of another agent. Its shape owes a debt to five projects, and design is all that travelled: no code, assets, models or skills from any of them are in this repository. The third-party software and downloaded models the app does use are listed in [NOTICE](./NOTICE).
 
 | Project | What it showed |
 | --- | --- |
 | [PilotDeck](https://github.com/OpenBMB/PilotDeck) | A workspace as the unit: its own files, memory and skills, so parallel projects do not bleed into each other. Memory that can be read, corrected and rolled back. One agent core behind several front-ends. |
+| [Claude Code Router](https://github.com/musistudio/claude-code-router) | Routing a request by what it is — ordinary, background, reasoning, long context — rather than sending everything to one model. |
 | [Hermes Agent](https://github.com/NousResearch/hermes-agent) | An agent that lives on the machine it was given, keeps what it learns across sessions, and writes down its own procedures as skills. |
 | [OpenBot](https://github.com/CopilotKit/OpenBot) | A bot hosted by its owner, using the model and tools already on the machine instead of shipping its own. |
 | [OpenMausBot](https://github.com/milind-soni/OpenMausBot) | A desktop bot that works inside a machine, rather than answering in a chat window. |
