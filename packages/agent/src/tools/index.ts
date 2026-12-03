@@ -33,6 +33,7 @@ import {
   requestConnectorTool,
   requestToolTool,
 } from '../engine/learning-tools.js';
+import {COMPUTER_TOOLS} from '../engine/computer-tools.js';
 import {startTaskTool} from '../engine/task-tools.js';
 import {ASK_AGENT_TOOL, createAskAgentTool} from './ask-agent-tool.js';
 import type {AgentDelegation} from './ask-agent-tool.js';
@@ -233,6 +234,13 @@ export function controlPresets(
 ): CapabilityPreset[] {
   const names = [...new Set(available)];
   const onByDefault = new Set<string>(SAFE_DEFAULT_TOOLS);
+  /*
+   * Desktop control is the one thing a preset may not hand out. The switch,
+   * the bot's grant and the approval card are three separate decisions, and a
+   * preset that quietly added the third would be the thing this list exists to
+   * prevent.
+   */
+  const computer = new Set<string>(COMPUTER_TOOLS.map((tool) => tool.name));
   return [
     {
       id: 'standard',
@@ -251,7 +259,7 @@ export function controlPresets(
         'files, running commands, scheduling jobs, and handing work to your ' +
         'other bots. It still asks before replacing a file, deleting one, or ' +
         'running a command.',
-      tools: names,
+      tools: names.filter((name) => !computer.has(name)),
       recommended: false,
     },
   ];
@@ -320,6 +328,14 @@ export function describeTools(options: {
    * host offers and the catalogue omits is a switch that does not exist.
    */
   task?: boolean;
+  /**
+   * Whether this install's computer-use switch is on.
+   *
+   * Named here for the same reason the other services are: the tools are built
+   * by the v2 engine, so the catalogue is the only place that can list them,
+   * and a tool the catalogue omits is a grant nobody can tick.
+   */
+  computer?: boolean;
 }): CatalogTool[] {
   const built = createTools(
     {
@@ -386,6 +402,7 @@ export function describeTools(options: {
     requestConnectorTool,
     proposePolicyTool,
     ...(options.task === true ? [startTaskTool] : []),
+    ...(options.computer === true ? COMPUTER_TOOLS : []),
   ].map((tool) => ({
     name: tool.name,
     description: tool.description,
@@ -450,6 +467,12 @@ const TOOL_BLURBS: Record<string, string> = {
   run_shell:
     'Run a command on your computer. This is the broadest thing on this list — ' +
     'it asks every time, and it is worth leaving off unless you want it.',
+  look_at_screen:
+    'Take a picture of the screen and send it to the model. It asks every ' +
+    'time, and the picture is kept in the app’s data folder, not your Space.',
+  control_computer:
+    'Move the pointer, click, scroll or type on this computer. It asks every ' +
+    'time, and only works in an X11 session with xdotool installed.',
   http_fetch:
     'Download a web page it has been given the address of. Unlike a search, the ' +
     'address can be anywhere — including inside your own network — so it is off ' +

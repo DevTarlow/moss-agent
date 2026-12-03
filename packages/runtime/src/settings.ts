@@ -24,6 +24,8 @@ import type {DocumentMigration, ReadVersionedOptions} from '@marimo/agent';
 import {
   appearanceSchema,
   companionSettingsSchema,
+  computerSettingsSchema,
+  defaultComputerSettings,
   defaultAppearance,
   defaultModelServerSettings,
   defaultRecallSettings,
@@ -68,6 +70,9 @@ export function defaultStoredSettings(): StoredSettings {
     // Off, with no tier assigned: one endpoint answers every turn until the
     // person says which model is the quick one and which is the deep one.
     routing: defaultRoutingSettings(),
+    // Off, and off means the two tools do not exist: no catalogue entry, no
+    // tool in a turn, nothing to grant.
+    computer: defaultComputerSettings(),
     // Nothing priced. OpenRouter reports its own; every other provider needs
     // the person to say, and an empty list means "not known", never zero.
     pricing: defaultPricingSettings(),
@@ -152,11 +157,12 @@ export function defaultStoredSettings(): StoredSettings {
  * hosted model providers beside the local endpoint: the block becomes an active
  * endpoint and one config per endpoint. Version 9 adds model routing (three
  * named tiers, off) and the price list (empty). Version 10 adds the routing
- * rules and the long-context threshold, defaulted to what version 9 did. A
- * settings file is still read leniently, but a newer version is refused so a
- * future build's file is not overwritten by this one.
+ * rules and the long-context threshold, defaulted to what version 9 did. Version
+ * 11 adds the computer-use switch, off. A settings file is still read
+ * leniently, but a newer version is refused so a future build's file is not
+ * overwritten by this one.
  */
-const SETTINGS_VERSION = 10;
+const SETTINGS_VERSION = 11;
 
 /**
  * The versions below this one, step by step.
@@ -371,6 +377,21 @@ const SETTINGS_MIGRATIONS: readonly DocumentMigration[] = [
       };
     },
   },
+  {
+    from: 10,
+    to: 11,
+    summary: 'added the computer-use switch, off',
+    migrate(document) {
+      return {
+        ...document,
+        /*
+         * Off is the whole migration: a version 10 install has no tools to
+         * offer and keeps every other preference exactly as it was.
+         */
+        computer: defaultComputerSettings(),
+      };
+    },
+  },
 ];
 
 /** One place for how the settings document is read and checked for writing. */
@@ -563,6 +584,11 @@ export class SettingsStore {
             pricingSettingsSchema,
             defaults.pricing,
             rawObject['pricing'],
+          ),
+          computer: fillBlock(
+            computerSettingsSchema,
+            defaults.computer,
+            rawObject['computer'],
           ),
         }
       : raw;

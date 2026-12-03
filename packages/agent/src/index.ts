@@ -278,6 +278,11 @@ export {AdkDriver, adkAgentName} from './engine/adk-driver.js';
 export type {AdkDriverOptions} from './engine/adk-driver.js';
 export {CORE_TOOLS, gateFor, toolsFor} from './engine/core-tools.js';
 export type {AnyToolDefinition} from './engine/core-tools.js';
+export {
+  COMPUTER_TOOLS,
+  controlComputerTool,
+  lookAtScreenTool,
+} from './engine/computer-tools.js';
 export {describeToolError, outcome} from './engine/tool-contract.js';
 export {
   LEARNING_TOOLS,
@@ -295,6 +300,7 @@ export type {
 export type {
   CheckpointRequest,
   CheckpointWriter,
+  ComputerService,
   SkillLoad,
   SkillSaveInput,
   SkillSummary,

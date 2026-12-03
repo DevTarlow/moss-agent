@@ -370,6 +370,10 @@ export function registerIpcHandler(dependencies: IpcDependencies): void {
      */
     'mcp.test': async (params) => await agent().testMcpServer(params.server),
 
+    'computer.status': async () => await agent().computerStatus(),
+    'computer.test': async () => await agent().computerTest(),
+    'computer.clear': async () => await agent().computerClear(),
+
     'memory.proposals': async () => ({
       proposals: await agent().memoryProposals(),
       dismissed: await agent().dismissedMemory(),

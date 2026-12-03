@@ -535,6 +535,7 @@ async function bootstrap(): Promise<void> {
    */
   installAssetHandler({
     avatarsDir: paths.avatars,
+    computerRoot: paths.computer,
     conversationRoot: async (profileId, sessionId) =>
       await agent?.conversationFolder(profileId, sessionId),
   });

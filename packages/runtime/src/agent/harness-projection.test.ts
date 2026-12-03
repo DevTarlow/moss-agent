@@ -271,6 +271,37 @@ describe('transcriptFromEvents', () => {
       costMicroUsd: 70,
     });
   });
+
+  it('gives a look result its screenshot URL', () => {
+    const transcript = transcriptFromEvents(
+      [
+        event({
+          id: 'c1',
+          type: 'tool.call',
+          turnId: 'turn-1',
+          callId: 'call_1',
+          tool: 'look_at_screen',
+          args: {},
+          author: 'Writer',
+        }),
+        event({
+          id: 'r1',
+          type: 'tool.result',
+          turnId: 'turn-1',
+          callId: 'call_1',
+          tool: 'look_at_screen',
+          ok: true,
+          result: {image: 'screen-1.png', width: 1_280, height: 720},
+        }),
+      ],
+      'session-1',
+    );
+    expect(transcript[0]?.toolCalls?.[0]).toMatchObject({
+      tool: 'look_at_screen',
+      screenshot:
+        'marimo-asset://computer/session-1/turn-1/screen-1.png',
+    });
+  });
 });
 
 describe('textOfResult', () => {

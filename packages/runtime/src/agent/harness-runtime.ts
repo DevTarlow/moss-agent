@@ -55,6 +55,7 @@ import {
   runReview,
   type AgentConfig,
   type AnyToolDefinition,
+  type ComputerService,
   type EventStore,
   type HarnessSpec,
   type JobService,
@@ -235,6 +236,14 @@ export interface HarnessRuntimeOptions {
   ) => Promise<JobService | undefined>;
   /** Search, when this install has a provider. */
   webSearch?: WebSearchProvider;
+  /**
+   * The desktop driver, when this process has one.
+   *
+   * The runner never does: it has no window to capture and no reason to click
+   * on a machine nobody is watching. Absent removes the two tools from every
+   * turn, which is why the grants are the second decision rather than the first.
+   */
+  computer?: ComputerService;
   /**
    * The connected connectors, read per turn.
    *
@@ -1270,7 +1279,7 @@ export class HarnessRuntime {
     if (profileId !== undefined) {
       await this.assertOwner(sessionId, profileId);
     }
-    return transcriptFromEvents(await this.store.read(sessionId));
+    return transcriptFromEvents(await this.store.read(sessionId), sessionId);
   }
 
   /**
@@ -2353,6 +2362,7 @@ export class HarnessRuntime {
     const skills = this.skillToolsFor(profileId);
     return new AdkDriver({
       resolveModel: () => this.llmFor(prepared.config),
+      computerRoot: this.options.paths.computer,
       mcpTools: (harness) => this.mcpToolsFor(harness),
       resolveHelper: async (agent, signal) =>
         await this.helperFor(agent, sessionId, signal),
@@ -2395,6 +2405,9 @@ export class HarnessRuntime {
         ...(this.options.webSearch === undefined
           ? {}
           : {webSearch: this.options.webSearch}),
+        ...(this.options.computer === undefined
+          ? {}
+          : {computer: this.options.computer}),
         ...(this.taskSessions.has(sessionId)
           ? {}
           : {
@@ -2535,6 +2548,9 @@ export class HarnessRuntime {
           ...(this.options.webSearch === undefined
             ? {}
             : {webSearch: this.options.webSearch}),
+          ...(this.options.computer === undefined
+            ? {}
+            : {computer: this.options.computer}),
         },
       };
     } catch (error) {

@@ -98,6 +98,8 @@ import type {JobService} from '@marimo/agent';
 import {modelSecretStore, secretStore} from './secrets.js';
 import {shouldUseV2} from './harness-route.js';
 import {BrowserSearchProvider} from './search/search-window.js';
+import {createComputer} from './computer.js';
+import type {DesktopComputer} from './computer-service.js';
 import {RecallHost} from './recall.js';
 import {SpeechHost} from './speech-host.js';
 import {ListenHost} from './listen-host.js';
@@ -207,6 +209,14 @@ export class AgentService {
    * refused a key, so every turn must ask the same object.
    */
   private readonly router: ModelRouter;
+  /**
+   * The desktop driver, when this process has a window.
+   *
+   * Constructed even while the switch is off: it captures nothing and starts
+   * nothing until a turn calls it, and the Settings card asks it what this
+   * session can do. The runner never builds one.
+   */
+  private readonly computer: DesktopComputer;
   /**
    * The voice model, when the person has downloaded it.
    *
@@ -386,6 +396,8 @@ export class AgentService {
       resolveActive: async () => await this.models.resolve(),
     });
 
+    this.computer = createComputer(paths.computer);
+
     this.speech = new SpeechHost({
       dir: ttsDir({userData: paths.userData}),
       readSettings: async () => (await this.runtime.settings()).speech,
@@ -439,6 +451,12 @@ export class AgentService {
         },
       },
       mcpServers: () => this.mcp.toolsets(),
+      /*
+       * The window's driver. Its presence is what puts the two tools in a
+       * turn; the switch and the bot's grant are still the first two decisions,
+       * and the approval card is the third.
+       */
+      computer: this.computer,
       /*
        * Both services, resolved per profile and folder. Recall answers
        * `undefined` when the setting is off, which is how the capability becomes
@@ -1163,6 +1181,21 @@ export class AgentService {
       }
     }
     return set;
+  }
+
+  /** What this session can capture and whether it can touch the pointer. */
+  async computerStatus() {
+    return await this.computer.status();
+  }
+
+  /** Captures one picture and throws it away, for the card's Test button. */
+  async computerTest() {
+    return await this.computer.test();
+  }
+
+  /** Deletes every screenshot this app has taken. */
+  async computerClear() {
+    return await this.computer.clear();
   }
 
   /** Dials a server without saving it, so a wrong command can be found out first. */

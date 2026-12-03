@@ -145,6 +145,62 @@ export function spaceImageFromUrl(url: string): SpaceImageRef | undefined {
   return {profileId, sessionId, path};
 }
 
+/** One screenshot, as its URL names it. */
+export interface ComputerImageRef {
+  sessionId: string;
+  turnId: string;
+  file: string;
+}
+
+/**
+ * The conversation, turn and file a `marimo-asset://computer/...` URL names.
+ *
+ * The file name is checked against the app's own pattern rather than merely
+ * lacking a separator: nothing but `look_at_screen`'s own `screen-N.png` has a
+ * reason to be served from the computer folder.
+ */
+export function computerImageFromUrl(
+  url: string,
+): ComputerImageRef | undefined {
+  if (url.includes('..')) {
+    return undefined;
+  }
+  let parsed: URL;
+  try {
+    parsed = new URL(url);
+  } catch {
+    return undefined;
+  }
+  if (parsed.protocol !== `${ASSET_SCHEME}:` || parsed.hostname !== 'computer') {
+    return undefined;
+  }
+  const segments = parsed.pathname
+    .replace(/^\//u, '')
+    .split('/')
+    .filter((segment) => segment.length > 0);
+  if (segments.length !== 3) {
+    return undefined;
+  }
+  let sessionId: string;
+  let turnId: string;
+  let file: string;
+  try {
+    sessionId = decodeURIComponent(segments[0]!);
+    turnId = decodeURIComponent(segments[1]!);
+    file = decodeURIComponent(segments[2]!);
+  } catch {
+    return undefined;
+  }
+  if (
+    !isIdentifier(sessionId) ||
+    !isIdentifier(turnId) ||
+    !/^screen-\d+\.png$/u.test(file)
+  ) {
+    return undefined;
+  }
+  return {sessionId, turnId, file};
+}
+
 /**
  * An id the app itself could have written.
  *
@@ -202,6 +258,38 @@ export async function readSpaceImage(
   return {bytes, mime: imageMimeType(resolved) ?? 'application/octet-stream'};
 }
 
+/**
+ * One screenshot, read from the app's computer folder.
+ *
+ * The same checks the Space image has, with the app's own root: the resolved
+ * file must stay under it, be a regular PNG under the byte cap, and the bytes
+ * actually read are checked again. The picture can be deleted while a window
+ * holds its URL, which is why a missing file is a refusal rather than an error
+ * the page has to handle.
+ */
+export async function readComputerImage(
+  root: string,
+  reference: ComputerImageRef,
+): Promise<SpaceImage> {
+  const base = resolve(root);
+  const file = resolve(base, reference.sessionId, reference.turnId, reference.file);
+  if (!file.startsWith(`${base}${sep}`)) {
+    throw new Error('That picture is not one this app keeps.');
+  }
+  const info = await stat(file);
+  if (!info.isFile()) {
+    throw new Error('That picture is not a file.');
+  }
+  if (info.size > MAX_ATTACHMENT_BYTES) {
+    throw new Error('That picture is larger than this app sends.');
+  }
+  const bytes = new Uint8Array(await readFile(file));
+  if (bytes.byteLength > MAX_ATTACHMENT_BYTES) {
+    throw new Error('That picture is larger than this app sends.');
+  }
+  return {bytes, mime: 'image/png'};
+}
+
 /** What the handler needs to answer a URL. */
 export interface AssetSources {
   /** Where the one PNG for each custom bot icon lives. */
@@ -217,6 +305,8 @@ export interface AssetSources {
     profileId: string,
     sessionId: string,
   ) => Promise<string | undefined>;
+  /** Where `look_at_screen` keeps the pictures it took. */
+  computerRoot: string;
 }
 
 let installed = false;
@@ -236,6 +326,11 @@ export function installAssetHandler(sources: AssetSources): void {
   const root = resolve(sources.avatarsDir);
 
   session.defaultSession.protocol.handle(ASSET_SCHEME, async (request) => {
+    const computer = computerImageFromUrl(request.url);
+    if (computer !== undefined) {
+      return await serveComputerImage(computer, sources.computerRoot);
+    }
+
     const space = spaceImageFromUrl(request.url);
     if (space !== undefined) {
       return await serveSpaceImage(space, sources.conversationRoot);
@@ -309,6 +404,38 @@ async function serveSpaceImage(
        * Not cached. The message names a path, not a version, so a file the
        * agent rewrote under the same name has to be read again — and it is a
        * local read, which is cheaper than showing yesterday's picture.
+       */
+      'cache-control': 'no-store',
+      'x-content-type-options': 'nosniff',
+    },
+  });
+}
+
+/**
+ * One screenshot, read from the app's own folder.
+ *
+ * Every refusal is a 404 for the same reason the Space image's are: the window
+ * draws the tool row without a thumbnail, and a status that distinguished a
+ * cleared folder from a missing file would tell the page nothing useful.
+ */
+async function serveComputerImage(
+  reference: ComputerImageRef,
+  root: string,
+): Promise<Response> {
+  let image: SpaceImage;
+  try {
+    image = await readComputerImage(root, reference);
+  } catch {
+    return refuse(404, 'That screenshot is not there any more.');
+  }
+  return new Response(new Uint8Array(image.bytes), {
+    status: 200,
+    headers: {
+      'content-type': 'image/png',
+      /*
+       * Not cached: **Clear screenshots** deletes the file, and a window that
+       * reopened with a cached picture would be showing one that no longer
+       * exists. It is a local read.
        */
       'cache-control': 'no-store',
       'x-content-type-options': 'nosniff',

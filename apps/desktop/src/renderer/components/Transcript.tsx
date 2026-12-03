@@ -78,6 +78,14 @@ function ToolCall({call}: {call: LiveToolCall}): React.JSX.Element {
       {call.result !== undefined && (
         <pre className="call-result">{call.result}</pre>
       )}
+      {call.screenshot !== undefined && (
+        <img
+          className="call-shot"
+          src={call.screenshot}
+          alt="What the bot saw on the screen"
+          loading="lazy"
+        />
+      )}
     </details>
   );
 }

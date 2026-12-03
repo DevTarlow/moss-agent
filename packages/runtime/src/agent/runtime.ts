@@ -22,7 +22,7 @@
  */
 import {randomUUID} from 'node:crypto';
 import {rm} from 'node:fs/promises';
-import {dirname} from 'node:path';
+import {dirname, join} from 'node:path';
 
 import {
   ASK_AGENT_TOOL,
@@ -39,6 +39,7 @@ import {
   SKILLS,
 } from '@marimo/agent';
 import type {
+  ComputerService,
   DeskService,
   DiscordService,
   JobService,
@@ -176,6 +177,13 @@ export interface AgentRuntimeOptions {
    * what was reachable when the runtime was built.
    */
   mcpServers?: () => readonly McpToolsetSource[];
+  /**
+   * The desktop driver, when this process has one.
+   *
+   * Absent in the runner; the tools and their grants are then absent from every
+   * turn, while the profile keeps the grants for when the window is open.
+   */
+  computer?: ComputerService;
   /**
    * Where a helper's words go while the turn that asked for it is suspended.
    *
@@ -440,6 +448,13 @@ export class AgentRuntime {
        * makes for them.
        */
       skills: true,
+      /*
+       * The computer tools exist only when the install's switch is on. A bot's
+       * grant is kept in the profile while the switch is off, like an MCP grant
+       * to a server that is switched off, and the catalogue is what says
+       * whether there is a switch to tick at all.
+       */
+      computer: settings.computer.enabled,
     });
 
     return {
@@ -1244,6 +1259,15 @@ export class AgentRuntime {
     await this.proposals.forget(sessionId);
     await this.harness().forgetLearningSession(sessionId);
     await this.checkpoints.forgetSession(sessionId);
+    /*
+     * And the pictures it took. They are the app's own record of the screen,
+     * not part of the conversation, and a deleted chat should not leave them
+     * behind for another window to find.
+     */
+    await rm(join(this.options.paths.computer, sessionId), {
+      recursive: true,
+      force: true,
+    }).catch(() => undefined);
   }
 
   /**
@@ -1630,6 +1654,9 @@ export class AgentRuntime {
         (await this.options.services?.(profileId, workspaceRoot))?.jobService,
       versions: this.harnessVersions,
       checkpoints: this.checkpoints,
+      ...(this.options.computer === undefined
+        ? {}
+        : {computer: this.options.computer}),
       /*
        * The same store, not a second one over the same file: it caches what it
        * read, so a dismissal here and a watermark write there would each undo

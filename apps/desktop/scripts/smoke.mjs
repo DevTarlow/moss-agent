@@ -2724,6 +2724,8 @@ async function main() {
         fail('the settings screen cannot reach the server that answers for it');
       } else if (!settingsScreen.titles.includes('Connectors')) {
         fail('the settings screen cannot reach the connectors it has');
+      } else if (!settingsScreen.titles.includes('Computer use')) {
+        fail('the settings screen cannot reach computer use');
       } else if (!settingsScreen.titles.includes('Commands')) {
         fail('the settings screen does not draw the command switches');
       } else if (!settingsScreen.titles.includes('Jobs')) {

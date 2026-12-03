@@ -170,6 +170,63 @@ export function summarizeApproval(
     };
   }
 
+  if (tool === 'look_at_screen') {
+    return {
+      headline: 'Look at the screen',
+      primary: 'A picture of the screen will be sent to the model.',
+      note:
+        'It is kept in the app’s data folder and deleted with this chat. If ' +
+        'this turn uses a hosted provider, the picture is sent there.',
+    };
+  }
+
+  if (tool === 'control_computer') {
+    const action = stringValue(record['action']) ?? 'act';
+    const x = numberValue(record['x']);
+    const y = numberValue(record['y']);
+    const text = stringValue(record['text']);
+    const keys = stringValue(record['keys']);
+    const amount = numberValue(record['amount']);
+    const at =
+      x !== undefined && y !== undefined ? ` at ${String(x)}, ${String(y)}` : '';
+    let primary: string;
+    switch (action) {
+      case 'click':
+        primary = `Click${at}`;
+        break;
+      case 'double_click':
+        primary = `Double-click${at}`;
+        break;
+      case 'right_click':
+        primary = `Right-click${at}`;
+        break;
+      case 'move':
+        primary = `Move the mouse${at}`;
+        break;
+      case 'scroll_up':
+        primary = `Scroll up${amount === undefined ? '' : ` ${String(amount)} steps`}${at}`;
+        break;
+      case 'scroll_down':
+        primary = `Scroll down${amount === undefined ? '' : ` ${String(amount)} steps`}${at}`;
+        break;
+      case 'type':
+        primary = text === undefined ? 'Type text' : `Type: ${previewOf(text)}`;
+        break;
+      case 'key':
+        primary = `Press ${keys ?? 'a key'}`;
+        break;
+      default:
+        primary = pretty(args);
+    }
+    return {
+      headline: 'Control this computer',
+      primary,
+      note:
+        'Every action asks unless this chat is Full Access. Look at the screen ' +
+        'first so the coordinates are current.',
+    };
+  }
+
   if (tool === 'ask_agent') {
     const agent = stringValue(record['agent']);
     const task = stringValue(record['task']);
@@ -209,6 +266,10 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 
 function stringValue(value: unknown): string | undefined {
   return typeof value === 'string' && value.length > 0 ? value : undefined;
+}
+
+function numberValue(value: unknown): number | undefined {
+  return typeof value === 'number' && Number.isFinite(value) ? value : undefined;
 }
 
 function stringValues(value: unknown): string[] {

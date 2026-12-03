@@ -15,6 +15,11 @@ import type {
   TranscriptMessage,
   TurnRoute,
 } from '@marimo/protocol';
+import {
+  computerImageUrl,
+  LOOK_AT_SCREEN_TOOL,
+  screenshotFileName,
+} from '@marimo/protocol';
 
 import {pendingGatesFromLog} from '@marimo/agent';
 import type {EngineUpdate, SessionEvent} from '@marimo/agent';
@@ -95,8 +100,16 @@ export async function* projectTurn(
           args: event.args,
         };
         break;
-      case 'tool.result':
+      case 'tool.result': {
         messageId = event.turnId;
+        const image =
+          event.tool === LOOK_AT_SCREEN_TOOL
+            ? screenshotFileName(event.result)
+            : undefined;
+        const screenshot =
+          image === undefined
+            ? undefined
+            : computerImageUrl(sessionId, event.turnId, image);
         yield {
           type: 'tool.finished',
           sessionId,
@@ -105,8 +118,10 @@ export async function* projectTurn(
           tool: event.tool,
           ok: event.ok,
           result: textOfResult(event.result),
+          ...(screenshot === undefined ? {} : {screenshot}),
         };
         break;
+      }
       case 'approval.requested':
         messageId = event.turnId;
         yield {
@@ -177,6 +192,7 @@ export function projectPendingGates(
  */
 export function transcriptFromEvents(
   events: readonly SessionEvent[],
+  sessionId?: string,
 ): TranscriptMessage[] {
   const messages: TranscriptMessage[] = [];
   let current: TranscriptMessage | undefined;
@@ -245,6 +261,16 @@ export function transcriptFromEvents(
         if (record !== undefined) {
           record.ok = event.ok;
           record.result = textOfResult(event.result);
+          if (sessionId !== undefined && event.tool === LOOK_AT_SCREEN_TOOL) {
+            const image = screenshotFileName(event.result);
+            if (image !== undefined) {
+              record.screenshot = computerImageUrl(
+                sessionId,
+                event.turnId,
+                image,
+              );
+            }
+          }
         }
         break;
       }

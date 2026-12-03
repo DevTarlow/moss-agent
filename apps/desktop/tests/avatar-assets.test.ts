@@ -6,7 +6,7 @@
  * Those are where the quiet failures live: a hostile path that reaches a
  * different file, or an aspect ratio flattened by a resize.
  */
-import {mkdtemp, readFile, rm, writeFile} from 'node:fs/promises';
+import {mkdir, mkdtemp, readFile, rm, writeFile} from 'node:fs/promises';
 import {join} from 'node:path';
 
 import {dialog, nativeImage} from 'electron';
@@ -30,7 +30,64 @@ import {
   avatarTargetSize,
   uploadBotAvatar,
 } from '../src/main/avatar.js';
-import {botAvatarProfileIdFromUrl} from '../src/main/assets.js';
+import {
+  botAvatarProfileIdFromUrl,
+  computerImageFromUrl,
+  readComputerImage,
+} from '../src/main/assets.js';
+
+describe('computerImageFromUrl', () => {
+  it('reads back the conversation, turn and file the helper wrote', () => {
+    expect(
+      computerImageFromUrl(
+        'marimo-asset://computer/session-1/turn-1/screen-1.png',
+      ),
+    ).toEqual({
+      sessionId: 'session-1',
+      turnId: 'turn-1',
+      file: 'screen-1.png',
+    });
+  });
+
+  it('refuses a traversal and a file that is not a screenshot', () => {
+    expect(
+      computerImageFromUrl(
+        'marimo-asset://computer/session-1/..%2F..%2Fscreen-1.png',
+      ),
+    ).toBeUndefined();
+    expect(
+      computerImageFromUrl(
+        'marimo-asset://computer/session-1/turn-1/notes.md',
+      ),
+    ).toBeUndefined();
+  });
+});
+
+describe('readComputerImage', () => {
+  it('reads a screenshot under the root and refuses a missing one', async () => {
+    const root = await mkdtemp(join(process.cwd(), '.marimo-shot-'));
+    try {
+      const file = join(root, 'session-1', 'turn-1', 'screen-1.png');
+      await mkdir(join(root, 'session-1', 'turn-1'), {recursive: true});
+      await writeFile(file, Buffer.from([137, 80, 78, 71]));
+      const image = await readComputerImage(root, {
+        sessionId: 'session-1',
+        turnId: 'turn-1',
+        file: 'screen-1.png',
+      });
+      expect(image.mime).toBe('image/png');
+      await expect(
+        readComputerImage(root, {
+          sessionId: 'session-1',
+          turnId: 'turn-1',
+          file: 'screen-2.png',
+        }),
+      ).rejects.toThrow();
+    } finally {
+      await rm(root, {recursive: true, force: true});
+    }
+  });
+});
 
 describe('botAvatarProfileIdFromUrl', () => {
   it('reads back the id the protocol helper wrote', () => {

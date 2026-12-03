@@ -1,4 +1,4 @@
-import {mkdtemp, rm, writeFile} from 'node:fs/promises';
+import {mkdir, mkdtemp, rm, writeFile} from 'node:fs/promises';
 import {join} from 'node:path';
 
 import {BaseLlm} from '@google/adk';
@@ -15,7 +15,11 @@ import type {
   HarnessSpec,
 } from '../harness/spec.js';
 import {systemInstructionToText} from '../models/openai-mapping.js';
-import {AdkDriver, type HelperTarget} from './adk-driver.js';
+import {
+  AdkDriver,
+  decorateWithScreenshot,
+  type HelperTarget,
+} from './adk-driver.js';
 import type {DriverEvent} from './driver.js';
 import type {SessionEvent} from './events.js';
 
@@ -161,6 +165,25 @@ function toolCall(
   };
 }
 
+function toolResult(
+  turnId: string,
+  callId: string,
+  tool: string,
+  result: unknown,
+): SessionEvent {
+  return {
+    id: `r-${callId}`,
+    sessionId: 's1',
+    at: '2026-01-01T00:00:00.000Z',
+    turnId,
+    type: 'tool.result',
+    callId,
+    tool,
+    ok: true,
+    result,
+  };
+}
+
 function gate(
   turnId: string,
   callId: string,
@@ -223,6 +246,104 @@ describe('AdkDriver', () => {
       text: 'Hello.',
     });
     expect(model.requests).toHaveLength(1);
+  });
+
+  it('adds the live screenshot after its tool result', async () => {
+    const workspace = await workDir();
+    const computerRoot = join(workspace, 'computer');
+    await mkdir(join(computerRoot, 's1', 't0'), {recursive: true});
+    await writeFile(
+      join(computerRoot, 's1', 't0', 'screen-1.png'),
+      Buffer.from([137, 80, 78, 71]),
+    );
+    const request = {
+      contents: [
+        {
+          role: 'user',
+          parts: [
+            {
+              functionResponse: {
+                name: 'look_at_screen',
+                id: 'call-1',
+                response: {
+                  result: {
+                    ok: true,
+                    result: {
+                      image: 'screen-1.png',
+                      turn: 't0',
+                      width: 1_280,
+                      height: 720,
+                    },
+                  },
+                },
+              },
+            },
+          ],
+        },
+      ],
+    } as LlmRequest;
+
+    const decorated = await decorateWithScreenshot(request, {
+      root: computerRoot,
+      sessionId: 's1',
+    });
+    const parts = (decorated.contents ?? []).flatMap(
+      (content) => content.parts ?? [],
+    );
+    expect(parts.some((part) => part.inlineData !== undefined)).toBe(true);
+
+    // A request that already carries the picture is not decorated twice.
+    expect(
+      await decorateWithScreenshot(decorated, {
+        root: computerRoot,
+        sessionId: 's1',
+      }),
+    ).toBe(decorated);
+  });
+
+  it('replays the newest screenshot as the picture after its result', async () => {
+    const workspace = await workDir();
+    const computerRoot = join(workspace, 'computer');
+    await mkdir(join(computerRoot, 's1', 't0'), {recursive: true});
+    await writeFile(
+      join(computerRoot, 's1', 't0', 'screen-1.png'),
+      Buffer.from([137, 80, 78, 71]),
+    );
+
+    const model = new ScriptedLlm([[text('I can see it.')]]);
+    const driver = new AdkDriver({
+      resolveModel: () => model,
+      computerRoot,
+    });
+    await collect(
+      driver.run({
+        sessionId: 's1',
+        turnId: 't1',
+        profileId: 'writer',
+        text: 'What is on the screen?',
+        harness: harness(),
+        history: history(
+          userMessage('t0', 'Look at the screen.'),
+          toolCall('t0', 'call-1', 'look_at_screen', {}),
+          toolResult('t0', 'call-1', 'look_at_screen', {
+            image: 'screen-1.png',
+            turn: 't0',
+            width: 1_280,
+            height: 720,
+          }),
+        ),
+        signal: new AbortController().signal,
+      }),
+    );
+
+    const parts = (model.requests[0]?.contents ?? []).flatMap(
+      (content) => content.parts ?? [],
+    );
+    const image = parts.find((part) => part.inlineData !== undefined);
+    expect(image?.inlineData?.mimeType).toBe('image/png');
+    expect(image?.inlineData?.data).toBe(
+      Buffer.from([137, 80, 78, 71]).toString('base64'),
+    );
   });
 
   /*

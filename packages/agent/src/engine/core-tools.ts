@@ -24,7 +24,7 @@ import {dirname, join, relative} from 'node:path';
 
 import {z} from 'zod';
 
-import {permissionOf, SPACE_MUTATING_TOOLS} from '@marimo/protocol';
+import {permissionOf, READ_ONLY_EXCLUDED_TOOLS} from '@marimo/protocol';
 
 import {describeLocalTime} from '../clock.js';
 import type {GateRule, HarnessSpec} from '../harness/spec.js';
@@ -38,6 +38,7 @@ import {WEB_TOOLS} from './web-tools.js';
 import {recallTool} from './recall-tool.js';
 import {LEARNING_TOOLS} from './learning-tools.js';
 import {SKILL_TOOLS} from './skill-tools.js';
+import {COMPUTER_TOOLS} from './computer-tools.js';
 import {
   describeToolError,
   outcome,
@@ -584,6 +585,7 @@ export const CORE_TOOLS: readonly AnyToolDefinition[] = [
   ...JOB_TOOLS,
   ...WEB_TOOLS,
   ...KNOWLEDGE_TOOLS,
+  ...COMPUTER_TOOLS,
 ];
 
 /**
@@ -602,6 +604,7 @@ export interface ToolAvailability {
   jobs?: boolean;
   webSearch?: boolean;
   learning?: boolean;
+  computer?: boolean;
 }
 
 export function toolsFor(
@@ -627,7 +630,7 @@ export function toolsFor(
       // A read-only chat keeps the profile's grant in the spec so restoring a
       // version gives the bot back every tool it had, but it offers none of the
       // ones that would change the folder or run a command.
-      !(readOnly && SPACE_MUTATING_TOOLS.has(tool.name)) &&
+      !(readOnly && READ_ONLY_EXCLUDED_TOOLS.has(tool.name)) &&
       (tool.requiresWorkspace !== true ||
         harness.workspaceRoot !== undefined) &&
       (tool.requiresMemory !== true || available.memory === true) &&
@@ -637,7 +640,8 @@ export function toolsFor(
       (tool.requiresRecall !== true || available.recall === true) &&
       (tool.requiresJobs !== true || available.jobs === true) &&
       (tool.requiresWebSearch !== true || available.webSearch === true) &&
-      (tool.requiresLearning !== true || available.learning === true)
+      (tool.requiresLearning !== true || available.learning === true) &&
+      (tool.requiresComputer !== true || available.computer === true)
     );
   });
 }

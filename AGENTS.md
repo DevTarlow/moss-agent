@@ -172,8 +172,10 @@ Each of these is silent when it breaks. That is the whole reason they are listed
     and a hosted provider is somebody else's. `ModelServer` in
     `packages/runtime/src/model-server.ts` probes the chosen endpoint and answers
     where a turn goes; nothing downloads weights, picks a port, spawns an engine,
-    sleeps it or writes a pid file. The only child process left is recall's own
-    engine under `LocalModelService`. A probe is a read: `resolve()` for a local
+    sleeps it or writes a pid file. The model-shaped child process is recall's
+    own engine under `LocalModelService`; computer use starts `xdotool` for an
+    approved action, and a plugin's declared command will run only when that
+    plugin is enabled. A probe is a read: `resolve()` for a local
     turn or one with routing off, `resolvePair()` for a routed candidate,
     `status()` cached for the badge, and a watcher that emits only when
     something the person can see changed. `poll()` refreshes a local server and
@@ -230,11 +232,12 @@ Each of these is silent when it breaks. That is the whole reason they are listed
     files only while speech is off. The text front end is the pure-TypeScript
     misaki port plus CMU and the rule fallback — **not espeak-ng**, which is
     GPLv3. This build speaks English (11 of the model's 118 voices); another
-    language is a frontend, not a label. Settings is version 10: version 6 added
+    language is a frontend, not a label. Settings is version 11: version 6 added
     `speed`, version 7 added the `listen` block for voice input, version 8 added
     hosted providers and one config per endpoint, version 9 added model
-    routing and the price list, both off by default, and version 10 added the
-    routing rules and the long-context threshold.
+    routing and the price list, both off by default, version 10 added the
+    routing rules and the long-context threshold, and version 11 added the
+    computer-use switch, off.
 
 29. **Voice input is CPU-only, one surface owns the microphone, and the model is
     a verified download.** The five pinned graphs live under
@@ -283,6 +286,19 @@ Each of these is silent when it breaks. That is the whole reason they are listed
     store failure never fails a tool: no Undo row is a smaller loss than
     refusing a write the person approved. A helper's writes belong to the parent
     turn.
+
+33. **Computer use is a switch, a grant and a card, and the picture is the
+    coordinate system.** `settings.computer.enabled` makes the two tools exist;
+    the profile's grant makes them offerable; `look_at_screen` and
+    `control_computer` both carry `gate: 'always'`, so the card is the
+    permission. A Read Only chat may look but not act, Full Access removes the
+    card but not the switch or the grant, and the headless runner never has the
+    driver. A screenshot is stored under `userData/computer/<session>/<turn>/`,
+    only the newest one is replayed, and `control_computer` takes pixels from
+    that picture — never screen pixels the model cannot see. Input is
+    Linux/X11 with `xdotool`; an unavailable driver is a sentence in the card
+    and in the tool result, not a silent no-op. Deleting the conversation
+    deletes its pictures.
 
 ## Documents
 

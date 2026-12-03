@@ -23,6 +23,11 @@ import {
   modelServerSettingsSchema,
 } from './model-server.js';
 import type {ModelServerStatus} from './model-server.js';
+import {
+  computerSettingsPatchSchema,
+  computerSettingsSchema,
+} from './computer.js';
+import type {ComputerStatus} from './computer.js';
 import {pricingSettingsPatchSchema, pricingSettingsSchema} from './pricing.js';
 import {
   modelRouteSchema,
@@ -72,6 +77,7 @@ export {
   DEFAULT_PERMISSION_MODE,
   permissionModeSchema,
   permissionOf,
+  READ_ONLY_EXCLUDED_TOOLS,
   SPACE_MUTATING_TOOLS,
 } from './permission.js';
 export type {PermissionMode} from './permission.js';
@@ -306,6 +312,33 @@ export type {
   TurnIntent,
   TurnRoute,
 } from './routing.js';
+
+/*
+ * Computer use: one install-wide switch, two per-bot tools, and the data the
+ * bridge carries. The driver itself lives in the desktop main process, because
+ * screen capture is Electron's and the runner has no window.
+ */
+export {
+  COMPUTER_ACTIONS,
+  COMPUTER_TOOL_NAMES,
+  CONTROL_COMPUTER_TOOL,
+  computerActionSchema,
+  computerSettingsPatchSchema,
+  computerSettingsSchema,
+  computerStatusSchema,
+  defaultComputerSettings,
+  LOOK_AT_SCREEN_TOOL,
+  screenshotFileName,
+} from './computer.js';
+export type {
+  ComputerAction,
+  ComputerActionInput,
+  ComputerActionResult,
+  ComputerCapture,
+  ComputerSettings,
+  ComputerStatus,
+} from './computer.js';
+
 export {
   costMicroUsd,
   defaultPricingSettings,
@@ -530,6 +563,24 @@ export function spaceImageUrl(
     `${ASSET_SCHEME}://space/${encodeURIComponent(profileId)}` +
     `/${encodeURIComponent(sessionId)}` +
     `?path=${encodeURIComponent(path)}`
+  );
+}
+
+/**
+ * A screenshot `look_at_screen` took, as its URL.
+ *
+ * The picture is app-owned, so the URL names the conversation and turn under
+ * `userData/computer/`, not a Space. The main process's handler is the only
+ * reader; the renderer cannot open a file path.
+ */
+export function computerImageUrl(
+  sessionId: string,
+  turnId: string,
+  file: string,
+): string {
+  return (
+    `${ASSET_SCHEME}://computer/${encodeURIComponent(sessionId)}` +
+    `/${encodeURIComponent(turnId)}/${encodeURIComponent(file)}`
   );
 }
 
@@ -1008,6 +1059,14 @@ export const settingsSchema = z.object({
    * model is unpriced until either source answers.
    */
   pricing: pricingSettingsSchema,
+  /**
+   * Whether this install may look at the screen and use the pointer.
+   *
+   * The switch is not the grant: the two tools are per-bot grants in
+   * `enabledTools`, and each call is gated like `run_shell` unless the chat is
+   * Full Access.
+   */
+  computer: computerSettingsSchema,
   maxOutputTokens: z.number().int().positive().optional(),
   /** Opt-in escape hatch for `http_fetch` hitting loopback/private hosts. */
   allowPrivateNetworkFetch: z.boolean(),
@@ -1219,6 +1278,7 @@ export const settingsPatchSchema = settingsSchema.partial().extend({
   modelServer: modelServerPatchSchema.optional(),
   routing: routingSettingsPatchSchema.optional(),
   pricing: pricingSettingsPatchSchema.optional(),
+  computer: computerSettingsPatchSchema.optional(),
 });
 
 /*
@@ -2020,6 +2080,14 @@ export interface ToolCallRecord {
   args: unknown;
   result?: string;
   ok?: boolean;
+  /**
+   * The picture a `look_at_screen` call left, as an asset URL.
+   *
+   * Rides the record so a reopened conversation draws the same thumbnail, for
+   * the same reason a cost or a route does: it is a fact about the turn, not a
+   * notice that lived in one window's state.
+   */
+  screenshot?: string;
 }
 
 export type TranscriptRole = 'user' | 'assistant';
@@ -3030,6 +3098,12 @@ export type AgentUiEvent =
       tool: string;
       ok: boolean;
       result: string;
+      /**
+       * The picture a look left, so the live row can draw it before a reload.
+       *
+       * Absent for every other tool and for a capture that failed.
+       */
+      screenshot?: string;
     }
   | {
       type: 'approval.request';
@@ -3634,6 +3708,16 @@ export const agentCallSchemas = {
 
   /* What the agent can reach right now. */
   'mcp.statuses': z.object({}),
+
+  /*
+   * Computer use.
+   *
+   * A read for the card, an explicit probe the person presses (it captures and
+   * discards a thumbnail), and the cleanup button. None of them can act.
+   */
+  'computer.status': z.object({}),
+  'computer.test': z.object({}),
+  'computer.clear': z.object({}),
   /*
    * Connectors.
    *
@@ -4147,6 +4231,14 @@ export interface AgentCallResults {
   'mcp.remove': {servers: McpServer[]; statuses: Record<string, McpStatus>};
   'mcp.setSecret': {set: string[]};
   'mcp.test': {ok: boolean; detail: string};
+  'computer.status': ComputerStatus;
+  'computer.test': {
+    ok: boolean;
+    detail: string;
+    width?: number;
+    height?: number;
+  };
+  'computer.clear': {freedBytes: number};
   'memory.proposals': {
     proposals: MemoryProposal[];
     /** Every refusal on record, across profiles, newest last. */

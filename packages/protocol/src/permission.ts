@@ -45,6 +45,20 @@ export const SPACE_MUTATING_TOOLS: ReadonlySet<string> = new Set([
   'run_shell',
 ]);
 
+/**
+ * Everything a Read Only chat does not offer.
+ *
+ * The Space-mutating set plus `control_computer`: a read-only chat may still
+ * *look* at the screen if the bot has the tool, because looking changes
+ * nothing, but it may not move the pointer or type. The name says what the
+ * list is for rather than what each tool touches, because the two kinds no
+ * longer share a noun.
+ */
+export const READ_ONLY_EXCLUDED_TOOLS: ReadonlySet<string> = new Set([
+  ...SPACE_MUTATING_TOOLS,
+  'control_computer',
+]);
+
 /** The stored value, with the absent case answered by the default. */
 export function permissionOf(mode: PermissionMode | undefined): PermissionMode {
   return mode ?? DEFAULT_PERMISSION_MODE;

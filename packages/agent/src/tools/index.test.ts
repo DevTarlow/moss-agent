@@ -40,6 +40,7 @@ function recallStub(): RecallLookup {
   };
 }
 import {toOpenAiTools} from '../models/openai-mapping.js';
+import {COMPUTER_TOOLS} from '../engine/computer-tools.js';
 import {
   CAPABILITY_PRESETS,
   controlPresets,
@@ -669,6 +670,25 @@ describe('the tool catalogue', () => {
       .map((entry) => entry.name);
     expect(new Set(byDefault)).toEqual(new Set(SAFE_DEFAULT_TOOLS));
   });
+
+  it('lists the computer tools only when the install allows them', () => {
+    const base = {
+      workspaceRoot: workDir,
+      model: 'deepseek-chat',
+      provider: 'deepseek' as const,
+    };
+    const off = describeTools(base).map((entry) => entry.name);
+    expect(off).not.toContain('look_at_screen');
+    expect(off).not.toContain('control_computer');
+
+    const on = describeTools({...base, computer: true});
+    expect(on.map((entry) => entry.name)).toEqual(
+      expect.arrayContaining(['look_at_screen', 'control_computer']),
+    );
+    expect(
+      on.find((entry) => entry.name === 'control_computer')?.blurb,
+    ).toContain('asks');
+  });
 });
 
 /*
@@ -832,6 +852,16 @@ describe('the capability presets', () => {
       expect(
         new Set(controlPresets(everything()).map((preset) => preset.id)).size,
       ).toBe(2);
+    });
+
+    it('never puts desktop control in a preset', () => {
+      const built = [
+        ...everything(),
+        ...COMPUTER_TOOLS.map((tool) => tool.name),
+      ];
+      const power = controlPresets(built).find((preset) => preset.id === 'power');
+      expect(power?.tools).not.toContain('look_at_screen');
+      expect(power?.tools).not.toContain('control_computer');
     });
   });
 });

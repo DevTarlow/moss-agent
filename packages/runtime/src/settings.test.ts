@@ -172,7 +172,7 @@ describe('SettingsStore', () => {
     const raw = JSON.parse(
       await readFile(join(dir, 'settings.json'), 'utf8'),
     ) as Record<string, unknown>;
-    expect(raw['version']).toBe(10);
+    expect(raw['version']).toBe(11);
     expect(raw['localModels']).toBeUndefined();
     expect(raw['modelServer']).toBeDefined();
     expect(raw['speech']).toEqual(defaultSpeechSettings());
@@ -241,7 +241,7 @@ describe('SettingsStore', () => {
     const raw = JSON.parse(
       await readFile(join(dir, 'settings.json'), 'utf8'),
     ) as Record<string, unknown>;
-    expect(raw['version']).toBe(10);
+    expect(raw['version']).toBe(11);
   });
 
   it('adds routing and an empty price list to a version 8 file', async () => {
@@ -263,7 +263,7 @@ describe('SettingsStore', () => {
     const raw = JSON.parse(
       await readFile(join(dir, 'settings.json'), 'utf8'),
     ) as Record<string, unknown>;
-    expect(raw['version']).toBe(10);
+    expect(raw['version']).toBe(11);
     expect(raw['routing']).toEqual(defaultRoutingSettings());
   });
 
@@ -294,7 +294,24 @@ describe('SettingsStore', () => {
     const raw = JSON.parse(
       await readFile(join(dir, 'settings.json'), 'utf8'),
     ) as Record<string, unknown>;
-    expect(raw['version']).toBe(10);
+    expect(raw['version']).toBe(11);
+  });
+
+  it('adds the computer switch off to a version 10 file', async () => {
+    await writeFile(
+      join(dir, 'settings.json'),
+      JSON.stringify({version: 10, sidebarWidth: 312}),
+      'utf8',
+    );
+
+    const settings = await store.load();
+    expect(settings.sidebarWidth).toBe(312);
+    expect(settings.computer).toEqual({enabled: false});
+    const raw = JSON.parse(
+      await readFile(join(dir, 'settings.json'), 'utf8'),
+    ) as Record<string, unknown>;
+    expect(raw['version']).toBe(11);
+    expect(raw['computer']).toEqual({enabled: false});
   });
 
   it('merges routing by tier and forgets a price set to null', async () => {
@@ -401,7 +418,7 @@ describe('SettingsStore', () => {
     const raw = JSON.parse(
       await readFile(join(dir, 'settings.json'), 'utf8'),
     ) as Record<string, unknown>;
-    expect(raw['version']).toBe(10);
+    expect(raw['version']).toBe(11);
     expect(raw['setupSeen']).toBe(true);
     expect(raw['providers']).toBeUndefined();
     expect(raw['availableModels']).toBeUndefined();
@@ -512,7 +529,7 @@ describe('SettingsStore', () => {
     const raw = JSON.parse(
       await readFile(join(dir, 'settings.json'), 'utf8'),
     ) as Record<string, unknown>;
-    expect(raw['version']).toBe(10);
+    expect(raw['version']).toBe(11);
     expect(raw['listen']).toEqual(defaultListenSettings());
   });
 

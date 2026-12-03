@@ -12,7 +12,13 @@
  */
 import type {ZodObject, ZodRawShape} from 'zod';
 
-import type {CheckpointAction} from '@marimo/protocol';
+import type {
+  CheckpointAction,
+  ComputerActionInput,
+  ComputerActionResult,
+  ComputerCapture,
+  ComputerStatus,
+} from '@marimo/protocol';
 
 import type {GateRule} from '../harness/spec.js';
 import type {MemoryStore} from '../memory/memory-store.js';
@@ -82,6 +88,28 @@ export interface CheckpointWriter {
   noteCommand(command: string): Promise<void>;
 }
 
+/**
+ * What a computer tool may ask the desktop for.
+ *
+ * The driver is injected rather than imported: screen capture belongs to the
+ * main process, and the headless runner has no window to capture. A turn built
+ * without this seam has no computer tools at all, which is the same rule a job
+ * without a job service follows.
+ */
+export interface ComputerService {
+  capture(request: {
+    sessionId: string;
+    turnId: string;
+  }): Promise<ComputerCapture>;
+  act(
+    request: ComputerActionInput & {
+      sessionId: string;
+      signal: AbortSignal;
+    },
+  ): Promise<ComputerActionResult>;
+  status(): Promise<ComputerStatus>;
+}
+
 export interface ToolContext {
   workspaceRoot: string;
   signal: AbortSignal;
@@ -111,6 +139,8 @@ export interface ToolContext {
   turnId?: string;
   /** Present when this turn's file changes can be undone. */
   checkpoint?: CheckpointWriter;
+  /** Present only when this install may use the computer at all. */
+  computer?: ComputerService;
 }
 
 export interface ToolDefinition<Args = unknown> {
@@ -137,6 +167,8 @@ export interface ToolDefinition<Args = unknown> {
   requiresLearning?: boolean;
   /** A tool that needs web search is absent when no provider is present. */
   requiresWebSearch?: boolean;
+  /** A tool that needs the desktop is absent without a computer service. */
+  requiresComputer?: boolean;
   execute(args: Args, context: ToolContext): Promise<ToolOutcome>;
 }
 

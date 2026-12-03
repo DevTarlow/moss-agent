@@ -13,6 +13,7 @@
  * rather than approximated.
  */
 import {
+  BaseLlm,
   createEvent,
   FunctionTool,
   InMemorySessionService,
@@ -21,14 +22,17 @@ import {
   Runner,
   StreamingMode,
 } from '@google/adk';
-import type {BaseLlm, LlmRequest} from '@google/adk';
+import type {BaseLlmConnection, LlmRequest, LlmResponse} from '@google/adk';
 import type {Content, Part} from '@google/genai';
 import {readFile, stat} from 'node:fs/promises';
+import {relative, resolve} from 'node:path';
 
 import type {Attachment} from '@marimo/protocol';
 import {
   imageMimeType,
+  LOOK_AT_SCREEN_TOOL,
   MAX_ATTACHMENT_BYTES,
+  screenshotFileName,
   MAX_ATTACHMENTS,
   permissionOf,
 } from '@marimo/protocol';
@@ -107,6 +111,14 @@ export interface AdkDriverOptions {
   ) => ToolContext | Promise<ToolContext>;
   /** The ADK session a parked helper left behind, when one exists. */
   resumeSessions?: (sessionId: string) => unknown;
+  /**
+   * Where the app keeps `look_at_screen`'s pictures, when this process has one.
+   *
+   * Absent in the runner and in tests; it then never replays a screenshot,
+   * which is the same answer a conversation with no picture gets. The path is
+   * resolved and checked under this root before a byte is read.
+   */
+  computerRoot?: string;
   /** Remembers the ADK session of a parked helper for the approval resume. */
   rememberSessions?: (sessionId: string, sessions: unknown) => void;
   /** Resolves a helper by the name the parent used. */
@@ -188,6 +200,8 @@ export class AdkDriver implements TurnDriver {
       definitions,
       input.instruction,
       input.sessionId,
+      undefined,
+      this.turnModel(input.harness, input.sessionId),
     );
     const parts: Part[] = [{text: input.text}];
     parts.push(
@@ -261,6 +275,8 @@ export class AdkDriver implements TurnDriver {
       this.offeredDefinitions(input.harness, context),
       input.instruction,
       input.sessionId,
+      undefined,
+      this.turnModel(input.harness, input.sessionId),
     );
     yield* this.stream(runner, {
       sessionId: input.sessionId,
@@ -395,8 +411,17 @@ export class AdkDriver implements TurnDriver {
       capped.events,
       harness,
     );
+    const screenshotParts = await this.historyScreenshotParts(
+      capped.events,
+      sessionId,
+    );
     for (const event of capped.events) {
-      const mapped = this.historyEvent(event, harness, attachmentParts);
+      const mapped = this.historyEvent(
+        event,
+        harness,
+        attachmentParts,
+        screenshotParts,
+      );
       if (mapped !== undefined) {
         await service.appendEvent({session, event: mapped});
       }
@@ -425,6 +450,71 @@ export class AdkDriver implements TurnDriver {
         event.id,
         await this.attachmentParts(event.attachments, harness),
       );
+    }
+    return result;
+  }
+
+  /**
+   * The newest screenshot in the replayed conversation, as an image part.
+   *
+   * Only the newest one: a turn that looked twenty times would otherwise replay
+   * twenty pictures into every later request, and the model only needs the one
+   * that shows the screen as it was before the next click. Older results keep
+   * their words and their dimensions; the file stays for the transcript.
+   *
+   * The path is checked under `computerRoot` before a byte is read, because the
+   * event log is a file the user could edit even though the app wrote it.
+   */
+  private async historyScreenshotParts(
+    events: readonly SessionEvent[],
+    sessionId: string,
+  ): Promise<Map<string, Part[]>> {
+    const result = new Map<string, Part[]>();
+    const root = this.options.computerRoot;
+    if (root === undefined) {
+      return result;
+    }
+    for (let index = events.length - 1; index >= 0; index -= 1) {
+      const event = events[index];
+      if (event === undefined || event.type !== 'tool.result') {
+        continue;
+      }
+      if (event.tool !== LOOK_AT_SCREEN_TOOL) {
+        continue;
+      }
+      const image = screenshotFileName(event.result);
+      if (image === undefined) {
+        continue;
+      }
+      const base = resolve(root);
+      const file = resolve(base, sessionId, event.turnId, image);
+      const relativePath = relative(base, file);
+      if (
+        relativePath.length === 0 ||
+        relativePath.startsWith('..') ||
+        relativePath.startsWith('/') ||
+        relativePath.startsWith('\\')
+      ) {
+        continue;
+      }
+      try {
+        const info = await stat(file);
+        if (!info.isFile() || info.size > MAX_ATTACHMENT_BYTES) {
+          continue;
+        }
+        result.set(event.id, [
+          {
+            inlineData: {
+              mimeType: imageMimeType(file) ?? 'image/png',
+              data: (await readFile(file)).toString('base64'),
+            },
+          },
+        ]);
+      } catch {
+        // The picture was pruned or the conversation was cleaned up. The tool
+        // result still says what was looked at; the next look can replace it.
+      }
+      break;
     }
     return result;
   }
@@ -487,6 +577,7 @@ export class AdkDriver implements TurnDriver {
     event: SessionEvent,
     harness: HarnessSpec,
     attachmentParts: ReadonlyMap<string, Part[]> = new Map(),
+    screenshotParts: ReadonlyMap<string, Part[]> = new Map(),
   ): ReturnType<typeof createEvent> | undefined {
     const author = adkAgentName(harness.id);
     const at = Date.parse(event.at);
@@ -639,10 +730,17 @@ export class AdkDriver implements TurnDriver {
                         error:
                           typeof event.result === 'string'
                             ? event.result
-                            : JSON.stringify(event.result),
+                          : JSON.stringify(event.result),
                       },
                 },
               },
+              /*
+               * A screenshot rides the same event as the result it belongs to,
+               * so the OpenAI mapping emits the tool message and then the
+               * picture in the person's voice. It is already only the newest
+               * picture in the conversation.
+               */
+              ...(screenshotParts.get(event.id) ?? []),
             ],
           },
         });
@@ -654,6 +752,25 @@ export class AdkDriver implements TurnDriver {
       case 'summary':
         return undefined;
     }
+  }
+
+  /**
+   * The model for this turn, with screenshots added at request time.
+   *
+   * ADK's function response is JSON, so a picture cannot be returned by a tool
+   * itself. The wrapper reads the newest `look_at_screen` result in the request
+   * and adds an image content right after it; the OpenAI mapping then emits the
+   * tool message and a user image message. Without a driver root this is the
+   * plain model, which is what the runner and most tests use.
+   */
+  private turnModel(harness: HarnessSpec, sessionId: string): BaseLlm {
+    return this.wrapModel(this.options.resolveModel(harness), sessionId);
+  }
+
+  private wrapModel(model: BaseLlm, sessionId: string): BaseLlm {
+    return this.options.computerRoot === undefined
+      ? model
+      : new ScreenshotLlm(model, this.options.computerRoot, sessionId);
   }
 
   private runnerFor(
@@ -814,7 +931,7 @@ ${task}`,
       undefined,
       sessionId,
       target.promptContext,
-      target.model,
+      this.wrapModel(target.model, sessionId),
     );
 
     let answer = '';
@@ -953,6 +1070,7 @@ ${task}`,
           jobs: context.jobs !== undefined,
           webSearch: context.webSearch !== undefined,
           learning: context.learning !== undefined,
+          computer: context.computer !== undefined,
         })),
       ...(this.options.mcpTools?.(harness) ?? []),
     ].filter((definition) => omitTools?.has(definition.name) !== true);
@@ -1542,4 +1660,161 @@ function silentTurnPrompt(userText: string, reasoning: string): string {
   );
 
   return sections.join('\n\n');
+}
+
+/**
+ * A model that carries the newest screenshot into the request.
+ *
+ * ADK's tool result is JSON, so the picture cannot come back from the tool
+ * itself. This wrapper finds the newest successful `look_at_screen` result in
+ * the request the agent built and inserts the picture immediately after it, in
+ * the person's voice. The OpenAI mapping turns that into the tool message and
+ * then a user image message, which is the order the provider expects.
+ *
+ * It runs on every request of the turn, so the picture stays visible as the
+ * conversation grows; it is one picture, not one per look. A replayed history
+ * already carries the image from `historyScreenshotParts`, and the wrapper
+ * leaves that content alone.
+ */
+class ScreenshotLlm extends BaseLlm {
+  constructor(
+    private readonly inner: BaseLlm,
+    private readonly root: string,
+    private readonly sessionId: string,
+  ) {
+    super({model: inner.model});
+  }
+
+  async *generateContentAsync(
+    request: LlmRequest,
+    stream?: boolean,
+    abortSignal?: AbortSignal,
+  ): AsyncGenerator<LlmResponse, void> {
+    yield* this.inner.generateContentAsync(
+      await this.withScreenshot(request),
+      stream,
+      abortSignal,
+    );
+  }
+
+  async connect(request: LlmRequest): Promise<BaseLlmConnection> {
+    return await this.inner.connect(request);
+  }
+
+  private async withScreenshot(request: LlmRequest): Promise<LlmRequest> {
+    return await decorateWithScreenshot(request, {
+      root: this.root,
+      sessionId: this.sessionId,
+    });
+  }
+}
+
+/**
+ * The screenshot a tool result names, whichever shape ADK gave the response.
+ *
+ * The live session wraps the outcome in the framework's own response object;
+ * the canonical history wraps it once more as `{result}`. Both end at the same
+ * `{image, turn}` object, so both are looked through rather than one guessed.
+ */
+function imageFromResponse(
+  response: unknown,
+): {image: string; turn: string} | undefined {
+  let value: unknown = response;
+  for (let depth = 0; depth < 4; depth += 1) {
+    if (typeof value !== 'object' || value === null) {
+      return undefined;
+    }
+    const image = screenshotFileName(value);
+    const turn = (value as {turn?: unknown}).turn;
+    if (image !== undefined && typeof turn === 'string' && turn.length > 0) {
+      return {image, turn};
+    }
+    value = (value as {result?: unknown}).result;
+  }
+  return undefined;
+}
+
+
+/**
+ * Add the newest screenshot to one request, for the wrapper and for a test.
+ *
+ * The function is the live half of the rule: a tool result cannot carry an
+ * image, so the picture is inserted after the result in the person's voice.
+ * A request whose content already has the image (a replayed history) is
+ * returned unchanged.
+ */
+export async function decorateWithScreenshot(
+  request: LlmRequest,
+  options: {root: string; sessionId: string},
+): Promise<LlmRequest> {
+  const contents = request.contents ?? [];
+  for (let index = contents.length - 1; index >= 0; index -= 1) {
+    const content = contents[index];
+    if (content === undefined) {
+      continue;
+    }
+    const parts = content.parts ?? [];
+    const call = parts.find(
+      (part) => part.functionResponse?.name === LOOK_AT_SCREEN_TOOL,
+    );
+    const found = imageFromResponse(call?.functionResponse?.response);
+    if (found === undefined) {
+      continue;
+    }
+    if (parts.some((part) => part.inlineData !== undefined)) {
+      return request;
+    }
+    if (
+      contents[index + 1]?.parts?.some(
+        (part) => part.inlineData !== undefined,
+      ) === true
+    ) {
+      // The picture this function added on an earlier request is still there.
+      return request;
+    }
+    const picture = await screenshotPart(found, options);
+    if (picture === undefined) {
+      return request;
+    }
+    return {
+      ...request,
+      contents: [
+        ...contents.slice(0, index + 1),
+        {role: 'user', parts: [picture]},
+        ...contents.slice(index + 1),
+      ],
+    };
+  }
+  return request;
+}
+
+async function screenshotPart(
+  found: {image: string; turn: string},
+  options: {root: string; sessionId: string},
+): Promise<Part | undefined> {
+  const base = resolve(options.root);
+  const file = resolve(base, options.sessionId, found.turn, found.image);
+  const relativePath = relative(base, file);
+  if (
+    relativePath.length === 0 ||
+    relativePath.startsWith('..') ||
+    relativePath.startsWith('/') ||
+    relativePath.startsWith('\\')
+  ) {
+    return undefined;
+  }
+  try {
+    const info = await stat(file);
+    if (!info.isFile() || info.size > MAX_ATTACHMENT_BYTES) {
+      return undefined;
+    }
+    return {
+      inlineData: {
+        mimeType: imageMimeType(file) ?? 'image/png',
+        data: (await readFile(file)).toString('base64'),
+      },
+    };
+  } catch {
+    return undefined;
+  }
 }

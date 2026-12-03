@@ -940,7 +940,14 @@ export function useAgent(
                         ...work,
                         toolCalls: work.toolCalls.map((call) =>
                           call.callId === event.callId
-                            ? {...call, ok: event.ok, result: event.result}
+                            ? {
+                                ...call,
+                                ok: event.ok,
+                                result: event.result,
+                                ...(event.screenshot === undefined
+                                  ? {}
+                                  : {screenshot: event.screenshot}),
+                              }
                             : call,
                         ),
                       },
@@ -955,7 +962,14 @@ export function useAgent(
                     ...turn,
                     toolCalls: turn.toolCalls.map((call) =>
                       call.callId === event.callId
-                        ? {...call, ok: event.ok, result: event.result}
+                        ? {
+                            ...call,
+                            ok: event.ok,
+                            result: event.result,
+                            ...(event.screenshot === undefined
+                              ? {}
+                              : {screenshot: event.screenshot}),
+                          }
                         : call,
                     ),
                   },

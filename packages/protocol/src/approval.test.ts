@@ -206,4 +206,28 @@ describe('summarizeApproval for the other gated tools', () => {
     expect(preview.primary).toBe('Writer');
     expect(preview.note).toBe('Write the top ten fruits to a file.');
   });
+
+  it('warns where a screenshot goes', () => {
+    const preview = summarizeApproval('look_at_screen', {});
+    expect(preview.headline).toBe('Look at the screen');
+    expect(preview.primary).toContain('picture of the screen');
+    expect(preview.note).toContain('hosted provider');
+  });
+
+  it('shows the exact computer action', () => {
+    const click = summarizeApproval('control_computer', {
+      action: 'click',
+      x: 640,
+      y: 360,
+    });
+    expect(click.headline).toBe('Control this computer');
+    expect(click.primary).toBe('Click at 640, 360');
+    expect(click.note).toContain('Full Access');
+
+    const typed = summarizeApproval('control_computer', {
+      action: 'type',
+      text: 'hello',
+    });
+    expect(typed.primary).toBe('Type: hello');
+  });
 });

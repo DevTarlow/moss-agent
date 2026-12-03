@@ -80,6 +80,7 @@ import {BotIconGrid} from './BotIconGrid.js';
 import {BotMenu} from './BotMenu.js';
 import {Connectors} from './Connectors.js';
 import {ControlChoice} from './ControlChoice.js';
+import {Computer} from './Computer.js';
 import {Jobs} from './Jobs.js';
 import {Learning} from './Learning.js';
 import {UsageCard} from './Usage.js';
@@ -1486,6 +1487,20 @@ export function Settings({
           servers={loaded.settings.mcpServers}
           statuses={loaded.statuses}
           encryptionAvailable={loaded.settings.encryptionAvailable}
+          opened={opened}
+          onToggle={fold}
+          onChange={() => {
+            void load();
+          }}
+        />
+
+        {/*
+          The install's own permission to see the screen and touch the pointer.
+          Beside Connectors because both are about what this machine lets a
+          bot reach, and before the reset because it is a setting like the rest.
+        */}
+        <Computer
+          enabled={loaded.settings.computer.enabled}
           opened={opened}
           onToggle={fold}
           onChange={() => {

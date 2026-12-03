@@ -57,6 +57,7 @@ A **Space** is just a folder on your computer. Marimo Bot can only read and writ
 - **Undo a turn:** An answer that changed files says what it changed and offers **Undo**, which puts back the copies the turn kept. It reaches the last 20 turns of a conversation. A file you edited since the turn is left alone and named, so an undo can never throw away your own work; a command's file changes are not tracked, and the row says so when a command ran.
 - **Approval modes:** The control beside the model badge sets how this chat asks for confirmation, for this conversation only. **Read Only** hides the tools that change the Space or run a command, **Space Write** is the default and asks before a file is replaced or deleted, or a command runs, and **Full Access** stops asking for that chat once you confirm **Enable Full Access?**. In a Read Only chat, a connector's tool is offered only when the server marks it read-only. The mode is a ceiling on the bot's own tool switches: it cannot give the bot a tool the bot does not have, and a scheduled job never uses Full Access.
 - **Images:** Attach screenshots, diagrams, or photos using the `+` button or by mentioning a filename in your Space. Any vision-capable model can read them.
+- **Computer use:** Off by default. When you turn it on in Settings → **Computer use** and give a bot **Look at the screen** or **Control the computer**, it can take a picture of the screen and, in an X11 session with `xdotool`, move the mouse, click, scroll and type. Every look and every action asks for approval unless the chat is Full Access, and a Read Only chat may look but not act.
 
 Drag the drawer's left edge to widen it, and the divider above the editor to give the open file more room. Both are remembered.
 
@@ -87,6 +88,17 @@ The bot cannot change its Role, its Persona or the app's rules, and it cannot gi
 - **Web search:** On by default via DuckDuckGo. Requests include your computer's current date and time so searches for "today" or "latest" don't fall back to a model's training cutoff.
 - **Page fetching:** `http_fetch` (off by default) lets a bot read web pages up to 512 KiB. Local/network addresses are blocked.
 - **MCP Connectors:** Connect external tools—databases, issue trackers, or local services—using the Model Context Protocol (MCP). Connectors are per-bot and untrusted by default, asking for approval before running any tool until you mark them trusted. A connector that is not ticked is not offered to that bot at all, and its secret is stored like any other key: encrypted, unless you let the background runner read it. A bot can ask for one it does not have, and the request waits in **Learning**.
+
+### Computer use
+This is the widest permission in the app, so it has three layers and all three are off or narrow until you decide otherwise.
+
+1. **The install's switch.** Settings → **Computer use** has **Let this app use the computer**. With it off, **Look at the screen** and **Control the computer** are absent from every bot's tool list — not refused when the model tries one, simply not there.
+2. **The bot's grant.** Turn on one or both tools in Your bots → Tools. **Power user** does not grant them for you: desktop control is not something a preset should hand out.
+3. **The call's approval.** Every look and every action waits for a card that names it exactly. **Full Access** removes those cards for that chat; a **Read Only** chat may look but cannot act.
+
+**Look at the screen** captures the primary display, downsizes it to 1280 pixels wide and sends it to the model with the tool result. **Control the computer** takes `x` and `y` in that picture's pixels, so it must look before it clicks; a screenshot older than five minutes is refused. The actions are click, double-click, right-click, move, scroll up or down, type and key (for a chord such as `ctrl+s`).
+
+Computer control is Linux/X11 only in this build and needs `xdotool` installed. The card says which half is missing before a model tries. A Wayland session, Windows and macOS are refused with a sentence; the driver seam is there for a later one. The headless runner never has the driver, so a scheduled job has no computer tools. **Test screen capture** proves the capture path without keeping the picture, and **Clear screenshots** deletes every screenshot the app has taken.
 
 ### Companion, voice, and scheduled jobs
 - **Floating companion:** The moss ball floats above your other windows and shares the same active conversation as the main window. Settings chooses how long its answers are, how many messages float above it, whether it floats above other windows, and whether clicks pass through the empty space around it.
@@ -168,6 +180,7 @@ An install from before this change may still have old chat files: **Qwen2.5 VL 7
 - **Tool switches:** Every built-in tool is a switch in Settings. A tool that is off is not offered to the model at all, rather than refused when the model proposes it. The first run's two grants are repeated in Settings as **Standard** and **Power user**: choosing one writes the whole list, and every switch stays there to tune.
 - **Connector secrets:** A connector's secret is in your system keychain, except one you let a background job read; that one is stored in the app's data folder so the worker can read it.
 - **Model routing:** If **Quick** or **Deep** names a hosted provider, a turn routed there sends the conversation to that provider, even when the active endpoint is this computer. A turn routed to this computer stays here. The routing card and the chat's own chooser say which model answers, and nothing is routed by price.
+- **Computer use:** A screenshot is whatever is on the screen — other apps, messages and notifications included. It goes to the model that answers the turn, and to that provider when the turn is routed there. Pictures are kept in `computer/` under the app's data folder, deleted with the conversation, and only the newest one is sent again on a later turn. The switch, the bot's tool grant and the approval card are three separate permissions.
 - **Clean reset:** **Reset Marimo Bot** at the bottom of Settings wipes the app's config folder, downloaded voice/Recall models, and keys without touching your Space folders or your external model server files.
 
 ## Getting started
@@ -234,6 +247,8 @@ Only where you ask it to. A web search sends the query, a page fetch goes to the
 
 If you set up **Quick** or **Deep** on a hosted provider, a turn that routes there goes to that provider even when the active endpoint is this computer. The routing card names the provider; a turn routed to this computer stays here.
 
+A **Look at the screen** result is a picture, and it goes to the model that answers the turn in the same way the words do. **Control the computer** runs `xdotool` on this computer and sends nothing itself.
+
 Recall's download contacts Hugging Face for its model and GitHub for its search program. The voice model and the voice-input model each contact Hugging Face once, when you press their buttons. The update check contacts GitHub only when you press the button.
 
 ### What is still missing?
@@ -248,6 +263,7 @@ Recall's download contacts Hugging Face for its model and GitHub for its search 
 - **API dialect:** Hosted providers must speak the OpenAI chat-completions format (Anthropic and Gemini are accessed through their OpenAI-compatible endpoints).
 - **Scheduled jobs:** Jobs are recurring only (no one-off timers yet). The background worker does not have a browser, so jobs that require web search only run while the main app window is open.
 - **Model routing is a rule, not a judge.** **Auto** picks from the message and the conversation — a picture, code, the work words, length, a token estimate, and whether the chat can write — rather than asking a model, so a turn can go to Quick when it needed more. The chooser beside the composer pins the right tier for a chat, and a turn that has started is never moved to a different model.
+- **Computer control is Linux/X11 only.** It needs an X11 session and `xdotool`; a Wayland session, Windows and macOS are refused with a sentence. Screen capture still works through Electron where the desktop allows it. The headless runner never has the driver, so a scheduled job cannot look or act.
 - **Undo covers the file tools, for a while.** A turn's copies are kept for the last 20 of that conversation; a file edited since the turn is left alone, and a command's own writes cannot be known, so a turn that used `run_shell` cannot fully undo what it did.
 - **Cost is only as good as the price.** A provider that reports no token counts shows no cost, a model with no price shows tokens only, and a price you set is not applied back to turns that already finished. The figures are US dollars per million tokens.
 - **Voice languages:** Both spoken replies and voice input are English-only in this build. Voice input transcribes after you stop speaking (up to a 60-second cap), not live word-by-word.
@@ -259,6 +275,7 @@ Recall's download contacts Hugging Face for its model and GitHub for its search 
 - **Memory:** Depends on your model. The tested Gemma 4 12B (4-bit, 16k context + vision) needs ~10 GB of VRAM or system RAM. A 7B 4-bit model needs ~8 GB.
 - **Disk space:** ~6.5 GB for the tested model and vision projector. Optional built-in features: Recall (310 MB text / 865 MB with media), spoken replies (~92 MB), voice input (~158 MB). An install from an older version keeps its leftover chat files until you remove them in Settings → **Model server**.
 - **Hardware:** A GPU is recommended for local models, though `llama.cpp` can run on CPU. A microphone is only needed for voice input.
+- **Computer control:** A Linux/X11 session with `xdotool` installed. Screen capture alone needs no extra package.
 
 ## For developers
 
@@ -272,7 +289,7 @@ Marimo Bot is not a fork of another agent. Its shape owes a debt to five project
 
 | Project | What it showed |
 | --- | --- |
-| [PilotDeck](https://github.com/OpenBMB/PilotDeck) | A workspace as the unit: its own files, memory and skills, so parallel projects do not bleed into each other. Memory that can be read, corrected and rolled back. One agent core behind several front-ends. |
+| [PilotDeck](https://github.com/OpenBMB/PilotDeck) | A workspace as the unit: its own files, memory and skills, so parallel projects do not bleed into each other. Memory that can be read, corrected and rolled back. One agent core behind several front-ends, and a switch for letting the bot use the computer. |
 | [Claude Code Router](https://github.com/musistudio/claude-code-router) | Routing a request by what it is — ordinary, background, reasoning, long context — rather than sending everything to one model. |
 | [Hermes Agent](https://github.com/NousResearch/hermes-agent) | An agent that lives on the machine it was given, keeps what it learns across sessions, and writes down its own procedures as skills. |
 | [OpenBot](https://github.com/CopilotKit/OpenBot) | A bot hosted by its owner, using the model and tools already on the machine instead of shipping its own. |

@@ -11,7 +11,7 @@
 import {
   agentModelSchema,
   permissionOf,
-  SPACE_MUTATING_TOOLS,
+  READ_ONLY_EXCLUDED_TOOLS,
 } from '@marimo/protocol';
 import type {AgentModel, PermissionMode} from '@marimo/protocol';
 
@@ -224,7 +224,7 @@ export function resolveHarness(input: ResolveHarnessInput): HarnessSpec {
   const grants = [...input.profile.enabledTools];
   const offered =
     permission === 'read-only'
-      ? grants.filter((tool) => !SPACE_MUTATING_TOOLS.has(tool))
+      ? grants.filter((tool) => !READ_ONLY_EXCLUDED_TOOLS.has(tool))
       : grants;
   const mcpServerIds = input.profile.mcpServerIds ?? 'all';
   const connectorsAvailable =

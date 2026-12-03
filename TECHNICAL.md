@@ -250,6 +250,42 @@ high: firing a turn early is cheaper than firing after a provider has refused
 the request. A rule that names a tier with no model falls back to Standard and
 the recorded reason says so.
 
+**Computer use is a switch, a grant and a card, and the driver lives in the
+window.** `settings.computer.enabled` decides whether the two tools exist at
+all; the profile's `enabledTools` decides whether a bot may use them; and both
+tools carry `gate: 'always'`, so the card is the third permission. The switch
+being off removes them from the catalogue and from every turn — a grant kept in
+the profile is filtered by `toolsFor`, the same rule an MCP grant follows. A
+Read Only chat keeps the grant in the frozen spec and is offered
+`look_at_screen` but not `control_computer` (`READ_ONLY_EXCLUDED_TOOLS`); Full
+Access removes the card, including the tool's own gate, but not the switch or
+the grant.
+
+The tools talk to a `ComputerService` injected through the runtime; the service
+is built in `apps/desktop/src/main/computer.ts` from Electron's
+`desktopCapturer` and an `xdotool` child process, and is absent in the headless
+runner, which is why a job has no computer tools. `computer-service.ts` owns the
+parts that are testable without a window: where a click maps from the picture's
+pixels to the display, which argv runs, the last-capture geometry, the five
+minute stale-picture refusal, the per-turn and per-session caps, and the
+deletion. `computer-driver.ts` owns the pure mapping and command table; the
+Electron adapter is thin on purpose.
+
+Capture takes the primary display, downsizes it to at most 1280 pixels wide,
+and writes `userData/computer/<session>/<turn>/screen-N.png` with mode 0600. The
+driver replays only the newest `look_at_screen` result in the history, as an
+`inlineData` part in the same ADK event as the function response, so the
+OpenAI mapping emits the tool message and then the picture; older results keep
+their text and dimensions. `marimo-asset://computer/<session>/<turn>/<file>`
+serves the thumbnail to the transcript, with the same resolved-path guard the
+Space pictures use. The conversation's delete removes its folder; **Clear
+screenshots** removes the tree; the Reset removes user data with everything
+else.
+
+Input is Linux/X11 with `xdotool`, refused with a sentence on Wayland, another
+platform, or a missing tool. The refusal is in `inputAvailability`, not in a
+prompt, and the Settings card draws the same sentence before a model tries.
+
 **A turn's price is frozen on its opening, and its cost is integer
 micro-dollars.** `turn.started` carries the price — the person's list first, then
 the endpoint's listing — and `turn.completed` carries `costMicroUsd`, computed as
@@ -1397,6 +1433,11 @@ the classifier uses: `picture` and `planning` Deep, `shortQuestion` Quick,
 version 9 file upgrades to exactly the routes it had; a rule is merged key by
 key and the threshold on its own, so two windows editing different rules cannot
 erase each other.
+
+**Version 11 adds the computer-use switch, off.** `computer` is `{enabled}`.
+Off is the whole migration: an install that never turns it on has no computer
+tools in the catalogue, no grant to make and no card to answer, so every turn
+is exactly the turn version 10 ran.
 
 ### Voice input is a second small model, on the CPU
 

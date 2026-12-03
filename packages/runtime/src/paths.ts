@@ -40,6 +40,14 @@ export interface AppPaths {
    * change; `Reset Marimo Bot` is meant to erase it.
    */
   checkpoints: string;
+  /**
+   * The pictures `look_at_screen` took, keyed by conversation and turn.
+   *
+   * Under user data for the same reason checkpoints are: these are the app's
+   * record of what the screen looked like, not part of the person's Space, and
+   * deleting the conversation should take them with it.
+   */
+  computer: string;
   /** Window geometry, rail widths, theme, and the plain preferences. */
   settings: string;
   /**
@@ -203,6 +211,7 @@ export function resolveAppPaths(
     harnessSessions: join(userData, 'harness', 'sessions'),
     harnessVersions: join(userData, 'harness', 'versions'),
     checkpoints: join(userData, 'checkpoints'),
+    computer: join(userData, 'computer'),
     settings: join(userData, 'settings.json'),
     secretsDir,
     profiles: join(userData, 'profiles.json'),

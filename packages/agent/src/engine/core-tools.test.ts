@@ -10,7 +10,7 @@ import type {
   HarnessSpec,
 } from '../harness/spec.js';
 import {CORE_TOOLS, gateFor, toolsFor} from './core-tools.js';
-import type {ToolContext} from './tool-contract.js';
+import type {ComputerService, ToolContext} from './tool-contract.js';
 
 const app: HarnessAppDefaults = {
   model: {provider: 'deepseek', model: 'deepseek-chat'},
@@ -139,6 +139,109 @@ describe('gateFor', () => {
     // Renaming asks nothing, because it refuses a taken name rather than
     // replacing what is there: there is nothing for a card to warn about.
     expect(gateFor(spec, 'rename_file')).toBe('never');
+  });
+});
+
+describe('computer use', () => {
+  const grants = ['look_at_screen', 'control_computer'];
+
+  function computerContext(computer: ComputerService): ToolContext {
+    return {
+      ...context('/tmp/space'),
+      sessionId: 'session',
+      turnId: 'turn',
+      computer,
+    };
+  }
+
+  function fakeComputer(
+    calls: Array<Parameters<ComputerService['act']>[0]>,
+  ): ComputerService {
+    return {
+      capture: async () => ({
+        ok: true,
+        image: 'screen-1.png',
+        width: 1_280,
+        height: 720,
+      }),
+      act: async (request) => {
+        calls.push(request);
+        return {ok: true, detail: 'Clicked at 640, 360.'};
+      },
+      status: async () => ({
+        screen: {available: true, detail: 'ok'},
+        input: {available: true, detail: 'ok'},
+        platform: 'linux',
+      }),
+    };
+  }
+
+  it('offers neither tool when the install has no driver', () => {
+    const spec = harness('/tmp/space', grants);
+    expect(toolsFor(spec, {}).map((entry) => entry.name)).toEqual([]);
+  });
+
+  it('offers both when the switch is on and the bot has them', () => {
+    const spec = harness('/tmp/space', grants);
+    expect(
+      toolsFor(spec, {computer: true}).map((entry) => entry.name),
+    ).toEqual(grants);
+  });
+
+  it('lets a Read Only chat look but not act', () => {
+    const spec = harness('/tmp/space', grants, 'read-only');
+    expect(
+      toolsFor(spec, {computer: true}).map((entry) => entry.name),
+    ).toEqual(['look_at_screen']);
+  });
+
+  it('gates every look and every action', () => {
+    // The definition's gate, not the harness policy: the policy table keeps
+    // only the tools whose gate can be overridden, and a computer action is
+    // always gated by the tool itself.
+    expect(tool('look_at_screen').gate).toBe('always');
+    expect(tool('control_computer').gate).toBe('always');
+  });
+
+  it('returns the picture the driver captured', async () => {
+    const result = await tool('look_at_screen').execute(
+      {},
+      computerContext(fakeComputer([])),
+    );
+    expect(result.ok).toBe(true);
+    expect(result.ok && result.result).toMatchObject({
+      image: 'screen-1.png',
+      width: 1_280,
+      height: 720,
+    });
+  });
+
+  it('refuses an action with no point before asking the driver', async () => {
+    const calls: Array<Parameters<ComputerService['act']>[0]> = [];
+    const result = await tool('control_computer').execute(
+      {action: 'click'},
+      computerContext(fakeComputer(calls)),
+    );
+    expect(result.ok).toBe(false);
+    expect(!result.ok && result.result).toContain('x and y');
+    expect(calls).toEqual([]);
+  });
+
+  it('passes a click, its point and the stop signal to the driver', async () => {
+    const calls: Array<Parameters<ComputerService['act']>[0]> = [];
+    const result = await tool('control_computer').execute(
+      {action: 'click', x: 640, y: 360},
+      computerContext(fakeComputer(calls)),
+    );
+    expect(result).toEqual({ok: true, result: 'Clicked at 640, 360.'});
+    expect(calls).toHaveLength(1);
+    expect(calls[0]).toMatchObject({
+      action: 'click',
+      x: 640,
+      y: 360,
+      sessionId: 'session',
+    });
+    expect(calls[0]?.['signal']).toBeInstanceOf(AbortSignal);
   });
 });
 
