@@ -417,6 +417,40 @@ describe('ModelServer', () => {
       expect(status.catalog).toBeUndefined();
     });
 
+    it('drops a listed price above the ceiling the app can store', async () => {
+      const probe = client(
+        {
+          provider: 'openrouter',
+          url: 'https://openrouter.ai/api/v1',
+          model: 'pricey/model',
+        },
+        (async () =>
+          json({
+            data: [
+              {
+                id: 'pricey/model',
+                pricing: {prompt: '0.5', completion: '0.000015'},
+              },
+            ],
+          })) as unknown as typeof fetch,
+        {readKey: key('sk-or-secret')},
+      );
+
+      const status = await probe.status();
+      expect(status.state).toBe('ready');
+      /*
+       * 0.5 per token is $500,000 per million, past the price schema's cap. A
+       * listing in the wrong unit is "no price", not a figure to put in
+       * `turn.started` where validation would throw the turn away.
+       */
+      expect(status.catalog).toEqual([
+        {id: 'pricey/model', outputPerMillion: 15},
+      ]);
+      const resolved = await probe.resolve();
+      // Half a price is not a price, so the turn records none.
+      expect(resolved.ok && resolved.pricing).toBeUndefined();
+    });
+
     it('prices a hosted turn from the person’s list, over the listing', async () => {
       const probe = client(
         {...hosted, model: 'gpt-5-mini'},

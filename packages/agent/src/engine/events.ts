@@ -161,6 +161,16 @@ export const approvalRequestedSchema = z.object({
   tool: z.string().min(1),
   args: z.record(z.string(), z.unknown()),
   hint: z.string().min(1).optional(),
+  /**
+   * What the turn has spent when the card was raised.
+   *
+   * A gated turn ends its invocation without a terminal event, because the
+   * conversation on disk is the state machine. The card is therefore also where
+   * the tokens spent before it are kept: a resumed `turn.completed` seeds from
+   * the newest card so it can report the whole turn rather than only the
+   * request that followed the click.
+   */
+  usage: tokenUsageSchema.optional(),
   author: z.string().min(1),
   agentId: z.string().min(1).optional(),
 });

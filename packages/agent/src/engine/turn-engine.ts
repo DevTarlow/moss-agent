@@ -124,6 +124,7 @@ interface TurnState {
    */
   silentReasoning?: string;
   visibleText: boolean;
+  /** What the turn has spent, including the requests before an approval gate. */
   usage?: TokenUsage;
   /** The price the opening froze, for the tokens this invocation uses. */
   pricing?: TokenPrice;
@@ -922,6 +923,7 @@ export class TurnEngine {
           tool: event.tool,
           args: event.args,
           ...(event.hint === undefined ? {} : {hint: event.hint}),
+          ...(state.usage === undefined ? {} : {usage: state.usage}),
           author: params.harness.identity.name,
           agentId: params.harness.id,
         };
@@ -1074,6 +1076,22 @@ export class TurnEngine {
       ) {
         state.calls.set(event.callId, event.tool);
       }
+    }
+    /*
+     * A gate holds the usage spent before it, because a paused turn has no
+     * terminal event to carry it. The newest card is the total through every
+     * round so far: each invocation starts from the previous card's figure, and
+     * several cards in one round hold the same cumulative number rather than
+     * one slice each.
+     */
+    const gated = [...turn]
+      .reverse()
+      .find(
+        (event): event is Extract<SessionEvent, {type: 'approval.requested'}> =>
+          event.type === 'approval.requested' && event.usage !== undefined,
+      );
+    if (gated?.usage !== undefined) {
+      state.usage = gated.usage;
     }
   }
 

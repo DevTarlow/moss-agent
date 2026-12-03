@@ -190,8 +190,16 @@ describe('ModelRouter', () => {
     const resolved = await router.resolve({route: 'deep'});
     expect(resolved.ok).toBe(true);
     expect(resolved.ok && resolved.model).toBe('claude-sonnet-4');
-    // The intent stays Deep; the pair is what actually answered.
-    expect(resolved.ok && resolved.route?.tier).toBe('deep');
+    /*
+     * The pair is what actually answered, so the route says Standard — the
+     * transcript badge must not claim the Deep model that refused. The reason
+     * keeps the request and names the pair that answered.
+     */
+    expect(resolved.ok && resolved.route?.tier).toBe('standard');
+    const reason = resolved.ok ? (resolved.route?.reason ?? '') : '';
+    expect(reason).toContain('asks for Deep');
+    expect(reason).toContain('failed over');
+    expect(reason).toContain('anthropic/claude-sonnet-4');
     expect(answers.calls.map((call) => pairKey(call.pair))).toEqual([
       'openai/gpt-5',
       'anthropic/claude-sonnet-4',

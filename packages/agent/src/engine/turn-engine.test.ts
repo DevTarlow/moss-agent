@@ -530,9 +530,112 @@ describe('TurnEngine', () => {
     const completed = (await store.read('s1')).find(
       (event) => event.type === 'turn.completed',
     );
-    // The resume's own request, at the price the opening froze (10 × $2 + 5 ×
-    // $10 = 70 micro-dollars), even though `approve` was given no price.
-    expect(completed).toMatchObject({usage: {promptTokens: 10}, costMicroUsd: 70});
+    /*
+     * Both requests, at the price the opening froze: 20 in × $2 + 10 out × $10
+     * = 140 micro-dollars, even though `approve` was given no price. The
+     * pre-approval request's tokens are on the card the resume answered.
+     */
+    expect(completed).toMatchObject({
+      usage: {promptTokens: 20, completionTokens: 10, totalTokens: 30},
+      costMicroUsd: 140,
+    });
+  });
+
+  it('reports the whole turn across two approval gates', async () => {
+    const driver = new ScriptedDriver(
+      [
+        [
+          {type: 'step'},
+          {
+            type: 'usage',
+            usage: {promptTokens: 10, completionTokens: 5, totalTokens: 15},
+          },
+          {
+            type: 'approval.request',
+            callId: 'call-1',
+            tool: 'write_file',
+            args: {path: 'a.md'},
+          },
+          {type: 'done'},
+        ],
+      ],
+      [
+        [
+          {type: 'step'},
+          {
+            type: 'usage',
+            usage: {promptTokens: 20, completionTokens: 7, totalTokens: 27},
+          },
+          {
+            type: 'tool.result',
+            callId: 'call-1',
+            tool: 'write_file',
+            ok: true,
+            result: 'wrote a.md',
+          },
+          {
+            type: 'approval.request',
+            callId: 'call-2',
+            tool: 'write_file',
+            args: {path: 'b.md'},
+          },
+          {type: 'done'},
+        ],
+        [
+          {type: 'step'},
+          {
+            type: 'usage',
+            usage: {promptTokens: 5, completionTokens: 3, totalTokens: 8},
+          },
+          {
+            type: 'tool.result',
+            callId: 'call-2',
+            tool: 'write_file',
+            ok: true,
+            result: 'wrote b.md',
+          },
+          {type: 'message', text: 'Both done.'},
+          {type: 'done'},
+        ],
+      ],
+    );
+    const {engine, store} = engineFor(driver);
+    const spec = harness();
+    await collect(
+      engine.run({
+        sessionId: 's1',
+        profileId: 'writer',
+        text: 'Write a.md and then b.md',
+        harness: spec,
+        pricing: {inputPerMillion: 2, outputPerMillion: 10},
+      }),
+    );
+
+    await collect(
+      engine.approve({
+        sessionId: 's1',
+        callId: 'call-1',
+        confirmed: true,
+        harness: spec,
+      }),
+    );
+    await collect(
+      engine.approve({
+        sessionId: 's1',
+        callId: 'call-2',
+        confirmed: true,
+        harness: spec,
+      }),
+    );
+
+    const completed = (await store.read('s1')).find(
+      (event) => event.type === 'turn.completed',
+    );
+    // Three requests: 35 in × $2 + 15 out × $10 = 220 micro-dollars.
+    expect(completed).toMatchObject({
+      usage: {promptTokens: 35, completionTokens: 15, totalTokens: 50},
+      costMicroUsd: 220,
+    });
   });
 
   it('waits for every card in a round before resuming', async () => {

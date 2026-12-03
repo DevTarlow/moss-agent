@@ -379,6 +379,7 @@ export {
   costMicroUsd,
   defaultPricingSettings,
   MAX_PRICED_MODELS,
+  MAX_PRICE_PER_MILLION,
   mergePricingSettings,
   priceKey,
   pricingSettingsPatchSchema,

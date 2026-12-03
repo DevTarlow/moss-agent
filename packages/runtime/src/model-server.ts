@@ -56,6 +56,7 @@ import {
   activeModelEndpoint,
   LEFT_OVER_MODEL_IDS,
   LOCAL_PROVIDER_ID,
+  MAX_PRICE_PER_MILLION,
   MODEL_PROVIDERS,
   providerFailureKind,
   turnPrice,
@@ -1087,7 +1088,15 @@ function perMillion(value: unknown): number | undefined {
   if (typeof raw !== 'number' || !Number.isFinite(raw) || raw < 0) {
     return undefined;
   }
-  return Math.round(raw * 1_000_000 * 1_000_000) / 1_000_000;
+  const price = Math.round(raw * 1_000_000 * 1_000_000) / 1_000_000;
+  /*
+   * The listing is per token and the app is per million, so a figure that lands
+   * above the price schema's ceiling is a listing in the wrong unit (or a
+   * mistyped decimal), not a model nobody can afford. Passing it on would make
+   * `turn.started` fail validation and lose the whole turn, so it is "no price"
+   * instead — the same answer the app gives any unpriced model.
+   */
+  return price > MAX_PRICE_PER_MILLION ? undefined : price;
 }
 
 /**

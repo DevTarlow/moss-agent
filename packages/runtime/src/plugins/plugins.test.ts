@@ -235,6 +235,29 @@ describe('runPluginCommand', () => {
     expect(result).toEqual({ok: true, stdout: 'HELLO'});
   });
 
+  it('settles when the command exits without reading stdin', async () => {
+    const root = await temp();
+    /*
+     * A deny decision does not need the tool arguments, so a real hook exits
+     * with stdin still full. The write then fails with EPIPE, and without a
+     * listener on the pipe that error is unhandled and takes the runner down.
+     * The promise must resolve normally rather than the test process dying.
+     */
+    const result = await runPluginCommand({
+      cwd: root,
+      command: {
+        command: 'node',
+        args: ['-e', 'process.exit(0)'],
+        timeoutMs: 2_000,
+      },
+      // Large enough to fill the pipe and make the write fail with EPIPE.
+      input: 'x'.repeat(256 * 1024),
+    });
+    expect(result).toEqual({ok: true, stdout: ''});
+    // Let the EPIPE surface if the guard is missing while the listener is gone.
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  });
+
   it('kills a command that does not finish in time', async () => {
     const root = await temp();
     const result = await runPluginCommand({

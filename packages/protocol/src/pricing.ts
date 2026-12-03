@@ -26,9 +26,11 @@ import type {ModelCard} from './model-server.js';
  * point that moved. Both fields are required so a half-entered price cannot be
  * stored as "input free, output unknown".
  */
+export const MAX_PRICE_PER_MILLION = 100_000;
+
 export const tokenPriceSchema = z.object({
-  inputPerMillion: z.number().nonnegative().max(100_000),
-  outputPerMillion: z.number().nonnegative().max(100_000),
+  inputPerMillion: z.number().nonnegative().max(MAX_PRICE_PER_MILLION),
+  outputPerMillion: z.number().nonnegative().max(MAX_PRICE_PER_MILLION),
 });
 
 export type TokenPrice = z.infer<typeof tokenPriceSchema>;

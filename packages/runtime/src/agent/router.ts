@@ -39,6 +39,7 @@ import type {
   ModelTier,
   RoutingSettings,
   TierChoice,
+  TurnRoute,
 } from '@marimo/protocol';
 
 import type {ResolvedModelEndpoint} from '../model-server.js';
@@ -202,6 +203,7 @@ export class ModelRouter {
     }
 
     const candidates = routeCandidates(tier, settings.routing, activePair);
+    const primary = candidates[0] ?? activePair;
     const healthy = candidates.filter(
       (pair) => this.degradedReason(pair) === undefined,
     );
@@ -218,7 +220,16 @@ export class ModelRouter {
     for (const pair of [...healthy, ...skipped]) {
       const resolved = await this.options.resolvePair(pair, {verify: true});
       if (resolved.ok) {
-        return {...resolved, route: {tier, reason, auto}};
+        return {
+          ...resolved,
+          route: answeredRoute(pair, {
+            tier,
+            reason,
+            auto,
+            routing: settings.routing,
+            primary,
+          }),
+        };
       }
       failures.push(`${labelOf(pair)}: ${resolved.problem}`);
     }
@@ -287,4 +298,65 @@ function labelOf(pair: TierChoice): string {
   return pair.model.length > 0
     ? `${pair.provider}/${pair.model}`
     : pair.provider;
+}
+
+/**
+ * The route a turn records once one of its candidates answered.
+ *
+ * `tier` names the tier the *answer* came from, not the one that was asked for.
+ * A fallback that answered while the route still said Deep would put a model in
+ * the transcript badge that never ran; the requested tier and the pair that
+ * answered instead stay in the reason.
+ */
+function answeredRoute(
+  pair: TierChoice,
+  request: {
+    tier: ModelTier;
+    reason: string;
+    auto: boolean;
+    routing: RoutingSettings;
+    primary: TierChoice;
+  },
+): TurnRoute {
+  const answered = tierOfCandidate(pair, request);
+  if (samePair(pair, request.primary)) {
+    return {tier: answered, reason: request.reason, auto: request.auto};
+  }
+  return {
+    tier: answered,
+    reason:
+      `${request.reason}; failed over from ` +
+      `${MODEL_TIER_LABELS[request.tier]} to ${MODEL_TIER_LABELS[answered]} ` +
+      `(${labelOf(pair)})`,
+    auto: request.auto,
+  };
+}
+
+/**
+ * Which tier a candidate pair belongs to.
+ *
+ * The candidates are the requested tier, Standard, then the active endpoint.
+ * Checking the requested tier first keeps a Deep that shares Standard's pair
+ * labelled Deep; anything else that answered — the Standard pair or the final
+ * endpoint fallback — is Standard, which is the tier the app would have used
+ * before routing existed.
+ */
+function tierOfCandidate(
+  pair: TierChoice,
+  request: {
+    tier: ModelTier;
+    routing: RoutingSettings;
+  },
+): ModelTier {
+  if (request.tier !== 'standard') {
+    const requested = request.routing.tiers[request.tier];
+    if (requested !== undefined && samePair(pair, requested)) {
+      return request.tier;
+    }
+  }
+  return 'standard';
+}
+
+function samePair(left: TierChoice, right: TierChoice): boolean {
+  return left.provider === right.provider && left.model === right.model;
 }

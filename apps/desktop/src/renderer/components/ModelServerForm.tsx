@@ -38,7 +38,7 @@ import type {
 import {useModelServer} from '../hooks/useModelServer.js';
 import {cannotCallTools, TOOLS_OFF_CARD} from '../model-copy.js';
 import {describe} from '../describe.js';
-import {formatTokens, formatTokenPrice} from '../money.js';
+import {formatTokens, formatTokenPrice, readTypedPrice} from '../money.js';
 
 /**
  * The llama.cpp invocation the guide is built and tested against.
@@ -212,26 +212,18 @@ export function ModelServerForm({
     if (pricedKey.length === 0) {
       return;
     }
-    if (priceDraft.input.trim() === '' && priceDraft.output.trim() === '') {
+    const typed = readTypedPrice(priceDraft.input, priceDraft.output);
+    if (typed.kind === 'forget') {
       await savePricing({[pricedKey]: null});
       return;
     }
-    const input = Number(priceDraft.input);
-    const output = Number(priceDraft.output);
-    if (
-      !Number.isFinite(input) ||
-      !Number.isFinite(output) ||
-      input < 0 ||
-      output < 0
-    ) {
+    if (typed.kind === 'invalid') {
       setFormProblem(
         'Enter two prices in dollars per million tokens, or leave both empty.',
       );
       return;
     }
-    await savePricing({
-      [pricedKey]: {inputPerMillion: input, outputPerMillion: output},
-    });
+    await savePricing({[pricedKey]: typed.price});
   };
 
   /** The price the app knows for a tier's model, from either source. */

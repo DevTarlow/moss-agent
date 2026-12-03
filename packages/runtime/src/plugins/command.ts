@@ -57,6 +57,7 @@ export function runPluginCommand(options: {
     let stderr = '';
     let settled = false;
     let stopped = false;
+    let exitFallback: NodeJS.Timeout | undefined;
 
     const finish = (result: CommandResult): void => {
       if (settled) {
@@ -64,6 +65,9 @@ export function runPluginCommand(options: {
       }
       settled = true;
       clearTimeout(timer);
+      if (exitFallback !== undefined) {
+        clearTimeout(exitFallback);
+      }
       options.signal?.removeEventListener('abort', abort);
       resolve(result);
     };
@@ -86,11 +90,22 @@ export function runPluginCommand(options: {
     const abort = (): void => {
       stopped = true;
       terminate();
+      finish({ok: false, problem: 'The command was stopped.'});
     };
 
     const timer = setTimeout(() => {
       stopped = true;
       terminate();
+      /*
+       * `close` waits for stdout and stderr to drain, and a grandchild can keep
+       * them open after this process was killed. Settling here rather than only
+       * from `close` is what keeps that pipe from holding the turn — and the
+       * one-turn lock — forever.
+       */
+      finish({
+        ok: false,
+        problem: `The command did not finish within ${String(options.command.timeoutMs)} ms.`,
+      });
     }, options.command.timeoutMs);
 
     options.signal?.addEventListener('abort', abort, {once: true});
@@ -117,27 +132,44 @@ export function runPluginCommand(options: {
         problem: `Could not run "${options.command.command}": ${error.message}`,
       });
     });
-    child.on('close', (code) => {
+    const resultFor = (code: number | null): CommandResult => {
       if (stopped) {
-        finish({
+        return {
           ok: false,
-          problem: options.signal?.aborted === true
-            ? 'The command was stopped.'
-            : `The command did not finish within ${String(options.command.timeoutMs)} ms.`,
-        });
-        return;
+          problem:
+            options.signal?.aborted === true
+              ? 'The command was stopped.'
+              : `The command did not finish within ${String(options.command.timeoutMs)} ms.`,
+        };
       }
       if (code !== 0) {
         const first = stderr.split('\n')[0]?.trim() ?? '';
-        finish({
+        return {
           ok: false,
           problem:
             `The command exited with code ${String(code)}` +
             (first.length === 0 ? '.' : `: ${first}`),
-        });
+        };
+      }
+      return {ok: true, stdout: stdout.slice(0, MAX_STDOUT)};
+    };
+    child.on('close', (code) => {
+      finish(resultFor(code));
+    });
+    /*
+     * `close` can be held open by a pipe a grandchild inherited. `exit` is the
+     * process itself ending; after a short grace period — long enough for the
+     * ordinary case where `close` is one tick away — settle from it, so a
+     * command that finished cannot keep its caller waiting on somebody else's
+     * descriptor.
+     */
+    child.on('exit', (code) => {
+      if (settled) {
         return;
       }
-      finish({ok: true, stdout: stdout.slice(0, MAX_STDOUT)});
+      exitFallback = setTimeout(() => {
+        finish(resultFor(code));
+      }, 100);
     });
 
     child.stdin?.end(options.input);
