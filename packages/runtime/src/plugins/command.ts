@@ -105,6 +105,12 @@ export function runPluginCommand(options: {
         stderr += chunk.toString('utf8');
       }
     });
+    /*
+     * A command that exits without reading stdin is normal — a deny decision
+     * does not need the tool arguments — and the write would otherwise raise an
+     * EPIPE nobody is listening for.
+     */
+    child.stdin?.on('error', () => undefined);
     child.on('error', (error) => {
       finish({
         ok: false,
