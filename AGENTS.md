@@ -545,6 +545,15 @@ command's label from the code that draws them, and compares the Harness card's
 restore sentence with the guide as two sets of fields. A rename that leaves
 README.md behind fails CI before the build runs.
 
+**Credits are named in the guide.** _Where the ideas came from_ lists the
+projects whose designs shaped this one — once each, with a link and what it
+showed, not everything that was read. It is a design note, not a licence
+statement: anything this repository ships or the app downloads belongs in
+`NOTICE`. A copyleft project is read, never pasted — PilotDeck is AGPL-3.0, and
+no file from it enters the tree. An idea taken from one is written against the
+invariants above, and the entry is corrected or removed if the claim stops being
+true.
+
 **A screenshot is a claim about the window.** When the window changes visibly,
 replace the image in `docs/screenshots/` and its alt text in the same commit.
 Never leave a picture of a capability the build no longer has: a screenshot of a

@@ -71,6 +71,11 @@ CMUdict
 The downloaded models' licences travel with the downloaded files. The
 Apache-2.0 licence in LICENCE covers this repository's own source.
 
+The app's design was informed by other open-source agents, named in README.md
+under "Where the ideas came from". No source code, assets or skills from those
+projects are included in this repository. PilotDeck in particular is licensed
+under AGPL-3.0 and is a design reference only.
+
 The 16 kHz JFK excerpt at scripts/fixtures/jfk.wav is a public-domain recording
 of President John F. Kennedy's 1961 inaugural address, as distributed in the
 whisper.cpp samples directory. No whisper.cpp code is used.

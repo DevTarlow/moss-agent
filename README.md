@@ -24,6 +24,7 @@ It does not bundle an AI model. By default, it connects to a local model server 
 - [Current limitations](#current-limitations)
 - [Requirements](#requirements)
 - [For developers](#for-developers)
+- [Where the ideas came from](#where-the-ideas-came-from)
 - [Licence](#licence)
 
 ## Words this guide uses
@@ -227,6 +228,19 @@ Recall's download contacts Hugging Face for its model and GitHub for its search 
 - Architecture, code layout, and build instructions: [TECHNICAL.md](./TECHNICAL.md)
 - Conversation format specification: [docs/harness-v2.md](./docs/harness-v2.md)
 - Working notes and project conventions: [AGENTS.md](./AGENTS.md)
+
+## Where the ideas came from
+
+Marimo Bot is not a fork of another agent. Its shape owes a debt to four projects, and design is all that travelled: no code, assets, models or skills from any of them are in this repository. The third-party software and downloaded models the app does use are listed in [NOTICE](./NOTICE).
+
+| Project | What it showed |
+| --- | --- |
+| [PilotDeck](https://github.com/OpenBMB/PilotDeck) | A workspace as the unit: its own files, memory and skills, so parallel projects do not bleed into each other. Memory that can be read, corrected and rolled back. One agent core behind several front-ends. |
+| [Hermes Agent](https://github.com/NousResearch/hermes-agent) | An agent that lives on the machine it was given, keeps what it learns across sessions, and writes down its own procedures as skills. |
+| [OpenBot](https://github.com/CopilotKit/OpenBot) | A bot hosted by its owner, using the model and tools already on the machine instead of shipping its own. |
+| [OpenMausBot](https://github.com/milind-soni/OpenMausBot) | A desktop bot that works inside a machine, rather than answering in a chat window. |
+
+Marimo Bot is the version of those ideas that fits a local desktop: a model server on this computer, a folder the app is allowed to touch, and an approval in front of anything that writes or runs.
 
 ## Licence
 
