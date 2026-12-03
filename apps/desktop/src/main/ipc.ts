@@ -669,6 +669,16 @@ export function registerIpcHandler(dependencies: IpcDependencies): void {
     'usage.report': async (params) =>
       await agent().usageReport(params.profileId),
 
+    'checkpoints.list': async (params) => ({
+      turns: await agent().checkpoints(params.profileId, params.sessionId),
+    }),
+    'checkpoints.undo': async (params) =>
+      await agent().undoCheckpoints(
+        params.profileId,
+        params.sessionId,
+        params.turnId,
+      ),
+
     'skills.history': async (params) => ({
       entries: await agent().skillHistory(params.id),
     }),

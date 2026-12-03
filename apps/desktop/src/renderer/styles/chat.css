@@ -2867,6 +2867,25 @@ body.resizing-rail * {
   white-space: nowrap;
 }
 
+/* What the turn changed, with its one action. Faint until the person asks to
+   undo, because it is a receipt rather than a warning. */
+.bubble-checkpoint {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  margin-top: var(--space-1);
+  color: var(--text-faint);
+  font-size: var(--text-xs);
+}
+
+.bubble-checkpoint-ask {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  color: var(--text-muted);
+}
+
 .bubble-correction {
   display: flex;
   flex-direction: column;

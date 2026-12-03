@@ -293,6 +293,8 @@ export type {
   LearningToolService,
 } from './engine/learning-tools.js';
 export type {
+  CheckpointRequest,
+  CheckpointWriter,
   SkillLoad,
   SkillSaveInput,
   SkillSummary,

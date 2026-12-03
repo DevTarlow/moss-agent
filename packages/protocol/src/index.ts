@@ -31,6 +31,7 @@ import {
 } from './routing.js';
 import type {ModelRoute, TurnRoute} from './routing.js';
 import type {UsageReport} from './usage.js';
+import type {CheckpointTurn, CheckpointUndo} from './checkpoints.js';
 import {secretStorageSchema} from './mcp.js';
 import {
   speechOverrideSchema,
@@ -319,6 +320,12 @@ export type {
   UsageReport,
   UsageTotals,
 } from './usage.js';
+export type {
+  CheckpointAction,
+  CheckpointFile,
+  CheckpointTurn,
+  CheckpointUndo,
+} from './checkpoints.js';
 export {
   attachmentKindSchema,
   attachmentSchema,
@@ -3536,6 +3543,16 @@ export const agentCallSchemas = {
   'harness.report': z.object({profileId: z.string().min(1)}),
   /* What this bot's turns used, read from the same logs the Harness card reads. */
   'usage.report': z.object({profileId: z.string().min(1)}),
+  /* The turns of one chat whose file changes can still be put back. */
+  'checkpoints.list': z.object({
+    profileId: z.string().min(1),
+    sessionId: z.string().min(1),
+  }),
+  'checkpoints.undo': z.object({
+    profileId: z.string().min(1),
+    sessionId: z.string().min(1),
+    turnId: z.string().min(1),
+  }),
   'harness.restore': z.object({
     profileId: z.string().min(1),
     hash: z.string().min(1),
@@ -4096,6 +4113,8 @@ export interface AgentCallResults {
   'sessions.compact': CompactResult;
   'harness.report': HarnessReport;
   'usage.report': UsageReport;
+  'checkpoints.list': {turns: CheckpointTurn[]};
+  'checkpoints.undo': CheckpointUndo;
   'harness.restore': {restored: true};
   'sessions.usage': SessionUsage;
   'updates.check': UpdateCheck;

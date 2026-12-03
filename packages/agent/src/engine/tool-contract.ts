@@ -12,12 +12,15 @@
  */
 import type {ZodObject, ZodRawShape} from 'zod';
 
+import type {CheckpointAction} from '@marimo/protocol';
+
 import type {GateRule} from '../harness/spec.js';
 import type {MemoryStore} from '../memory/memory-store.js';
 import type {LearningToolService} from './learning-tools.js';
 import type {JobService} from '../tools/job-tools.js';
 import type {RecallLookup} from '../tools/recall-tools.js';
 import type {WebSearchProvider} from '../tools/web-search-tool.js';
+
 
 export type ToolOutcome =
   {ok: true; result: unknown} | {ok: false; result: string};
@@ -54,6 +57,31 @@ export interface DelegationResult {
   result: string;
 }
 
+/** What one file tool is about to do, so a copy can be taken first. */
+export interface CheckpointRequest {
+  action: CheckpointAction;
+  /** The file the tool will change, relative to the Space. */
+  path: string;
+  /** Where a move or rename puts it, relative to the Space. */
+  to?: string;
+  /** What a write is about to store, for the state undo must find. */
+  content?: string;
+}
+
+/**
+ * The narrow seam a file tool uses to be undoable.
+ *
+ * A tool does not know where checkpoints live, what a manifest is or when one
+ * is pruned; it asks for a copy before it mutates and carries on. A refusal here
+ * is not a tool failure — the store swallows its own errors — because losing an
+ * undo is smaller than losing the write the person approved.
+ */
+export interface CheckpointWriter {
+  capture(request: CheckpointRequest): Promise<void>;
+  /** A command ran: its file changes cannot be seen, and the undo must say so. */
+  noteCommand(command: string): Promise<void>;
+}
+
 export interface ToolContext {
   workspaceRoot: string;
   signal: AbortSignal;
@@ -79,6 +107,10 @@ export interface ToolContext {
   sessionId?: string;
   /** The agent the turn answers for. */
   profileId?: string;
+  /** The turn this call belongs to, for a checkpoint keyed per turn. */
+  turnId?: string;
+  /** Present when this turn's file changes can be undone. */
+  checkpoint?: CheckpointWriter;
 }
 
 export interface ToolDefinition<Args = unknown> {

@@ -445,8 +445,8 @@ const TOOL_BLURBS: Record<string, string> = {
     'Rename a file in place. It keeps its folder and its contents, never ' +
     'replaces another file, and asks you nothing.',
   delete_file:
-    'Delete a file from your space, for good. There is no bin to get it back ' +
-    'from, so it asks every single time.',
+    'Delete a file from your space. There is no bin, so it asks every single ' +
+    'time; the turn keeps a copy that its answer can put back.',
   run_shell:
     'Run a command on your computer. This is the broadest thing on this list — ' +
     'it asks every time, and it is worth leaving off unless you want it.',

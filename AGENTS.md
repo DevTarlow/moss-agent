@@ -266,6 +266,17 @@ Each of these is silent when it breaks. That is the whole reason they are listed
     The Usage card scans the logs and counts "no tokens reported" and "no price"
     as two different unknowns; neither is zero.
 
+32. **A checkpoint is a copy taken before the tool, and undo refuses a file that
+    changed since.** The four file tools ask the store for a copy before they
+    mutate; `run_shell` only records that a command ran. Each entry keeps the
+    hash the tool left — or "absent" for a delete — so undo restores in reverse
+    order and leaves a file that has changed since alone, by name. Copies live
+    under `userData/checkpoints/<session>/<turn>/`, are kept for the last 20
+    turns and a session byte cap, and go with the conversation and with Reset. A
+    store failure never fails a tool: no Undo row is a smaller loss than
+    refusing a write the person approved. A helper's writes belong to the parent
+    turn.
+
 ## Documents
 
 Every file the app owns carries a `version` and is read through
@@ -350,10 +361,11 @@ what it ran under; it is optional in the stored schema so older harness records
 keep their hashes. A mode change waits while a turn or a card is live, because
 that turn already resolved its tools.
 
-**Deleting is one file, for good, and asked every time.** `delete_file` takes no
-folder and no recursive flag, and `unlink` is the whole implementation — there is
-no bin, so the approval card is the only undo. `move_file` is the rename for the
-same reason: without it a model asked to rename writes a copy and leaves the
+**Deleting is one file, and the turn's copy is the undo.** `delete_file` takes
+no folder and no recursive flag, and `unlink` is the whole implementation — the
+file system has no bin, so what makes a delete recoverable is the copy the turn
+took before the call (invariant 32). `move_file` is the rename for the same
+reason: without it a model asked to rename writes a copy and leaves the
 original. A move asks only when a file is already at the target, since that is
 the case it replaces.
 

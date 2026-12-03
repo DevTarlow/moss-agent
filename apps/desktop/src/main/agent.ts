@@ -53,6 +53,8 @@ import type {
   Attachment,
   BotDraft,
   CompactResult,
+  CheckpointTurn,
+  CheckpointUndo,
   DocumentRead,
   DocumentRevision,
   DocumentWrite,
@@ -1468,6 +1470,23 @@ export class AgentService {
   /** What this bot's turns used, for the Usage card. */
   async usageReport(profileId: string): Promise<UsageReport> {
     return await this.runtime.harness().usageReport(profileId);
+  }
+
+  /** The turns of one chat whose file changes can still be put back. */
+  async checkpoints(
+    profileId: string,
+    sessionId: string,
+  ): Promise<CheckpointTurn[]> {
+    return await this.runtime.sessionCheckpoints(profileId, sessionId);
+  }
+
+  /** Puts one turn's files back, refusing any file that changed since. */
+  async undoCheckpoints(
+    profileId: string,
+    sessionId: string,
+    turnId: string,
+  ): Promise<CheckpointUndo> {
+    return await this.runtime.undoCheckpoints(profileId, sessionId, turnId);
   }
 
   async sessionUsage(

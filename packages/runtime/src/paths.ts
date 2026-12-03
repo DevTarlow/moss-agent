@@ -30,6 +30,16 @@ export interface AppPaths {
   harnessSessions: string;
   /** One frozen harness spec per distinct hash, for audit and rollback. */
   harnessVersions: string;
+  /**
+   * The copies a turn took before changing a Space.
+   *
+   * Keyed by conversation and turn, not by folder: the copy belongs to the turn
+   * that made it, and deleting a conversation should take its checkpoints with
+   * it. Under user data rather than inside the Space, because the Space is the
+   * person's files and this is the app's own record of what it was about to
+   * change; `Reset Marimo Bot` is meant to erase it.
+   */
+  checkpoints: string;
   /** Window geometry, rail widths, theme, and the plain preferences. */
   settings: string;
   /**
@@ -192,6 +202,7 @@ export function resolveAppPaths(
     sessions: join(userData, 'sessions'),
     harnessSessions: join(userData, 'harness', 'sessions'),
     harnessVersions: join(userData, 'harness', 'versions'),
+    checkpoints: join(userData, 'checkpoints'),
     settings: join(userData, 'settings.json'),
     secretsDir,
     profiles: join(userData, 'profiles.json'),

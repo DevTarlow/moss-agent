@@ -9,7 +9,8 @@
  * Three of them can destroy something, and each is gated by what it would
  * actually destroy. `write_file` and `move_file` pause only when the target
  * already exists, so ordinary creation and moving do not turn into a wall of
- * dialogs. `delete_file` has no trash and no undo, so it pauses every time.
+ * dialogs. `delete_file` has no trash, so it pauses every time; the turn keeps
+ * a copy that its answer can put back.
  * `rename_file` pauses never, because it refuses to replace anything at all.
  */
 import {
@@ -439,7 +440,7 @@ export function createRenameFileTool(context: FileToolContext) {
 /**
  * `delete_file`: remove one file, permanently, with a card every time.
  *
- * There is no trash and no undo, so the gate is `always` rather than
+ * There is no trash, so the gate is `always` rather than
  * `on-overwrite`: the person sees the path before anything is removed. Folders
  * are refused rather than walked, because a recursive delete is a different
  * capability with a different card.
@@ -449,7 +450,8 @@ export function createDeleteFileTool(context: FileToolContext) {
     name: 'delete_file',
     description:
       "Delete one file in the user's workspace. The person approves every " +
-      'delete, and it cannot be undone. Folders are not deleted.',
+      'delete; the turn keeps a copy, so its answer can undo it. Folders are ' +
+      'not deleted.',
     parameters: z.object({
       path: z
         .string()

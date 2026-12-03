@@ -187,6 +187,53 @@ describe('the core tools', () => {
     expect(await readFile(join(dir, 'notes/today.md'), 'utf8')).toBe('hello');
   });
 
+  it('takes a checkpoint before a write and before a delete', async () => {
+    const dir = await workDir();
+    const captured: Array<{action: string; path: string}> = [];
+    const checkpoint: NonNullable<ToolContext['checkpoint']> = {
+      capture: async (request) => {
+        captured.push({action: request.action, path: request.path});
+      },
+      noteCommand: async () => undefined,
+    };
+    const withCheckpoint = (): ToolContext => ({
+      ...context(dir),
+      checkpoint,
+    });
+
+    await tool('write_file').execute(
+      {path: 'notes.md', content: 'hello'},
+      withCheckpoint(),
+    );
+    await writeFile(join(dir, 'gone.md'), 'body', 'utf8');
+    await tool('delete_file').execute({path: 'gone.md'}, withCheckpoint());
+
+    // The write is captured before the file exists, the delete before it goes.
+    expect(captured).toEqual([
+      {action: 'write', path: 'notes.md'},
+      {action: 'delete', path: 'gone.md'},
+    ]);
+  });
+
+  it('notes a command before running it', async () => {
+    const dir = await workDir();
+    const commands: string[] = [];
+    const result = await tool('run_shell').execute(
+      {command: 'true'},
+      {
+        ...context(dir),
+        checkpoint: {
+          capture: async () => undefined,
+          noteCommand: async (command) => {
+            commands.push(command);
+          },
+        },
+      },
+    );
+    expect(result.ok).toBe(true);
+    expect(commands).toEqual(['true']);
+  });
+
   it('refuses a path that leaves the Space', async () => {
     const dir = await workDir();
     const result = await tool('read_file').execute(
@@ -225,9 +272,9 @@ describe('the core tools', () => {
   });
 
   /*
-   * One file per call, and never a folder. A recursive delete is the one
-   * mistake in this tool that cannot be undone, so the shape of the call makes
-   * it impossible rather than the prompt asking nicely.
+   * One file per call, and never a folder. A recursive delete would put files
+   * outside the turn's checkpoint, so the shape of the call makes it impossible
+   * rather than the prompt asking nicely.
    */
   it('refuses to delete a folder', async () => {
     const dir = await workDir();

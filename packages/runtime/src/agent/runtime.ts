@@ -64,6 +64,8 @@ import {
 import type {
   AgentModel,
   BotDraft,
+  CheckpointTurn,
+  CheckpointUndo,
   ModelRoute,
   PermissionMode,
   ProviderId,
@@ -111,6 +113,7 @@ import type {ResolvedModelEndpoint} from '../model-server.js';
 import {HarnessRuntime} from './harness-runtime.js';
 import type {RouteIntent} from './router.js';
 import {HarnessVersionStore} from '../harness-versions.js';
+import {CheckpointStore} from '../checkpoints.js';
 
 /** The services the app has that the agent's tools can use, if any. */
 export interface RuntimeServices {
@@ -200,6 +203,7 @@ export class AgentRuntime {
   private harnessRuntime: HarnessRuntime | undefined;
   /** The frozen specs every v2 turn has run under, by hash. */
   private readonly harnessVersions: HarnessVersionStore;
+  private readonly checkpoints: CheckpointStore;
   /** The one session index every host shares, so its write queue is real. */
   private readonly sessionIndex: FileSessionService;
   private readonly settingsStore: SettingsStore;
@@ -233,6 +237,7 @@ export class AgentRuntime {
     this.harnessVersions = new HarnessVersionStore({
       rootDir: options.paths.harnessVersions,
     });
+    this.checkpoints = new CheckpointStore({root: options.paths.checkpoints});
     this.sessionIndex = new FileSessionService({
       rootDir: options.paths.sessions,
     });
@@ -1238,6 +1243,56 @@ export class AgentRuntime {
      */
     await this.proposals.forget(sessionId);
     await this.harness().forgetLearningSession(sessionId);
+    await this.checkpoints.forgetSession(sessionId);
+  }
+
+  /**
+   * The turns of one conversation that can still be undone.
+   *
+   * Read from the checkpoint store, not the transcript: the transcript says a
+   * file changed, and this says whether a copy of what it replaced still
+   * exists. A conversation whose Space has moved gets no rows, because the
+   * restore would have nowhere to go.
+   */
+  async sessionCheckpoints(
+    profileId: string,
+    sessionId: string,
+  ): Promise<CheckpointTurn[]> {
+    await this.assertIndexOwned(sessionId, profileId);
+    const entry = await this.sessionIndex.getIndexEntry(sessionId);
+    const workspaces = await this.workspaceStore.load();
+    const root = workspaceRootFor(workspaces, entry?.workspaceId);
+    if (root === undefined) {
+      return [];
+    }
+    return await this.checkpoints.turnsForSession(sessionId, root);
+  }
+
+  /**
+   * Puts one turn's files back.
+   *
+   * Refused while a turn is running in the conversation: the turn in flight is
+   * writing the same files, and a restore underneath it would be a second
+   * writer with no card between them.
+   */
+  async undoCheckpoints(
+    profileId: string,
+    sessionId: string,
+    turnId: string,
+  ): Promise<CheckpointUndo> {
+    await this.assertIndexOwned(sessionId, profileId);
+    if (this.harness().isRunning(sessionId)) {
+      throw new Error(
+        'Wait for this turn to finish before undoing an earlier one.',
+      );
+    }
+    const entry = await this.sessionIndex.getIndexEntry(sessionId);
+    const workspaces = await this.workspaceStore.load();
+    const root = workspaceRootFor(workspaces, entry?.workspaceId);
+    if (root === undefined) {
+      throw new Error('This chat has no Space to put its files back in.');
+    }
+    return await this.checkpoints.undo(sessionId, turnId, root);
   }
 
   /** Every conversation, or one agent's. */
@@ -1574,6 +1629,7 @@ export class AgentRuntime {
       jobsFor: async (profileId, workspaceRoot) =>
         (await this.options.services?.(profileId, workspaceRoot))?.jobService,
       versions: this.harnessVersions,
+      checkpoints: this.checkpoints,
       /*
        * The same store, not a second one over the same file: it caches what it
        * read, so a dismissal here and a watermark write there would each undo

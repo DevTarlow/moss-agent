@@ -1144,6 +1144,8 @@ export function App(): React.JSX.Element {
               }}
               builder={agent.sessionPurpose === 'bot-builder'}
               busy={busy}
+              checkpoints={agent.checkpoints}
+              onUndoCheckpoints={agent.undoCheckpoints}
             />
           </>
         )}

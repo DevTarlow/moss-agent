@@ -7,11 +7,11 @@
  * person's click is the only path from there to the profile.
  *
  * **`run_shell` and `delete_file` are not requestable.** They are the two
- * capabilities whose damage cannot be undone — a command reaches past the Space,
- * and a delete has no bin behind it — so a bot asking for one is a sentence the
- * person reads in the transcript rather than a card they might click. The
- * runtime refuses the names as well as the prompt omitting them, because a model
- * can name anything.
+ * capabilities whose damage outlives a turn — a command reaches past the Space,
+ * and a delete's copy belongs to a turn that may already be forgotten — so a
+ * bot asking for one is a sentence the person reads in the transcript rather
+ * than a card they might click. The runtime refuses the names as well as the
+ * prompt omitting them, because a model can name anything.
  *
  * Nothing here throws. An empty name or a missing reason is a sentence the model
  * can act on; an exception would end the user's turn and turn "ask properly" into

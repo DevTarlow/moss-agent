@@ -24,7 +24,8 @@
   "dependencies": {
     "@marimo/agent": "workspace:*",
     "@marimo/protocol": "workspace:*",
-    "@titan-design/speech-g2p": "0.2.0"
+    "@titan-design/speech-g2p": "0.2.0",
+    "zod": "^4.6.4"
   },
   "devDependencies": {
     "@types/node": "^22.20.2",

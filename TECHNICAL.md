@@ -895,7 +895,8 @@ nothing it can destroy, so a card would be a click with nothing to decide, and
 cards that ask nothing train the person to click through the one that asks about
 `delete_file`. `delete_file` is one file per call, no
 folder and no recursion, and it asks on every call: there is no bin to restore
-from, so the gate is the only chance to stop it. Both refusals are made after
+from, so the turn takes a copy before the call and its answer offers the undo
+(see "A turn can be undone"). Both refusals are made after
 resolution like every other path (`..`, outside the Space, a symlink that leaves
 it), and both refuse a directory rather than emptying one. `delete_file` is
 Power-only, and `request_tool` refuses it by name, in the catalogue and again at
@@ -903,6 +904,40 @@ the proposal write, for the same reason as `run_shell`: a bot that can ask for i
 could talk its way past the switch the person never turned on. `rename_file` is
 not in that refused pair: it can neither overwrite nor leave the folder, so it is
 a capability a bot may _ask_ for, and the person's click is still the grant.
+
+### A turn can be undone
+
+**The approval card was the only undo, and now the turn keeps a copy.** Every
+file tool that can destroy something asks its `ToolContext` for a checkpoint
+before it acts: `write_file` before it replaces, `move_file` and `rename_file`
+before the rename, `delete_file` before the `unlink`. `run_shell` cannot be
+seen, so it only records that a command ran, and the turn's row says so. The
+store is `CheckpointStore` in `packages/runtime/src/checkpoints.ts`, and it is
+injected into the tools' context by `HarnessRuntime.driverFor` with the session,
+the turn and the Space already known — a helper's writes belong to the parent
+turn for the same reason its gate does.
+
+**The manifest remembers the state undo must find.** For each entry it keeps the
+copy, the hash the tool left (or "absent" for a delete), and for a write whether
+the file existed first. Undo walks the entries in reverse, checks the current
+bytes against that hash, and refuses a file that has changed since by name rather
+than overwriting work the turn never touched. A move that replaced a destination
+keeps that destination's copy too and restores it after the rename back. Every
+write goes through a temporary file and a rename, so an interrupted undo cannot
+leave half a file; every path is resolved through `resolveInsideWorkspace` with
+the Space's own guard, and a Space that has moved since the turn refuses the
+whole undo.
+
+**Copies are a cache with a lifetime, not a second copy of the Space.** They
+live under `userData/checkpoints/<session>/<turn>/`, are capped at 8 MiB per file
+(larger files are listed but not restorable), and the store keeps the last 20
+turns of a conversation and a 256 MiB ceiling. Deleting a conversation deletes
+its copies, and **Reset Marimo Bot** erases them with the rest of the app's data.
+A store failure never fails a tool: the copy is best effort, and no Undo row is
+a smaller loss than refusing a write the person already approved. The transcript
+draws the row under the turn's last message, reads the same store through
+`checkpoints.list`, and undoes through `checkpoints.undo`, which is refused while
+that conversation has a turn in flight.
 
 **A conversation can lower or raise the approval bar without changing the bot.**
 The chooser beside the composer writes `permission` on the session index, where

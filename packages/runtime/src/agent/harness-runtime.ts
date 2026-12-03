@@ -76,6 +76,7 @@ import {MemoryProposalStore} from '../memory-proposals.js';
 import {SkillUsageStore} from '../skill-usage.js';
 import type {ResolvedModelEndpoint} from '../model-server.js';
 import type {AppPaths} from '../paths.js';
+import type {CheckpointStore} from '../checkpoints.js';
 import type {RouteIntent} from './router.js';
 import {FileEventStore} from '../events/file-event-store.js';
 import type {HarnessVersionStore} from '../harness-versions.js';
@@ -209,6 +210,14 @@ export interface HarnessRuntimeOptions {
   driverFactory?: (config: AgentConfig) => TurnDriver;
   /** Injected by tests; the app writes to the v2 log directory. */
   store?: EventStore;
+  /**
+   * The copies a turn takes before its file tools change a Space.
+   *
+   * Absent in a test and in a process with no store; the tools then run without
+   * an undo, which is the same behaviour as a checkpoint that could not be
+   * written.
+   */
+  checkpoints?: CheckpointStore;
   /** Injected by tests; the app asks the profile's own model. */
   reviewer?: (prompt: string) => Promise<string>;
   /** Injected by tests; the app asks a bot's own model. */
@@ -2368,6 +2377,17 @@ export class HarnessRuntime {
         ...(prepared.jobs === undefined ? {} : {jobs: prepared.jobs}),
         sessionId,
         profileId: profileId,
+        ...(turnId === undefined ? {} : {turnId}),
+        ...(this.options.checkpoints === undefined || turnId === undefined
+          ? {}
+          : {
+              checkpoint: this.options.checkpoints.writerFor({
+                sessionId,
+                turnId,
+                profileId,
+                workspaceRoot: prepared.workspaceRoot,
+              }),
+            }),
         allowPrivateNetworkFetch:
           prepared.harness.tools.policy.network === 'private',
         ...(this.options.webSearch === undefined

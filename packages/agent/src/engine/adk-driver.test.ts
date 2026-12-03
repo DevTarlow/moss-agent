@@ -871,8 +871,9 @@ describe('AdkDriver', () => {
   });
 
   /*
-   * A delete is the one call that cannot be undone, so it asks every time —
-   * including for a file the model has just written in this same turn.
+   * A delete has no bin behind it, so it asks every time — including for a file
+   * the model has just written in this same turn. The turn's copy is the undo,
+   * and it is the answer's, not the card's.
    */
   it('gates every delete', async () => {
     const dir = await workDir();

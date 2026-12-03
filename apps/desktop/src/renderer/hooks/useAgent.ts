@@ -33,6 +33,8 @@ import type {
   PickedFile,
   ThemeMode,
   AgentUiEvent,
+  CheckpointTurn,
+  CheckpointUndo,
   ModelRoute,
   PendingGate,
   PermissionMode,
@@ -268,6 +270,13 @@ export interface AgentController {
    */
   sessionRoute: ModelRoute | undefined;
   /**
+   * The turns of this conversation whose file changes can still be put back.
+   *
+   * Read when the conversation opens and again when a turn ends; a turn's row
+   * is only drawn for the turn it belongs to.
+   */
+  checkpoints: CheckpointTurn[];
+  /**
    * Switches to another bot, and lands on its newest conversation.
    *
    * The switch is the same `profiles.select` Settings uses; what this adds is
@@ -349,6 +358,8 @@ export interface AgentController {
    * are untouched.
    */
   setRoute: (route: ModelRoute) => Promise<void>;
+  /** Puts one turn's files back, or answers null when it could not. */
+  undoCheckpoints: (turnId: string) => Promise<CheckpointUndo | null>;
   /** Deletes a conversation, and lands somewhere sensible if it was open. */
   removeSession: (sessionId: string) => Promise<void>;
 }
@@ -1062,6 +1073,9 @@ export function useAgent(
             setDelegations({});
             helperAtWork.current = null;
             if (id !== null && active !== undefined) {
+              void loadCheckpoints(active.id, id);
+            }
+            if (id !== null && active !== undefined) {
               void loadTranscript(active.id, id)
                 .then((loaded) => {
                   if (
@@ -1496,6 +1510,56 @@ export function useAgent(
     [profile, sessionId],
   );
 
+  const [checkpoints, setCheckpoints] = useState<CheckpointTurn[]>([]);
+
+  const loadCheckpoints = useCallback(
+    async (profileId: string, id: string): Promise<void> => {
+      try {
+        const {turns} = await window.marimo.call('checkpoints.list', {
+          profileId,
+          sessionId: id,
+        });
+        if (openSession.current === id) {
+          setCheckpoints(turns);
+        }
+      } catch {
+        // The row is optional: an undo that cannot be listed is not offered.
+      }
+    },
+    [],
+  );
+
+  useEffect(() => {
+    if (profile === undefined || sessionId === null) {
+      setCheckpoints([]);
+      return;
+    }
+    void loadCheckpoints(profile.id, sessionId);
+  }, [loadCheckpoints, profile, sessionId]);
+
+  const undoCheckpoints = useCallback(
+    async (turnId: string): Promise<CheckpointUndo | null> => {
+      const active = profileRef.current;
+      const id = openSession.current;
+      if (active === undefined || id === null) {
+        return null;
+      }
+      try {
+        const result = await window.marimo.call('checkpoints.undo', {
+          profileId: active.id,
+          sessionId: id,
+          turnId,
+        });
+        await loadCheckpoints(active.id, id);
+        return result;
+      } catch (failure) {
+        reportError(describe(failure));
+        return null;
+      }
+    },
+    [loadCheckpoints],
+  );
+
   /**
    * Deletes a conversation, and lands somewhere sensible.
    *
@@ -1635,6 +1699,8 @@ export function useAgent(
     setParticipants,
     setPermission,
     setRoute,
+    checkpoints,
+    undoCheckpoints,
     removeSession,
   };
 }

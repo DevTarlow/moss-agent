@@ -68,8 +68,8 @@ export function summarizeApproval(
       ...(to
         ? {
             note:
-              `New path: ${to}. A file already there will be replaced, and ` +
-              'that cannot be undone.',
+              `New path: ${to}. A file already there is replaced; the turn ` +
+              'keeps a copy, so its answer can put it back.',
           }
         : {}),
     };
@@ -80,7 +80,9 @@ export function summarizeApproval(
     return {
       headline: 'Delete this file',
       primary: path ?? pretty(args),
-      note: 'This cannot be undone. Folders and other files stay.',
+      note:
+        'This removes the file. The turn keeps a copy, so its answer can put ' +
+        'it back; folders and other files stay.',
     };
   }
 

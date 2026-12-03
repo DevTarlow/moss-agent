@@ -20,7 +20,7 @@ import {
   unlink,
   writeFile,
 } from 'node:fs/promises';
-import {dirname, join} from 'node:path';
+import {dirname, join, relative} from 'node:path';
 
 import {z} from 'zod';
 
@@ -234,6 +234,13 @@ const writeFileTool = asAnyTool({
         return outcome(false, `${candidate} is a folder, not a file.`);
       }
       await mkdir(dirname(target.path), {recursive: true});
+      // Before the first byte: the copy is what makes the turn undoable, and a
+      // store that cannot write one must not stop the write that was approved.
+      await context.checkpoint?.capture({
+        action: 'write',
+        path: candidate,
+        content,
+      });
       await writeFile(target.path, content, 'utf8');
       return outcome(
         true,
@@ -311,6 +318,11 @@ const moveFileTool = asAnyTool({
         );
       }
       await mkdir(dirname(target.path), {recursive: true});
+      await context.checkpoint?.capture({
+        action: 'move',
+        path: candidate,
+        to: destination,
+      });
       await rename(source.path, target.path);
       return outcome(
         true,
@@ -422,6 +434,11 @@ const renameFileTool = asAnyTool({
             'it: choose another name, or move the existing file out of the way.',
         );
       }
+      await context.checkpoint?.capture({
+        action: 'rename',
+        path: candidate,
+        to: relative(context.workspaceRoot, target.path),
+      });
       await rename(source.path, target.path);
       return outcome(true, `Renamed ${candidate} → ${name}.`);
     } catch (error) {
@@ -436,8 +453,9 @@ const renameFileTool = asAnyTool({
 const deleteFileTool = asAnyTool({
   name: 'delete_file',
   description:
-    'Delete one file inside the workspace. The person approves every delete, ' +
-    'and it cannot be undone. Folders are not deleted.',
+    'Delete one file inside the workspace. The person approves every delete; ' +
+    'the turn keeps a copy, so its answer can undo it. Folders are not ' +
+    'deleted.',
   parameters: z.object({
     path: z
       .string()
@@ -468,6 +486,10 @@ const deleteFileTool = asAnyTool({
       if (!info.isFile()) {
         return outcome(false, `${candidate} is not a regular file.`);
       }
+      await context.checkpoint?.capture({
+        action: 'delete',
+        path: candidate,
+      });
       await unlink(target.path);
       return outcome(true, `Deleted ${candidate}.`);
     } catch (error) {
@@ -503,6 +525,7 @@ const runShell = asAnyTool({
     if (context.signal.aborted) {
       return outcome(false, 'The command was stopped before it started.');
     }
+    await context.checkpoint?.noteCommand(command);
     return await new Promise<ToolOutcome>((resolve) => {
       exec(
         command,

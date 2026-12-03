@@ -178,7 +178,7 @@ describe('summarizeApproval for the other gated tools', () => {
     expect(preview.headline).toBe('Move this file');
     expect(preview.primary).toBe('draft.md');
     expect(preview.note).toContain('archive/draft.md');
-    expect(preview.note).toContain('cannot be undone');
+    expect(preview.note).toContain('put it back');
   });
 
   it('says a delete is permanent and touches one file', () => {
@@ -186,8 +186,8 @@ describe('summarizeApproval for the other gated tools', () => {
 
     expect(preview.headline).toBe('Delete this file');
     expect(preview.primary).toBe('draft.md');
-    expect(preview.note).toContain('cannot be undone');
-    expect(preview.note).toContain('Folders');
+    expect(preview.note).toContain('keeps a copy');
+    expect(preview.note).toContain('folders');
   });
 
   it('falls back to the arguments for a move with no path', () => {

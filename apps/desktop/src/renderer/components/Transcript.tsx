@@ -16,6 +16,8 @@ import {
 } from '@marimo/protocol';
 import type {
   AgentProfile,
+  CheckpointTurn,
+  CheckpointUndo,
   PendingGate,
   TranscriptMessage,
 } from '@marimo/protocol';
@@ -319,6 +321,8 @@ function Message({
   onSpeak,
   onStopSpeaking,
   speakingId,
+  checkpoint,
+  onUndo,
 }: {
   message: TranscriptMessage;
   /** The roster, for a draft card's receipt and its restored lead. */
@@ -346,6 +350,9 @@ function Message({
   onStopSpeaking?: () => void;
   /** The id of the message currently being spoken, for its Stop label. */
   speakingId?: string | null;
+  /** The checkpoint of the turn this message ends, when it has one. */
+  checkpoint?: CheckpointTurn;
+  onUndo?: (turnId: string) => Promise<CheckpointUndo | null>;
 }): React.JSX.Element {
   /**
    * Whether the correction box is open, and what has been typed into it.
@@ -508,6 +515,12 @@ function Message({
                 </span>
               )}
             </div>
+            {checkpoint !== undefined && (
+              <CheckpointRow
+                checkpoint={checkpoint}
+                {...(onUndo === undefined ? {} : {onUndo})}
+              />
+            )}
             {correcting && onFeedback !== undefined && (
               <form
                 className="bubble-correction"
@@ -574,6 +587,119 @@ function Message({
  * message that is only files has no bubble at all, which is what it should look
  * like: the picture is the message.
  */
+function CheckpointRow({
+  checkpoint,
+  onUndo,
+}: {
+  checkpoint: CheckpointTurn;
+  onUndo?: (turnId: string) => Promise<CheckpointUndo | null>;
+}): React.JSX.Element {
+  const [confirming, setConfirming] = useState(false);
+  const [working, setWorking] = useState(false);
+  const [note, setNote] = useState<string | null>(null);
+
+  const files = checkpoint.files.length;
+  const filesLabel = files === 1 ? '1 file' : `${String(files)} files`;
+  const changed =
+    files > 0
+      ? `Changed ${filesLabel}${checkpoint.ranCommand ? ', and a command ran' : ''}.`
+      : checkpoint.ranCommand
+        ? 'A command ran.'
+        : '';
+
+  if (note !== null) {
+    return (
+      <div className="bubble-checkpoint" role="status">
+        {note}
+      </div>
+    );
+  }
+
+  if (!checkpoint.canUndo || onUndo === undefined || files === 0) {
+    return (
+      <div className="bubble-checkpoint">
+        {changed}
+        {files > 0 && !checkpoint.canUndo
+          ? ' The copies are gone, so it cannot be put back.'
+          : ''}
+      </div>
+    );
+  }
+
+  const undo = async (): Promise<void> => {
+    setWorking(true);
+    try {
+      const result = await onUndo(checkpoint.turnId);
+      if (result === null) {
+        return;
+      }
+      const restored =
+        result.restored.length === 0
+          ? 'Nothing was put back'
+          : result.restored.length === 1
+            ? 'Put back 1 file'
+            : `Put back ${String(result.restored.length)} files`;
+      const skipped =
+        result.skipped.length === 0
+          ? ''
+          : `; ${String(result.skipped.length)} had changed since and ${
+              result.skipped.length === 1 ? 'was' : 'were'
+            } left alone`;
+      setNote(
+        `${restored}${skipped}.${
+          result.ranCommand
+            ? ' A command ran in that turn, so anything it wrote is still there.'
+            : ''
+        }`,
+      );
+    } finally {
+      setWorking(false);
+      setConfirming(false);
+    }
+  };
+
+  return (
+    <div className="bubble-checkpoint">
+      {changed}
+      {confirming ? (
+        <span className="bubble-checkpoint-ask">
+          Put {filesLabel} back?
+          <button
+            type="button"
+            className="button button-quiet"
+            disabled={working}
+            onClick={() => {
+              void undo();
+            }}
+          >
+            {working ? 'Restoring…' : 'Restore'}
+          </button>
+          <button
+            type="button"
+            className="button button-quiet"
+            disabled={working}
+            onClick={() => {
+              setConfirming(false);
+            }}
+          >
+            Cancel
+          </button>
+        </span>
+      ) : (
+        <button
+          type="button"
+          className="button button-quiet"
+          onClick={() => {
+            setConfirming(true);
+          }}
+        >
+          Undo
+        </button>
+      )}
+    </div>
+  );
+}
+
 function UserWords({
   text,
   space,
@@ -614,6 +740,8 @@ export function Transcript({
   speakingId,
   builder,
   busy,
+  checkpoints,
+  onUndoCheckpoints,
 }: {
   messages: TranscriptMessage[];
   /**
@@ -679,6 +807,14 @@ export function Transcript({
    */
   builder?: boolean;
   busy: boolean;
+  /**
+   * The turns of this conversation whose file changes can be put back.
+   *
+   * Absent in a caller with no checkpoint store (a preview, a test): the
+   * transcript then draws no Undo row rather than one that cannot work.
+   */
+  checkpoints?: readonly CheckpointTurn[];
+  onUndoCheckpoints?: (turnId: string) => Promise<CheckpointUndo | null>;
 }): React.JSX.Element {
   const empty =
     !builder &&
@@ -782,6 +918,26 @@ export function Transcript({
   const threadOpen = (work: Delegation): boolean =>
     work.done !== true || work.ok === false || pending.length > 0;
 
+  /*
+   * The Undo row belongs under the last message of a turn, not under every
+   * message it wrote: a turn that called three tools has several assistant
+   * messages, and three rows offering one undo would read as three actions.
+   */
+  const checkpointsByTurn = new Map(
+    (checkpoints ?? []).map((turn) => [turn.turnId, turn]),
+  );
+  const lastMessageOfTurn = new Map<string, string>();
+  for (let index = messages.length - 1; index >= 0; index -= 1) {
+    const message = messages[index];
+    if (
+      message?.invocationId === undefined ||
+      lastMessageOfTurn.has(message.invocationId)
+    ) {
+      continue;
+    }
+    lastMessageOfTurn.set(message.invocationId, message.id);
+  }
+
   return (
     <div className="transcript-wrap">
       <div
@@ -821,6 +977,11 @@ export function Transcript({
             message.agentId !== leadId
               ? participantFor(message.agentId, agents).name
               : undefined;
+          const turnId = message.invocationId;
+          const checkpoint =
+            turnId !== undefined && lastMessageOfTurn.get(turnId) === message.id
+              ? checkpointsByTurn.get(turnId)
+              : undefined;
           return (
             <Message
               key={message.id}
@@ -835,6 +996,10 @@ export function Transcript({
               {...(onSpeak === undefined ? {} : {onSpeak})}
               {...(onStopSpeaking === undefined ? {} : {onStopSpeaking})}
               {...(speakingId === undefined ? {} : {speakingId})}
+              {...(checkpoint === undefined ? {} : {checkpoint})}
+              {...(onUndoCheckpoints === undefined
+                ? {}
+                : {onUndo: onUndoCheckpoints})}
             />
           );
         })}

@@ -122,6 +122,9 @@ importers:
       '@titan-design/speech-g2p':
         specifier: 0.2.0
         version: 0.2.0
+      zod:
+        specifier: 4.6.4
+        version: 4.6.4
     devDependencies:
       '@types/node':
         specifier: ^22.20.2
