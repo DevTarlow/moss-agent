@@ -1279,6 +1279,15 @@ rather than sending. `speech.changed` carries the spoken block to the pet, which
 is a separate window and would otherwise keep speaking after the switch was
 turned off in Settings; `listen.changed` does the same for the microphone.
 
+**Version 9 adds routing and a price list, and changes no turn by itself.**
+`routing` is `{enabled, tiers}` with three optional pairs — `quick`, `standard`,
+`deep` — and `standard` absent means the active endpoint while Quick and Deep
+absent mean Standard; `pricing` is a map from `provider/model` to dollars per
+million tokens, empty on upgrade. Both are filled block by block and merged one
+tier or one pair at a time, so a hand-edited tier costs that tier rather than the
+file. With the switch off and no tier assigned, a version 8 install answers from
+exactly the endpoint it answered from before.
+
 ### Voice input is a second small model, on the CPU
 
 **It is a download with seven pinned files.** Moonshine Streaming Small is an

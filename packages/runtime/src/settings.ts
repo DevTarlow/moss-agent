@@ -29,6 +29,8 @@ import {
   defaultRecallSettings,
   defaultCompanionSettings,
   defaultListenSettings,
+  defaultPricingSettings,
+  defaultRoutingSettings,
   defaultSpeechSettings,
   DEFAULT_MEMORY_REVIEW_EVENTS,
   DEFAULT_MEMORY_SOFT_LIMIT_BYTES,
@@ -38,7 +40,9 @@ import {
   listenSettingsSchema,
   MODEL_PROVIDER_IDS,
   modelServerSettingsSchema,
+  pricingSettingsSchema,
   recallSettingsSchema,
+  routingSettingsSchema,
   settingsPatchSchema,
   settingsSchema,
   speechSettingsSchema,
@@ -50,6 +54,7 @@ import type {
   SettingsPatch,
   StoredSettings,
 } from '@marimo/protocol';
+import {mergePricingSettings, mergeRoutingSettings} from '@marimo/protocol';
 
 export function defaultStoredSettings(): StoredSettings {
   return {
@@ -60,6 +65,12 @@ export function defaultStoredSettings(): StoredSettings {
      * from that endpoint.
      */
     modelServer: defaultModelServerSettings(),
+    // Off, with no tier assigned: one endpoint answers every turn until the
+    // person says which model is the quick one and which is the deep one.
+    routing: defaultRoutingSettings(),
+    // Nothing priced. OpenRouter reports its own; every other provider needs
+    // the person to say, and an empty list means "not known", never zero.
+    pricing: defaultPricingSettings(),
     appearance: defaultAppearance(),
     allowPrivateNetworkFetch: false,
     mcpServers: [],
@@ -139,11 +150,12 @@ export function defaultStoredSettings(): StoredSettings {
  * Version 6 adds the speed the voice speaks at. Version 7 adds local voice
  * input: the switch, the microphone, auto-send and auto-stop. Version 8 adds
  * hosted model providers beside the local endpoint: the block becomes an active
- * endpoint and one config per endpoint. A settings file is still read leniently,
- * but a newer version is refused so a future build's file is not overwritten by
- * this one.
+ * endpoint and one config per endpoint. Version 9 adds model routing (three
+ * named tiers, off) and the price list (empty). A settings file is still read
+ * leniently, but a newer version is refused so a future build's file is not
+ * overwritten by this one.
  */
-const SETTINGS_VERSION = 8;
+const SETTINGS_VERSION = 9;
 
 /**
  * The versions below this one, step by step.
@@ -318,6 +330,23 @@ const SETTINGS_MIGRATIONS: readonly DocumentMigration[] = [
             },
           },
         },
+      };
+    },
+  },
+  {
+    from: 8,
+    to: 9,
+    summary: 'added model routing and a price list',
+    migrate(document) {
+      return {
+        ...document,
+        /*
+         * Neither block existed before this version, and both defaults are
+         * exactly what version 8 did: one endpoint answers every turn, and no
+         * model has a price the app could show.
+         */
+        routing: defaultRoutingSettings(),
+        pricing: defaultPricingSettings(),
       };
     },
   },
@@ -499,6 +528,21 @@ export class SettingsStore {
             defaults.modelServer,
             rawObject['modelServer'],
           ),
+          /*
+           * Routing and the price list are blocks for the same reason: a
+           * hand-edited tier or a malformed price must cost that block, not
+           * every other preference in the file.
+           */
+          routing: fillBlock(
+            routingSettingsSchema,
+            defaults.routing,
+            rawObject['routing'],
+          ),
+          pricing: fillBlock(
+            pricingSettingsSchema,
+            defaults.pricing,
+            rawObject['pricing'],
+          ),
         }
       : raw;
 
@@ -550,6 +594,17 @@ export class SettingsStore {
       const modelServer = defined.modelServer
         ? mergeModelServer(current.modelServer, defined.modelServer)
         : current.modelServer;
+      /*
+       * A tier set to null removes it, and a price set to null forgets the pair;
+       * both are merged rather than replaced so a second window's stale copy
+       * cannot drop what it never saw.
+       */
+      const routing = defined.routing
+        ? mergeRoutingSettings(current.routing, defined.routing)
+        : current.routing;
+      const pricing = defined.pricing
+        ? mergePricingSettings(current.pricing, defined.pricing)
+        : current.pricing;
       const merged = settingsSchema.parse({
         ...current,
         ...defined,
@@ -560,6 +615,8 @@ export class SettingsStore {
         appearance,
         recall,
         modelServer,
+        routing,
+        pricing,
       });
       await this.write(merged);
       this.cache = merged;

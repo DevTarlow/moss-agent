@@ -16,6 +16,8 @@ import {
   DEFAULT_MODEL_SERVER_URL,
   defaultListenSettings,
   defaultModelServerSettings,
+  defaultPricingSettings,
+  defaultRoutingSettings,
   defaultSpeechSettings,
 } from '@marimo/protocol';
 
@@ -168,7 +170,7 @@ describe('SettingsStore', () => {
     const raw = JSON.parse(
       await readFile(join(dir, 'settings.json'), 'utf8'),
     ) as Record<string, unknown>;
-    expect(raw['version']).toBe(8);
+    expect(raw['version']).toBe(9);
     expect(raw['localModels']).toBeUndefined();
     expect(raw['modelServer']).toBeDefined();
     expect(raw['speech']).toEqual(defaultSpeechSettings());
@@ -237,7 +239,56 @@ describe('SettingsStore', () => {
     const raw = JSON.parse(
       await readFile(join(dir, 'settings.json'), 'utf8'),
     ) as Record<string, unknown>;
-    expect(raw['version']).toBe(8);
+    expect(raw['version']).toBe(9);
+  });
+
+  it('adds routing and an empty price list to a version 8 file', async () => {
+    await writeFile(
+      join(dir, 'settings.json'),
+      JSON.stringify({
+        version: 8,
+        sidebarWidth: 340,
+        modelServer: defaultModelServerSettings(),
+      }),
+      'utf8',
+    );
+
+    const settings = await store.load();
+    expect(settings.sidebarWidth).toBe(340);
+    // Off, with no tier: a version 8 install answers from the endpoint it had.
+    expect(settings.routing).toEqual(defaultRoutingSettings());
+    expect(settings.pricing).toEqual(defaultPricingSettings());
+    const raw = JSON.parse(
+      await readFile(join(dir, 'settings.json'), 'utf8'),
+    ) as Record<string, unknown>;
+    expect(raw['version']).toBe(9);
+    expect(raw['routing']).toEqual(defaultRoutingSettings());
+  });
+
+  it('merges routing by tier and forgets a price set to null', async () => {
+    await store.load();
+    await store.patch({
+      routing: {
+        enabled: true,
+        tiers: {quick: {provider: 'openai', model: 'gpt-5-mini'}},
+      },
+      pricing: {
+        'openai/gpt-5': {inputPerMillion: 1.25, outputPerMillion: 10},
+        'local/mine': {inputPerMillion: 0, outputPerMillion: 0},
+      },
+    });
+    await store.patch({routing: {tiers: {quick: null}}});
+
+    const settings = await store.load();
+    expect(settings.routing.enabled).toBe(true);
+    expect(settings.routing.tiers.quick).toBeUndefined();
+    expect(settings.pricing['openai/gpt-5']).toEqual({
+      inputPerMillion: 1.25,
+      outputPerMillion: 10,
+    });
+
+    await store.patch({pricing: {'local/mine': null}});
+    expect((await store.load()).pricing['local/mine']).toBeUndefined();
   });
 
   it('stores a preference and keeps every other one', async () => {
@@ -318,7 +369,7 @@ describe('SettingsStore', () => {
     const raw = JSON.parse(
       await readFile(join(dir, 'settings.json'), 'utf8'),
     ) as Record<string, unknown>;
-    expect(raw['version']).toBe(8);
+    expect(raw['version']).toBe(9);
     expect(raw['setupSeen']).toBe(true);
     expect(raw['providers']).toBeUndefined();
     expect(raw['availableModels']).toBeUndefined();
@@ -429,7 +480,7 @@ describe('SettingsStore', () => {
     const raw = JSON.parse(
       await readFile(join(dir, 'settings.json'), 'utf8'),
     ) as Record<string, unknown>;
-    expect(raw['version']).toBe(8);
+    expect(raw['version']).toBe(9);
     expect(raw['listen']).toEqual(defaultListenSettings());
   });
 

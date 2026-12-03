@@ -23,6 +23,11 @@ import {
   modelServerSettingsSchema,
 } from './model-server.js';
 import type {ModelServerStatus} from './model-server.js';
+import {pricingSettingsPatchSchema, pricingSettingsSchema} from './pricing.js';
+import {
+  routingSettingsPatchSchema,
+  routingSettingsSchema,
+} from './routing.js';
 import {secretStorageSchema} from './mcp.js';
 import {
   speechOverrideSchema,
@@ -250,6 +255,51 @@ export type {
   ModelServerStatus,
   RetiredModelId,
 } from './model-server.js';
+
+/*
+ * Which model answers a turn, and what a million tokens cost.
+ *
+ * Two blocks of settings with their own rules: routing names a model per kind
+ * of work and a chat pins one, and the price list is what a hosted provider did
+ * not publish. Both are their own modules so the classifier and the price merge
+ * can be tested without building a turn.
+ */
+export {
+  defaultRoutingSettings,
+  isModelTier,
+  mergeRoutingSettings,
+  MODEL_ROUTES,
+  MODEL_TIERS,
+  modelRouteSchema,
+  modelTierSchema,
+  modelTiersSchema,
+  routeOf,
+  routingSettingsPatchSchema,
+  routingSettingsSchema,
+  tierChoiceSchema,
+} from './routing.js';
+export type {
+  ModelRoute,
+  ModelTier,
+  ModelTiers,
+  RoutingSettings,
+  RoutingSettingsPatch,
+  TierChoice,
+} from './routing.js';
+export {
+  defaultPricingSettings,
+  MAX_PRICED_MODELS,
+  mergePricingSettings,
+  priceKey,
+  pricingSettingsPatchSchema,
+  pricingSettingsSchema,
+  tokenPriceSchema,
+} from './pricing.js';
+export type {
+  PricingSettings,
+  PricingSettingsPatch,
+  TokenPrice,
+} from './pricing.js';
 export {
   attachmentKindSchema,
   attachmentSchema,
@@ -905,6 +955,25 @@ export const settingsSchema = z.object({
    * status read from it.
    */
   modelServer: modelServerSettingsSchema,
+  /**
+   * Which model answers which kind of turn.
+   *
+   * Off is the default and off means the active endpoint answers everything, so
+   * an upgrade that added this block changes nothing about where a turn goes.
+   * The three tiers are a preference about cost and capability, not a fact about
+   * the endpoint: a person with one local server assigns none of them, and a
+   * person with a cheap and a strong provider assigns two.
+   */
+  routing: routingSettingsSchema,
+  /**
+   * What the person says a model costs, by `provider/model`.
+   *
+   * A hosted provider's `/models` may report its own prices (OpenRouter does);
+   * this is what fills the gap for the providers that do not, and it is the
+   * figure the Usage card falls back to. Empty is the default and means every
+   * model is unpriced until either source answers.
+   */
+  pricing: pricingSettingsSchema,
   maxOutputTokens: z.number().int().positive().optional(),
   /** Opt-in escape hatch for `http_fetch` hitting loopback/private hosts. */
   allowPrivateNetworkFetch: z.boolean(),
@@ -1114,6 +1183,8 @@ export const settingsPatchSchema = settingsSchema.partial().extend({
   /* Any subset of the block, merged over what is stored — the reason above. */
   recall: recallSettingsSchema.partial().optional(),
   modelServer: modelServerPatchSchema.optional(),
+  routing: routingSettingsPatchSchema.optional(),
+  pricing: pricingSettingsPatchSchema.optional(),
 });
 
 /*

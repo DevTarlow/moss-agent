@@ -229,9 +229,10 @@ Each of these is silent when it breaks. That is the whole reason they are listed
     files only while speech is off. The text front end is the pure-TypeScript
     misaki port plus CMU and the rule fallback — **not espeak-ng**, which is
     GPLv3. This build speaks English (11 of the model's 118 voices); another
-    language is a frontend, not a label. Settings is version 8: version 6 added
-    `speed`, version 7 added the `listen` block for voice input, and version 8
-    added hosted providers and one config per endpoint.
+    language is a frontend, not a label. Settings is version 9: version 6 added
+    `speed`, version 7 added the `listen` block for voice input, version 8 added
+    hosted providers and one config per endpoint, and version 9 added model
+    routing and the price list, both off by default.
 
 29. **Voice input is CPU-only, one surface owns the microphone, and the model is
     a verified download.** The five pinned graphs live under
