@@ -169,8 +169,11 @@ source won, so the card can say "from the server" rather than presenting the
 fallback as a fact.
 
 **A turn resolves the endpoint; a badge caches it.** `resolveModel` is the seam
-between the turn path and the probe. It is called in `HarnessRuntime.prepare`,
-per turn and per resume. A local turn probes every time, because a cached success
+between the turn path and the probe, and `ModelRouter` is what calls it: with
+routing off it asks the probe exactly as this build always did, and with routing
+on it resolves a candidate pair through `resolvePair`. Either way it is called
+in `HarnessRuntime.prepare`, per turn and per resume. A local turn probes every
+time, because a cached success
 would send a request to a server the person has since stopped. A hosted turn
 reads its address and model from settings and its key from the secret store —
 the address does not move, and a `GET /models` before every answer is traffic

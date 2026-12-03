@@ -79,6 +79,14 @@ export interface ModelRouterOptions {
     pair: TierChoice,
     options: {verify: boolean},
   ) => Promise<ResolvedModelEndpoint>;
+  /**
+   * The endpoint the person chose, exactly as a turn resolved before routing.
+   *
+   * The off switch must not merely be equivalent to the old behaviour; it uses
+   * the same call, so the probe's own caching and its local-per-turn rule are
+   * unchanged. Absent in a test, which resolves the active pair directly.
+   */
+  resolveActive?: () => Promise<ResolvedModelEndpoint>;
   now?: () => number;
 }
 
@@ -111,7 +119,8 @@ export class ModelRouter {
     };
 
     if (!settings.routing.enabled) {
-      return await this.options.resolvePair(activePair, {verify: false});
+      return await (this.options.resolveActive?.() ??
+        this.options.resolvePair(activePair, {verify: false}));
     }
 
     if (intent.pinned !== undefined) {

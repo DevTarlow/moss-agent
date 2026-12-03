@@ -334,6 +334,10 @@ export async function runDue(options: {
       models === undefined
         ? {ok: false, problem: 'The model server probe is not ready yet.'}
         : await models.resolvePair(pair, options),
+    resolveActive: async () =>
+      models === undefined
+        ? {ok: false, problem: 'The model server probe is not ready yet.'}
+        : await models.resolve(),
   });
 
   /*

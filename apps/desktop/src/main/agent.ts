@@ -383,6 +383,7 @@ export class AgentService {
       },
       resolvePair: async (pair, options) =>
         await this.models.resolvePair(pair, options),
+      resolveActive: async () => await this.models.resolve(),
     });
 
     this.speech = new SpeechHost({

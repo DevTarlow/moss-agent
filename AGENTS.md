@@ -174,7 +174,8 @@ Each of these is silent when it breaks. That is the whole reason they are listed
     where a turn goes; nothing downloads weights, picks a port, spawns an engine,
     sleeps it or writes a pid file. The only child process left is recall's own
     engine under `LocalModelService`. A probe is a read: `resolve()` for a local
-    turn, `status()` cached for the badge, and a watcher that emits only when
+    turn or one with routing off, `resolvePair()` for a routed candidate,
+    `status()` cached for the badge, and a watcher that emits only when
     something the person can see changed. `poll()` refreshes a local server and
     returns the cached answer for a hosted one, so the app does not call a
     provider every twenty seconds for a status nobody requested. Speech is not a

@@ -99,6 +99,31 @@ describe('ModelRouter', () => {
     ]);
   });
 
+  it('uses the endpoint resolver itself when routing is off', async () => {
+    let activeCalls = 0;
+    const router = new ModelRouter({
+      readSettings: async () => settingsOf({enabled: false, tiers: {}}),
+      resolvePair: async () => {
+        throw new Error('the off switch must not resolve a pair');
+      },
+      resolveActive: async () => {
+        activeCalls += 1;
+        return {
+          ok: true,
+          provider: 'local',
+          baseUrl: 'http://127.0.0.1:8080/v1',
+          model: 'served',
+          contextTokens: 32_768,
+          apiKey: '',
+        };
+      },
+    });
+
+    const resolved = await router.resolve({text: 'hello'});
+    expect(resolved.ok && resolved.model).toBe('served');
+    expect(activeCalls).toBe(1);
+  });
+
   it('pins a chat to the tier it asks for and records the reason', async () => {
     const answers = resolver();
     const router = new ModelRouter({
