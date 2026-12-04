@@ -16,16 +16,10 @@ import {MemoryStore} from '../memory/index.js';
 import type {ImageGenerationProvider} from './image-tool.js';
 
 /*
- * The two request tools are built by the v2 engine, because they write to the
- * learning inbox and this builder has no such service. They are still part of
- * what the app can offer, so the comparisons below count them.
+ * `start_task` is built by the v2 engine rather than by this builder, so the
+ * comparisons below count it separately.
  */
-const ENGINE_TOOL_NAMES = [
-  'request_tool',
-  'request_connector',
-  'propose_policy',
-  'start_task',
-];
+const ENGINE_TOOL_NAMES = ['start_task'];
 import type {RecallLookup} from './recall-tools.js';
 
 /**
@@ -570,7 +564,6 @@ describe('the tool catalogue', () => {
       app: {
         model: {provider: 'deepseek', model: 'deepseek-chat'},
         allowPrivateNetworkFetch: false,
-        learning: {mode: 'propose', retainTraces: false},
       },
       workspaceRoot: workDir,
       version: 1,
@@ -584,7 +577,6 @@ describe('the tool catalogue', () => {
         jobs: true,
         recall: true,
         webSearch: true,
-        learning: true,
         computer: true,
         a11y: true,
         image,

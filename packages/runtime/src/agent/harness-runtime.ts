@@ -14,8 +14,6 @@ import type {
   AgentProfile,
   AgentUiEvent,
   Attachment,
-  LearningLesson,
-  LearningProposal,
   MemorySupersede,
   CompactResult,
   ModelRoute,
@@ -40,7 +38,6 @@ import {
   grantedMcpSources,
   GateNotFoundError,
   MemoryStore,
-  nonRequestableReason,
   OpenAiCompatLlm,
   SKILLS,
   TurnBusyError,
@@ -50,7 +47,6 @@ import {
   pendingGatesFromLog,
   harnessHash,
   resolveHarness,
-  isAlwaysInjected,
   rememberPersonalDetails,
   runReview,
   type AgentConfig,
@@ -61,7 +57,6 @@ import {
   type HarnessSpec,
   type ImageGenerationProvider,
   type JobService,
-  type LearningToolService,
   type McpToolsetSource,
   type MemoryLike,
   type RecallLookup,
@@ -75,9 +70,7 @@ import {
 import type {MemoryProposal} from '@marimo/protocol';
 
 import {FeedbackStore} from '../feedback.js';
-import {LearningProposalStore} from '../learning-proposals.js';
 import {MemoryProposalStore} from '../memory-proposals.js';
-import {SkillUsageStore} from '../skill-usage.js';
 import type {ResolvedModelEndpoint} from '../model-server.js';
 import type {AppPaths} from '../paths.js';
 import type {CheckpointStore} from '../checkpoints.js';
@@ -99,26 +92,6 @@ import {
   projectTurn,
   transcriptFromEvents,
 } from './harness-projection.js';
-
-/**
- * How long a granted skill may go unloaded before the inbox proposes retiring
- * it.
- *
- * Long enough that a monthly procedure survives fifty-nine days of not being
- * needed, short enough that a skill saved for one task does not sit in every
- * prompt for a year. The proposal is not a deletion, so being wrong costs one
- * click.
- */
-const MAINTENANCE_AFTER_DAYS = 60;
-
-function formatSize(bytes: number): string {
-  return `${String(Math.max(1, Math.round(bytes / 1024)))} KB`;
-}
-
-function clip(text: string): string {
-  const trimmed = text.trim();
-  return trimmed.length > 80 ? `${trimmed.slice(0, 77)}...` : trimmed;
-}
 
 /**
  * A bot's name as a person says it, folded for comparison.
@@ -432,8 +405,6 @@ export class HarnessRuntime {
   private readonly skillStore: SkillStore;
   private readonly skillService: RuntimeSkillService;
   private readonly proposals: MemoryProposalStore;
-  private readonly learning: LearningProposalStore;
-  private readonly skillUsage: SkillUsageStore;
   private readonly feedback: FeedbackStore;
   private readonly states = new Map<string, SessionState>();
   /**
@@ -460,22 +431,15 @@ export class HarnessRuntime {
       legacyFile: options.paths.legacySkills,
       reserved: SKILLS.map((skill) => skill.name),
     });
-    this.skillUsage = new SkillUsageStore({
-      file: options.paths.skillUsage,
-    });
     this.skillService = new RuntimeSkillService({
       skills: this.skillStore,
       profiles: options.profiles,
-      usage: this.skillUsage,
     });
     this.proposals =
       options.memoryProposals ??
       new MemoryProposalStore({
         file: options.paths.memoryProposals,
       });
-    this.learning = new LearningProposalStore({
-      file: options.paths.learningProposals,
-    });
     this.feedback = new FeedbackStore({file: options.paths.feedback});
   }
 
@@ -824,24 +788,11 @@ export class HarnessRuntime {
       (record) => record.spec.id === profileId,
     );
     const proposalFile = await this.proposals.load();
-    const learningFile = await this.learning.load();
-    const currentLessons = await this.learning.currentLessons();
     const proposals =
       proposalFile.proposals.filter(
         (proposal) => proposal.profileId === profileId,
-      ).length +
-      learningFile.proposals.filter(
-        (proposal) => proposal.profileId === profileId,
       ).length;
-    /*
-     * The current refusals, not the document's whole history. An expired
-     * lesson is kept for the audit but no longer suppresses anything, and a
-     * count that included it would tell the person the bot is quieter than it
-     * is.
-     */
-    const dismissedProposals =
-      proposalFile.dismissed.length +
-      currentLessons.filter((lesson) => lesson.profileId === profileId).length;
+    const dismissedProposals = proposalFile.dismissed.length;
     const reviewedConversations = Object.keys(proposalFile.reviewed).length;
     outcomes.corrections = (await this.feedback.forProfile(profileId)).length;
     const skillList = await this.skillStore.load();
@@ -1076,20 +1027,6 @@ export class HarnessRuntime {
       enabledSkills: [...spec.context.skills.enabled],
       mcpServerIds:
         spec.tools.mcpServerIds === 'all' ? null : [...spec.tools.mcpServerIds],
-      /*
-       * The safe policy comes back too. A version is a whole harness, and
-       * restoring one that changed how much room a turn had while leaving the
-       * room at the new value would be a partial undo presented as a whole one.
-       *
-       * The model is not restored: it is an app-wide task assignment now, not a
-       * fact about one bot, and putting an old pair back would undo a choice the
-       * person did not make in this dialog.
-       */
-      policy: {
-        memoryPolicy: spec.context.memory.policy,
-        maxContextTokens: spec.context.compaction.maxContextTokens,
-        maxToolCalls: spec.tools.budgets.maxToolCalls,
-      },
     });
     return profile;
   }
@@ -1545,6 +1482,21 @@ export class HarnessRuntime {
   }
 
   /**
+   * The facts still waiting for this agent, which is normally none.
+   *
+   * Opening Memory is also the moment to settle a queue an older build left:
+   * those entries were already checked against a quote before they were queued,
+   * so the only thing outstanding is the write the newer reviewer does itself.
+   */
+  async memoryProposals(profileId?: string): Promise<MemoryProposal[]> {
+    await this.adoptPendingMemory(profileId).catch(() => undefined);
+    const file = await this.proposals.load();
+    return profileId === undefined
+      ? file.proposals
+      : file.proposals.filter((proposal) => proposal.profileId === profileId);
+  }
+
+  /**
    * Accepts or refuses one queued memory fact.
    *
    * New reviews write their facts, so this is the path left for a write that
@@ -1595,225 +1547,6 @@ export class HarnessRuntime {
   }
 
   /**
-   * The one inbox: changes waiting, and the refusals.
-   *
-   * `memory` is normally empty now, because a reviewed fact is written rather
-   * than queued. It survives for the two cases that still need an answer: a
-   * write that failed, and an entry an older build left behind that this could
-   * not apply. Two documents, one answer; merging them here keeps a grant's
-   * shape and a fact's shape from leaking into the window.
-   */
-  async learningProposals(profileId?: string): Promise<{
-    proposals: LearningProposal[];
-    memory: MemoryProposal[];
-    lessons: LearningLesson[];
-  }> {
-    /*
-     * Opening the inbox is also the moment to settle anything older builds left
-     * waiting, and to look for housekeeping the bot could do. Both are on demand
-     * rather than background timers because a card nobody has opened should not
-     * spend writes discovering that.
-     */
-    await this.adoptPendingMemory(profileId).catch(() => undefined);
-    if (profileId !== undefined) {
-      await this.proposeMaintenance(profileId).catch(() => undefined);
-    }
-    const [learning, memory, lessons] = await Promise.all([
-      this.learning.load(),
-      this.proposals.load(),
-      this.learning.currentLessons(),
-    ]);
-    /*
-     * Scoped to the bot whose card is being drawn. A proposal carries the
-     * profile it would change, and showing one bot's request under another's
-     * name is how a person approves something for the wrong agent. The
-     * app-wide view is the one with no profile id, and it is only used where
-     * there is no bot in context.
-     */
-    return {
-      proposals:
-        profileId === undefined
-          ? learning.proposals
-          : learning.proposals.filter(
-              (proposal) => proposal.profileId === profileId,
-            ),
-      memory:
-        profileId === undefined
-          ? memory.proposals
-          : memory.proposals.filter(
-              (proposal) => proposal.profileId === profileId,
-            ),
-      lessons,
-    };
-  }
-
-  /**
-   * Answers a change, or a memory fact whose write failed.
-   *
-   * A queued memory fact is resolved by the memory path, because it is the one
-   * that knows how to write a bullet and report a failed supersede. Everything
-   * else is a grant, a policy or maintenance here, and that is the person's
-   * click: the profile is updated only inside this method, after `accept`, never
-   * by the tool that asked.
-   */
-  async resolveLearningProposal(
-    proposalId: string,
-    accept: boolean,
-  ): Promise<{
-    ok: boolean;
-    problem?: string;
-    applied?: string;
-    supersede?: import('@marimo/protocol').MemorySupersede;
-  }> {
-    const memory = (await this.proposals.load()).proposals.find(
-      (proposal) => proposal.id === proposalId,
-    );
-    if (memory !== undefined) {
-      const answer = await this.resolveMemoryProposal(proposalId, accept);
-      return {
-        ok: answer.ok,
-        ...(answer.problem === undefined ? {} : {problem: answer.problem}),
-        ...(answer.supersede === undefined
-          ? {}
-          : {supersede: answer.supersede}),
-      };
-    }
-
-    const file = await this.learning.load();
-    const proposal = file.proposals.find((entry) => entry.id === proposalId);
-    if (proposal === undefined) {
-      return {ok: false, problem: 'That suggestion is no longer waiting.'};
-    }
-    if (!accept) {
-      /*
-       * The lesson is the point of declining here. Removing the card alone
-       * would let the next turn ask the same question, which is the loop this
-       * store exists to stop.
-       */
-      await this.learning.remove(proposalId, true);
-      return {ok: true, applied: 'Declined; it will not ask again.'};
-    }
-    if (proposal.kind === 'grant') {
-      return await this.applyGrant(proposal);
-    }
-    if (proposal.kind === 'maintenance') {
-      return await this.applyMaintenance(proposal);
-    }
-    if (proposal.kind === 'policy') {
-      return await this.applyPolicy(proposal);
-    }
-    return {
-      ok: false,
-      problem: 'That kind of change cannot be applied yet.',
-    };
-  }
-
-  /** Forgets every refusal, so the bot may ask again. */
-  async forgetLearningLessons(): Promise<LearningLesson[]> {
-    return (await this.learning.clearLessons()).lessons;
-  }
-
-  async forgetLearningSession(sessionId: string): Promise<void> {
-    await this.learning.forget(sessionId);
-  }
-
-  async forgetLearningProfile(profileId: string): Promise<void> {
-    await this.learning.forgetProfile(profileId);
-  }
-
-  /** Forgets a removed skill's load count, so a reused id does not inherit it. */
-  async forgetSkillUsage(skillId: string): Promise<void> {
-    await this.skillUsage.forget(skillId);
-  }
-
-  /**
-   * Looks for housekeeping the bot could do, and writes it down as proposals.
-   *
-   * Two candidates, both from the library rather than from a model: memory that
-   * is over the limit it was given, and a granted skill that has not been loaded
-   * in a long time. They are proposals because both are removals — a fact or a
-   * procedure the person may still want — and because deleting is exactly the
-   * kind of change this app asks about.
-   *
-   * Best effort. A library that cannot be read is not a reason to fail the
-   * inbox; it is a reason to show what is already waiting.
-   */
-  private async proposeMaintenance(profileId: string): Promise<void> {
-    const profile = (await this.options.profiles.profiles()).find(
-      (candidate) => candidate.id === profileId,
-    );
-    if (profile === undefined) {
-      return;
-    }
-
-    const memory = await this.memoryStoreFor(profile);
-    const bytes = await memory.bytes();
-    if (bytes > memory.softLimitBytes) {
-      const provenance = await memory.provenance();
-      /*
-       * Only the layers retrieval is allowed to narrow. `Preferences and tone`,
-       * `Boundaries` and `Environment and conventions` ride along whole whatever
-       * the question was; a fact in one of those is a rule, and proposing to
-       * forget a rule because the file is full is the wrong trade.
-       */
-      const candidates = provenance
-        .filter((entry) => !isAlwaysInjected(entry.section))
-        .sort((left, right) => left.at.localeCompare(right.at))
-        .slice(0, 2);
-      for (const entry of candidates) {
-        await this.learning.record({
-          kind: 'maintenance',
-          action: 'prune-memory',
-          target: entry.text,
-          ...(entry.section.length === 0 ? {} : {section: entry.section}),
-          profileId,
-          sessionId: null,
-          evidence: [],
-          reason:
-            `Memory is ${formatSize(bytes - memory.softLimitBytes)} over the ` +
-            `${formatSize(memory.softLimitBytes)} you asked it to keep. This is ` +
-            'one of the oldest facts in a layer that is not always injected.',
-          summary: `Forget "${clip(entry.text)}"`,
-        });
-      }
-    }
-
-    const granted = await this.skillService.grantedForProfile(profileId);
-    if (granted.length === 0) {
-      return;
-    }
-    const usage = await this.skillUsage.load();
-    const now = this.options.now?.().getTime() ?? Date.now();
-    for (const skill of granted) {
-      const entry = usage.loads[skill.id];
-      const last = entry === undefined ? undefined : Date.parse(entry.lastAt);
-      const stale =
-        entry === undefined ||
-        last === undefined ||
-        Number.isNaN(last) ||
-        now - last > MAINTENANCE_AFTER_DAYS * 86_400_000;
-      if (!stale) {
-        continue;
-      }
-      await this.learning.record({
-        kind: 'maintenance',
-        action: 'disable-skill',
-        target: skill.name,
-        profileId,
-        sessionId: null,
-        evidence: [],
-        reason:
-          entry === undefined || last === undefined || Number.isNaN(last)
-            ? 'It has never been loaded since this app started counting.'
-            : `It was last loaded ${String(
-                Math.max(1, Math.floor((now - last) / 86_400_000)),
-              )} days ago.`,
-        summary: `Stop offering "${skill.name}"`,
-      });
-    }
-  }
-
-  /**
    * The memory this profile and folder use.
    *
    * The two markdown files, read per turn so a Settings edit changes the next
@@ -1847,351 +1580,6 @@ export class HarnessRuntime {
       workspaceRootFor(workspaces, spaceId) ??
       this.options.paths.defaultWorkspace;
     return await this.memoryFor(profile.id, workspaceRoot);
-  }
-
-  /**
-   * Applies housekeeping.
-   *
-   * A memory prune removes one bullet, not the file: the proposal named the
-   * fact, and the person approved that fact. A skill is switched off rather than
-   * deleted, because the file is theirs and "stop offering this" is not "destroy
-   * this".
-   */
-  private async applyMaintenance(
-    proposal: import('@marimo/protocol').MaintenanceProposal,
-  ): Promise<{ok: boolean; problem?: string; applied?: string}> {
-    const profile = (await this.options.profiles.profiles()).find(
-      (candidate) => candidate.id === proposal.profileId,
-    );
-    if (profile === undefined) {
-      return {ok: false, problem: 'That bot no longer exists.'};
-    }
-
-    if (proposal.action === 'disable-skill') {
-      if (!profile.enabledSkills.includes(proposal.target)) {
-        await this.learning.remove(proposal.id);
-        return {ok: true, applied: 'It was already switched off.'};
-      }
-      await this.options.profiles.update(profile.id, {
-        enabledSkills: profile.enabledSkills.filter(
-          (name) => name !== proposal.target,
-        ),
-      });
-      await this.learning.remove(proposal.id);
-      return {
-        ok: true,
-        applied: `Stopped offering "${proposal.target}". The skill is still on disk.`,
-      };
-    }
-
-    const memory = await this.memoryStoreFor(profile);
-    const current = await memory.read();
-    const lines = current.split('\n');
-    const wanted = proposal.target.trim();
-    const kept = lines.filter((line) => {
-      const match = /^\s*[-*]\s+(.*?)\s*$/u.exec(line);
-      return !(match !== null && match[1] === wanted);
-    });
-    if (kept.length === lines.length) {
-      await this.learning.remove(proposal.id);
-      return {
-        ok: false,
-        problem: 'That fact is no longer in memory; nothing was removed.',
-      };
-    }
-    await memory.prune({content: kept.join('\n'), reason: proposal.reason});
-    await this.learning.remove(proposal.id);
-    return {ok: true, applied: 'Forgot it.'};
-  }
-
-  /**
-   * Applies a change to how the bot runs.
-   *
-   * The profile carries the safe subset, and the resolver maps it into the
-   * harness on the next turn — which is also what gives the change a new
-   * version hash in the ledger. Nothing here touches Role, Persona, the contract
-   * or a gate: the schema has no fields for them.
-   */
-  private async applyPolicy(
-    proposal: import('@marimo/protocol').PolicyProposal,
-  ): Promise<{ok: boolean; problem?: string; applied?: string}> {
-    const profile = (await this.options.profiles.profiles()).find(
-      (candidate) => candidate.id === proposal.profileId,
-    );
-    if (profile === undefined) {
-      return {ok: false, problem: 'That bot no longer exists.'};
-    }
-    const patch = {
-      ...(proposal.patch.memoryPolicy === undefined
-        ? {}
-        : {memoryPolicy: proposal.patch.memoryPolicy}),
-      ...(proposal.patch.maxContextTokens === undefined
-        ? {}
-        : {maxContextTokens: proposal.patch.maxContextTokens}),
-      ...(proposal.patch.maxToolCalls === undefined
-        ? {}
-        : {maxToolCalls: proposal.patch.maxToolCalls}),
-    };
-    if (Object.keys(patch).length === 0) {
-      await this.learning.remove(proposal.id);
-      return {ok: false, problem: 'That proposal changed nothing.'};
-    }
-    await this.options.profiles.update(profile.id, {
-      policy: {...(profile.policy ?? {}), ...patch},
-    });
-    await this.learning.remove(proposal.id);
-    return {
-      ok: true,
-      applied: `${profile.name}: ${proposal.summary}. It applies from the next turn.`,
-    };
-  }
-
-  /** Writes a capability into the profile, which is the only way one is granted. */
-  private async applyGrant(
-    proposal: import('@marimo/protocol').GrantProposal,
-  ): Promise<{ok: boolean; problem?: string; applied?: string}> {
-    const profile = (await this.options.profiles.profiles()).find(
-      (candidate) => candidate.id === proposal.profileId,
-    );
-    if (profile === undefined) {
-      return {ok: false, problem: 'That bot no longer exists.'};
-    }
-
-    if (proposal.target === 'tool') {
-      const known = CORE_TOOLS.find((tool) => tool.name === proposal.name);
-      /*
-       * Checked again at the write, not only when the card was drawn. The
-       * catalogue can change between the proposal and the click — an upgrade, a
-       * hand-edited profile — and the names that are never requestable are
-       * refused by name everywhere.
-       */
-      if (
-        known === undefined ||
-        nonRequestableReason(known.name) !== undefined
-      ) {
-        await this.learning.remove(proposal.id);
-        return {
-          ok: false,
-          problem: 'That tool is not one this app can grant.',
-        };
-      }
-      if (!profile.enabledTools.includes(known.name)) {
-        await this.options.profiles.update(profile.id, {
-          enabledTools: [...profile.enabledTools, known.name],
-        });
-      }
-      await this.learning.remove(proposal.id);
-      return {
-        ok: true,
-        applied: `${known.name} granted to ${profile.name}.`,
-      };
-    }
-
-    const settings = await this.options.settings.load();
-    const server = settings.mcpServers.find(
-      (entry) =>
-        entry.id === proposal.name ||
-        entry.name.toLocaleLowerCase() === proposal.name.toLocaleLowerCase(),
-    );
-    if (server === undefined) {
-      await this.learning.remove(proposal.id);
-      return {
-        ok: false,
-        problem: `There is no connector called "${proposal.name}" on this computer.`,
-      };
-    }
-    /*
-     * Absent means every connector, which is the state every profile written
-     * before the field existed is in. Granting one of those a specific server
-     * would narrow the grant, which is the opposite of what the person just
-     * approved.
-     */
-    if (profile.mcpServerIds === undefined) {
-      await this.learning.remove(proposal.id);
-      return {
-        ok: true,
-        applied: `${profile.name} already uses every connector.`,
-      };
-    }
-    if (!profile.mcpServerIds.includes(server.id)) {
-      await this.options.profiles.update(profile.id, {
-        mcpServerIds: [...profile.mcpServerIds, server.id],
-      });
-    }
-    await this.learning.remove(proposal.id);
-    return {ok: true, applied: `${server.name} granted to ${profile.name}.`};
-  }
-
-  /**
-   * What a `request_tool` or `request_connector` call writes.
-   *
-   * Bound to one profile, one conversation and one turn, so the model cannot
-   * name the agent it is asking for. The name is checked against the catalogue
-   * and the settings here rather than trusted from the tool: a model can write
-   * any string, and a card for a capability that does not exist is a decision
-   * nobody can make.
-   */
-  private learningToolFor(
-    profileId: string,
-    sessionId: string,
-    turnId?: string,
-  ): LearningToolService {
-    return {
-      request: async (input) => {
-        const settings = await this.options.settings.load();
-        let name = input.name.trim();
-        if (input.target === 'tool') {
-          const refused = nonRequestableReason(name);
-          if (refused !== undefined) {
-            return {ok: false, result: refused};
-          }
-          const known = CORE_TOOLS.find((tool) => tool.name === name);
-          if (known === undefined) {
-            return {
-              ok: false,
-              result: `There is no tool called "${name}" in this app.`,
-            };
-          }
-          const profile = (await this.options.profiles.profiles()).find(
-            (candidate) => candidate.id === profileId,
-          );
-          if (profile?.enabledTools.includes(name) === true) {
-            return {
-              ok: false,
-              result: `You already have ${name}. Use it rather than asking for it.`,
-            };
-          }
-        } else {
-          const server = settings.mcpServers.find(
-            (entry) =>
-              entry.id === name ||
-              entry.name.toLocaleLowerCase() === name.toLocaleLowerCase(),
-          );
-          if (server === undefined) {
-            /*
-             * Names what exists. A fresh install has no connector configured, so
-             * a model asked for "a GitHub connector" invented a name and could
-             * only repeat the refusal; the sentence it needs is the one that says
-             * where a connector comes from.
-             */
-            const known = settings.mcpServers
-              .map((entry) => entry.name)
-              .join(', ');
-            return {
-              ok: false,
-              result:
-                `There is no connector called "${name}" on this computer. ` +
-                (known.length === 0
-                  ? 'No connectors are configured yet: a connector is added by the person in Settings, not by you. Tell them which service you need and why.'
-                  : `The connectors configured are: ${known}. Use one of those names.`),
-            };
-          }
-          name = server.id;
-        }
-
-        await this.learning.record({
-          kind: 'grant',
-          target: input.target,
-          name,
-          profileId,
-          sessionId,
-          reason: input.reason,
-          evidence:
-            turnId === undefined && input.evidence === undefined
-              ? []
-              : [
-                  {
-                    ...(turnId === undefined ? {} : {turnId}),
-                    ...(input.evidence === undefined
-                      ? {}
-                      : {quote: input.evidence}),
-                  },
-                ],
-        });
-        const subject = `${input.target}:${name.toLocaleLowerCase()}`;
-        /*
-         * The current refusals, not the whole list. An expired lesson stays in
-         * the document for the audit but no longer suppresses an ask, and a
-         * check against the raw list would tell the model a person had said no
-         * when the TTL had already let the question back in.
-         */
-        const refused = (await this.learning.lessonsFor(profileId)).some(
-          (lesson) => lesson.kind === 'grant' && lesson.summary === subject,
-        );
-        if (refused) {
-          return {
-            ok: false,
-            result:
-              'The person has already declined that. Do not ask again unless ' +
-              'something has changed; say what changed if it has.',
-          };
-        }
-        return {
-          ok: true,
-          result:
-            `Asked the person for ${name}. It is in the learning inbox, waiting ` +
-            'for them; you do not have it yet, so do not use it in this turn.',
-        };
-      },
-      proposePolicy: async (input) => {
-        const patch = {
-          ...(input.patch.memoryPolicy === undefined
-            ? {}
-            : {memoryPolicy: input.patch.memoryPolicy}),
-          ...(input.patch.maxContextTokens === undefined
-            ? {}
-            : {maxContextTokens: input.patch.maxContextTokens}),
-          ...(input.patch.maxToolCalls === undefined
-            ? {}
-            : {maxToolCalls: input.patch.maxToolCalls}),
-        };
-        if (Object.keys(patch).length === 0) {
-          return {
-            ok: false,
-            result:
-              'That proposal named no setting, so there is nothing to decide.',
-          };
-        }
-        const summary = describePolicy(patch);
-        await this.learning.record({
-          kind: 'policy',
-          patch,
-          summary,
-          profileId,
-          sessionId,
-          reason: input.reason,
-          evidence:
-            turnId === undefined && input.evidence === undefined
-              ? []
-              : [
-                  {
-                    ...(turnId === undefined ? {} : {turnId}),
-                    ...(input.evidence === undefined
-                      ? {}
-                      : {quote: input.evidence}),
-                  },
-                ],
-        });
-        const subject = `policy:${JSON.stringify(patch)}`;
-        const refused = (await this.learning.lessonsFor(profileId)).some(
-          (lesson) => lesson.kind === 'policy' && lesson.summary === subject,
-        );
-        if (refused) {
-          return {
-            ok: false,
-            result:
-              'The person has already declined that change. Do not ask again ' +
-              'unless something has changed.',
-          };
-        }
-        return {
-          ok: true,
-          result:
-            `Proposed: ${summary}. It is in the learning inbox; you still run ` +
-            'under the current setting until the person applies it.',
-        };
-      },
-    };
   }
 
   /** Whether this conversation has a v2 log, so the shell can fall back. */
@@ -2356,9 +1744,6 @@ export class HarnessRuntime {
         ...(profile.mcpServerIds === undefined
           ? {}
           : {mcpServerIds: profile.mcpServerIds}),
-        ...(profile.policy === undefined
-          ? {}
-          : {harness: policyOverrides(profile.policy)}),
       },
       conversation: {permission},
       app: {
@@ -2371,7 +1756,6 @@ export class HarnessRuntime {
         contextLimit: workContextTokens(endpoint.contextTokens),
         allowPrivateNetworkFetch: settings.allowPrivateNetworkFetch,
         memorySoftLimitBytes: settings.memorySoftLimitBytes,
-        learning: {mode: 'propose' as const, retainTraces: false},
       },
       version: previous?.harnessVersion ?? this.options.version ?? 1,
       workspaceRoot,
@@ -2466,7 +1850,6 @@ export class HarnessRuntime {
         signal,
         memory: prepared.memory,
         skills,
-        learning: this.learningToolFor(profileId, sessionId, turnId),
         ...(prepared.recall === undefined ? {} : {recall: prepared.recall}),
         ...(prepared.jobs === undefined ? {} : {jobs: prepared.jobs}),
         sessionId,
@@ -3003,50 +2386,4 @@ function spaceIdOf(
     }
   }
   return filed;
-}
-
-/** A profile's policy, in the shape the harness resolver merges. */
-function policyOverrides(
-  policy: import('@marimo/protocol').HarnessPolicy,
-): import('@marimo/agent').HarnessOverrides {
-  return {
-    context: {
-      ...(policy.memoryPolicy === undefined
-        ? {}
-        : {memory: {policy: policy.memoryPolicy}}),
-      ...(policy.maxContextTokens === undefined
-        ? {}
-        : {compaction: {maxContextTokens: policy.maxContextTokens}}),
-    },
-    tools: {
-      ...(policy.maxToolCalls === undefined
-        ? {}
-        : {budgets: {maxToolCalls: policy.maxToolCalls}}),
-    },
-  };
-}
-
-/** One proposal's change, in the words the card uses. */
-function describePolicy(patch: {
-  memoryPolicy?: 'all' | 'relevant';
-  maxContextTokens?: number;
-  maxToolCalls?: number;
-}): string {
-  const parts: string[] = [];
-  if (patch.memoryPolicy !== undefined) {
-    parts.push(
-      patch.memoryPolicy === 'all'
-        ? 'carry all of memory in the prompt'
-        : 'recall only the relevant part of memory',
-    );
-  }
-  if (patch.maxContextTokens !== undefined) {
-    parts.push(
-      `give a turn ${patch.maxContextTokens.toLocaleString()} tokens of room`,
-    );
-  }
-  if (patch.maxToolCalls !== undefined) {
-    parts.push(`allow ${String(patch.maxToolCalls)} tool calls per turn`);
-  }
-  return parts.join('; ');
 }

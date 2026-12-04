@@ -1061,16 +1061,8 @@ export class AgentService {
       if (!(await this.harnessHasLog(sessionId))) {
         return;
       }
-      const result = await harness.reviewMemory(sessionId, {
+      await harness.reviewMemory(sessionId, {
         signal: controller.signal,
-      });
-      if (controller.signal.aborted) {
-        return;
-      }
-      this.options.sendEvent({
-        type: 'memory.reviewed',
-        events: result.events,
-        remembered: result.remembered,
       });
     } catch (error) {
       /*
@@ -1340,23 +1332,6 @@ export class AgentService {
   /** Forgets every refusal, so the reviewer may propose them again. */
   async forgetDismissedMemory() {
     return await this.runtime.forgetDismissedMemory();
-  }
-
-  /** The unified learning inbox: facts, grants and refusals. */
-  async learningProposals(profileId?: string) {
-    return await this.runtime.harness().learningProposals(profileId);
-  }
-
-  /** Answers any proposal; a grant writes the profile only here. */
-  async resolveLearningProposal(proposalId: string, accept: boolean) {
-    return await this.runtime
-      .harness()
-      .resolveLearningProposal(proposalId, accept);
-  }
-
-  /** Forgets every learning refusal, so a bot may ask again. */
-  async forgetLearningLessons() {
-    return await this.runtime.harness().forgetLearningLessons();
   }
 
   /** Reads a conversation back, and remembers what is worth keeping. */

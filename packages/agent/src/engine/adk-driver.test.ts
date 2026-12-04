@@ -26,7 +26,6 @@ import type {SessionEvent} from './events.js';
 const app: HarnessAppDefaults = {
   model: {provider: 'deepseek', model: 'deepseek-chat'},
   allowPrivateNetworkFetch: false,
-  learning: {mode: 'propose', retainTraces: false},
 };
 
 const profile: HarnessProfile = {
@@ -1049,35 +1048,6 @@ describe('AdkDriver', () => {
     expect(events.find((update) => update.type === 'tool.result')).toMatchObject(
       {ok: true},
     );
-  });
-
-  /*
-   * The catalogue is the sentence the model reads before it decides to ask, so
-   * a tool the runtime refuses must not be in it. `run_shell` was the first;
-   * `delete_file` is the second, and it is refused in three places.
-   */
-  it('does not offer the shell or the delete in the request catalogue', async () => {
-    const dir = await workDir();
-    const model = new ScriptedLlm([[text('Hello.')]]);
-    const driver = new AdkDriver({resolveModel: () => model});
-    await collect(
-      driver.run({
-        sessionId: 's1',
-        turnId: 't1',
-        profileId: 'writer',
-        text: 'Hello.',
-        harness: harness(dir, ['current_time', 'request_tool']),
-        history: [],
-        signal: new AbortController().signal,
-      }),
-    );
-    const system = systemInstructionToText(
-      model.requests[0]?.config?.systemInstruction,
-    );
-    expect(system).toContain('Capabilities you do not have');
-    expect(system).toContain('- read_file —');
-    expect(system).not.toContain('- run_shell');
-    expect(system).not.toContain('- delete_file');
   });
 
   it('runs a helper with tools in the parent session', async () => {

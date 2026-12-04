@@ -20,7 +20,6 @@ export {
   harnessOverridesSchema,
   harnessSpecSchema,
   HARNESS_SPEC_VERSION,
-  learningSchema,
   pluginIdSchema,
   toolPolicySchema,
   toolsSchema,
@@ -38,7 +37,6 @@ export type {
   HarnessProfile,
   HarnessSpec,
   HarnessTools,
-  LearningPolicy,
   PluginId,
   ToolPolicy,
 } from './spec.js';

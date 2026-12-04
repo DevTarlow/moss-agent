@@ -234,8 +234,6 @@ export interface AgentController {
   openSettings: number;
   /** The open error's code, when the window can offer a fix for it. */
   errorCode: string | null;
-  /** What the last background look at the conversation read, and remembered. */
-  lastReview: {events: number; remembered: number} | null;
   /** The stored theme preference, kept in step with the settings file. */
   themeMode: ThemeMode;
   /**
@@ -441,17 +439,6 @@ export function useAgent(
   const turnEpoch = useRef(0);
   const [openSettings, setOpenSettings] = useState(0);
   const [themeMode, setThemeMode] = useState<ThemeMode>('system');
-  /**
-   * What the last background look did.
-   *
-   * Deliberately not cleared when the panel opens: it answers "is the thing
-   * working at all", a question a user asks precisely when a look has run and
-   * remembered nothing, which is the answer most of the time.
-   */
-  const [lastReview, setLastReview] = useState<{
-    events: number;
-    remembered: number;
-  } | null>(null);
   const [workspaces, setWorkspaces] = useState<Workspace[]>([]);
   const [activeWorkspaceId, setActiveWorkspaceId] = useState<string | null>(
     null,
@@ -827,23 +814,6 @@ export function useAgent(
        */
       if (event.type === 'theme.changed') {
         setThemeMode(event.mode);
-        return;
-      }
-
-      /*
-       * A background look at the conversation finished.
-       *
-       * Handled before the conversation filter because a review belongs to the
-       * *agent* rather than to whichever chat is on screen, and the event carries
-       * no session id to be filtered by. What it remembered is kept as a fact
-       * about the last look, not as a badge: a fact is written rather than
-       * waiting, so there is nothing for the window to prompt about.
-       */
-      if (event.type === 'memory.reviewed') {
-        setLastReview({
-          events: event.events,
-          remembered: event.remembered,
-        });
         return;
       }
 
@@ -1698,7 +1668,6 @@ export function useAgent(
     refresh,
     openSettings,
     themeMode,
-    lastReview,
     reload: boot,
     refreshProfiles,
     newSession,

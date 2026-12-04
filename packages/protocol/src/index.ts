@@ -1474,51 +1474,6 @@ export function defaultBotAvatarFor(index: number): BotAvatar {
  * impossible to read while the active agent was changing. They live in
  * `workspacesFileSchema` now, for the whole install.
  */
-/**
- * The bounds a proposal may name.
- *
- * Wide enough for a real choice, narrow enough that a typo cannot make a bot
- * unusable. The context floor is above the app's stable layers plus a turn, and
- * the ceiling is below any current provider's window; the tool-call ceiling is
- * the point at which a turn is a program rather than a request.
- */
-export const HARNESS_POLICY_CONTEXT_MIN = 8_000;
-export const HARNESS_POLICY_CONTEXT_MAX = 512_000;
-export const HARNESS_POLICY_TOOL_CALLS_MIN = 1;
-export const HARNESS_POLICY_TOOL_CALLS_MAX = 50;
-
-/**
- * The safe half of how a bot runs.
- *
- * These are the three settings a proposal may change. Role, Persona, the
- * contract and the tool gates are deliberately absent: they are human text and
- * human policy, and the loop's rule is that the bot may improve how it works
- * without rewriting who it is.
- */
-export const harnessPolicySchema = z.object({
-  /** `all` carries the file whole; `relevant` retrieves against the question. */
-  memoryPolicy: z.enum(['all', 'relevant']).optional(),
-  /** Room for the stable layers and the recent turns before compaction. */
-  maxContextTokens: z
-    .number()
-    .int()
-    .min(HARNESS_POLICY_CONTEXT_MIN)
-    .max(HARNESS_POLICY_CONTEXT_MAX)
-    .optional(),
-  /** Tool calls one turn may spend. */
-  maxToolCalls: z
-    .number()
-    .int()
-    .min(HARNESS_POLICY_TOOL_CALLS_MIN)
-    .max(HARNESS_POLICY_TOOL_CALLS_MAX)
-    .optional(),
-});
-
-export type HarnessPolicy = z.infer<typeof harnessPolicySchema>;
-
-/** Kept as an alias because the proposal schema names its payload a patch. */
-export const policyPatchSchema = harnessPolicySchema;
-
 export const agentProfileSchema = z.object({
   id: z.string().min(1),
   name: z.string().trim().min(1),
@@ -1621,18 +1576,6 @@ export const agentProfileSchema = z.object({
    */
   spaceId: z.string().min(1).optional(),
   /**
-   * How this bot runs, when a proposal changed it.
-   *
-   * The safe subset only: memory recall, compaction room and the tool-call
-   * budget. A profile with no policy runs the app's defaults, which is the state
-   * every profile written before this field existed is in — and the resolver
-   * reads an absent field as "no override", so an upgrade changes nothing.
-   *
-   * Optional and tolerant for the reason `model` is: a profile the schema
-   * refuses is skipped, and one bad policy block must not cost the bot.
-   */
-  policy: harnessPolicySchema.optional(),
-  /**
    * This bot's own voice and speed, when it has them.
    *
    * Optional and nullable inside the block so the global Settings values remain
@@ -1648,8 +1591,6 @@ export const profilePatchSchema = z.object({
   identity: z.string().optional(),
   /** An empty string clears it; absent leaves whatever is stored alone. */
   persona: z.string().optional(),
-  /** `null` clears the overrides and returns the bot to the app's defaults. */
-  policy: harnessPolicySchema.nullable().optional(),
   /**
    * The icon, or `null` to go back to the default for this bot's place in the
    * roster. Absent leaves whatever is stored alone — the same three answers
@@ -2743,165 +2684,6 @@ export function emptyMemoryProposals(): MemoryProposalsFile {
 }
 
 /* -------------------------------------------------------------------------- */
-/* Learning proposals                                                          */
-/* -------------------------------------------------------------------------- */
-
-/**
- * A second kind of suggestion: not a fact to remember, but a change to what the
- * bot may do or how it runs.
- *
- * Memory is the first proposal type and it stays in its own document, because it
- * has a watermark and a refusal list that mean nothing to a grant. This is the
- * document for everything the agent can ask for that is not a fact: a tool or
- * connector it kept failing without, a harness setting it thinks is wrong, and a
- * memory bullet or skill that has stopped earning its place.
- *
- * Every kind is a *proposal*. Nothing here is applied by being recorded. The
- * window turns one into a decision, and the decision is the write.
- */
-export const learningKindSchema = z.enum(['grant', 'policy', 'maintenance']);
-
-/**
- * A pointer back into the log, for a suggestion that is not a quotation.
- *
- * Memory proposals carry one verified quote. A grant cannot: the evidence is a
- * turn that failed for lack of the capability, not a sentence. A list of turn ids
- * is the honest shape, and the window can open each one.
- */
-export const learningEvidenceSchema = z.object({
-  turnId: z.string().min(1).optional(),
-  quote: z.string().trim().max(300).optional(),
-});
-export const learningEvidenceListSchema = z
-  .array(learningEvidenceSchema)
-  .max(5)
-  .default([]);
-
-const learningBase = {
-  id: z.string().min(1),
-  profileId: z.string().min(1),
-  /** The conversation it came from, when there is one. */
-  sessionId: z.string().min(1).nullable(),
-  /** Why the bot is asking, in its own words. */
-  reason: z.string().trim().max(400),
-  evidence: learningEvidenceListSchema,
-  createdAt: z.string().min(1),
-};
-
-/**
- * A capability the bot kept failing without.
- *
- * `name` is a tool name from the catalogue or a connector's own id/name; the
- * runtime resolves it against what this install actually has before the card is
- * drawn, so a proposal cannot name a capability that does not exist.
- */
-export const grantProposalSchema = z.object({
-  ...learningBase,
-  kind: z.literal('grant'),
-  target: z.enum(['tool', 'connector']),
-  name: z.string().trim().min(1).max(120),
-});
-export type GrantProposal = z.infer<typeof grantProposalSchema>;
-
-/**
- * A change to the safe half of how the bot runs.
- *
- * Deliberately not the harness itself: the Role, the Persona, the contract and
- * the tool gates are human text and human policy, and no proposal may touch
- * them. What is here is the tunable context: how memory is recalled, how much
- * room a turn gets before compaction, and how many tool calls it may spend.
- */
-
-export const policyProposalSchema = z.object({
-  ...learningBase,
-  kind: z.literal('policy'),
-  patch: policyPatchSchema,
-  /** The change in one sentence, for the card. */
-  summary: z.string().trim().min(1).max(300),
-});
-export type PolicyProposal = z.infer<typeof policyProposalSchema>;
-
-/**
- * Work the bot thinks should be done to its own notes or skills.
- *
- * `prune-memory` names a bullet; `disable-skill` names a skill. Both are
- * proposals rather than housekeeping, because deleting a fact or switching off a
- * procedure is exactly the kind of change the person has been approving.
- */
-export const maintenanceProposalSchema = z.object({
-  ...learningBase,
-  kind: z.literal('maintenance'),
-  action: z.enum(['prune-memory', 'disable-skill']),
-  /** The bullet text, or the skill name. */
-  target: z.string().trim().min(1).max(400),
-  /** The layer a memory bullet belongs to, when it has one. */
-  section: z.string().trim().max(48).optional(),
-  summary: z.string().trim().min(1).max(300),
-});
-export type MaintenanceProposal = z.infer<typeof maintenanceProposalSchema>;
-
-export const learningProposalSchema = z.discriminatedUnion('kind', [
-  grantProposalSchema,
-  policyProposalSchema,
-  maintenanceProposalSchema,
-]);
-
-export type LearningProposal = z.infer<typeof learningProposalSchema>;
-
-/**
- * A refusal, kept so the same suggestion is not made again.
- *
- * The memory document has an exact-text refusal list because a fact is a
- * sentence. This one is keyed by the proposal's *subject* — `tool:read_file`,
- * `prune-memory:<bullet>` — because "do not ask for that again" is about the
- * thing, not the wording, and a model that rephrases its reason should still be
- * quiet.
- */
-export const learningLessonSchema = z.object({
-  id: z.string().min(1),
-  profileId: z.string().min(1),
-  kind: learningKindSchema,
-  /** The subject that was refused, e.g. `tool:read_file`. */
-  summary: z.string().trim().min(1).max(400),
-  at: z.string().min(1),
-});
-export type LearningLesson = z.infer<typeof learningLessonSchema>;
-
-export const learningFileSchema = z.object({
-  version: z.literal(1),
-  proposals: z.array(learningProposalSchema),
-  lessons: z.array(learningLessonSchema),
-});
-export type LearningFile = z.infer<typeof learningFileSchema>;
-
-export function emptyLearningFile(): LearningFile {
-  return {version: 1, proposals: [], lessons: []};
-}
-
-/**
- * How often each skill has been loaded, for the maintenance proposals.
- *
- * A second small document rather than a field in the learning file, because a
- * load is not a proposal: it is a fact about use, and the queue is a list of
- * decisions. Both live under `learning/` because both are about improving the
- * bot rather than about the person's work.
- */
-export const skillUsageEntrySchema = z.object({
-  count: z.number().int().nonnegative(),
-  /** When it was last loaded, ISO. */
-  lastAt: z.string().min(1),
-});
-
-export const skillUsageFileSchema = z.object({
-  version: z.literal(1),
-  /** Skill id to how many times it was loaded and when last. */
-  loads: z.record(z.string(), skillUsageEntrySchema),
-});
-
-export type SkillUsage = z.infer<typeof skillUsageEntrySchema>;
-export type SkillUsageFile = z.infer<typeof skillUsageFileSchema>;
-
-/* -------------------------------------------------------------------------- */
 /* Calls: renderer -> main                                                     */
 /* -------------------------------------------------------------------------- */
 
@@ -3171,20 +2953,6 @@ export type AgentUiEvent =
   | {type: 'listen.failed'; message: string}
   | {type: 'listen.changed'; settings: ListenSettings}
   | {type: 'listen.capture'; active: boolean; surface: ListenSurface}
-  /*
-   * A look at the conversation finished, what it read and what it remembered.
-   *
-   * Emitted whether or not anything was written — which is the point, because
-   * finding nothing is the usual answer. `remembered` is what makes the cadence
-   * visible: the look either waits for the conversation to go quiet or fires
-   * once enough of it has piled up, and a window with no event to draw it looks
-   * exactly like a review that never ran.
-   *
-   * There is no second event for the facts themselves. They are not waiting for
-   * anything, and the Memory card reads the list from the store when it opens.
-   */
-  | {type: 'memory.reviewed'; events: number; remembered: number};
-
 export const IPC_CALL_CHANNEL = 'marimo:call';
 export const IPC_EVENT_CHANNEL = 'marimo:event';
 
@@ -3754,32 +3522,6 @@ export const agentCallSchemas = {
     proposalId: z.string().min(1),
     accept: z.boolean(),
   }),
-  /**
-   * The whole learning inbox: facts and changes in one list.
-   *
-   * Two stores behind one call because the window is deciding about
-   * *suggestions*, not about documents. A component that had to merge a memory
-   * queue and a grant queue would be the second place that knows the difference.
-   */
-  'learning.proposals': z.object({
-    /**
-     * The bot whose library to check for housekeeping, when the window knows it.
-     *
-     * Opening the inbox is what asks the question; a background timer would spend
-     * writes discovering that nobody is looking.
-     */
-    profileId: z.string().min(1).optional(),
-  }),
-  /**
-   * Answers any proposal. A grant writes the profile; a memory fact writes
-   * memory; a refusal records a lesson in both cases.
-   */
-  'learning.resolve': z.object({
-    proposalId: z.string().min(1),
-    accept: z.boolean(),
-  }),
-  /** Forgets every refusal, so the bot may ask again. */
-  'learning.forgetLessons': z.object({}),
   /*
    * "That answer was wrong."
    *
@@ -4144,26 +3886,6 @@ export interface AgentCallResults {
      */
     supersede?: MemorySupersede;
   };
-  'learning.proposals': {
-    proposals: LearningProposal[];
-    memory: MemoryProposal[];
-    lessons: LearningLesson[];
-  };
-  'learning.resolve': {
-    ok: boolean;
-    problem?: string;
-    /** What changed, in one sentence, when the answer was yes. */
-    applied?: string;
-    /**
-     * What became of a memory bullet a correction meant to replace.
-     *
-     * Carried through the unified call because the warning is the same warning:
-     * accepting a correction that matched nothing leaves both versions in memory,
-     * and the person pressed a button believing the old one was gone.
-     */
-    supersede?: MemorySupersede;
-  };
-  'learning.forgetLessons': {lessons: LearningLesson[]};
   'memory.feedback': {ok: boolean; problem?: string};
   'memory.feedback.list': {entries: FeedbackEntry[]};
   'memory.feedback.clear': {entries: FeedbackEntry[]};

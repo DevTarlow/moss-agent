@@ -35,7 +35,6 @@ const profile: HarnessProfile = {
 const app: HarnessAppDefaults = {
   model: {provider: 'deepseek', model: 'deepseek-chat'},
   allowPrivateNetworkFetch: false,
-  learning: {mode: 'propose', retainTraces: false},
 };
 
 function spec(version = 1) {

@@ -89,7 +89,7 @@ export const CAPABILITY_GUIDANCE = [
     tools: ['ask_agent'],
   },
   {
-    id: 'learning',
+    id: 'skills',
     tools: ['save_skill', 'load_skill'],
   },
 ] as const;
@@ -99,10 +99,9 @@ export type CapabilityGuidanceId = (typeof CAPABILITY_GUIDANCE)[number]['id'];
 /**
  * The engine plugins a harness may carry.
  *
- * `loop-guard` refuses the third identical tool call, `trace` records the turn
- * when learning is on, and `redaction` keeps secrets out of logs. They are
- * named rather than passed as objects because the spec is data: a stored
- * harness cannot smuggle a function into a document.
+ * `loop-guard` refuses the third identical tool call, and `redaction` keeps
+ * secrets out of logs. They are named rather than passed as objects because the
+ * spec is data: a stored harness cannot smuggle a function into a document.
  */
 export const pluginIdSchema = z.enum(['loop-guard', 'trace', 'redaction']);
 
@@ -177,13 +176,6 @@ export const collaboratorsSchema = z.object({
 
 export type Collaborators = z.infer<typeof collaboratorsSchema>;
 
-export const learningSchema = z.object({
-  mode: z.enum(['propose', 'off']),
-  retainTraces: z.boolean(),
-});
-
-export type LearningPolicy = z.infer<typeof learningSchema>;
-
 export const harnessSpecSchema = z.object({
   /** The profile this spec was resolved for. */
   id: z.string().min(1),
@@ -221,7 +213,6 @@ export const harnessSpecSchema = z.object({
     maxOutputTokens: z.number().int().positive().optional(),
   }),
   plugins: z.array(pluginIdSchema),
-  learning: learningSchema,
 });
 
 export type HarnessSpec = z.infer<typeof harnessSpecSchema>;
@@ -305,7 +296,6 @@ export interface HarnessAppDefaults {
   model: AgentModel;
   allowPrivateNetworkFetch: boolean;
   memorySoftLimitBytes?: number;
-  learning: LearningPolicy;
   /**
    * The most prompt tokens this turn's model can hold.
    *

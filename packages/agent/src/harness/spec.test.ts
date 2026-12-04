@@ -113,7 +113,6 @@ describe('the spec schema', () => {
       collaborators: {mode: 'lead', delegates: [], maxDepth: 1},
       model: {provider: 'deepseek', model: 'deepseek-chat'},
       plugins: ['redaction'],
-      learning: {mode: 'propose', retainTraces: false},
     });
     expect(parsed).not.toHaveProperty('permission');
   });
@@ -145,7 +144,6 @@ describe('the spec schema', () => {
       collaborators: {mode: 'lead', delegates: [], maxDepth: 1},
       model: {model: 'glm-5.3-flash'},
       plugins: ['redaction'],
-      learning: {mode: 'propose', retainTraces: false},
     });
     expect(parsed.success).toBe(false);
   });

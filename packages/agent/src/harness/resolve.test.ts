@@ -7,7 +7,6 @@ import type {HarnessAppDefaults, HarnessProfile} from './spec.js';
 const app: HarnessAppDefaults = {
   model: {provider: 'deepseek', model: 'deepseek-chat'},
   allowPrivateNetworkFetch: false,
-  learning: {mode: 'propose', retainTraces: false},
 };
 
 function profile(overrides: Partial<HarnessProfile> = {}): HarnessProfile {
@@ -211,37 +210,6 @@ describe('resolveHarness', () => {
     });
     expect(none.tools.mcpServerIds).toEqual([]);
     expect(none.tools.guidance).not.toContain('connectors');
-  });
-
-  it('records trace only when learning is on and retention was asked for', () => {
-    const off = resolveHarness({profile: profile(), app, version: 1});
-    expect(off.plugins).not.toContain('trace');
-    expect(off.plugins).toEqual(
-      expect.arrayContaining(['redaction', 'loop-guard']),
-    );
-
-    const on = resolveHarness({
-      profile: profile(),
-      app: {
-        ...app,
-        learning: {mode: 'propose', retainTraces: true},
-      },
-      version: 1,
-    });
-    expect(on.plugins).toContain('trace');
-  });
-
-  it('does not record when learning itself is off', () => {
-    const spec = resolveHarness({
-      profile: profile(),
-      app: {
-        ...app,
-        learning: {mode: 'off', retainTraces: true},
-      },
-      version: 1,
-    });
-    expect(spec.plugins).not.toContain('trace');
-    expect(spec.learning).toEqual({mode: 'off', retainTraces: true});
   });
 
   it('applies a conversation memory policy without touching the tool grant', () => {

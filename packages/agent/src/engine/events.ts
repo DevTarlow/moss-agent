@@ -2,7 +2,7 @@
  * The canonical event log.
  *
  * A conversation is an append-only list of facts. The UI projects them, the
- * learning loop reads them, and a restarted process rebuilds the turn state from
+ * memory review reads them, and a restarted process rebuilds the turn state from
  * them. Streaming deltas are not facts and are never stored: the finished
  * message is.
  *
@@ -199,10 +199,9 @@ export const approvalDecidedSchema = z.object({
  * What a turn cost, on the event that ends it.
  *
  * The log already answered "what was said"; it could not answer "was this turn
- * worth it". That is the question every proposal in the learning loop has to be
- * judged against — a skill that saves four tool calls is an improvement, and the
- * same skill on a turn that failed is not. So the numbers are recorded where the
- * turn ends, once, rather than recomputed from a transcript later.
+ * worth it". A skill that saves four tool calls is an improvement, and the same
+ * skill on a turn that failed is not. So the numbers are recorded where the turn
+ * ends, once, rather than recomputed from a transcript later.
  *
  * Optional on the schema and always written by this build. An older log has no
  * outcome, and refusing to read it would make an upgrade lose conversations to

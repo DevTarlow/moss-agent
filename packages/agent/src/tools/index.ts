@@ -27,11 +27,6 @@ import {LOCAL_PROVIDER_ID} from '@marimo/protocol';
 
 import type {AgentConfig} from '../config.js';
 import {MemoryStore} from '../memory/index.js';
-import {
-  proposePolicyTool,
-  requestConnectorTool,
-  requestToolTool,
-} from '../engine/learning-tools.js';
 import {COMPUTER_TOOLS} from '../engine/computer-tools.js';
 import {startTaskTool} from '../engine/task-tools.js';
 import {ASK_AGENT_TOOL, createAskAgentTool} from './ask-agent-tool.js';
@@ -100,15 +95,6 @@ export const SAFE_DEFAULT_TOOLS = [
   'update_memory',
   'prune_memory',
   'web_search',
-  /*
-   * Asking is not acting. These two write a proposal into the learning inbox
-   * and change nothing else, which is why they can be on by default while
-   * `run_shell` and `write_file` cannot: the person's click is still the only
-   * path to a grant.
-   */
-  'request_tool',
-  'request_connector',
-  'propose_policy',
 ] as const;
 
 /**
@@ -370,18 +356,13 @@ export function describeTools(options: {
 
   const granted = new Set<string>(SAFE_DEFAULT_TOOLS);
   /*
-   * These are built by the v2 engine rather than by this builder: the request
-   * tools write to the learning inbox and the old tool set has no such service,
-   * and `start_task` needs the task seam. They still belong on this screen: a
-   * capability the person cannot see is one they cannot grant, and the request
-   * tools are what make the rest of the learning loop reachable. The
-   * descriptions are the v2 definitions themselves, so the switch and the tool
-   * cannot describe themselves differently.
+   * These are built by the v2 engine rather than by this builder: `start_task`
+   * needs the task seam, and the desktop tools need a port. They still belong on
+   * this screen, because a capability the person cannot see is one they cannot
+   * grant. The descriptions are the v2 definitions themselves, so the switch and
+   * the tool cannot describe themselves differently.
    */
   const engineOnly = [
-    requestToolTool,
-    requestConnectorTool,
-    proposePolicyTool,
     ...(options.task === true ? [startTaskTool] : []),
     ...(options.computer === true ? COMPUTER_TOOLS : []),
     ...(options.a11y === true ? [desktopTreeTool] : []),
@@ -475,15 +456,6 @@ const TOOL_BLURBS: Record<string, string> = {
     'see the name, character and abilities in a card and decide.',
   recall:
     'Search your space and its own notes by what you mean, not by the exact words.',
-  request_tool:
-    'Ask you for a tool it does not have, with its reason. It never grants ' +
-    'itself one: the request waits for you in Learning, and you decide.',
-  request_connector:
-    'Ask you to let it use one of your connectors. Same rule as a tool: it ' +
-    'asks, you decide, and nothing changes until you do.',
-  propose_policy:
-    'Suggest a change to how it runs — how memory is recalled, how much room a ' +
-    'turn has, how many tool calls it may spend. It asks; you decide.',
   read_memory: 'Read its own notes about you and this space.',
   update_memory:
     'Write something down to remember for next time — a preference, a decision, ' +

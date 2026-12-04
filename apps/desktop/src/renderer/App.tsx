@@ -785,7 +785,6 @@ export function App(): React.JSX.Element {
           loadSettings();
         }}
         {...(settingsSection === null ? {} : {openSection: settingsSection})}
-        lastReview={agent.lastReview}
         onStartBotBuilder={startBuilderFromSettings}
         onOpenJobConversation={async (entry) => {
           if (entry.job.sessionId === null) {

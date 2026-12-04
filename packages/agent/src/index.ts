@@ -278,19 +278,6 @@ export {
   lookAtScreenTool,
 } from './engine/computer-tools.js';
 export {describeToolError, outcome} from './engine/tool-contract.js';
-export {
-  LEARNING_TOOLS,
-  NON_REQUESTABLE_TOOL_NAMES,
-  REQUEST_CONNECTOR,
-  REQUEST_TOOL,
-  nonRequestableReason,
-  requestConnectorTool,
-  requestToolTool,
-} from './engine/learning-tools.js';
-export type {
-  LearningRequestInput,
-  LearningToolService,
-} from './engine/learning-tools.js';
 export type {
   CheckpointRequest,
   CheckpointWriter,

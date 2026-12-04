@@ -343,13 +343,11 @@ export class ProfileStore {
         mcpServerIds: storedGrant,
         spaceId: storedSpace,
         avatar: storedAvatar,
-        policy: storedPolicy,
         speech: storedSpeech,
         ...carried
       } = current;
       const grant = patchedValue(clean.mcpServerIds, storedGrant);
       const space = patchedValue(clean.spaceId, storedSpace);
-      const policy = patchedValue(clean.policy, storedPolicy);
       const speech = patchedValue(clean.speech, storedSpeech);
       /*
        * Clearing the icon is "back to the default for this bot", not "leave the
@@ -389,7 +387,6 @@ export class ProfileStore {
         ...(grant === undefined ? {} : {mcpServerIds: [...new Set(grant)]}),
         ...(space === undefined ? {} : {spaceId: space}),
         ...(avatar === undefined ? {} : {avatar}),
-        ...(policy === undefined ? {} : {policy}),
         ...(speech === undefined ? {} : {speech}),
       };
       await this.writeFile(replaceProfile(updated, file));

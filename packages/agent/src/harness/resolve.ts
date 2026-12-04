@@ -27,7 +27,6 @@ import type {
   HarnessOverrides,
   HarnessProfile,
   HarnessSpec,
-  LearningPolicy,
   ToolPolicy,
 } from './spec.js';
 
@@ -174,21 +173,6 @@ function mergeCollaborators(
   };
 }
 
-function pluginsFor(
-  builtin: HarnessBuiltin['plugins'],
-  learning: LearningPolicy,
-): HarnessSpec['plugins'] {
-  const plugins = [...builtin];
-  if (
-    learning.mode === 'propose' &&
-    learning.retainTraces &&
-    !plugins.includes('trace')
-  ) {
-    plugins.push('trace');
-  }
-  return plugins;
-}
-
 /**
  * Resolves one turn's harness.
  *
@@ -260,11 +244,6 @@ export function resolveHarness(input: ResolveHarnessInput): HarnessSpec {
     profileOverrides?.collaborators,
   );
 
-  const learning: LearningPolicy = {
-    mode: input.app.learning.mode,
-    retainTraces: input.app.learning.retainTraces,
-  };
-
   const persona = input.profile.persona?.trim();
 
   return deepFreeze(harnessSpecSchema.parse({
@@ -290,8 +269,7 @@ export function resolveHarness(input: ResolveHarnessInput): HarnessSpec {
     },
     collaborators,
     model,
-    plugins: pluginsFor(builtin.plugins, learning),
-    learning,
+    plugins: [...builtin.plugins],
   }));
 }
 

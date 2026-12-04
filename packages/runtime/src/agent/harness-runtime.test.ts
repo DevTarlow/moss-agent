@@ -21,9 +21,7 @@ import {SettingsStore} from '../settings.js';
 import {WorkspaceStore} from '../workspaces.js';
 import {HarnessRuntime, turnToolPorts} from './harness-runtime.js';
 import {HarnessVersionStore} from '../harness-versions.js';
-import {LearningProposalStore} from '../learning-proposals.js';
 import {MemoryProposalStore} from '../memory-proposals.js';
-import {SkillStore} from '../skills.js';
 
 const roots: string[] = [];
 
@@ -327,7 +325,6 @@ describe('HarnessRuntime', () => {
         app: {
           model: {provider: 'local', model: 'local'},
           allowPrivateNetworkFetch: false,
-          learning: {mode: 'propose', retainTraces: false},
         },
         version: 1,
         conversation: {permission},
@@ -843,7 +840,6 @@ describe('HarnessRuntime', () => {
       app: {
         model: {provider: 'local', model: 'lfm3-1.7b'},
         allowPrivateNetworkFetch: false,
-        learning: {mode: 'propose', retainTraces: false},
       },
       version: 4,
       workspaceRoot: deps.paths.harnessSessions,
@@ -888,7 +884,6 @@ describe('HarnessRuntime', () => {
       app: {
         model: {provider: 'deepseek', model: 'deepseek-chat'},
         allowPrivateNetworkFetch: false,
-        learning: {mode: 'propose', retainTraces: false},
       },
       version: 1,
     });
@@ -977,338 +972,6 @@ describe('HarnessRuntime', () => {
     });
   });
 
-  /*
-   * A policy proposal is the one change that is not a new file or a new grant:
-   * it edits the profile, and the resolver turns that into the harness the next
-   * turn runs under. The version ledger is where that becomes visible, so the
-   * test reads it rather than trusting the profile write alone.
-   */
-  it('applies a policy proposal and the next turn runs under it', async () => {
-    const {deps, profileId} = await setup();
-    const store = new LearningProposalStore({
-      file: deps.paths.learningProposals,
-    });
-    const recorded = await store.record({
-      kind: 'policy',
-      patch: {memoryPolicy: 'all', maxToolCalls: 10},
-      summary:
-        'carry all of memory in the prompt; allow 10 tool calls per turn',
-      profileId,
-      sessionId: null,
-      reason: 'Memory was being narrowed when it did not need to be.',
-      evidence: [],
-    });
-    const id = recorded.proposals[0]?.id ?? '';
-    const driver = new ScriptedDriver([
-      [{type: 'step'}, {type: 'message', text: 'Hi'}, {type: 'done'}],
-    ]);
-    const runtime = runtimeFrom(deps, () => driver);
-
-    const answer = await runtime.resolveLearningProposal(id, true);
-    expect(answer.ok).toBe(true);
-
-    const after = (await deps.profiles.profiles()).find(
-      (profile) => profile.id === profileId,
-    );
-    expect(after?.policy).toEqual({memoryPolicy: 'all', maxToolCalls: 10});
-
-    await collect(runtime.run(profileId, 's1', 'Hello'));
-    const versions = await new HarnessVersionStore({
-      rootDir: deps.paths.harnessVersions,
-    }).list();
-    expect(versions[0]?.spec.context.memory.policy).toBe('all');
-    expect(versions[0]?.spec.tools.budgets.maxToolCalls).toBe(10);
-  });
-
-  /*
-   * Maintenance is proposed from the library rather than from a model: memory
-   * that is over the limit it was given, and a skill nobody loads. Both are
-   * proposals because both are removals, and both are applied by removing one
-   * thing rather than by rewriting the library.
-   */
-  it('proposes forgetting the oldest prunable fact when memory is over its limit', async () => {
-    const {deps, profileId} = await setup();
-    const memory = new MemoryStore({
-      workspaceRoot: join(deps.paths.userData, 'space'),
-      personMemoryRoot: deps.paths.personMemoryDir,
-      profileId,
-    });
-    await memory.write(
-      [
-        '## Notes',
-        ...Array.from(
-          {length: 300},
-          (_value, index) => `- fact number ${String(index)} ${'x'.repeat(40)}`,
-        ),
-      ].join('\n'),
-    );
-    const runtime = runtimeFrom(deps, () => new ScriptedDriver([]));
-
-    const inbox = await runtime.learningProposals(profileId);
-    const proposal = inbox.proposals.find(
-      (entry) =>
-        entry.kind === 'maintenance' && entry.action === 'prune-memory',
-    );
-    expect(proposal).toBeTruthy();
-    if (proposal === undefined || proposal.kind !== 'maintenance') {
-      throw new Error('expected a maintenance proposal');
-    }
-
-    const answer = await runtime.resolveLearningProposal(proposal.id, true);
-    expect(answer.ok).toBe(true);
-    expect(await memory.read()).not.toContain(proposal.target);
-  });
-
-  it('proposes retiring a granted skill that has never been loaded', async () => {
-    const {deps, profileId} = await setup();
-    const skills = new SkillStore({root: deps.paths.skills});
-    await skills.save({
-      name: 'unused-skill',
-      description: 'Never loaded.',
-      instructions: 'Do nothing.',
-    });
-    await deps.profiles.update(profileId, {enabledSkills: ['unused-skill']});
-    const runtime = runtimeFrom(deps, () => new ScriptedDriver([]));
-
-    const inbox = await runtime.learningProposals(profileId);
-    const proposal = inbox.proposals.find(
-      (entry) =>
-        entry.kind === 'maintenance' && entry.action === 'disable-skill',
-    );
-    expect(proposal).toBeTruthy();
-    if (proposal === undefined || proposal.kind !== 'maintenance') {
-      throw new Error('expected a maintenance proposal');
-    }
-
-    const answer = await runtime.resolveLearningProposal(proposal.id, true);
-    expect(answer.ok).toBe(true);
-
-    const after = (await deps.profiles.profiles()).find(
-      (profile) => profile.id === profileId,
-    );
-    expect(after?.enabledSkills).not.toContain('unused-skill');
-    // Switched off, not deleted: the file is the person's.
-    expect((await skills.load()).map((skill) => skill.name)).toContain(
-      'unused-skill',
-    );
-  });
-
-  /*
-   * The rule the whole loop turns on: the tool asks, the store waits, and the
-   * profile is written only inside the resolution — never by the turn that
-   * asked. This asserts the write happens on accept, and that the card is gone
-   * afterwards so the same request cannot be answered twice.
-   */
-  it('grants a tool only when the person accepts the proposal', async () => {
-    const {deps, profileId} = await setup();
-    const store = new LearningProposalStore({
-      file: deps.paths.learningProposals,
-    });
-    const recorded = await store.record({
-      kind: 'grant',
-      target: 'tool',
-      name: 'read_file',
-      profileId,
-      sessionId: null,
-      reason: 'I could not open the file.',
-      evidence: [],
-    });
-    const id = recorded.proposals[0]?.id ?? '';
-    const runtime = runtimeFrom(deps, () => new ScriptedDriver([]));
-
-    const before = (await deps.profiles.profiles()).find(
-      (profile) => profile.id === profileId,
-    );
-    expect(before?.enabledTools).not.toContain('read_file');
-
-    const answer = await runtime.resolveLearningProposal(id, true);
-    expect(answer.ok).toBe(true);
-    expect(answer.applied).toContain('read_file');
-
-    const after = (await deps.profiles.profiles()).find(
-      (profile) => profile.id === profileId,
-    );
-    expect(after?.enabledTools).toContain('read_file');
-    expect((await runtime.learningProposals()).proposals).toEqual([]);
-  });
-
-  it('grants a move, and refuses a delete at the write', async () => {
-    const {deps, profileId} = await setup();
-    /*
-     * Both are recorded before the runtime is built. A store caches the file it
-     * read, and the runtime keeps its own copy, so a write through a cache older
-     * than the runtime's last answer resurrects the proposal that answer
-     * removed.
-     */
-    const record = (input: Parameters<LearningProposalStore['record']>[0]) =>
-      new LearningProposalStore({file: deps.paths.learningProposals}).record(
-        input,
-      );
-    const move = await record({
-      kind: 'grant',
-      target: 'tool',
-      name: 'move_file',
-      profileId,
-      sessionId: null,
-      reason: 'I need to rename a file.',
-      evidence: [],
-    });
-    const remove = await record({
-      kind: 'grant',
-      target: 'tool',
-      name: 'delete_file',
-      profileId,
-      sessionId: null,
-      reason: 'I need to remove the old draft.',
-      evidence: [],
-    });
-
-    const runtime = runtimeFrom(deps, () => new ScriptedDriver([]));
-    const idOf = (
-      file: {proposals: {id: string; name?: string}[]},
-      name: string,
-    ) => file.proposals.find((proposal) => proposal.name === name)?.id ?? '';
-    const moved = await runtime.resolveLearningProposal(
-      idOf(move, 'move_file'),
-      true,
-    );
-    expect(moved.ok).toBe(true);
-    expect(moved.applied).toContain('move_file');
-
-    /*
-     * The card can be drawn from a stale catalogue, so the refusal is repeated
-     * at the write. A delete is only ever granted by the person in Settings.
-     */
-    const refused = await runtime.resolveLearningProposal(
-      idOf(remove, 'delete_file'),
-      true,
-    );
-    expect(refused.ok).toBe(false);
-    expect(refused.problem).toContain('not one this app can grant');
-
-    const after = (await deps.profiles.profiles()).find(
-      (profile) => profile.id === profileId,
-    );
-    expect(after?.enabledTools).toContain('move_file');
-    expect(after?.enabledTools).not.toContain('delete_file');
-  });
-
-  /*
-   * The connector branch. A connector's grant is a list of server ids, and the
-   * two states around it are different answers: `[]` is "none", while an absent
-   * field is "all of them". Adding an id to the first narrows nothing; adding
-   * one to the second would narrow the grant, which is the opposite of what the
-   * person approved.
-   */
-  it('adds a connector id to a grant that names specific connectors', async () => {
-    const {deps, profileId} = await setup();
-    await deps.settings.patch({
-      mcpServers: [
-        {
-          id: 'mcp:notes',
-          name: 'notes',
-          transport: 'http',
-          url: 'http://127.0.0.1:9',
-          enabled: true,
-          trusted: false,
-          secretStorage: 'keychain',
-        },
-      ],
-    });
-    await deps.profiles.update(profileId, {mcpServerIds: []});
-    const store = new LearningProposalStore({
-      file: deps.paths.learningProposals,
-    });
-    const recorded = await store.record({
-      kind: 'grant',
-      target: 'connector',
-      name: 'mcp:notes',
-      profileId,
-      sessionId: null,
-      reason: 'The notes server has what I need.',
-      evidence: [],
-    });
-    const id = recorded.proposals[0]?.id ?? '';
-    const runtime = runtimeFrom(deps, () => new ScriptedDriver([]));
-
-    const answer = await runtime.resolveLearningProposal(id, true);
-    expect(answer.ok).toBe(true);
-
-    const after = (await deps.profiles.profiles()).find(
-      (profile) => profile.id === profileId,
-    );
-    expect(after?.mcpServerIds).toEqual(['mcp:notes']);
-  });
-
-  it('leaves an all-connector grant alone when a specific one is approved', async () => {
-    const {deps, profileId} = await setup();
-    await deps.settings.patch({
-      mcpServers: [
-        {
-          id: 'mcp:notes',
-          name: 'notes',
-          transport: 'http',
-          url: 'http://127.0.0.1:9',
-          enabled: true,
-          trusted: false,
-          secretStorage: 'keychain',
-        },
-      ],
-    });
-    const store = new LearningProposalStore({
-      file: deps.paths.learningProposals,
-    });
-    const recorded = await store.record({
-      kind: 'grant',
-      target: 'connector',
-      name: 'notes',
-      profileId,
-      sessionId: null,
-      reason: 'The notes server has what I need.',
-      evidence: [],
-    });
-    const id = recorded.proposals[0]?.id ?? '';
-    const runtime = runtimeFrom(deps, () => new ScriptedDriver([]));
-
-    const answer = await runtime.resolveLearningProposal(id, true);
-    expect(answer.ok).toBe(true);
-    expect(answer.applied).toContain('every connector');
-
-    const after = (await deps.profiles.profiles()).find(
-      (profile) => profile.id === profileId,
-    );
-    expect(after?.mcpServerIds).toBeUndefined();
-  });
-
-  it('turns a declined grant into a lesson, and keeps the profile alone', async () => {
-    const {deps, profileId} = await setup();
-    const store = new LearningProposalStore({
-      file: deps.paths.learningProposals,
-    });
-    const recorded = await store.record({
-      kind: 'grant',
-      target: 'tool',
-      name: 'read_file',
-      profileId,
-      sessionId: null,
-      reason: 'I could not open the file.',
-      evidence: [],
-    });
-    const id = recorded.proposals[0]?.id ?? '';
-    const runtime = runtimeFrom(deps, () => new ScriptedDriver([]));
-
-    const answer = await runtime.resolveLearningProposal(id, false);
-    expect(answer.ok).toBe(true);
-
-    const after = (await deps.profiles.profiles()).find(
-      (profile) => profile.id === profileId,
-    );
-    expect(after?.enabledTools).not.toContain('read_file');
-    const inbox = await runtime.learningProposals();
-    expect(inbox.proposals).toEqual([]);
-    expect(inbox.lessons[0]?.summary).toBe('tool:read_file');
-  });
-
   it('remembers a fact without waiting for a click', async () => {
     const driver = new ScriptedDriver([
       [
@@ -1349,7 +1012,7 @@ describe('HarnessRuntime', () => {
     expect(await memory.read()).toContain('prefers tabs');
     // Nothing was left for the person to answer, because there was nothing to
     // decide: the fact is in memory, where it can be searched and forgotten.
-    expect((await runtime.learningProposals(profileId)).memory).toEqual([]);
+    expect(await runtime.memoryProposals(profileId)).toEqual([]);
   });
 
   /*
@@ -1643,10 +1306,10 @@ describe('HarnessRuntime', () => {
     const found = await runtime.reviewMemory('s1');
     expect(found.remembered).toBe(0);
     expect(found.waiting).toHaveLength(1);
-    expect((await runtime.learningProposals(profileId)).memory).toHaveLength(1);
+    expect(await runtime.memoryProposals(profileId)).toHaveLength(1);
   });
 
-  it('applies the queue an older build left behind when the inbox opens', async () => {
+  it('applies the queue an older build left behind when Memory opens', async () => {
     const driver = new ScriptedDriver([]);
     const {deps, profileId} = await setup();
     const runtime = runtimeFrom(deps, () => driver);
@@ -1663,8 +1326,8 @@ describe('HarnessRuntime', () => {
       },
     ]);
 
-    const inbox = await runtime.learningProposals(profileId);
-    expect(inbox.memory).toEqual([]);
+    const waiting = await runtime.memoryProposals(profileId);
+    expect(waiting).toEqual([]);
 
     const active = await deps.workspaces.active();
     if (active === undefined) {

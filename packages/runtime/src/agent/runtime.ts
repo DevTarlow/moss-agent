@@ -688,10 +688,8 @@ export class AgentRuntime {
       await this.sessionIndex.deleteSessionsForProfile(profileId);
     for (const sessionId of conversations) {
       await this.proposals.forget(sessionId);
-      await this.harness().forgetLearningSession(sessionId);
     }
     await this.proposals.forgetProfile(profileId);
-    await this.harness().forgetLearningProfile(profileId);
     await this.feedbackStore.forgetProfile(profileId);
 
     /*
@@ -716,10 +714,7 @@ export class AgentRuntime {
   }
   /** The facts still waiting for this agent, which is normally none. */
   async memoryProposals(profileId?: string): Promise<MemoryProposal[]> {
-    const file = await this.proposals.load();
-    return profileId === undefined
-      ? file.proposals
-      : file.proposals.filter((proposal) => proposal.profileId === profileId);
+    return await this.harness().memoryProposals(profileId);
   }
 
   /**
@@ -956,9 +951,7 @@ export class AgentRuntime {
   }
 
   async removeSkill(id: string): Promise<StoredSkill[]> {
-    const after = await this.skillService.remove(id);
-    await this.harness().forgetSkillUsage(id);
-    return after;
+    return await this.skillService.remove(id);
   }
 
   /** The earlier bodies of one skill, for the Settings history view. */
@@ -1275,7 +1268,6 @@ export class AgentRuntime {
      * that grows by one line per deleted chat and can never be read back.
      */
     await this.proposals.forget(sessionId);
-    await this.harness().forgetLearningSession(sessionId);
     await this.checkpoints.forgetSession(sessionId);
     /*
      * And the pictures it took. They are the app's own record of the screen,

@@ -36,7 +36,6 @@ import {JOB_TOOLS} from './job-tools.js';
 import {KNOWLEDGE_TOOLS} from './knowledge-tool.js';
 import {WEB_TOOLS} from './web-tools.js';
 import {recallTool} from './recall-tool.js';
-import {LEARNING_TOOLS} from './learning-tools.js';
 import {SKILL_TOOLS} from './skill-tools.js';
 import {COMPUTER_TOOLS} from './computer-tools.js';
 import {desktopTreeTool} from './a11y-tool.js';
@@ -582,7 +581,6 @@ export const CORE_TOOLS: readonly AnyToolDefinition[] = [
   ...SKILL_TOOLS,
   askAgentTool,
   startTaskTool,
-  ...LEARNING_TOOLS,
   recallTool,
   draftBotTool,
   ...JOB_TOOLS,
@@ -608,7 +606,6 @@ export interface ToolAvailability {
   recall?: boolean;
   jobs?: boolean;
   webSearch?: boolean;
-  learning?: boolean;
   computer?: boolean;
   a11y?: boolean;
   image?: ImageGenerationProvider;
@@ -647,7 +644,6 @@ export function toolsFor(
       (tool.requiresRecall !== true || available.recall === true) &&
       (tool.requiresJobs !== true || available.jobs === true) &&
       (tool.requiresWebSearch !== true || available.webSearch === true) &&
-      (tool.requiresLearning !== true || available.learning === true) &&
       (tool.requiresComputer !== true || available.computer === true) &&
       (tool.requiresA11y !== true || available.a11y === true) &&
       (tool.requiresImage !== true || available.image !== undefined)

@@ -44,7 +44,6 @@ import {
 } from '../context/instruction.js';
 import {resolveInsideWorkspace} from '../tools/paths.js';
 import {
-  CORE_TOOLS,
   gateFor,
   toolsFor,
   type AnyToolDefinition,
@@ -806,7 +805,6 @@ export class AdkDriver implements TurnDriver {
             name: definition.name,
             description: firstSentence(definition.description, 120),
           })),
-          catalogue: this.requestCatalogue(harness),
           ...(instruction === undefined ? {} : {instruction}),
         });
       },
@@ -1068,7 +1066,6 @@ ${task}`,
           task: context.delegateTask !== undefined,
           jobs: context.jobs !== undefined,
           webSearch: context.webSearch !== undefined,
-          learning: context.learning !== undefined,
           computer: context.computer !== undefined,
           a11y: context.a11y !== undefined,
           ...(context.image === undefined ? {} : {image: context.image}),
@@ -1155,35 +1152,6 @@ ${task}`,
         },
       }) as unknown as FunctionTool<never>;
     });
-  }
-
-  /**
-   * The capabilities this bot could ask for, in the words the catalogue uses.
-   *
-   * Only when it has `request_tool`: advertising a list of things the bot cannot
-   * request is the prompt-invites-a-call-it-cannot-make failure. The shell and
-   * the delete are removed here as well as refused by the tool and the runtime,
-   * because this is the sentence the model reads before it decides to ask.
-   */
-  private requestCatalogue(
-    harness: HarnessSpec,
-  ): Array<{name: string; description: string}> {
-    if (!harness.tools.grants.includes('request_tool')) {
-      return [];
-    }
-    const granted = new Set(harness.tools.grants);
-    return CORE_TOOLS.filter(
-      (tool) =>
-        !granted.has(tool.name) &&
-        tool.name !== 'run_shell' &&
-        tool.name !== 'delete_file' &&
-        tool.name !== 'request_tool' &&
-        tool.name !== 'request_connector' &&
-        tool.name !== 'propose_policy',
-    ).map((tool) => ({
-      name: tool.name,
-      description: firstSentence(tool.description),
-    }));
   }
 
   private confirmationFor(

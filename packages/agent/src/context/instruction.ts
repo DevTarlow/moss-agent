@@ -37,15 +37,6 @@ export interface HarnessPromptContext {
    * turn does not have. Each description is already bounded by the caller.
    */
   tools?: ReadonlyArray<{name: string; description: string}>;
-  /**
-   * Capabilities this bot does not have and could ask for.
-   *
-   * Only filled when `request_tool` is granted, and never with `run_shell`: a
-   * list of things the bot may request is a list of things the person may be
-   * asked to approve, and putting the shell on it would make the refusal a
-   * matter of the model's judgement.
-   */
-  catalogue?: ReadonlyArray<{name: string; description: string}>;
   /** Text for this turn only: the surface that asked, not the bot. */
   instruction?: string;
   /**
@@ -247,18 +238,6 @@ export function composeHarnessInstruction(
                 'the file you are deleting. Do not use a shell command to delete.',
             ]
           : []),
-      ].join('\n'),
-    );
-  }
-
-  const catalogue = context.catalogue ?? [];
-  if (catalogue.length > 0) {
-    sections.push(
-      [
-        'Capabilities you do not have. If a task needs one, `request_tool` can',
-        'ask the person for it — they decide, and you do not have it until they',
-        'do. Do not use this list to narrate a capability you were not given:',
-        ...catalogue.map((entry) => `- ${entry.name} — ${entry.description}`),
       ].join('\n'),
     );
   }

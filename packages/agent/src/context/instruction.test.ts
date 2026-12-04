@@ -17,7 +17,6 @@ import {composeHarnessInstruction} from './instruction.js';
 const app: HarnessAppDefaults = {
   model: {provider: 'local', model: 'qwen2.5-vl-7b'},
   allowPrivateNetworkFetch: false,
-  learning: {mode: 'propose', retainTraces: false},
 };
 
 function harness(enabledTools: string[] = ['read_file', 'write_file']) {
@@ -230,23 +229,18 @@ describe('composeHarnessInstruction tool list', () => {
   /*
    * The layers have different jobs. A tools section after the turn instruction
    * would be the last thing the model reads and would compete with the surface's
-   * "answer briefly"; a section after the catalogue would make "capabilities you
-   * do not have" the frame the tools are read in. It sits between them.
+   * "answer briefly", so it sits before it.
    */
-  it('puts the tools after the skills and before the catalogue', () => {
+  it('puts the tools after the skills and before the turn instruction', () => {
     const text = composeHarnessInstruction(harness(), {
       memory: 'They like short answers.',
       skills: [{name: 'style', description: 'House style.'}],
       tools: [read, write],
-      catalogue: [{name: 'run_shell', description: 'Run a command.'}],
       instruction: 'Answer briefly.',
     });
 
     expect(text.indexOf('# Tools you have')).toBeGreaterThan(
       text.indexOf('style'),
-    );
-    expect(text.indexOf('# Tools you have')).toBeLessThan(
-      text.indexOf('Capabilities you do not have'),
     );
     expect(text.indexOf('# Tools you have')).toBeLessThan(
       text.indexOf('Answer briefly.'),

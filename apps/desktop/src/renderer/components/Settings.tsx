@@ -91,7 +91,6 @@ import {Connectors} from './Connectors.js';
 import {ControlChoice} from './ControlChoice.js';
 import {Computer} from './Computer.js';
 import {Jobs} from './Jobs.js';
-import {Learning} from './Learning.js';
 import {UsageCard} from './Usage.js';
 import {Memory} from './Memory.js';
 import {Capabilities} from './Capabilities.js';
@@ -134,7 +133,6 @@ interface Loaded {
 
 export function Settings({
   onClose,
-  lastReview,
   openSection,
   userDataFolder,
   onStartBotBuilder,
@@ -156,8 +154,6 @@ export function Settings({
   onOpenJobConversation?: (
     entry: JobSummary,
   ) => Promise<{ok: boolean; problem?: string}>;
-  /** What the last background look read and remembered, for the Learning card. */
-  lastReview?: {events: number; remembered: number} | null;
   /**
    * A card to open on the first read, for a caller that sent the user here.
    *
@@ -1508,24 +1504,6 @@ export function Settings({
               </p>
             )}
           </SettingsSection>
-
-          {/*
-            Learning is in this fold because what waits here is a change the
-            harness would need, rather than a fact about the bot: a remembered
-            fact is written straight into the Memory card in Bots & memory and
-            never queues here.
-          */}
-          <Learning
-            opened={opened}
-            onToggle={fold}
-            {...(loaded.profile === undefined
-              ? {}
-              : {profileId: loaded.profile.id})}
-            {...(lastReview === undefined ? {} : {lastReview})}
-            onChange={() => {
-              void load();
-            }}
-          />
 
           <ModelRouting
             settings={loaded.settings}

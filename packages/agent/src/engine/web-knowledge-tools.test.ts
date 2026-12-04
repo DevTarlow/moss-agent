@@ -11,7 +11,6 @@ import type {WebSearchProvider} from '../tools/web-search-tool.js';
 const app: HarnessAppDefaults = {
   model: {provider: 'deepseek', model: 'deepseek-chat'},
   allowPrivateNetworkFetch: false,
-  learning: {mode: 'propose', retainTraces: false},
 };
 
 const profile: HarnessProfile = {
