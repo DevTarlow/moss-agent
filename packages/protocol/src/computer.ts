@@ -74,6 +74,21 @@ export const computerStatusSchema = z.object({
     available: z.boolean(),
     detail: z.string(),
   }),
+  /**
+   * Whether the accessibility tree can be read on this machine.
+   *
+   * The third readiness fact the card can draw, and the one that decides
+   * whether **Read the screen tree** can work at all: it shells out to
+   * `python3` and `pyatspi`. Optional because a status built without that
+   * probe — a test, a driver with no a11y port — is still a status, and the
+   * card draws the row only when the answer is there.
+   */
+  a11y: z
+    .object({
+      available: z.boolean(),
+      detail: z.string(),
+    })
+    .optional(),
   platform: z.string(),
   /**
    * How much the app's screenshot folder holds.

@@ -277,6 +277,32 @@ async function main() {
      * its first use because the theme check runs in a later block.
      */
     const openSection = async (title) => {
+      /*
+       * A card in the Advanced / Harness fold is in the DOM but not on screen
+       * until the fold opens, and that fold is its own settings write. Open the
+       * area first and wait for it: two `expandedSections` writes in one tick
+       * would race on the one list they both edit.
+       */
+      await evaluate(`(() => {
+        const section = [...document.querySelectorAll('details.settings-section')]
+          .find((entry) => entry.querySelector('h3')?.textContent === ${JSON.stringify(title)});
+        const area = section?.closest('details.settings-area');
+        if (area !== undefined && area !== null && !area.open) {
+          area.querySelector('summary')?.click();
+        }
+      })()`);
+      const areaOpened = await until('the Advanced / Harness area', async () => {
+        const value = await evaluate(`(() => {
+          const section = [...document.querySelectorAll('details.settings-section')]
+            .find((entry) => entry.querySelector('h3')?.textContent === ${JSON.stringify(title)});
+          const area = section?.closest('details.settings-area');
+          return area === undefined || area === null ? true : area.open;
+        })()`);
+        return value === true ? true : undefined;
+      });
+      if (areaOpened !== true) {
+        fail('the Advanced / Harness area could not be opened');
+      }
       await evaluate(`(() => {
         const section = [...document.querySelectorAll('details.settings-section')]
           .find((entry) => entry.querySelector('h3')?.textContent === ${JSON.stringify(title)});
@@ -2838,6 +2864,10 @@ async function main() {
         return JSON.stringify({
           titles: sections.map((entry) => entry.querySelector('h3')?.textContent ?? ''),
           openOnArrival: sections.filter((entry) => entry.open).length,
+          areas: [...document.querySelectorAll('.settings-area-title')]
+            .map((entry) => entry.textContent ?? ''),
+          folds: [...document.querySelectorAll('details.settings-area')]
+            .map((entry) => entry.open),
           hasModeSwitch: document.querySelector('.settings-mode') !== null,
           controlCards: document.querySelectorAll('[data-control-preset]').length,
           controlLabels: [...document.querySelectorAll('[data-control-preset] .capability-label')]
@@ -2855,6 +2885,19 @@ async function main() {
 
       if (settingsScreen.hasModeSwitch) {
         fail('the single settings screen still draws a simple/power switch');
+      } else if (
+        [
+          'Capabilities & computer use',
+          'Companion, voice & recall',
+          'Bots & memory',
+          'Advanced / Harness',
+        ].some((title) => !settingsScreen.areas.includes(title))
+      ) {
+        fail(
+          `the settings screen is missing an area: ${JSON.stringify(settingsScreen.areas)}`,
+        );
+      } else if (settingsScreen.folds.some((open) => open)) {
+        fail('the Advanced / Harness fold is open on a fresh install');
       } else if (!settingsScreen.titles.includes('Model server')) {
         fail('the settings screen cannot reach the server that answers for it');
       } else if (!settingsScreen.titles.includes('Connectors')) {

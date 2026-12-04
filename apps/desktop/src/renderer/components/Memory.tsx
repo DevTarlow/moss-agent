@@ -43,16 +43,10 @@ export function Memory({
   opened,
   onToggle,
   onChange,
-  memoryProvider = '',
-  providers = [],
 }: {
   opened: ReadonlySet<string>;
   onToggle: (title: string, expanded: boolean) => void;
   onChange?: () => void;
-  /** The plugin memory provider, or empty for the app's own files. */
-  memoryProvider?: string;
-  /** Enabled plugins that offer a memory store. */
-  providers?: Array<{id: string; title: string}>;
 }): React.JSX.Element {
   /**
    * What the user has refused, so the panel can show it and clear it.
@@ -91,12 +85,6 @@ export function Memory({
   const [problem, setProblem] = useState<string | null>(null);
   const [note, setNote] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  /*
-   * A chosen provider that is now switched off is not the provider in use: the
-   * runtime falls back to the files. The select has to say the same thing.
-   */
-  const providerOn = providers.some((provider) => provider.id === memoryProvider);
-  const activeProvider = providerOn ? memoryProvider : '';
 
   const load = async (): Promise<void> => {
     try {
@@ -265,61 +253,6 @@ export function Memory({
             shown to it at the start of every conversation, so the smaller it is
             the less of each prompt it takes up.
           </p>
-
-          {providers.length > 0 && (
-            <div className="settings-field">
-              <span>Where memory is kept</span>
-              <select
-                className="settings-input"
-                value={activeProvider}
-                disabled={busy}
-                aria-label="Where memory is kept"
-                onChange={(event) => {
-                  const next = event.target.value;
-                  setBusy(true);
-                  setProblem(null);
-                  void (async () => {
-                    try {
-                      await window.marimo.call('settings.set', {
-                        patch: {memoryProvider: next},
-                      });
-                      await load();
-                      onChange?.();
-                    } catch (failure) {
-                      setProblem(describe(failure));
-                    } finally {
-                      setBusy(false);
-                    }
-                  })();
-                }}
-              >
-                <option value="">This app’s files</option>
-                {providers.map((provider) => (
-                  <option value={provider.id} key={provider.id}>
-                    {provider.title}
-                  </option>
-                ))}
-              </select>
-              <em className="settings-why">
-                A plugin provider replaces the app’s files for every bot.
-                Switching back leaves those files exactly as they were, and a
-                provider that is switched off falls back to them.
-              </em>
-            </div>
-          )}
-          {activeProvider.length > 0 && (
-            <p className="settings-muted">
-              Memory is provided by “{activeProvider}”. The list below shows only
-              what it reports; a provider does not have to keep the app’s
-              markdown shape.
-            </p>
-          )}
-          {memoryProvider.length > 0 && !providerOn && (
-            <p className="settings-muted">
-              The chosen provider “{memoryProvider}” is switched off or gone, so
-              the app’s own files are in use.
-            </p>
-          )}
 
           <div
             className={`memory-meter memory-meter-${summary?.pressure ?? 'room'}`}

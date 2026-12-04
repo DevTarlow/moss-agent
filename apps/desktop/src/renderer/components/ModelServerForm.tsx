@@ -16,22 +16,19 @@
  * **A key is never shown.** The field is a password box with an empty draft; the
  * payload only says whether one is stored. That is invariant 8 at the one place
  * this build could break it.
+ *
+ * **The routing tiers are not here any more.** Which model answers which kind
+ * of work is a power-user card of its own (`ModelRouting`), because a card
+ * about where the endpoint is had grown a page of tier pickers under it. What
+ * stays here is the one endpoint, the one price for the model in front of you,
+ * and the advisor that says which command to run.
  */
 import {useEffect, useRef, useState} from 'react';
 
-import {
-  MODEL_PROVIDER_IDS,
-  MODEL_PROVIDERS,
-  MODEL_TIER_LABELS,
-  MODEL_TIERS,
-  priceKey,
-} from '@marimo/protocol';
+import {MODEL_PROVIDER_IDS, MODEL_PROVIDERS, priceKey} from '@marimo/protocol';
 import type {
   ModelProviderId,
-  ModelTier,
   PublicSettings,
-  RoutingRuleKey,
-  RoutingSettingsPatch,
   SecretStorage,
 } from '@marimo/protocol';
 
@@ -41,54 +38,10 @@ import {describe} from '../describe.js';
 import {formatTokens, formatTokenPrice, readTypedPrice} from '../money.js';
 import {HardwareAdvisor} from './HardwareAdvisor.js';
 
-/**
- * The rows under the three tiers, in the order the classifier tries them.
- *
- * A separate list rather than `ROUTING_RULE_KEYS` alone because the words the
- * person reads are not the words the router uses: "planning" is a message with
- * code or a request to build, fix or review something, and "background" is a
- * helper bot or a memory review. The `shortQuestion` row is last because it is
- * the weakest signal and the one the other rows suppress.
- */
-const ROUTING_RULE_ROWS: ReadonlyArray<{
-  key: RoutingRuleKey;
-  label: string;
-  blurb: string;
-}> = [
-  {
-    key: 'picture',
-    label: 'A message with a picture',
-    blurb: 'Vision is a property of the model, not of this setting.',
-  },
-  {
-    key: 'planning',
-    label: 'Code, or a request to build, fix or review',
-    blurb: 'The work words and the code fence Auto already recognises.',
-  },
-  {
-    key: 'longContext',
-    label: 'A long conversation',
-    blurb:
-      'Estimated at four characters per token. Standard means no long-context rule.',
-  },
-  {
-    key: 'shortQuestion',
-    label: 'A short question in a Read Only chat',
-    blurb: 'Quick is safe there because the chat cannot change anything.',
-  },
-  {
-    key: 'background',
-    label: 'A helper bot or a background look',
-    blurb:
-      'A memory review, or a bot handing a piece of work to another bot.',
-  },
-];
-
 export function ModelServerForm({
   settings,
   onSettings,
   onStatusChange,
-  showRouting = true,
   variant = 'compact',
   advisorActive = true,
 }: {
@@ -106,14 +59,6 @@ export function ModelServerForm({
     ready: boolean;
     testing: boolean;
   }) => void;
-  /**
-   * The routing block is a Settings question, not a first-run one.
-   *
-   * The first run's job is to get one endpoint answering; asking which model is
-   * the cheap one before there is an ordinary one is a question with no answer
-   * yet. Settings draws the block, so the first run turns it off.
-   */
-  showRouting?: boolean;
   /**
    * How the source is chosen.
    *
@@ -138,32 +83,10 @@ export function ModelServerForm({
   const ready = status.state === 'ready' && !editor.dirty;
   const local = editor.provider === 'local';
   const busy = editor.testing || editor.savingKey;
-  const routing = settings.routing;
   const [formProblem, setFormProblem] = useState<string | null>(null);
 
-  /**
-   * Writes one part of the routing block.
-   *
-   * The store merges tier by tier and price by price, so a row sends only its
-   * own tier: a stale copy of the others in this window cannot overwrite a
-   * choice made in another one.
-   */
-  const saveRouting = async (patch: RoutingSettingsPatch): Promise<void> => {
-    setFormProblem(null);
-    try {
-      const {settings: updated} = await window.marimo.call('settings.set', {
-        patch: {routing: patch},
-      });
-      onSettings(updated);
-    } catch (failure) {
-      setFormProblem(describe(failure));
-    }
-  };
-
   /*
-   * The price the app knows for a tier's model, and the one the person types
-   * for the model this card is pointed at. Separately kept from the routing
-   * block: one save must not send the other's fields back.
+   * The price the person types for the model this card is pointed at.
    */
   const pricedModel =
     editor.model.trim().length > 0
@@ -216,31 +139,6 @@ export function ModelServerForm({
       return;
     }
     await savePricing({[pricedKey]: typed.price});
-  };
-
-  /** The price the app knows for a tier's model, from either source. */
-  const priceOf = (tier: ModelTier): string | undefined => {
-    const choice = routing.tiers[tier];
-    if (choice === undefined) {
-      return undefined;
-    }
-    const typed = settings.pricing[priceKey(choice.provider, choice.model)];
-    if (typed !== undefined) {
-      return formatTokenPrice(typed);
-    }
-    if (status.provider !== choice.provider) {
-      return undefined;
-    }
-    const wanted =
-      choice.model.length > 0 ? choice.model : (status.model ?? '');
-    const card = status.catalog?.find((entry) => entry.id === wanted);
-    return card?.inputPerMillion === undefined ||
-      card.outputPerMillion === undefined
-      ? undefined
-      : formatTokenPrice({
-          inputPerMillion: card.inputPerMillion,
-          outputPerMillion: card.outputPerMillion,
-        });
   };
 
   useEffect(() => {
@@ -658,187 +556,6 @@ export function ModelServerForm({
               }.`}
         </em>
       </div>
-
-      {showRouting && (
-      <div className="model-routing" data-model-routing="">
-        <label className="settings-check">
-          <input
-            type="checkbox"
-            checked={routing.enabled}
-            aria-label="Choose a model for each kind of work"
-            onChange={(event) => {
-              void saveRouting({enabled: event.target.checked});
-            }}
-          />
-          <span>
-            <span className="settings-tool">
-              Choose a model for each kind of work
-            </span>
-          </span>
-        </label>
-        <em className="settings-why">
-          With this off, the endpoint above answers every turn. With it on, a
-          chat can ask for Quick, Standard or Deep, and Auto picks one from the
-          message. Nothing here is chosen by price; the price beside a model is
-          there so two can be compared.
-        </em>
-
-        {routing.enabled && (
-          <div className="model-routing-tiers">
-            {MODEL_TIERS.map((tier) => {
-              const choice = routing.tiers[tier];
-              const provider = choice?.provider ?? 'local';
-              const price = priceOf(tier);
-              return (
-                <div className="model-routing-row" key={tier} data-tier={tier}>
-                  <span className="model-routing-name">
-                    {MODEL_TIER_LABELS[tier]}
-                  </span>
-                  <select
-                    className="settings-input"
-                    aria-label={`${MODEL_TIER_LABELS[tier]} provider`}
-                    value={provider}
-                    onChange={(event) => {
-                      void saveRouting({
-                        tiers: {
-                          [tier]: {
-                            provider: event.target.value as ModelProviderId,
-                            model: choice?.model ?? '',
-                          },
-                        },
-                      });
-                    }}
-                  >
-                    {MODEL_PROVIDER_IDS.map((id) => (
-                      <option value={id} key={id}>
-                        {MODEL_PROVIDERS[id].label}
-                      </option>
-                    ))}
-                  </select>
-                  <input
-                    key={`${tier}:${provider}`}
-                    className="settings-input"
-                    type="text"
-                    spellCheck={false}
-                    aria-label={`${MODEL_TIER_LABELS[tier]} model`}
-                    defaultValue={choice?.model ?? ''}
-                    placeholder={
-                      tier === 'standard'
-                        ? 'The endpoint’s own model'
-                        : 'Same as Standard'
-                    }
-                    onBlur={(event) => {
-                      const model = event.target.value.trim();
-                      if (model === (choice?.model ?? '')) {
-                        return;
-                      }
-                      void saveRouting({
-                        tiers: {[tier]: {provider, model}},
-                      });
-                    }}
-                    onKeyDown={(event) => {
-                      if (event.key === 'Enter') {
-                        event.currentTarget.blur();
-                      }
-                    }}
-                  />
-                  <span className="model-routing-price">{price ?? ''}</span>
-                  {tier !== 'standard' && choice !== undefined && (
-                    <button
-                      type="button"
-                      className="button button-quiet"
-                      onClick={() => {
-                        void saveRouting({tiers: {[tier]: null}});
-                      }}
-                    >
-                      Use Standard
-                    </button>
-                  )}
-                </div>
-              );
-            })}
-          </div>
-        )}
-
-        {routing.enabled && (
-          <div className="model-routing-rules">
-            <h4 className="model-routing-heading">When Auto chooses</h4>
-            <p className="settings-why">
-              Auto reads the message and the conversation, never a second model.
-              A rule set to Standard means Auto does not treat that kind of work
-              specially.
-            </p>
-            {ROUTING_RULE_ROWS.map((row) => (
-              <div className="model-routing-rule" key={row.key}>
-                <div className="model-routing-rule-text">
-                  <span className="model-routing-name">{row.label}</span>
-                  <em className="settings-why">{row.blurb}</em>
-                </div>
-                <select
-                  className="settings-input"
-                  aria-label={`${row.label} tier`}
-                  value={routing.rules[row.key]}
-                  onChange={(event) => {
-                    void saveRouting({
-                      rules: {
-                        [row.key]: event.target.value as ModelTier,
-                      },
-                    });
-                  }}
-                >
-                  {MODEL_TIERS.map((tier) => (
-                    <option value={tier} key={tier}>
-                      {MODEL_TIER_LABELS[tier]}
-                    </option>
-                  ))}
-                </select>
-                {row.key === 'longContext' && (
-                  <label className="model-routing-threshold">
-                    <span>Over</span>
-                    <input
-                      key={String(routing.longContextTokens)}
-                      className="settings-input"
-                      type="number"
-                      min={1_000}
-                      max={1_000_000}
-                      step={1_000}
-                      defaultValue={routing.longContextTokens}
-                      aria-label="Long-context threshold in tokens"
-                      onBlur={(event) => {
-                        const value = Number(event.target.value);
-                        if (
-                          Number.isFinite(value) &&
-                          value >= 1_000 &&
-                          value <= 1_000_000 &&
-                          value !== routing.longContextTokens
-                        ) {
-                          void saveRouting({longContextTokens: value});
-                        } else {
-                          event.target.value = String(
-                            routing.longContextTokens,
-                          );
-                        }
-                      }}
-                      onKeyDown={(event) => {
-                        if (event.key === 'Enter') {
-                          event.currentTarget.blur();
-                        }
-                      }}
-                    />
-                    <span>tokens</span>
-                  </label>
-                )}
-              </div>
-            ))}
-            <p className="settings-muted">
-              A tier with no model falls back to Standard, and a chat’s own
-              chooser wins over every rule.
-            </p>
-          </div>
-        )}
-
-      </div>
-      )}
 
       {formProblem !== null && (
         <p className="settings-problem">{formProblem}</p>

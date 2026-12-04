@@ -511,7 +511,14 @@ PNG under `userData/avatars/`, served to the sandboxed renderer through the
 
 **There is one settings screen, and it is not a mode.** Do not add a setting that
 decides which settings exist; if a control is worth having, put it on the one
-screen.
+screen. The screen is grouped into four areas — Model server; Capabilities &
+computer use; Companion, voice & recall; Bots & memory — with the harness cards
+(Harness, Usage, Learning, Custom routing, Connectors, Plugins, Memory provider,
+Commands) under one **Advanced / Harness** fold. That fold is layout, not the
+removed simple/power switch: every control is still on the one screen, the fold's
+open state is stored in `expandedSections` like a card's, and a new card belongs
+in one of the four areas unless it is genuinely power-user plumbing, in which
+case it goes under the fold.
 
 **Jobs are set in a conversation and read in Settings.** The **Jobs** card lists
 every bot's jobs, cross-bot on purpose: a job belongs to the bot that was asked

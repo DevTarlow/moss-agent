@@ -1270,9 +1270,18 @@ export class AgentService {
     return set;
   }
 
-  /** What this session can capture and whether it can touch the pointer. */
+  /**
+   * What this session can capture, whether it can touch the pointer, and
+   * whether the accessibility tree is readable.
+   *
+   * The tree is not the computer service's: it is a second way to reach a
+   * window, through `pyatspi` rather than the input backend, and the card shows
+   * both readiness facts together because "the pointer works but the tree does
+   * not" is a shape of Linux session a person has to be told about.
+   */
   async computerStatus() {
-    return await this.computer.status();
+    const status = await this.computer.status();
+    return {...status, a11y: await this.a11y.probe()};
   }
 
   /** Captures one picture and throws it away, for the card's Test button. */

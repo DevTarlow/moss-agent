@@ -1695,6 +1695,65 @@ body.resizing-rail * {
 }
 
 /*
+ * A named area of the settings screen.
+ *
+ * The title is an eyebrow rather than a second page heading: the screen's own
+ * heading is the only large one, and an area is a way of grouping cards, not a
+ * place somebody navigates to. The cards keep their own folds underneath.
+ */
+.settings-area {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.settings-area-title {
+  flex: 1;
+  margin: 0;
+  color: var(--text-faint);
+  font-size: var(--text-xs);
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.settings-area-blurb {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+}
+
+.settings-area-cards {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  margin-top: var(--space-1);
+}
+
+/*
+ * The one folded area. `<details>` gives it the keyboard, the click and the
+ * announced state; these rules give it the same chevron and hit area a card's
+ * heading has, so the two folds on this screen feel like one idiom.
+ */
+.settings-area-head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  cursor: pointer;
+  list-style: none;
+}
+
+.settings-area-head::-webkit-details-marker {
+  display: none;
+}
+
+.settings-area-chevron {
+  flex: none;
+  width: 1em;
+  color: var(--text-muted);
+}
+
+/*
  * A card that folds.
  *
  * The card is a plain block and the spacing lives in the body, rather than the

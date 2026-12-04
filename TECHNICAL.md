@@ -739,6 +739,21 @@ offering them as a task choice. The connector list is on the same screen
 for the reason from the other end — a capability nobody can see is one nobody
 turns on. The per-bot connector grant lives with the bot, above.
 
+**The screen is four areas and one fold.** Twenty-two cards in a column is a
+shape nobody can scan, so the everyday ones are grouped — Model server;
+Capabilities & computer use; Companion, voice & recall; Bots & memory — and the
+harness cards (Harness, Usage, Learning, Custom routing, Connectors, Plugins,
+Memory provider and Commands) fold under **Advanced / Harness** at the bottom.
+That is layout, not the removed two-size switch: every control is still on the
+one screen, and the fold is one click away. Its open state lives in
+`expandedSections` under its own title, the same list a card's fold uses, so a
+restart puts somebody back where they were looking, and the smoke check asserts a
+fresh install opens with it shut. The routing tiers moved out of the Model server
+card into their own power-user card for the same reason: a card about *where* the
+endpoint answers had grown a page of tier pickers under it. Memory's provider
+choice moved too — what a bot remembers is an everyday question, and asking a
+plugin to keep it is not.
+
 **An icon is a profile field and a file, and the field can never cost the bot.**
 `avatar` is optional on the profile: a preset names one of five shipped SVGs, and
 a custom icon names a version while the bytes live under `userData/avatars/`,

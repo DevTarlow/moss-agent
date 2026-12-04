@@ -131,6 +131,21 @@ export function Computer({
             />
             <span>{status.input.detail}</span>
           </div>
+          {/*
+            The other way to reach a window: the accessibility tree, which needs
+            `pyatspi` rather than an input backend. It is drawn only when the
+            probe answered, because a build without the port is a build with no
+            tree to report rather than one without a tree.
+          */}
+          {status.a11y !== undefined && (
+            <div className="computer-status-row">
+              <span
+                className={`computer-dot${status.a11y.available ? ' is-ok' : ''}`}
+                aria-hidden="true"
+              />
+              <span>{status.a11y.detail}</span>
+            </div>
+          )}
         </div>
       )}
 
