@@ -829,6 +829,15 @@ async function bootstrap(): Promise<void> {
     await companion.show();
   }
 
+  /*
+   * The smoke check and a person testing a build both want the workspace up
+   * without waiting for the moss. It is the same `showWindow` every other entry
+   * point uses, so the window it opens is the ordinary one.
+   */
+  if (process.argv.includes('--open-workspace')) {
+    showWindow();
+  }
+
   await refreshJobs();
   await refreshThemeMode();
 
@@ -1056,11 +1065,15 @@ function showWindow(): void {
     mainWindow.focus();
     return;
   }
-  void createWindow().then((window) => {
-    mainWindow = window;
-    adoptWindow(window);
-    refreshTray();
-  });
+  void createWindow()
+    .then((window) => {
+      mainWindow = window;
+      adoptWindow(window);
+      refreshTray();
+    })
+    .catch((error: unknown) => {
+      console.error('[marimo] the workspace window did not open:', error);
+    });
 }
 
 /**

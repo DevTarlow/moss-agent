@@ -716,9 +716,11 @@ as well as in the code. A quote is how a label change leaves a false sentence
 behind, and a claim the build cannot back is deleted rather than softened.
 
 `pnpm check:readme` is the guard behind that rule. It reads the drawer's **Keep
-this chat**, the Learn command's label and the three approval-mode labels from
-the code that draws them, and checks that the guide quotes each one. A rename
-that leaves README.md behind fails CI before the build runs.
+this chat**, the Learn command's label, the three approval-mode labels, the five
+settings areas and the footer, the two global shortcuts, the moss menu's three
+items and the first run's buttons from the code that draws them, and checks that
+the guide quotes each one. A rename that leaves README.md behind fails CI before
+the build runs.
 
 **Credits are named in the guide.** _Where the ideas came from_ lists the
 projects whose designs shaped this one — once each, with a link and what it
@@ -898,10 +900,11 @@ else does.
   against a server the person is running, drives the composer and the approval
   cards the way a user does, and asserts each turn's tool calls, files and answer
   from the harness log. It needs a real server (default
-  `http://127.0.0.1:8080/v1`), is not in CI, and is what to run before claiming a
-  capability works: `pnpm --filter @marimo/desktop e2e --only chat --shot <dir>`.
-  A failing journey is an app bug or a model limit to record, not a check to
-  weaken.
+  `http://127.0.0.1:8080/v1`) and is not in CI. **It still carries journeys from
+  before the single-assistant collapse** — a roster, a bot builder, participants —
+  so its setup and bot journeys no longer run; the composer and approval
+  journeys are the ones to trust until it is ported. A failing journey is an app
+  bug or a model limit to record, not a check to weaken.
 - The hosted-provider path has no live check, and it is not in CI. Its tests
   inject `fetch` and the key reader, so they prove the request's URL, header and
   stream-usage body, the absent/unreadable-key refusals, the key-versus-billing

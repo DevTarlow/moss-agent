@@ -47,14 +47,27 @@ function requireMatch(text, pattern, what, file) {
   return match[1];
 }
 
-const [readme, documents, settings, protocol, permissionCopy] =
-  await Promise.all([
-    read('README.md'),
-    read('apps/desktop/src/renderer/components/Documents.tsx'),
-    read('apps/desktop/src/renderer/components/Settings.tsx'),
-    read('packages/protocol/src/index.ts'),
-    read('apps/desktop/src/renderer/permission-copy.ts'),
-  ]);
+const [
+  readme,
+  documents,
+  settings,
+  protocol,
+  permissionCopy,
+  shortcuts,
+  companionMenu,
+  setup,
+  setupServer,
+] = await Promise.all([
+  read('README.md'),
+  read('apps/desktop/src/renderer/components/Documents.tsx'),
+  read('apps/desktop/src/renderer/components/Settings.tsx'),
+  read('packages/protocol/src/index.ts'),
+  read('apps/desktop/src/renderer/permission-copy.ts'),
+  read('apps/desktop/src/shared/shortcuts.ts'),
+  read('apps/desktop/src/main/companion-menu.ts'),
+  read('apps/desktop/src/renderer/components/Setup.tsx'),
+  read('apps/desktop/src/renderer/components/SetupModelServer.tsx'),
+]);
 
 /* -------------------------------------------------------------------------- */
 /* Labels the window draws                                                     */
@@ -146,6 +159,61 @@ for (const title of areaTitles) {
       `The Settings area “${title}” is not quoted in bold in README.md. Name the ` +
         'screen the reader will see.',
     );
+  }
+}
+
+/* -------------------------------------------------------------------------- */
+/* The shortcuts and the moss's menu                                           */
+/* -------------------------------------------------------------------------- */
+
+/*
+ * A shortcut the guide prints has to be the accelerator the process registers:
+ * a key combination that is one character wrong is a control that does nothing.
+ */
+const accelerators = [
+  ...shortcuts.matchAll(/:\s*'([^']*CommandOrControl[^']*)'/gu),
+].map((match) => match[1]);
+if (accelerators.length < 2) {
+  fail(
+    'Could not read the two shortcuts from shared/shortcuts.ts. Update the guard ' +
+      'with the new shape.',
+  );
+}
+for (const accelerator of accelerators) {
+  /*
+   * The guide prints the shortcut a person reads on their keyboard (`Ctrl+…`),
+   * not Electron's accelerator spelling, so the comparison is the same
+   * combination in its everyday form.
+   */
+  const printed = accelerator.replace(/^CommandOrControl/u, 'Ctrl');
+  if (!readme.includes(printed)) {
+    fail(
+      `The shortcut “${accelerator}” is registered but README.md does not print ` +
+        `“${printed}”.`,
+    );
+  }
+}
+
+/*
+ * And the moss menu's three items are named in the guide, because that menu is
+ * the only way into the workspace when no window is up.
+ */
+for (const label of ['Open workspace', 'Settings…', 'Switch Space']) {
+  if (!companionMenu.includes(`'${label}'`)) {
+    fail(
+      `The moss menu no longer offers “${label}”. Update the guard and the guide.`,
+    );
+  } else if (!readme.includes(`**${label}**`)) {
+    fail(`The moss menu offers “${label}”, but README.md does not name it.`);
+  }
+}
+
+/* The first run's own labels, read from the flow that draws them. */
+for (const label of ['Choose a folder…', 'Start chatting', 'Set this up later']) {
+  if (!setup.includes(label) && !setupServer.includes(label)) {
+    fail(`The first run no longer draws “${label}”. Update the guide.`);
+  } else if (!readme.includes(`**${label}**`)) {
+    fail(`The first run draws “${label}”, but README.md does not quote it.`);
   }
 }
 
