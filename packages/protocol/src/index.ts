@@ -2922,6 +2922,8 @@ export const agentCallSchemas = {
   'companion.status': z.object({}),
   /* Opens the companion's own menu at the pointer. */
   'companion.menu': z.object({}),
+  /* Opens Settings, from the cog beside the moss's message box. */
+  'companion.openSettings': z.object({}),
   'companion.setVisible': z.object({visible: z.boolean()}),
   /*
    * `enabled` is the user's click-through preference, reported by the window on
@@ -3421,6 +3423,7 @@ export interface AgentCallResults {
   'memory.feedback.clear': {entries: FeedbackEntry[]};
   'companion.status': {visible: boolean};
   'companion.menu': {opened: boolean};
+  'companion.openSettings': {opened: boolean};
   'companion.setVisible': {visible: boolean};
   'companion.pointer': {ok: boolean};
   'speech.status': SpeechStatus;

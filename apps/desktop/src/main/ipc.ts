@@ -109,6 +109,8 @@ export interface IpcDependencies {
   onFinishSetup?: () => Promise<void>;
   /** Opens the companion's own menu at the pointer. */
   onCompanionMenu?: () => void;
+  /** Opens Settings from the companion's cog, creating the window if needed. */
+  onOpenSettings?: () => void;
 }
 
 /** Every call this app answers, with its result type pinned to the protocol. */
@@ -305,6 +307,11 @@ export function registerIpcHandler(dependencies: IpcDependencies): void {
 
     'companion.menu': () => {
       dependencies.onCompanionMenu?.();
+      return {opened: true};
+    },
+
+    'companion.openSettings': () => {
+      dependencies.onOpenSettings?.();
       return {opened: true};
     },
 

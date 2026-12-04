@@ -407,8 +407,10 @@ Each of these is silent when it breaks. That is the whole reason they are listed
     geometry handlers the launch path used to. `app.finishSetup` records
     `setupSeen`, closes the splash and shows the moss with one greeting; closing
     the splash without finishing quits. The moss's menu is data
-    (`companionMenu` in `main/companion-menu.ts`), and the two shortcuts are
-    `CommandOrControl+Shift+Space` and `CommandOrControl+Shift+,` in
+    (`companionMenu` in `main/companion-menu.ts`). Settings is also a cog beside
+    the moss's message box, because a menu nobody opens is not a route, and the
+    send button beside it is the only round accent control. The two shortcuts
+    are `CommandOrControl+Shift+Space` and `CommandOrControl+Shift+,` in
     `shared/shortcuts.ts`, printed by About from the `AppInfo` the main process
     reports.
 

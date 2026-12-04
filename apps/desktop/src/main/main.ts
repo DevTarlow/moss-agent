@@ -757,6 +757,7 @@ async function bootstrap(): Promise<void> {
     onCompanionMenu: () => {
       void showCompanionMenu();
     },
+    onOpenSettings: openSettingsWindow,
   });
 
   /*

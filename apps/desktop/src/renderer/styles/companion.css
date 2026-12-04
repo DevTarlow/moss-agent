@@ -275,6 +275,26 @@ body.companion-body {
   color: var(--text-faint);
 }
 
+/* Settings, between the box and the send button. Neutral, like New chat: it is
+   a way out of the window rather than the action the window is for. */
+.pet-settings {
+  flex: none;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  border: 1px solid var(--border-strong);
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+  line-height: 1;
+}
+
+.pet-settings:hover {
+  color: var(--text);
+  border-color: var(--accent);
+}
+
 .pet-send {
   flex: none;
   width: 32px;

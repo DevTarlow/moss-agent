@@ -85,4 +85,19 @@ describe('the companion window', () => {
      */
     expect(bar.slice(button, input)).toContain('disabled={busy');
   });
+
+  it('puts a settings cog beside the box, not only in the right-click menu', async () => {
+    const source = await readFile(pet, 'utf8');
+    const bar = source.slice(source.lastIndexOf('<div className="pet-bar">'));
+
+    const input = bar.indexOf('className="pet-input"');
+    const cog = bar.indexOf('className="pet-settings"');
+    const send = bar.indexOf('className="pet-send"');
+    expect(cog).toBeGreaterThan(input);
+    expect(send).toBeGreaterThan(cog);
+    // A cog that opens nothing is worse than no cog: the button's one job is
+    // the call that creates or focuses the workspace on Settings.
+    expect(bar.slice(cog, send)).toContain("companion.openSettings");
+    expect(bar.slice(cog, send)).toContain('aria-label="Settings"');
+  });
 });

@@ -575,6 +575,22 @@ export function Pet(): React.JSX.Element {
             }
           }}
         />
+        {/*
+          Settings, beside the box rather than only in the right-click menu.
+          The moss is often the only surface on screen, and a control reached
+          by a menu nobody told you about is a control that does not exist.
+        */}
+        <button
+          type="button"
+          className="pet-settings"
+          aria-label="Settings"
+          title="Settings"
+          onClick={() => {
+            void window.marimo.call('companion.openSettings', {});
+          }}
+        >
+          ⚙
+        </button>
         {sessionListening ? (
           <button
             type="button"
