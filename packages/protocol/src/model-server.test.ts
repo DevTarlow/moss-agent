@@ -17,6 +17,7 @@ import {
   LEFT_OVER_MODEL_IDS,
   MODEL_PROVIDER_IDS,
   MODEL_PROVIDERS,
+  modelAddressIsLoopback,
   modelServerPatchSchema,
   modelServerSettingsSchema,
   readHostedModelServerUrl,
@@ -141,6 +142,31 @@ describe('the local model server address', () => {
   it('refuses an empty address and something that is not an address', () => {
     expect(local('   ').ok).toBe(false);
     expect(local('http://').ok).toBe(false);
+  });
+});
+
+/*
+ * The predicate itself, rather than a whole address's verdict: the Settings
+ * card uses it to decide whether the generic OpenAI-compatible entry is still
+ * free to point at a second loopback server, and a second pattern for the same
+ * question is exactly how one of the two would start accepting a public host.
+ */
+describe('modelAddressIsLoopback', () => {
+  it('recognises the addresses the local rule accepts', () => {
+    for (const value of [
+      'http://127.0.0.1:8081/v1',
+      'http://localhost:8081/v1',
+      'http://[::1]:8081/v1',
+      'http://127.4.5.6:9000',
+    ]) {
+      expect(modelAddressIsLoopback(value)).toBe(true);
+    }
+  });
+
+  it('refuses a public host, a blank string and a non-address', () => {
+    expect(modelAddressIsLoopback('https://api.openai.com/v1')).toBe(false);
+    expect(modelAddressIsLoopback('')).toBe(false);
+    expect(modelAddressIsLoopback('not a url')).toBe(false);
   });
 });
 

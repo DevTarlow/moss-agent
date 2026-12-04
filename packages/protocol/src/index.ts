@@ -23,6 +23,7 @@ import {
   modelServerSettingsSchema,
 } from './model-server.js';
 import type {ModelServerStatus} from './model-server.js';
+import type {HardwareAdvisorReport} from './hardware-advisor.js';
 import {
   computerSettingsPatchSchema,
   computerSettingsSchema,
@@ -260,6 +261,7 @@ export {
   modelServerConfigSchema,
   modelServerPatchSchema,
   modelServerSettingsSchema,
+  modelAddressIsLoopback,
   modelServerUrlSchema,
   readHostedModelServerUrl,
   readModelEndpointUrl,
@@ -281,6 +283,32 @@ export type {
   ModelServerStatus,
   RetiredModelId,
 } from './model-server.js';
+
+/*
+ * What this computer can run, and the setup detection chose for it.
+ *
+ * The types are here rather than only in the runtime because the window draws
+ * the report: the tier badge, the commands, the sampling note and the
+ * capabilities row the second server answers for all cross the IPC boundary.
+ */
+export {
+  GPU_VENDORS,
+  SETUP_TIER_IDS,
+  SETUP_TIER_LABELS,
+  VRAM_HEADROOM_MB,
+} from './hardware-advisor.js';
+export type {
+  CompanionModelSuggestion,
+  CompanionRoutingTarget,
+  GpuInfo,
+  GpuVendor,
+  HardwareAdvisorReport,
+  HardwareProfile,
+  ModelSetupRecommendation,
+  ModelSuggestion,
+  SetupSampling,
+  SetupTierId,
+} from './hardware-advisor.js';
 
 /*
  * Which model answers a turn, and what a million tokens cost.
@@ -4020,6 +4048,16 @@ export const agentCallSchemas = {
   'modelServer.removeLeftOver': z.object({id: leftOverModelIdSchema}),
 
   /*
+   * What this computer can run, and the command to run it.
+   *
+   * A read, with no parameters and no write: the probe looks at the graphics
+   * driver and the memory the OS reports and answers a recommendation. Nothing
+   * is stored, so a machine that gains a card between two calls simply answers
+   * differently the second time.
+   */
+  'hardware.detect': z.object({}),
+
+  /*
    * A Space's documents.
    *
    * Every one of these names a *space* rather than a path, and that is the whole
@@ -4361,6 +4399,7 @@ export interface AgentCallResults {
   'modelServer.test': ModelServerStatus;
   'modelServer.setKey': {settings: PublicSettings};
   'modelServer.removeLeftOver': ModelServerStatus;
+  'hardware.detect': HardwareAdvisorReport;
   'sessions.setParticipants': {session: SessionSummary};
   'sessions.setPermission': {session: SessionSummary};
   'sessions.setRoute': {session: SessionSummary};

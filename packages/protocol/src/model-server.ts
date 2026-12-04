@@ -246,6 +246,27 @@ export function readModelServerUrl(value: string): ModelAddressRead {
 }
 
 /**
+ * Whether an address stays on this computer.
+ *
+ * Exported for the one caller that is not an address schema: the Model server
+ * card's helper that points the generic OpenAI-compatible entry at a second
+ * loopback server for pictures. The helper must not repoint somebody's real
+ * provider, and "is this host this computer" is the same question the local
+ * endpoint's rule already asks — a second pattern here could answer it
+ * differently, which is exactly the drift the one predicate exists to stop.
+ *
+ * A blank string is not an address, so it is not loopback; a caller offering to
+ * fill an unused entry checks for blank first.
+ */
+export function modelAddressIsLoopback(value: string): boolean {
+  try {
+    return isLoopbackHost(new Url(value.trim()).hostname);
+  } catch {
+    return false;
+  }
+}
+
+/**
  * A hosted provider's reader.
  *
  * `https` on any host; `http` only when the host is this computer. The second

@@ -104,6 +104,38 @@ export type {
 } from './model-server.js';
 
 /*
+ * The model setup this computer can hold.
+ *
+ * A read of the graphics driver and the memory the OS reports, a tier rule and
+ * a catalogue of OpenBMB's MiniCPM setups, with the commands that start them.
+ * The app still owns no chat process: this is advice, not an engine, and the
+ * only reason it is here rather than in the window is that the parsers and the
+ * arithmetic are worth testing on a machine with no card.
+ */
+export {
+  APPLE_UNIFIED_MEMORY_SHARE,
+  BYTES_PER_MB,
+  detectHardware,
+  effectiveVramFor,
+  formatGb,
+  hardwareReport,
+  parseNvidiaSmi,
+  parseRocmSmi,
+  parseSysfsVramTotal,
+  parseSystemProfilerDisplays,
+  recommendSetup,
+  recommendationForTier,
+  SETUP_TIER_THRESHOLDS,
+  setupRecommendations,
+  tierForBudget,
+} from './hardware-advisor.js';
+export type {
+  CommandRunner,
+  HardwareProbeOptions,
+  TextFileReader,
+} from './hardware-advisor.js';
+
+/*
  * Recall: its engine, its pinned download, and the one child process left.
  *
  * Beside the model server because it *is* a model — a second engine, its own
