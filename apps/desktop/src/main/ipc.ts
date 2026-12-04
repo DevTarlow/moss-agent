@@ -311,14 +311,6 @@ export function registerIpcHandler(dependencies: IpcDependencies): void {
       ),
     }),
 
-    'sessions.setRoute': async (params) => ({
-      session: await agent().setSessionRoute(
-        params.profileId,
-        params.sessionId,
-        params.route,
-      ),
-    }),
-
     /*
      * A space's documents.
      *
@@ -673,17 +665,6 @@ export function registerIpcHandler(dependencies: IpcDependencies): void {
 
     'updates.check': async () =>
       await checkForUpdates({currentVersion: app.getVersion()}),
-
-    'harness.restore': async (params) => {
-      await agent().restoreHarness(params.profileId, params.hash);
-      return {restored: true};
-    },
-
-    'harness.report': async (params) =>
-      await agent().harnessReport(params.profileId),
-
-    'usage.report': async (params) =>
-      await agent().usageReport(params.profileId),
 
     'checkpoints.list': async (params) => ({
       turns: await agent().checkpoints(params.profileId, params.sessionId),

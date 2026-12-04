@@ -16,11 +16,7 @@
  */
 import {useEffect, useState} from 'react';
 
-import {
-  activeModelEndpoint,
-  MODEL_PROVIDERS,
-  turnPrice,
-} from '@marimo/protocol';
+import {activeModelEndpoint, MODEL_PROVIDERS} from '@marimo/protocol';
 import type {
   AgentProfile,
   PublicSettings,
@@ -29,7 +25,6 @@ import type {
 
 import {goalEffects} from '../setup-goals.js';
 import type {SetupDirection, SetupGoalId} from '../setup-goals.js';
-import {formatTokenPrice} from '../money.js';
 
 export function SetupFinish({
   settings,
@@ -40,7 +35,6 @@ export function SetupFinish({
   accessLabel,
   onBack,
   onStart,
-  onOpenModelServer,
 }: {
   settings: PublicSettings;
   direction: SetupDirection;
@@ -52,7 +46,6 @@ export function SetupFinish({
   onBack: () => void;
   onStart: () => void;
   /** Opens Settings on the Model server card. */
-  onOpenModelServer: () => void;
 }): React.JSX.Element {
   const effects = goalEffects(goals);
   const [service, setService] = useState<ServiceStatus | null>(null);
@@ -85,20 +78,6 @@ export function SetupFinish({
     endpoint.model.length > 0
       ? endpoint.model
       : (settings.modelServerStatus.model ?? 'The endpoint’s default model');
-  const modelName =
-    endpoint.model.length > 0
-      ? endpoint.model
-      : (settings.modelServerStatus.model ?? '');
-  const price =
-    modelName.length > 0
-      ? turnPrice({
-          provider: endpoint.provider,
-          model: modelName,
-          pricing: settings.pricing,
-          catalog: settings.modelServerStatus.catalog,
-        })
-      : undefined;
-
   const jobsValue =
     service === null
       ? wantsJobs
@@ -136,31 +115,6 @@ export function SetupFinish({
             {endpoint.provider === 'local'
               ? `This computer — ${endpoint.url}`
               : `${MODEL_PROVIDERS[endpoint.provider].label} — ${endpoint.url}`}
-          </dd>
-        </div>
-        <div className="setup-summary-row">
-          <dt>Price</dt>
-          <dd>
-            {endpoint.provider === 'local'
-              ? 'Runs on this computer; its turns are counted in tokens, not dollars.'
-              : price === undefined
-                ? 'No price known. Add one in Settings → Model server.'
-                : formatTokenPrice(price)}
-          </dd>
-        </div>
-        <div className="setup-summary-row">
-          <dt>Routing</dt>
-          <dd>
-            {settings.routing.enabled
-              ? 'Quick, Standard and Deep each use their own model; Auto chooses one from the message.'
-              : 'One model answers every turn. Quick, Standard and Deep can each use a different model, and Auto can choose per message.'}{' '}
-            <button
-              type="button"
-              className="button button-quiet button-small"
-              onClick={onOpenModelServer}
-            >
-              Open Settings → Model server
-            </button>
           </dd>
         </div>
         <div className="setup-summary-row">

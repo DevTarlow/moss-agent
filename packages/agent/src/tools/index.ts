@@ -58,8 +58,6 @@ import {createRecallTool} from './recall-tools.js';
 import type {RecallLookup} from './recall-tools.js';
 import {createShellTool} from './shell-tool.js';
 import {desktopTreeTool} from '../engine/a11y-tool.js';
-import {generateImageTool} from '../engine/image-tool.js';
-import type {ImageGenerationProvider} from './image-tool.js';
 import {createLoadSkillTool, createSaveSkillTool} from './skill-tools.js';
 import type {SkillLibrary, SkillService} from './skill-tools.js';
 import {createHttpFetchTool} from './web-tools.js';
@@ -257,11 +255,6 @@ export function describeTools(options: {
   workspaceRoot: string;
   model: string;
   webSearch?: WebSearchProvider;
-  /**
-   * Present only when a picture maker is configured; without it the catalogue
-   * has no `generate_image` line, so no switch can grant a tool that cannot draw.
-   */
-  image?: ImageGenerationProvider;
   /** Whether this machine has an accessibility tree to read. */
   a11y?: boolean;
   /**
@@ -366,9 +359,6 @@ export function describeTools(options: {
     ...(options.task === true ? [startTaskTool] : []),
     ...(options.computer === true ? COMPUTER_TOOLS : []),
     ...(options.a11y === true ? [desktopTreeTool] : []),
-    // A picture maker is a capability row rather than a service: without one,
-    // the tool would be a switch that grants a call which always refuses.
-    ...(options.image !== undefined ? [generateImageTool] : []),
   ].map((tool) => ({
     name: tool.name,
     description: tool.description,
@@ -474,9 +464,6 @@ const TOOL_BLURBS: Record<string, string> = {
     'time instead of working them out again.',
   desktop_tree:
     'Read what is on screen by name, and click one of those names.',
-  generate_image:
-    'Draw a picture from a description and save it in your Space. Needs a ' +
-    'picture maker chosen in Settings.',
 };
 
 export interface ToolDependencies {

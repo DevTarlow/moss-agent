@@ -115,7 +115,7 @@ export const SETUP_TIER_LABELS: Record<SetupTierId, string> = {
  * `routing.quick` is the Quick tier. The app has no other row a second server
  * can fill, which is why the OCR model has none.
  */
-export type CompanionRoutingTarget = 'capabilities.vision' | 'routing.quick';
+export type CompanionRoutingTarget = 'capabilities.vision';
 
 /** The model that answers, with the command that starts it. */
 export interface ModelSuggestion {

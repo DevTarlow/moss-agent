@@ -25,7 +25,6 @@ import type {MemoryLike} from '../memory/memory-store.js';
 import type {JobService} from '../tools/job-tools.js';
 import type {RecallLookup} from '../tools/recall-tools.js';
 import type {WebSearchProvider} from '../tools/web-search-tool.js';
-import type {ImageGenerationProvider} from '../tools/image-tool.js';
 
 
 export type ToolOutcome =
@@ -141,14 +140,6 @@ export interface ToolContext {
   computer?: ComputerService;
   /** The desktop's accessibility tree, when this machine has one. */
   a11y?: A11yPort;
-  /**
-   * The picture maker, when the install has an `image` capability row.
-   *
-   * Absent means no `generate_image` at all: a tool that is present and
-   * always answers "No picture maker is set up" is the failure the
-   * capability rows exist to avoid.
-   */
-  image?: ImageGenerationProvider;
 }
 
 export interface ToolDefinition<Args = unknown> {
@@ -175,8 +166,6 @@ export interface ToolDefinition<Args = unknown> {
   requiresWebSearch?: boolean;
   /** A tool that reads the accessibility tree is absent without one. */
   requiresA11y?: boolean;
-  /** A tool that draws a picture is absent without a picture maker. */
-  requiresImage?: boolean;
   /** A tool that needs the desktop is absent without a computer service. */
   requiresComputer?: boolean;
   execute(args: Args, context: ToolContext): Promise<ToolOutcome>;

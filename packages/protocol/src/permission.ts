@@ -42,12 +42,6 @@ export const SPACE_MUTATING_TOOLS: ReadonlySet<string> = new Set([
   'move_file',
   'rename_file',
   'delete_file',
-  /*
-   * A drawn picture is a new file in the Space. It is not one of the four file
-   * tools, so it has to be named here or a Read Only chat could create files
-   * through the picture maker while being told it cannot write.
-   */
-  'generate_image',
   'run_shell',
 ]);
 

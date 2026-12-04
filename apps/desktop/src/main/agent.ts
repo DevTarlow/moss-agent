@@ -25,10 +25,9 @@ import {
   JobScheduler,
   JobStore,
   McpManager,
-  ModelRouter,
   ModelServer,
   modelDir,
-  resolveCapability,
+  resolveVision,
   secretReaderFor,
   sortJobs,
   listenDir,
@@ -60,7 +59,6 @@ import type {
   DocumentRead,
   DocumentRevision,
   DocumentWrite,
-  HarnessReport,
   Job,
   JobPatch,
   JobSummary,
@@ -73,7 +71,6 @@ import type {
   McpServer,
   ModelKeyState,
   ModelProviderId,
-  ModelRoute,
   ModelServerStatus,
   McpStatus,
   PendingGate,
@@ -92,7 +89,6 @@ import type {
   SpokenAudio,
   StoredSkill,
   TranscriptMessage,
-  UsageReport,
   Workspace,
   WorkspaceState,
 } from '@marimo/protocol';
@@ -103,7 +99,6 @@ import type {JobService} from '@marimo/agent';
 import {modelSecretStore, secretStore} from './secrets.js';
 import {shouldUseV2} from './harness-route.js';
 import {DesktopA11y} from './a11y.js';
-import {RemoteImageProvider} from './image.js';
 import {BrowserSearchProvider} from './search/search-window.js';
 import {createComputer} from './computer.js';
 import type {DesktopComputer} from './computer-service.js';
@@ -186,30 +181,6 @@ export class AgentService {
   /** The desktop's accessibility tree, or a sentence about installing one. */
   private readonly a11y = new DesktopA11y();
   /**
-   * The picture maker, or a sentence saying why it cannot draw.
-   *
-   * The row is resolved per call rather than at startup: changing the endpoint
-   * in Settings must apply to the next picture, and an endpoint that refused is
-   * a sentence in the tool result rather than a tool that is quietly absent.
-   */
-  private readonly image = new RemoteImageProvider({
-    resolve: async () => {
-      const settings = await this.runtime.settings();
-      const resolved = await resolveCapability('image', {
-        capabilities: settings.capabilities,
-        resolvePair: async (pair, options) =>
-          await this.models.resolvePair(pair, options),
-      });
-      return resolved === undefined
-        ? undefined
-        : {
-            baseUrl: resolved.baseUrl,
-            model: resolved.model,
-            apiKey: resolved.apiKey,
-          };
-    },
-  });
-  /**
    * Scheduled jobs, and the clock that runs them.
    *
    * Owned here so a job is an ordinary turn: it is answered by the agent that
@@ -237,11 +208,6 @@ export class AgentService {
    * is only read once the runtime exists.
    */
   private readonly models: ModelServer;
-  /**
-   * One router for the process: it keeps the short memory of an endpoint that
-   * refused a key, so every turn must ask the same object.
-   */
-  private readonly router: ModelRouter;
   /**
    * The desktop driver, when this process has a window.
    *
@@ -416,19 +382,6 @@ export class AgentService {
       },
     });
 
-    this.router = new ModelRouter({
-      readSettings: async () => {
-        const settings = await this.runtime.settings();
-        return {
-          modelServer: settings.modelServer,
-          routing: settings.routing,
-        };
-      },
-      resolvePair: async (pair, options) =>
-        await this.models.resolvePair(pair, options),
-      resolveActive: async () => await this.models.resolve(),
-    });
-
     this.computer = createComputer(paths.computer);
 
     this.speech = new SpeechHost({
@@ -469,7 +422,6 @@ export class AgentService {
     this.runtime = new AgentRuntime({
       paths,
       webSearch: this.search,
-      image: this.image,
       a11y: this.a11y,
       /*
        * Where the turn sends its request. The address is a preference the
@@ -478,16 +430,13 @@ export class AgentService {
        */
       resolveModel: async (intent) => {
         /*
-         * A picture goes where the vision row says, before any tier rule.
-         *
-         * The row is not a routing rule and must not look like one: a rule picks
-         * a *tier*, and this picks an endpoint because only some endpoints can
-         * see. A resume skips it — the pair a pending turn froze is the pair that
-         * answers it, and re-choosing would change the harness hash.
+         * A picture goes where the vision row says. The row picks an endpoint
+         * because only some endpoints can see; when it is absent, or refuses,
+         * the chat model answers and a text-only model will say it cannot see.
          */
-        if ((intent.attachments ?? 0) > 0 && intent.pinned === undefined) {
+        if (intent.attachments > 0) {
           const settings = await this.runtime.settings();
-          const vision = await resolveCapability('vision', {
+          const vision = await resolveVision({
             capabilities: settings.capabilities,
             resolvePair: async (pair, options) =>
               await this.models.resolvePair(pair, options),
@@ -496,10 +445,7 @@ export class AgentService {
             return vision;
           }
         }
-        return await this.router.resolve(intent);
-      },
-      onTurnFailed: (model, code) => {
-        this.router.markFailed(model, code);
+        return await this.models.resolve();
       },
       recall: {
         stop: async () => {
@@ -1512,40 +1458,6 @@ export class AgentService {
     return await this.runtime.removeSkill(id);
   }
 
-  /** Counts for the Settings card and a bug report. */
-  async harnessReport(profileId: string): Promise<HarnessReport> {
-    const report = await this.runtime.harness().report(profileId);
-    const sessions = await this.runtime.listSessions(profileId);
-    const jobs = (await this.jobsStore.load()).jobs.filter(
-      (job) => job.profileId === profileId,
-    ).length;
-    return {
-      engine: 'v2-for-new',
-      conversations: {
-        ...report.conversations,
-        v1: Math.max(0, sessions.length - report.conversations.v2),
-      },
-      turns: report.turns,
-      usage: report.usage,
-      unreadableLogs: report.unreadableLogs,
-      harnessVersions: report.harnessVersions,
-      versions: report.versions,
-      pendingProposals: report.pendingProposals,
-      dismissedProposals: report.dismissedProposals,
-      reviewedConversations: report.reviewedConversations,
-      skills: report.skills,
-      skillVersions: report.skillVersions,
-      jobs,
-      outcomes: report.outcomes,
-      paths: report.paths,
-    };
-  }
-
-  /** What this bot's turns used, for the Usage card. */
-  async usageReport(profileId: string): Promise<UsageReport> {
-    return await this.runtime.harness().usageReport(profileId);
-  }
-
   /** The turns of one chat whose file changes can still be put back. */
   async checkpoints(
     profileId: string,
@@ -1578,10 +1490,6 @@ export class AgentService {
       turns: 0,
       usage: {promptTokens: 0, completionTokens: 0, totalTokens: 0},
     };
-  }
-
-  async restoreHarness(profileId: string, hash: string): Promise<void> {
-    await this.runtime.harness().restoreHarness(profileId, hash);
   }
 
   async skillHistory(id: string): Promise<SkillHistoryEntry[]> {
@@ -1790,22 +1698,7 @@ export class AgentService {
     );
   }
 
-  /**
-   * Pins one conversation's model tier, or puts it back on Auto.
-   *
-   * The same shape as the approval mode, and for the same reason: the next turn
-   * reads the index while resolving its route, so no log event and no restart is
-   * needed for the choice to apply.
-   */
-  async setSessionRoute(
-    profileId: string,
-    sessionId: string,
-    route: ModelRoute,
-  ): Promise<SessionSummary> {
-    return await this.runtime.setSessionRoute(profileId, sessionId, route);
-  }
-
-  /** The folder a conversation works in, for judging an attached file. */
+    /** The folder a conversation works in, for judging an attached file. */
   async conversationFolder(
     profileId: string,
     sessionId: string,

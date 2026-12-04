@@ -46,20 +46,15 @@ import type {
   ModelServerConfig,
   ModelServerSettings,
   ModelServerStatus,
-  PricingSettings,
   StoredSettings,
-  TierChoice,
-  TokenPrice,
-  TurnRoute,
+  VisionChoice,
 } from '@marimo/protocol';
 import {
   activeModelEndpoint,
   LEFT_OVER_MODEL_IDS,
   LOCAL_PROVIDER_ID,
-  MAX_PRICE_PER_MILLION,
   MODEL_PROVIDERS,
   providerFailureKind,
-  turnPrice,
 } from '@marimo/protocol';
 
 import type {SecretRead} from './secrets.js';
@@ -73,20 +68,6 @@ export type ResolvedModelEndpoint =
       contextTokens: number;
       /** Empty for the local endpoint, which takes no key. */
       apiKey: string;
-      /**
-       * How the pair was chosen, when a router chose it.
-       *
-       * Absent for the endpoint the person picked directly. The turn records it
-       * beside the pair, so the reason travels with the answer.
-       */
-      route?: TurnRoute;
-      /**
-       * What this model's tokens cost, from the price list or the endpoint.
-       *
-       * Absent for the local endpoint, which has no bill, and for a model
-       * neither source prices. The turn freezes it on its opening.
-       */
-      pricing?: TokenPrice;
     }
   | {ok: false; problem: string};
 
@@ -94,7 +75,7 @@ export interface ModelServerOptions {
   /** The directory old chat files live under (`model/` beside user data). */
   modelRoot: string;
   /** The settings, read per call so a change applies to the next turn. */
-  readSettings: () => Promise<Pick<StoredSettings, 'modelServer' | 'pricing'>>;
+  readSettings: () => Promise<Pick<StoredSettings, 'modelServer'>>;
   /**
    * One hosted provider's key, already decrypted by the process that owns the
    * keychain.
@@ -151,9 +132,6 @@ interface Probe {
 interface ModelEntry {
   id: string;
   maxModelLen?: number;
-  /** Dollars per million tokens, converted from the listing's per-token price. */
-  inputPerMillion?: number;
-  outputPerMillion?: number;
 }
 
 interface Props {
@@ -225,12 +203,7 @@ export class ModelServer {
       }
       return {
         ok: true,
-        ...probe.endpoint,
-        ...pricedField(settings.pricing, {
-          provider: endpoint.provider,
-          model: probe.endpoint.model,
-          catalog: probe.status.catalog,
-        }),
+        ...probe.endpoint
       };
     }
 
@@ -255,12 +228,7 @@ export class ModelServer {
       baseUrl: endpoint.url,
       model: endpoint.model,
       contextTokens,
-      apiKey: key.value,
-      ...pricedField(settings.pricing, {
-        provider: endpoint.provider,
-        model: endpoint.model,
-        catalog: cached?.status.catalog,
-      }),
+      apiKey: key.value
     };
   }
 
@@ -279,7 +247,7 @@ export class ModelServer {
    * endpoint probes either way: its process can stop between two turns.
    */
   async resolvePair(
-    pair: TierChoice,
+    pair: VisionChoice,
     options: {verify?: boolean} = {},
   ): Promise<ResolvedModelEndpoint> {
     const settings = await this.options.readSettings();
@@ -342,12 +310,7 @@ export class ModelServer {
       }
       return {
         ok: true,
-        ...probe.endpoint,
-        ...pricedField(settings.pricing, {
-          provider: endpoint.provider,
-          model: probe.endpoint.model,
-          catalog: probe.status.catalog,
-        }),
+        ...probe.endpoint
       };
     }
 
@@ -383,12 +346,7 @@ export class ModelServer {
       baseUrl: endpoint.url,
       model,
       contextTokens: listed?.contextTokens ?? endpoint.contextTokens,
-      apiKey: key.value,
-      ...pricedField(settings.pricing, {
-        provider: endpoint.provider,
-        model,
-        catalog: cached?.status.catalog,
-      }),
+      apiKey: key.value
     };
   }
 
@@ -1023,20 +981,9 @@ function readModels(body: unknown): ModelEntry[] {
     const maxModelLen =
       positiveNumber(model['max_model_len']) ??
       positiveNumber(model['context_length']);
-    /*
-     * OpenRouter publishes its prices in the listing, as dollars per token
-     * written as a decimal string. Direct providers publish none, and a listing
-     * that says "-1" or "free" is saying "unknown", not "negative" — so anything
-     * that is not a finite non-negative number is omitted rather than coerced.
-     */
-    const pricing = asRecord(model['pricing']);
-    const inputPerMillion = perMillion(pricing['prompt']);
-    const outputPerMillion = perMillion(pricing['completion']);
     entries.push({
       id,
       ...(maxModelLen === undefined ? {} : {maxModelLen}),
-      ...(inputPerMillion === undefined ? {} : {inputPerMillion}),
-      ...(outputPerMillion === undefined ? {} : {outputPerMillion}),
     });
   }
   return entries;
@@ -1046,16 +993,11 @@ function readModels(body: unknown): ModelEntry[] {
  * The catalogue a status carries, when the listing carried more than names.
  *
  * A list of bare ids would repeat `models` and teach a reader nothing, so it is
- * absent in that case: the card checks `catalog` for a window or a price and
- * draws nothing when there is nothing to say.
+ * absent in that case: the card checks `catalog` for a window and draws nothing
+ * when there is nothing to say.
  */
 function catalogField(entries: ModelEntry[]): {catalog?: ModelCard[]} {
-  const described = entries.filter(
-    (entry) =>
-      entry.maxModelLen !== undefined ||
-      entry.inputPerMillion !== undefined ||
-      entry.outputPerMillion !== undefined,
-  );
+  const described = entries.filter((entry) => entry.maxModelLen !== undefined);
   if (described.length === 0) {
     return {};
   }
@@ -1065,59 +1007,8 @@ function catalogField(entries: ModelEntry[]): {catalog?: ModelCard[]} {
       ...(entry.maxModelLen === undefined
         ? {}
         : {contextTokens: entry.maxModelLen}),
-      ...(entry.inputPerMillion === undefined
-        ? {}
-        : {inputPerMillion: entry.inputPerMillion}),
-      ...(entry.outputPerMillion === undefined
-        ? {}
-        : {outputPerMillion: entry.outputPerMillion}),
     })),
   };
-}
-
-/**
- * A per-token price from a listing, as dollars per million tokens.
- *
- * The listing's unit is per token; every card and every sum in the app is per
- * million, so the conversion happens once here rather than at each reader.
- * Rounded to six decimals because a float times a million is otherwise a price
- * with a tail of binary noise.
- */
-function perMillion(value: unknown): number | undefined {
-  const raw = typeof value === 'string' ? Number(value) : value;
-  if (typeof raw !== 'number' || !Number.isFinite(raw) || raw < 0) {
-    return undefined;
-  }
-  const price = Math.round(raw * 1_000_000 * 1_000_000) / 1_000_000;
-  /*
-   * The listing is per token and the app is per million, so a figure that lands
-   * above the price schema's ceiling is a listing in the wrong unit (or a
-   * mistyped decimal), not a model nobody can afford. Passing it on would make
-   * `turn.started` fail validation and lose the whole turn, so it is "no price"
-   * instead — the same answer the app gives any unpriced model.
-   */
-  return price > MAX_PRICE_PER_MILLION ? undefined : price;
-}
-
-/**
- * The `pricing` field a resolved endpoint carries, when there is a price.
- *
- * A local endpoint never gets one: there is no bill to attach to the tokens, and
- * a stored zero would make every local turn claim it was free at a price nobody
- * set. A hosted model that neither the person nor the listing priced carries
- * none, which is what keeps the Usage card saying "not priced" rather than a
- * number it invented.
- */
-function pricedField(
-  pricing: PricingSettings,
-  options: {
-    provider: ModelProviderId;
-    model: string;
-    catalog?: readonly ModelCard[];
-  },
-): {pricing?: TokenPrice} {
-  const price = turnPrice({...options, pricing});
-  return price === undefined ? {} : {pricing: price};
 }
 
 function asRecord(value: unknown): Record<string, unknown> {

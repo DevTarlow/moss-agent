@@ -90,15 +90,8 @@ export type {
   WebSearchRequest,
   WebSearchResult,
 } from './tools/web-search-tool.js';
-export {generateImageTool} from './engine/image-tool.js';
-export {imageName} from './tools/image-tool.js';
 export {desktopTreeTool, formatTree} from './engine/a11y-tool.js';
 export type {A11yNode, A11yPort, A11yRead} from './engine/tool-contract.js';
-export type {
-  GeneratedImage,
-  ImageGenerationProvider,
-  ImageGenerationRequest,
-} from './tools/image-tool.js';
 export {
   AGENT_DATA_DIR,
   DEFAULT_PROFILE_ID,

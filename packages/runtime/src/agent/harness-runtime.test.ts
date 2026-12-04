@@ -20,7 +20,6 @@ import {ProfileStore} from '../profiles.js';
 import {SettingsStore} from '../settings.js';
 import {WorkspaceStore} from '../workspaces.js';
 import {HarnessRuntime, turnToolPorts} from './harness-runtime.js';
-import {HarnessVersionStore} from '../harness-versions.js';
 import {MemoryProposalStore} from '../memory-proposals.js';
 
 const roots: string[] = [];
@@ -153,9 +152,6 @@ function runtimeFrom(
   return new HarnessRuntime({
     ...deps,
     driverFactory,
-    versions: new HarnessVersionStore({
-      rootDir: deps.paths.harnessVersions,
-    }),
     ...(reviewer === undefined ? {} : {reviewer}),
     ...(answerer === undefined ? {} : {answerer}),
   });
@@ -229,9 +225,6 @@ describe('HarnessRuntime', () => {
     const runtime = new HarnessRuntime({
       ...deps,
       driverFactory: () => driver,
-      versions: new HarnessVersionStore({
-        rootDir: deps.paths.harnessVersions,
-      }),
       sessionPermission: async () => mode,
     });
 
@@ -535,155 +528,6 @@ describe('HarnessRuntime', () => {
     expect(other.id).not.toBe(profileId);
   });
 
-  it('records the harness a turn ran under', async () => {
-    const driver = new ScriptedDriver([
-      [{type: 'step'}, {type: 'message', text: 'Hello'}, {type: 'done'}],
-    ]);
-    const {deps, profileId} = await setup();
-    const runtime = runtimeFrom(deps, () => driver);
-    await collect(runtime.run(profileId, 's1', 'Hello'));
-    const records = await new HarnessVersionStore({
-      rootDir: deps.paths.harnessVersions,
-    }).list();
-    expect(records).toHaveLength(1);
-    expect(records[0]?.spec.id).toBe(profileId);
-    expect(records[0]?.spec.version).toBe(1);
-  });
-
-  it('counts conversations, turns and the usage the provider reported', async () => {
-    const driver = new ScriptedDriver([
-      [
-        {type: 'step'},
-        {type: 'message', text: 'One'},
-        {
-          type: 'usage',
-          usage: {promptTokens: 10, completionTokens: 4, totalTokens: 14},
-        },
-        {type: 'done'},
-      ],
-      [
-        {type: 'step'},
-        {type: 'message', text: 'Two'},
-        {
-          type: 'usage',
-          usage: {promptTokens: 20, completionTokens: 6, totalTokens: 26},
-        },
-        {type: 'done'},
-      ],
-    ]);
-    const {deps, profileId} = await setup();
-    const runtime = runtimeFrom(deps, () => driver);
-    await collect(runtime.run(profileId, 's1', 'First'));
-    await collect(runtime.run(profileId, 's2', 'Second'));
-
-    const report = await runtime.report(profileId);
-    expect(report.conversations.v2).toBe(2);
-    expect(report.turns).toBe(2);
-    expect(report.usage).toEqual({
-      promptTokens: 30,
-      completionTokens: 10,
-      totalTokens: 40,
-    });
-    expect(report.harnessVersions).toBe(1);
-    expect(report.versions).toHaveLength(1);
-    expect(report.versions[0]?.hash).toBeTruthy();
-    expect(report.pendingProposals).toBe(0);
-    expect(report.dismissedProposals).toBe(0);
-    expect(report.reviewedConversations).toBe(0);
-    expect(report.skillVersions).toBe(0);
-    expect(report.unreadableLogs).toBe(0);
-    expect(report.outcomes).toEqual({
-      completed: 2,
-      failed: 0,
-      aborted: 0,
-      toolCalls: 0,
-      toolErrors: 0,
-      steps: 2,
-      approvals: 0,
-      corrections: 0,
-    });
-    expect(report.paths.harnessSessions).toContain('harness');
-  });
-
-  it('gives a changed harness a new chained version', async () => {
-    const driver = new ScriptedDriver([
-      [{type: 'step'}, {type: 'message', text: 'One'}, {type: 'done'}],
-      [{type: 'step'}, {type: 'message', text: 'Two'}, {type: 'done'}],
-    ]);
-    const {deps, profileId} = await setup();
-    const runtime = runtimeFrom(deps, () => driver);
-    await collect(runtime.run(profileId, 's1', 'First'));
-    await deps.profiles.update(profileId, {name: 'Renamed'});
-    await collect(runtime.run(profileId, 's1', 'Second'));
-
-    const report = await runtime.report(profileId);
-    expect(report.harnessVersions).toBe(2);
-    expect(report.versions.map((version) => version.harnessVersion)).toEqual([
-      2, 1,
-    ]);
-    const started = (await deps.store.read('s1')).filter(
-      (event) => event.type === 'turn.started',
-    );
-    expect(started.map((event) => event.harnessVersion)).toEqual([1, 2]);
-  });
-
-  /*
-   * The mode is part of the frozen spec, so it is part of the hash. Two chats
-   * under different ceilings are two versions, and the ledger has to say which
-   * one a record ran under — a row reading only "v7" cannot answer whether that
-   * turn could write. Restore edits the bot, never the conversation: putting a
-   * version back must not move this chat's mode.
-   */
-  it('records the approval mode and leaves a chat’s mode alone on restore', async () => {
-    const driver = new ScriptedDriver([
-      [{type: 'step'}, {type: 'message', text: 'One'}, {type: 'done'}],
-      [{type: 'step'}, {type: 'message', text: 'Two'}, {type: 'done'}],
-      [{type: 'step'}, {type: 'message', text: 'Three'}, {type: 'done'}],
-      [{type: 'step'}, {type: 'message', text: 'Four'}, {type: 'done'}],
-    ]);
-    const {deps, profileId} = await setup();
-    const runtime = new HarnessRuntime({
-      ...deps,
-      driverFactory: () => driver,
-      versions: new HarnessVersionStore({
-        rootDir: deps.paths.harnessVersions,
-      }),
-      sessionPermission: async (sessionId) =>
-        sessionId === 's1' ? 'read-only' : 'workspace-write',
-    });
-    // One profile, two chats: the ledger is shared, and each record must say
-    // which ceiling its turn ran under.
-    await collect(runtime.run(profileId, 's1', 'One'));
-    await collect(runtime.run(profileId, 's2', 'Two'));
-
-    const report = await runtime.report(profileId);
-    const byVersion = [...report.versions].sort(
-      (left, right) => right.harnessVersion - left.harnessVersion,
-    );
-    expect(byVersion).toHaveLength(2);
-    expect(byVersion.map((version) => version.permission)).toEqual([
-      'workspace-write',
-      'read-only',
-    ]);
-    expect(new Set(byVersion.map((version) => version.hash)).size).toBe(2);
-
-    const readOnly = byVersion.find(
-      (version) => version.permission === 'read-only',
-    );
-    if (readOnly === undefined) {
-      throw new Error('the read-only version was not recorded');
-    }
-    await runtime.restoreHarness(profileId, readOnly.hash);
-
-    // Both chats are still on the modes they chose, and the next turn in each
-    // proves it: a restore that quietly rewrote the session index would show up
-    // here.
-    await collect(runtime.run(profileId, 's1', 'Three'));
-    expect(driver.inputs[2]?.harness.permission).toBe('read-only');
-    await collect(runtime.run(profileId, 's2', 'Four'));
-    expect(driver.inputs[3]?.harness.permission).toBe('workspace-write');
-  });
-
   it('answers one conversation’s usage from its own log', async () => {
     const driver = new ScriptedDriver([
       [
@@ -809,89 +653,6 @@ describe('HarnessRuntime', () => {
     expect(started.ok).toBe(false);
     expect(started.result).toContain('Reader');
     expect(started.result).toContain('Use one of those names');
-  });
-
-  it('restores identity and grants, and leaves the model endpoint alone', async () => {
-    const {deps, profileId} = await setup();
-    /*
-     * The recorded harness names a model pair, but restore deliberately does
-     * not put it back: the endpoint is app-wide now, and undoing a choice the
-     * person did not make in this dialog would be a larger undo than it says.
-     */
-    await deps.settings.patch({
-      modelServer: {
-        active: 'deepseek',
-        configs: {deepseek: {model: 'deepseek-chat'}},
-      },
-    });
-    const endpoint = (await deps.settings.load()).modelServer;
-    const versions = new HarnessVersionStore({
-      rootDir: deps.paths.harnessVersions,
-    });
-    const snapshot = resolveHarness({
-      profile: {
-        id: profileId,
-        name: 'Old Name',
-        role: 'Old role.',
-        persona: 'Old persona.',
-        enabledTools: ['current_time', 'read_file'],
-        enabledSkills: ['triage'],
-      },
-      app: {
-        model: {provider: 'local', model: 'lfm3-1.7b'},
-        allowPrivateNetworkFetch: false,
-      },
-      version: 4,
-      workspaceRoot: deps.paths.harnessSessions,
-    });
-    const recorded = await versions.record(snapshot);
-    await deps.profiles.update(profileId, {
-      name: 'New Name',
-      identity: 'New role.',
-      persona: 'New persona.',
-      enabledTools: [],
-      enabledSkills: [],
-    });
-    const runtime = runtimeFrom(deps, () => new ScriptedDriver([]));
-    await runtime.restoreHarness(profileId, recorded.record.hash);
-
-    const profile = (await deps.profiles.profiles()).find(
-      (entry) => entry.id === profileId,
-    );
-    expect(profile).toMatchObject({
-      name: 'Old Name',
-      identity: 'Old role.',
-      persona: 'Old persona.',
-      enabledTools: ['current_time', 'read_file'],
-      enabledSkills: ['triage'],
-    });
-    expect((await deps.settings.load()).modelServer).toEqual(endpoint);
-  });
-
-  it('refuses a harness recorded for another bot', async () => {
-    const {deps, profileId} = await setup();
-    const versions = new HarnessVersionStore({
-      rootDir: deps.paths.harnessVersions,
-    });
-    const other = resolveHarness({
-      profile: {
-        id: 'someone-else',
-        name: 'Other',
-        role: 'Other.',
-        enabledTools: [],
-        enabledSkills: [],
-      },
-      app: {
-        model: {provider: 'deepseek', model: 'deepseek-chat'},
-        allowPrivateNetworkFetch: false,
-      },
-      version: 1,
-    });
-    const recorded = await versions.record(other);
-    const runtime = runtimeFrom(deps, () => new ScriptedDriver([]));
-    await expect(
-      runtime.restoreHarness(profileId, recorded.record.hash),
-    ).rejects.toThrow('does not belong');
   });
 
   it('compacts a v2 conversation into a summary that covers the old events', async () => {
@@ -1557,16 +1318,11 @@ describe('turnToolPorts', () => {
       read: async () => ({ok: true as const, apps: [], truncated: false}),
       click: async () => ({ok: true, text: 'ok'}),
     };
-    const image = {
-      generate: async () => ({bytes: Uint8Array.from([1]), mime: 'image/png'}),
-    };
-    const ports = turnToolPorts({a11y, image});
+    const ports = turnToolPorts({a11y});
     expect(ports.a11y).toBe(a11y);
-    expect(ports.image).toBe(image);
   });
 
   it('leaves a port this process has not got absent', () => {
     expect(turnToolPorts({})).toEqual({});
-    expect(turnToolPorts({image: undefined})).not.toHaveProperty('image');
   });
 });

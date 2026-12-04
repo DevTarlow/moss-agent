@@ -39,10 +39,9 @@
  */
 import {useEffect, useRef, useState} from 'react';
 
-import {permissionOf, routeOf} from '@marimo/protocol';
+import {permissionOf} from '@marimo/protocol';
 import type {
   CommandId,
-  ModelRoute,
   PermissionMode,
   PickedFile,
   SkippedFile,
@@ -60,12 +59,6 @@ import {
   permissionTitle,
   permissionTone,
 } from '../permission-copy.js';
-import {
-  ROUTE_DESCRIPTIONS,
-  ROUTE_ORDER,
-  routeLabel,
-  routeTitle,
-} from '../route-copy.js';
 import {appendTranscript} from '../voice-insert.js';
 import {MicButton} from './MicButton.js';
 import {TOOLS_OFF_BADGE} from '../model-copy.js';
@@ -102,9 +95,6 @@ export function Composer({
   permission,
   onSetPermission,
   permissionLocked,
-  route,
-  onSetRoute,
-  routeLocked,
   onPickFiles,
   commands,
   onRunCommand,
@@ -187,16 +177,6 @@ export function Composer({
    */
   permissionLocked?: boolean;
   /**
-   * The chat's model route; absent while routing is off.
-   *
-   * Drawn only when the install has routing switched on and there is a
-   * conversation to pin it to: a chooser whose every answer is the active
-   * endpoint would be three labels that do nothing.
-   */
-  route?: ModelRoute;
-  onSetRoute?: (route: ModelRoute) => Promise<void>;
-  routeLocked?: boolean;
-  /**
    * Asks for files, judged against the space this conversation works in.
    *
    * Rejects with a sentence when there is no space to attach from; answers with
@@ -243,15 +223,11 @@ export function Composer({
   const [permissionMenu, setPermissionMenu] = useState<PopoverAnchor | null>(
     null,
   );
-  /** The model-route chooser's menu, while it is open. */
-  const [routeMenu, setRouteMenu] = useState<PopoverAnchor | null>(null);
   /** The risk question for Full Access, which is one step before the write. */
   const [confirmingFullAccess, setConfirmingFullAccess] = useState(false);
   /** A mode write is in flight, so the chooser can say so. */
   const [changingPermission, setChangingPermission] = useState(false);
-  const [changingRoute, setChangingRoute] = useState(false);
   const permissionButton = useRef<HTMLButtonElement>(null);
-  const routeButton = useRef<HTMLButtonElement>(null);
   /** The risk question itself, for keeping Tab inside it. */
   const permissionDialog = useRef<HTMLDivElement>(null);
   const [mention, setMention] = useState<MentionState | null>(null);
@@ -545,20 +521,6 @@ export function Composer({
     void applyPermission(mode);
   };
 
-  /** Writes the chosen route and closes the menu; the index answers, not this. */
-  const applyRoute = async (next: ModelRoute): Promise<void> => {
-    setRouteMenu(null);
-    if (onSetRoute === undefined || changingRoute) {
-      return;
-    }
-    setChangingRoute(true);
-    try {
-      await onSetRoute(next);
-    } finally {
-      setChangingRoute(false);
-    }
-  };
-
   const voiceNote = voice?.note ?? null;
   const shownNote =
     note ?? (voiceNote === null ? null : {text: voiceNote, failed: false});
@@ -806,39 +768,6 @@ export function Composer({
             </button>
           )}
 
-          {onSetRoute !== undefined && (
-            <button
-              ref={routeButton}
-              type="button"
-              className="composer-permission"
-              aria-label={`Model route: ${routeLabel(route)}`}
-              aria-haspopup="menu"
-              aria-expanded={routeMenu !== null}
-              title={
-                routeLocked === true
-                  ? 'Wait for this turn to finish before changing its model.'
-                  : routeTitle(route)
-              }
-              disabled={routeLocked === true || changingRoute}
-              onClick={() => {
-                const rect = routeButton.current?.getBoundingClientRect();
-                setRouteMenu(
-                  routeMenu !== null || rect === undefined
-                    ? null
-                    : {top: rect.top, bottom: rect.bottom, left: rect.left},
-                );
-              }}
-            >
-              <span className="composer-permission-dot" aria-hidden="true" />
-              <span className="composer-permission-label">
-                {routeLabel(route)}
-              </span>
-              <span className="composer-permission-chevron" aria-hidden="true">
-                ▾
-              </span>
-            </button>
-          )}
-
           {modelLabel !== undefined && (
             <button
               type="button"
@@ -954,38 +883,6 @@ export function Composer({
                 </span>
                 <span className="permission-option-note">
                   {PERMISSION_DESCRIPTIONS[mode]}
-                </span>
-              </span>
-            </PopoverItem>
-          ))}
-        </Popover>
-      )}
-
-      {routeMenu !== null && (
-        <Popover
-          anchor={routeMenu}
-          label="Model route"
-          onClose={() => {
-            setRouteMenu(null);
-          }}
-        >
-          <span className="popover-label">Which model answers this chat</span>
-          {ROUTE_ORDER.map((choice) => (
-            <PopoverItem
-              key={choice}
-              onSelect={() => {
-                void applyRoute(choice);
-              }}
-            >
-              <span className="permission-option" data-route={choice}>
-                <span className="permission-option-label">
-                  {routeLabel(choice)}
-                  {choice === routeOf(route) && (
-                    <span className="permission-option-current">current</span>
-                  )}
-                </span>
-                <span className="permission-option-note">
-                  {ROUTE_DESCRIPTIONS[choice]}
                 </span>
               </span>
             </PopoverItem>

@@ -16,8 +16,6 @@ import {
   agentModelSchema,
   attachmentSchema,
   MAX_ATTACHMENTS,
-  tokenPriceSchema,
-  turnRouteSchema,
 } from '@marimo/protocol';
 
 export const tokenUsageSchema = z.object({
@@ -86,22 +84,6 @@ export const turnStartedSchema = z.object({
   harnessVersion: z.number().int().positive(),
   harnessHash: z.string().min(1),
   model: agentModelSchema,
-  /**
-   * How that pair was chosen, when routing chose it.
-   *
-   * Absent for a turn from an endpoint-only settings file, and absent on a
-   * resume because the opening was already written. Not part of the harness
-   * hash: the pair is the fact, and this is the reasoning kept beside it.
-   */
-  route: turnRouteSchema.optional(),
-  /**
-   * The price this turn's tokens are costed at, frozen with the pair.
-   *
-   * On the opening rather than recomputed at the end: a person who edits the
-   * price list while a turn runs should not change what the turn that already
-   * started cost, and a resumed card must use the price it was opened under.
-   */
-  pricing: tokenPriceSchema.optional(),
   /** A run nobody was watching: a scheduled job, today. */
   unattended: z.boolean().optional(),
   /** Prompt text for this turn only, so a resume can replay it. */
@@ -230,8 +212,6 @@ export const turnCompletedSchema = z.object({
   ...turnBase,
   type: z.literal('turn.completed'),
   usage: tokenUsageSchema.optional(),
-  /** The tokens above, at the price the opening froze. Absent when unpriced. */
-  costMicroUsd: z.number().int().nonnegative().optional(),
   outcome: turnOutcomeSchema.optional(),
 });
 
@@ -247,7 +227,6 @@ export const turnFailedSchema = z.object({
    * describe the successful half of the work and call it the whole.
    */
   usage: tokenUsageSchema.optional(),
-  costMicroUsd: z.number().int().nonnegative().optional(),
   outcome: turnOutcomeSchema.optional(),
 });
 
@@ -255,7 +234,6 @@ export const turnAbortedSchema = z.object({
   ...turnBase,
   type: z.literal('turn.aborted'),
   usage: tokenUsageSchema.optional(),
-  costMicroUsd: z.number().int().nonnegative().optional(),
   outcome: turnOutcomeSchema.optional(),
 });
 

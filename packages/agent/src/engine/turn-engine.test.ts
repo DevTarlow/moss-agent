@@ -294,40 +294,6 @@ describe('TurnEngine', () => {
     });
   });
 
-  it('prices the summed tokens at the price the opening froze', async () => {
-    const driver = new ScriptedDriver([
-      [
-        {type: 'step'},
-        {
-          type: 'usage',
-          usage: {promptTokens: 10, completionTokens: 5, totalTokens: 15},
-        },
-        {type: 'message', text: 'Done.'},
-        {type: 'done'},
-      ],
-    ]);
-    const {engine, store} = engineFor(driver);
-
-    await collect(
-      engine.run({
-        sessionId: 's1',
-        profileId: 'writer',
-        text: 'Hi.',
-        harness: harness(),
-        pricing: {inputPerMillion: 2, outputPerMillion: 10},
-      }),
-    );
-
-    const events = await store.read('s1');
-    expect(events.find((event) => event.type === 'turn.started')).toMatchObject(
-      {pricing: {inputPerMillion: 2, outputPerMillion: 10}},
-    );
-    // 10 × $2/1M + 5 × $10/1M = 70 micro-dollars.
-    expect(events.find((event) => event.type === 'turn.completed')).toMatchObject(
-      {costMicroUsd: 70},
-    );
-  });
-
   it('stores the turn instruction and replays it on resume', async () => {
     const driver = new ScriptedDriver(
       [
@@ -563,7 +529,6 @@ describe('TurnEngine', () => {
         profileId: 'writer',
         text: 'Write a.md',
         harness: spec,
-        pricing: {inputPerMillion: 2, outputPerMillion: 10},
       }),
     );
 
@@ -579,14 +544,10 @@ describe('TurnEngine', () => {
     const completed = (await store.read('s1')).find(
       (event) => event.type === 'turn.completed',
     );
-    /*
-     * Both requests, at the price the opening froze: 20 in × $2 + 10 out × $10
-     * = 140 micro-dollars, even though `approve` was given no price. The
-     * pre-approval request's tokens are on the card the resume answered.
-     */
+    // Both requests: the pre-approval request's tokens are on the card the
+    // resume answered, and the resume's are added to them.
     expect(completed).toMatchObject({
       usage: {promptTokens: 20, completionTokens: 10, totalTokens: 30},
-      costMicroUsd: 140,
     });
   });
 
@@ -656,7 +617,6 @@ describe('TurnEngine', () => {
         profileId: 'writer',
         text: 'Write a.md and then b.md',
         harness: spec,
-        pricing: {inputPerMillion: 2, outputPerMillion: 10},
       }),
     );
 
@@ -680,10 +640,9 @@ describe('TurnEngine', () => {
     const completed = (await store.read('s1')).find(
       (event) => event.type === 'turn.completed',
     );
-    // Three requests: 35 in × $2 + 15 out × $10 = 220 micro-dollars.
+    // Three requests, summed across both gates.
     expect(completed).toMatchObject({
       usage: {promptTokens: 35, completionTokens: 15, totalTokens: 50},
-      costMicroUsd: 220,
     });
   });
 

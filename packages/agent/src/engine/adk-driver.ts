@@ -1068,7 +1068,6 @@ ${task}`,
           webSearch: context.webSearch !== undefined,
           computer: context.computer !== undefined,
           a11y: context.a11y !== undefined,
-          ...(context.image === undefined ? {} : {image: context.image}),
         })),
       ...(this.options.mcpTools?.(harness) ?? []),
     ].filter((definition) => omitTools?.has(definition.name) !== true);

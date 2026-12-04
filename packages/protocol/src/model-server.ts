@@ -600,20 +600,15 @@ export type ModelServerState = 'off' | 'ready' | 'failed';
 /**
  * One model an endpoint listed, with what the listing said about it.
  *
- * A window and a price are facts the endpoint can volunteer and this app must
- * not invent: llama.cpp reports the context it loaded, OpenRouter reports what
- * a token costs, and most providers report neither. Absent means the endpoint
- * said nothing, which is a state the card can describe; zero would be a claim
- * that a model is free.
+ * A window is a fact the endpoint can volunteer and this app must not invent:
+ * llama.cpp reports the context it loaded, and most providers report nothing.
+ * Absent means the endpoint said nothing, which is a state the card can
+ * describe; zero would be a claim about a window nobody set.
  */
 export interface ModelCard {
   id: string;
   /** The context the listing reported for this model, when it reported one. */
   contextTokens?: number;
-  /** Dollars per million input tokens, from the listing. */
-  inputPerMillion?: number;
-  /** Dollars per million output tokens, from the listing. */
-  outputPerMillion?: number;
 }
 
 /**
@@ -638,9 +633,7 @@ export interface ModelServerStatus {
   /**
    * What the listing said about those models, when it said anything.
    *
-   * Absent when the endpoint reported only names, so a reader cannot mistake an
-   * empty card for a free model. The routing card and the price list read this;
-   * the badge and the composer do not.
+   * Absent when the endpoint reported only names.
    */
   catalog?: ModelCard[];
   /** The window a turn will be given. */

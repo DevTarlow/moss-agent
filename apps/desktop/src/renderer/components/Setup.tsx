@@ -99,7 +99,6 @@ export function Setup({
   onSettings,
   onStartBuilder,
   onClose,
-  onOpenModelServer,
 }: {
   settings: PublicSettings;
   /** For the two things this screen does to the window: load a Space, read which one is current. */
@@ -112,7 +111,6 @@ export function Setup({
    */
   onStartBuilder: () => Promise<{ok: boolean; problem?: string}>;
   /** Opens Settings on the Model server card after this flow closes. */
-  onOpenModelServer: () => void;
   /**
    * Closes the flow, either because it finished or because the user deferred.
    *
@@ -1033,16 +1031,6 @@ export function Setup({
             accessLabel={chosenControl?.label ?? 'Your own mix'}
             onBack={back}
             onStart={finish}
-            onOpenModelServer={() => {
-              /*
-               * Settings replaces this flow rather than sitting over it, so the
-               * flow closes first with the same landing "Start chatting" uses.
-               * Leaving it half-mounted would remount it at Welcome when
-               * Settings closes and lose the answers given in between.
-               */
-              onClose(landingSpaceAfterSetup(pickedSpaceId));
-              onOpenModelServer();
-            }}
           />
         )}
 

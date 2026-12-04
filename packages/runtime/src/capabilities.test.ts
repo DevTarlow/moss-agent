@@ -1,12 +1,12 @@
 /**
- * A capability row, resolved or not.
+ * The vision row, resolved or not.
  *
  * The two "nothing" answers are different reasons with one consequence, and the
  * consequence is what the caller acts on: do the default.
  */
 import {describe, expect, it} from 'vitest';
 
-import {resolveCapability} from './capabilities.js';
+import {resolveVision} from './capabilities.js';
 import type {ResolvedModelEndpoint} from './model-server.js';
 
 const ready = (model: string): ResolvedModelEndpoint => ({
@@ -18,10 +18,10 @@ const ready = (model: string): ResolvedModelEndpoint => ({
   apiKey: 'k',
 });
 
-describe('resolveCapability', () => {
+describe('resolveVision', () => {
   it('answers nothing when the row was never set', async () => {
     let called = false;
-    const result = await resolveCapability('image', {
+    const result = await resolveVision({
       capabilities: {},
       resolvePair: async () => {
         called = true;
@@ -35,19 +35,19 @@ describe('resolveCapability', () => {
 
   it('resolves the pair the row names, verified before the turn', async () => {
     const seen: Array<{model: string; verify: boolean}> = [];
-    const result = await resolveCapability('image', {
-      capabilities: {image: {provider: 'openai', model: 'img-1'}},
+    const result = await resolveVision({
+      capabilities: {vision: {provider: 'openai', model: 'seen'}},
       resolvePair: async (pair, options) => {
         seen.push({model: pair.model, verify: options.verify});
         return ready(pair.model);
       },
     });
-    expect(result?.model).toBe('img-1');
-    expect(seen).toEqual([{model: 'img-1', verify: true}]);
+    expect(result?.model).toBe('seen');
+    expect(seen).toEqual([{model: 'seen', verify: true}]);
   });
 
   it('answers nothing when the endpoint refused', async () => {
-    const result = await resolveCapability('vision', {
+    const result = await resolveVision({
       capabilities: {vision: {provider: 'openai', model: 'seen'}},
       resolvePair: async () => ({ok: false, problem: 'no key'}),
     });

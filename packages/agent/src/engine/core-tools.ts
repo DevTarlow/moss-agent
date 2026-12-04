@@ -39,7 +39,6 @@ import {recallTool} from './recall-tool.js';
 import {SKILL_TOOLS} from './skill-tools.js';
 import {COMPUTER_TOOLS} from './computer-tools.js';
 import {desktopTreeTool} from './a11y-tool.js';
-import {generateImageTool} from './image-tool.js';
 import {
   describeToolError,
   outcome,
@@ -52,8 +51,6 @@ import {
   PathOutsideWorkspaceError,
   resolveInsideWorkspace,
 } from '../tools/paths.js';
-import type {ImageGenerationProvider} from '../tools/image-tool.js';
-
 const MAX_READ_BYTES = 1024 * 1024;
 const MAX_WRITE_CHARS = 1024 * 1024;
 const MAX_LIST_ENTRIES = 200;
@@ -585,7 +582,6 @@ export const CORE_TOOLS: readonly AnyToolDefinition[] = [
   draftBotTool,
   ...JOB_TOOLS,
   ...WEB_TOOLS,
-  generateImageTool,
   ...KNOWLEDGE_TOOLS,
   desktopTreeTool,
   ...COMPUTER_TOOLS,
@@ -608,7 +604,6 @@ export interface ToolAvailability {
   webSearch?: boolean;
   computer?: boolean;
   a11y?: boolean;
-  image?: ImageGenerationProvider;
 }
 
 export function toolsFor(
@@ -645,8 +640,7 @@ export function toolsFor(
       (tool.requiresJobs !== true || available.jobs === true) &&
       (tool.requiresWebSearch !== true || available.webSearch === true) &&
       (tool.requiresComputer !== true || available.computer === true) &&
-      (tool.requiresA11y !== true || available.a11y === true) &&
-      (tool.requiresImage !== true || available.image !== undefined)
+      (tool.requiresA11y !== true || available.a11y === true)
     );
   });
 }

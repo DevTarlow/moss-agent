@@ -59,7 +59,6 @@ import type {
   CatalogTool,
   CompanionAnswerLength,
   McpStatus,
-  HarnessReport,
   JobSummary,
   ProfileCatalog,
   PublicSettings,
@@ -83,7 +82,6 @@ import {
 import {ANSWER_LENGTH_LABELS} from '../answer-length.js';
 import {chosenPreset} from '../capabilities.js';
 import {describe} from '../describe.js';
-import {permissionLabel} from '../permission-copy.js';
 import {BotAvatar} from './BotAvatar.js';
 import {BotIconGrid} from './BotIconGrid.js';
 import {BotMenu} from './BotMenu.js';
@@ -91,10 +89,8 @@ import {Connectors} from './Connectors.js';
 import {ControlChoice} from './ControlChoice.js';
 import {Computer} from './Computer.js';
 import {Jobs} from './Jobs.js';
-import {UsageCard} from './Usage.js';
 import {Memory} from './Memory.js';
 import {Capabilities} from './Capabilities.js';
-import {ModelRouting} from './ModelRouting.js';
 import {ModelServerSection} from './ModelServerSection.js';
 import type {PopoverAnchor} from './Popover.js';
 import {Recall} from './Recall.js';
@@ -1466,52 +1462,11 @@ export function Settings({
         <SettingsFoldArea
           title="Advanced / Harness"
           blurb={
-            'The power-user cards: what the harness recorded and cost, the learning ' +
-            'inbox, custom routing, connectors and the conversation commands.'
+            'The power-user cards: connectors and the conversation commands.'
           }
           opened={opened}
           onToggle={fold}
         >
-          <SettingsSection title="Harness" opened={opened} onToggle={fold}>
-            {opened.has('Harness') && loaded.profile !== undefined ? (
-              <HarnessCard
-                profileId={loaded.profile.id}
-                onRestored={() => {
-                  void load();
-                }}
-              />
-            ) : (
-              <p className="settings-muted">
-                What the rebuilt engine has recorded for this bot.
-              </p>
-            )}
-          </SettingsSection>
-
-          {/*
-            What this bot's turns used.
-
-            Beside Harness because they read the same logs: the Harness card is
-            what the engine recorded, and this is what those turns cost. It is a
-            read with no controls, so it can open while a turn is running.
-          */}
-          <SettingsSection title="Usage" opened={opened} onToggle={fold}>
-            {opened.has('Usage') && loaded.profile !== undefined ? (
-              <UsageCard profileId={loaded.profile.id} />
-            ) : (
-              <p className="settings-muted">
-                Tokens and cost for this bot’s finished turns, with the
-                install-wide total above.
-              </p>
-            )}
-          </SettingsSection>
-
-          <ModelRouting
-            settings={loaded.settings}
-            opened={opened}
-            onToggle={fold}
-            onSettings={applySettings}
-          />
-
           {/*
             Which connectors exist is not tuning: an install where nothing can be
             reached until a server is added would look like an app with no such
@@ -1655,200 +1610,6 @@ function AgentSpaceChoice({
         <em className="settings-why">Right now: {activeSpaceName}</em>
       )}
     </>
-  );
-}
-
-function HarnessCard({
-  profileId,
-  onRestored,
-}: {
-  profileId: string;
-  onRestored: () => void;
-}): React.JSX.Element {
-  const [report, setReport] = useState<HarnessReport | null>(null);
-  const [problem, setProblem] = useState<string | null>(null);
-  const [nonce, setNonce] = useState(0);
-  const [confirming, setConfirming] = useState<string | null>(null);
-  const [restoring, setRestoring] = useState<string | null>(null);
-
-  useEffect(() => {
-    let live = true;
-    setReport(null);
-    setProblem(null);
-    void window.marimo
-      .call('harness.report', {profileId})
-      .then((next) => {
-        if (live) {
-          setReport(next);
-        }
-      })
-      .catch((failure: unknown) => {
-        if (live) {
-          setProblem(describe(failure));
-        }
-      });
-    return () => {
-      live = false;
-    };
-  }, [profileId, nonce]);
-
-  if (problem !== null) {
-    return <p className="settings-muted">{problem}</p>;
-  }
-  if (report === null) {
-    return <p className="settings-muted">Reading the logs…</p>;
-  }
-
-  const number = (value: number): string => value.toLocaleString();
-  const tokenTotal =
-    report.usage.totalTokens ||
-    report.usage.promptTokens + report.usage.completionTokens;
-
-  return (
-    <div className="harness-report">
-      <div className="settings-row">
-        <p className="settings-muted">
-          Every conversation runs on the rebuilt engine. A chat from an older
-          build is brought forward when you open or continue it, so the v1 count
-          only covers conversations not opened since the rebuild.
-        </p>
-        <button
-          type="button"
-          className="button button-quiet button-small"
-          onClick={() => {
-            setNonce((value) => value + 1);
-          }}
-        >
-          Refresh
-        </button>
-      </div>
-      <dl>
-        <div>
-          <dt>Conversations</dt>
-          <dd>
-            {number(report.conversations.v2)} v2 ·{' '}
-            {number(report.conversations.v1)} v1
-          </dd>
-        </div>
-        <div>
-          <dt>Turns</dt>
-          <dd>{number(report.turns)}</dd>
-        </div>
-        <div>
-          <dt>Tokens</dt>
-          <dd>
-            {number(tokenTotal)} total · {number(report.usage.promptTokens)}{' '}
-            prompt · {number(report.usage.completionTokens)} completion
-          </dd>
-        </div>
-        <div>
-          <dt>Harness versions</dt>
-          <dd>{number(report.harnessVersions)}</dd>
-        </div>
-        <div>
-          <dt>Memory</dt>
-          <dd>
-            {number(report.pendingProposals)} waiting ·{' '}
-            {number(report.reviewedConversations)} reviewed ·{' '}
-            {number(report.dismissedProposals)} refused
-          </dd>
-        </div>
-        <div>
-          <dt>Skills</dt>
-          <dd>
-            {number(report.skills)} on disk · {number(report.skillVersions)}{' '}
-            earlier versions
-          </dd>
-        </div>
-        <div>
-          <dt>Scheduled jobs</dt>
-          <dd>{number(report.jobs)}</dd>
-        </div>
-      </dl>
-      {report.unreadableLogs > 0 ? (
-        <p className="settings-muted">
-          {number(report.unreadableLogs)} v2 log
-          {report.unreadableLogs === 1 ? '' : 's'} could not be read and{' '}
-          {report.unreadableLogs === 1 ? 'is' : 'are'} not counted above.
-        </p>
-      ) : null}
-      <div className="harness-versions">
-        <h4>Recorded versions</h4>
-        <p className="settings-muted">
-          Restoring puts back this bot’s name, Role, Persona, tools, skills,
-          connectors and how it runs. The Space, the icon, memory and the model
-          endpoint are left alone.
-        </p>
-        {report.versions.length === 0 ? (
-          <p className="settings-muted">No versions recorded yet.</p>
-        ) : (
-          report.versions.slice(0, 10).map((version) => (
-            <div className="harness-version" key={version.hash}>
-              <span>
-                {new Date(version.recordedAt).toLocaleString()} · v
-                {version.harnessVersion} · {permissionLabel(version.permission)}{' '}
-                ·{' '}
-                <code>{version.hash.slice(0, 10)}</code>
-              </span>
-              {confirming === version.hash ? (
-                <span className="harness-version-actions">
-                  <button
-                    type="button"
-                    className="button button-danger button-small"
-                    disabled={restoring !== null}
-                    onClick={() => {
-                      setRestoring(version.hash);
-                      void window.marimo
-                        .call('harness.restore', {
-                          profileId,
-                          hash: version.hash,
-                        })
-                        .then(() => {
-                          setRestoring(null);
-                          setConfirming(null);
-                          onRestored();
-                          setNonce((value) => value + 1);
-                        })
-                        .catch((failure: unknown) => {
-                          setRestoring(null);
-                          setProblem(describe(failure));
-                        });
-                    }}
-                  >
-                    {restoring === version.hash ? 'Restoring…' : 'Restore'}
-                  </button>
-                  <button
-                    type="button"
-                    className="button button-quiet button-small"
-                    disabled={restoring !== null}
-                    onClick={() => {
-                      setConfirming(null);
-                    }}
-                  >
-                    Cancel
-                  </button>
-                </span>
-              ) : (
-                <button
-                  type="button"
-                  className="button button-quiet button-small"
-                  onClick={() => {
-                    setConfirming(version.hash);
-                  }}
-                >
-                  Restore
-                </button>
-              )}
-            </div>
-          ))
-        )}
-      </div>
-      <p className="settings-muted">
-        Harness logs: <code>{report.paths.harnessSessions}</code>
-        <br />
-        Version ledger: <code>{report.paths.harnessVersions}</code>
-      </p>
-    </div>
   );
 }
 

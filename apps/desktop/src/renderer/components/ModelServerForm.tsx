@@ -17,15 +17,13 @@
  * payload only says whether one is stored. That is invariant 8 at the one place
  * this build could break it.
  *
- * **The routing tiers are not here any more.** Which model answers which kind
- * of work is a power-user card of its own (`ModelRouting`), because a card
- * about where the endpoint is had grown a page of tier pickers under it. What
- * stays here is the one endpoint, the one price for the model in front of you,
- * and the advisor that says which command to run.
+ * **There is one endpoint.** What stays here is the address, the model it
+ * reports, the key, the advisor that says which command to run, and the vision
+ * row's target.
  */
-import {useEffect, useRef, useState} from 'react';
+import {useEffect, useRef} from 'react';
 
-import {MODEL_PROVIDER_IDS, MODEL_PROVIDERS, priceKey} from '@marimo/protocol';
+import {MODEL_PROVIDER_IDS, MODEL_PROVIDERS} from '@marimo/protocol';
 import type {
   ModelProviderId,
   PublicSettings,
@@ -33,9 +31,7 @@ import type {
 } from '@marimo/protocol';
 
 import {useModelServer} from '../hooks/useModelServer.js';
-import {cannotCallTools, TOOLS_OFF_CARD} from '../model-copy.js';
-import {describe} from '../describe.js';
-import {formatTokens, formatTokenPrice, readTypedPrice} from '../money.js';
+import {cannotCallTools, formatTokens, TOOLS_OFF_CARD} from '../model-copy.js';
 import {HardwareAdvisor} from './HardwareAdvisor.js';
 
 export function ModelServerForm({
@@ -83,63 +79,6 @@ export function ModelServerForm({
   const ready = status.state === 'ready' && !editor.dirty;
   const local = editor.provider === 'local';
   const busy = editor.testing || editor.savingKey;
-  const [formProblem, setFormProblem] = useState<string | null>(null);
-
-  /*
-   * The price the person types for the model this card is pointed at.
-   */
-  const pricedModel =
-    editor.model.trim().length > 0
-      ? editor.model.trim()
-      : status.provider === editor.provider
-        ? (status.model ?? '')
-        : '';
-  const pricedKey =
-    pricedModel.length > 0 ? priceKey(editor.provider, pricedModel) : '';
-  const typedPrice = pricedKey.length > 0 ? settings.pricing[pricedKey] : undefined;
-  const [priceDraft, setPriceDraft] = useState({input: '', output: ''});
-
-  useEffect(() => {
-    setPriceDraft({
-      input: typedPrice === undefined ? '' : String(typedPrice.inputPerMillion),
-      output: typedPrice === undefined ? '' : String(typedPrice.outputPerMillion),
-    });
-  }, [typedPrice]);
-
-  const savePricing = async (
-    patch: Record<
-      string,
-      {inputPerMillion: number; outputPerMillion: number} | null
-    >,
-  ): Promise<void> => {
-    setFormProblem(null);
-    try {
-      const {settings: updated} = await window.marimo.call('settings.set', {
-        patch: {pricing: patch},
-      });
-      onSettings(updated);
-    } catch (failure) {
-      setFormProblem(describe(failure));
-    }
-  };
-
-  const saveTypedPrice = async (): Promise<void> => {
-    if (pricedKey.length === 0) {
-      return;
-    }
-    const typed = readTypedPrice(priceDraft.input, priceDraft.output);
-    if (typed.kind === 'forget') {
-      await savePricing({[pricedKey]: null});
-      return;
-    }
-    if (typed.kind === 'invalid') {
-      setFormProblem(
-        'Enter two prices in dollars per million tokens, or leave both empty.',
-      );
-      return;
-    }
-    await savePricing({[pricedKey]: typed.price});
-  };
 
   useEffect(() => {
     onStatusChange?.({
@@ -436,15 +375,6 @@ export function ModelServerForm({
                     {card?.contextTokens !== undefined && (
                       <em>{formatTokens(card.contextTokens)} tokens</em>
                     )}
-                    {card?.inputPerMillion !== undefined &&
-                      card.outputPerMillion !== undefined && (
-                        <em>
-                          {formatTokenPrice({
-                            inputPerMillion: card.inputPerMillion,
-                            outputPerMillion: card.outputPerMillion,
-                          })}
-                        </em>
-                      )}
                   </button>
                 );
               })}
@@ -455,77 +385,6 @@ export function ModelServerForm({
           or provider that lists several models can be pointed at one by name.
         </em>
       </div>
-
-      {pricedKey.length > 0 && (
-        <div className="settings-field">
-          <span>Price for this model</span>
-          <div className="price-fields">
-            <label className="settings-field">
-              <span>Input, USD per 1M</span>
-              <input
-                className="settings-input"
-                type="number"
-                min={0}
-                step={0.01}
-                value={priceDraft.input}
-                aria-label="Input price, dollars per million tokens"
-                placeholder="From the endpoint"
-                onChange={(event) => {
-                  setPriceDraft((current) => ({
-                    ...current,
-                    input: event.target.value,
-                  }));
-                }}
-              />
-            </label>
-            <label className="settings-field">
-              <span>Output, USD per 1M</span>
-              <input
-                className="settings-input"
-                type="number"
-                min={0}
-                step={0.01}
-                value={priceDraft.output}
-                aria-label="Output price, dollars per million tokens"
-                placeholder="From the endpoint"
-                onChange={(event) => {
-                  setPriceDraft((current) => ({
-                    ...current,
-                    output: event.target.value,
-                  }));
-                }}
-              />
-            </label>
-            <button
-              type="button"
-              className="button button-quiet"
-              disabled={busy}
-              onClick={() => {
-                void saveTypedPrice();
-              }}
-            >
-              Save price
-            </button>
-            {typedPrice !== undefined && (
-              <button
-                type="button"
-                className="button button-quiet"
-                disabled={busy}
-                onClick={() => {
-                  void savePricing({[pricedKey]: null});
-                }}
-              >
-                Use the endpoint’s
-              </button>
-            )}
-          </div>
-          <em className="settings-why">
-            Dollars per million tokens, used by the Usage card. A price typed
-            here is used before the endpoint’s own. Leave both empty to follow
-            the endpoint.
-          </em>
-        </div>
-      )}
 
       <div className="settings-field">
         <span>Context window</span>
@@ -557,9 +416,6 @@ export function ModelServerForm({
         </em>
       </div>
 
-      {formProblem !== null && (
-        <p className="settings-problem">{formProblem}</p>
-      )}
 
       <div
         className={`model-server-status is-${status.state}`}

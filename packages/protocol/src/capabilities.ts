@@ -1,25 +1,32 @@
 /**
- * Which provider does which job, when the job is not a conversation.
+ * Which endpoint reads a picture.
  *
- * The model block names the endpoint that answers a turn, and routing names a
- * tier when the turn's *kind* matters. Neither answers "who looks at a picture"
- * or "who draws one": those are capabilities rather than turns, and a person may
- * well want a small local model to run the chat and a hosted one to draw.
+ * The model block names the endpoint that answers a turn; this names the one
+ * that looks at a picture when it is not the same model. A person running a
+ * small text model on `:8080` and a small vision model on `:8081` is the setup
+ * this exists for.
  *
- * **Absent is a real answer, and the two are different answers.** No `vision` row
- * means "whoever answers the turn" — the chat model already sees pictures when
- * its projector can, and a second endpoint that agreed would be a setting that
- * did nothing. No `image` row means nobody draws pictures at all, so
- * `generate_image` is not offered: a tool that is present and always fails is
- * the failure the capability presets exist to avoid.
- *
- * Both rows are the same pair the tier rows store, because an address, a key and
- * a model are what a capability needs in this app — there is no second shape to
- * learn, and no provider metadata to duplicate.
+ * **Absent is a real answer.** No `vision` row means the model answering the
+ * turn — the chat model already sees pictures when its projector can, and a
+ * second endpoint that agreed would be a setting that did nothing.
  */
 import {z} from 'zod';
 
-import {tierChoiceSchema} from './routing.js';
+import {LOCAL_PROVIDER_ID, modelProviderIdSchema} from './providers.js';
+
+/**
+ * One endpoint, and the model to name there.
+ *
+ * The provider defaults to the local endpoint so a person who never typed one
+ * still has a valid row; the model is blank-able because "the one that server
+ * loaded" is a real answer and the probe fills it in.
+ */
+export const visionChoiceSchema = z.object({
+  provider: modelProviderIdSchema.default(LOCAL_PROVIDER_ID),
+  model: z.string().trim().max(200).default(''),
+});
+
+export type VisionChoice = z.infer<typeof visionChoiceSchema>;
 
 export const capabilitiesSchema = z.object({
   /**
@@ -28,9 +35,7 @@ export const capabilitiesSchema = z.object({
    * Absent: the model answering the turn, which is what every install did
    * before this block existed.
    */
-  vision: tierChoiceSchema.optional(),
-  /** Who draws a picture. Absent: nothing, and the tool is not offered. */
-  image: tierChoiceSchema.optional(),
+  vision: visionChoiceSchema.optional(),
 });
 
 export type Capabilities = z.infer<typeof capabilitiesSchema>;
@@ -40,15 +45,13 @@ export function defaultCapabilities(): Capabilities {
 }
 
 /**
- * A patch of the block: any subset, and `null` clears a row.
+ * A patch of the block: any subset, and `null` clears the row.
  *
- * Clearing rather than resetting to the default, because the default for one row
- * is "the chat model" and for the other is "nobody" — an empty object would mean
- * both at once and could not say which the person meant.
+ * Clearing rather than resetting to the default, because the default is "the
+ * chat model" and an empty object cannot say that.
  */
 export const capabilitiesPatchSchema = z.object({
-  vision: tierChoiceSchema.nullable().optional(),
-  image: tierChoiceSchema.nullable().optional(),
+  vision: visionChoiceSchema.nullable().optional(),
 });
 
 export type CapabilitiesPatch = z.infer<typeof capabilitiesPatchSchema>;

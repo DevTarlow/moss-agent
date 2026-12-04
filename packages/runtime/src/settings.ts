@@ -32,8 +32,6 @@ import {
   defaultRecallSettings,
   defaultCompanionSettings,
   defaultListenSettings,
-  defaultPricingSettings,
-  defaultRoutingSettings,
   defaultSpeechSettings,
   DEFAULT_MEMORY_REVIEW_EVENTS,
   DEFAULT_MEMORY_SOFT_LIMIT_BYTES,
@@ -41,9 +39,7 @@ import {
   listenSettingsSchema,
   MODEL_PROVIDER_IDS,
   modelServerSettingsSchema,
-  pricingSettingsSchema,
   recallSettingsSchema,
-  routingSettingsSchema,
   settingsPatchSchema,
   settingsSchema,
   speechSettingsSchema,
@@ -57,10 +53,6 @@ import type {
   SettingsPatch,
   StoredSettings,
 } from '@marimo/protocol';
-import {mergePricingSettings, mergeRoutingSettings} from '@marimo/protocol';
-
-import {CAPABILITY_KINDS} from './capabilities.js';
-
 export function defaultStoredSettings(): StoredSettings {
   return {
     /*
@@ -70,18 +62,11 @@ export function defaultStoredSettings(): StoredSettings {
      * from that endpoint.
      */
     modelServer: defaultModelServerSettings(),
-    // Off, with no tier assigned: one endpoint answers every turn until the
-    // person says which model is the quick one and which is the deep one.
-    routing: defaultRoutingSettings(),
-    // Nothing chosen: pictures go to the model answering the turn, and there is
-    // no picture maker until one is named.
+    // Nothing chosen: pictures go to the model answering the turn.
     capabilities: defaultCapabilities(),
     // Off, and off means the two tools do not exist: no catalogue entry, no
     // tool in a turn, nothing to grant.
     computer: defaultComputerSettings(),
-    // Nothing priced. OpenRouter reports its own; every other provider needs
-    // the person to say, and an empty list means "not known", never zero.
-    pricing: defaultPricingSettings(),
     appearance: defaultAppearance(),
     allowPrivateNetworkFetch: false,
     mcpServers: [],
@@ -164,13 +149,13 @@ export function defaultStoredSettings(): StoredSettings {
  * adds the always-listening session: the switch off, the wake phrase and the
  * follow-up window, so a file from before it behaves exactly as it did. Version
  * 14 adds the spoken-approval choice, defaulted to the recoverable tools only.
- * Version 15 adds the capabilities block — a picture reader and a picture maker,
- * both absent — and the `voice` routing rule, set to Standard so it does not
- * fire. A settings file is still read
- * leniently, but a newer version is refused so a future build's file is not
- * overwritten by this one.
+ * Version 15 adds the capabilities block, with both rows absent. Version 16
+ * removes routing, the price list and the picture maker, and leaves the picture
+ * reader as the block's only row. A settings file is still read leniently, but a
+ * newer version is refused so a future build's file is not overwritten by this
+ * one.
  */
-const SETTINGS_VERSION = 15;
+const SETTINGS_VERSION = 16;
 
 /**
  * The versions below this one, step by step.
@@ -351,41 +336,30 @@ const SETTINGS_MIGRATIONS: readonly DocumentMigration[] = [
   {
     from: 8,
     to: 9,
-    summary: 'added model routing and a price list',
+    summary: 'added the capability block',
     migrate(document) {
       return {
         ...document,
         /*
-         * Neither block existed before this version, and both defaults are
-         * exactly what version 8 did: one endpoint answers every turn, and no
-         * model has a price the app could show.
+         * The version that added routing and a price list also added the
+         * capability block that replaced them. A file travelling up from version
+         * 8 only needs the block this build still has: the other two are gone.
          */
-        routing: defaultRoutingSettings(),
-        // Nothing chosen: pictures go to the model answering the turn, and there is
-        // no picture maker until one is named.
         capabilities: defaultCapabilities(),
-        pricing: defaultPricingSettings(),
       };
     },
   },
   {
     from: 9,
     to: 10,
-    summary: 'added the routing rules and the long-context threshold',
+    summary: 'the routing rules are gone with routing',
     migrate(document) {
-      return {
-        ...document,
-        /*
-         * The rules reproduce version 9 exactly — pictures and planning are
-         * Deep, a short Read Only question is Quick, a background look is
-         * Standard, long context is off — so upgrading changes no turn's route.
-         */
-        routing: fillBlock(
-          routingSettingsSchema,
-          defaultRoutingSettings(),
-          document['routing'],
-        ),
-      };
+      /*
+       * This version once added routing rules. Routing is gone, so the step is
+       * a no-op kept only so a version 9 file still finds the next rung of the
+       * ladder.
+       */
+      return document;
     },
   },
   {
@@ -474,19 +448,43 @@ const SETTINGS_MIGRATIONS: readonly DocumentMigration[] = [
   {
     from: 14,
     to: 15,
-    summary: 'added the capability providers and the voice routing rule',
+    summary: 'added the capability block',
     migrate(document) {
       return {
         ...document,
         /*
-         * No picture reader and no picture maker, which is exactly what version
-         * 14 did: pictures go to the model answering the turn, and `generate_image`
-         * does not exist. The routing block is left alone because its rule
-         * schema supplies `voice: standard` on read, and Standard is the rule
-         * that does not fire.
+         * No picture reader, which is exactly what version 14 did: pictures go
+         * to the model answering the turn.
          */
         capabilities: defaultCapabilities(),
       };
+    },
+  },
+  {
+    from: 15,
+    to: 16,
+    summary: 'removed routing, the price list and the picture maker',
+    migrate(document) {
+      const rest = {...document};
+      /*
+       * Deleted rather than defaulted: the fields are not part of this build's
+       * schema, so leaving them would let a hand-edited file carry settings
+       * nothing reads. The capability row keeps its vision half and loses the
+       * picture maker it used to have.
+       */
+      delete rest['routing'];
+      delete rest['pricing'];
+      delete rest['plugins'];
+      delete rest['memoryProvider'];
+      delete rest['discord'];
+      const capabilities =
+        document['capabilities'] !== null &&
+        typeof document['capabilities'] === 'object' &&
+        !Array.isArray(document['capabilities'])
+          ? {...(document['capabilities'] as Record<string, unknown>)}
+          : {};
+      delete capabilities['image'];
+      return {...rest, capabilities};
     },
   },
 ];
@@ -662,21 +660,6 @@ export class SettingsStore {
             defaults.modelServer,
             rawObject['modelServer'],
           ),
-          /*
-           * Routing and the price list are blocks for the same reason: a
-           * hand-edited tier or a malformed price must cost that block, not
-           * every other preference in the file.
-           */
-          routing: fillBlock(
-            routingSettingsSchema,
-            defaults.routing,
-            rawObject['routing'],
-          ),
-          pricing: fillBlock(
-            pricingSettingsSchema,
-            defaults.pricing,
-            rawObject['pricing'],
-          ),
           computer: fillBlock(
             computerSettingsSchema,
             defaults.computer,
@@ -731,21 +714,10 @@ export class SettingsStore {
         ? mergeModelServer(current.modelServer, defined.modelServer)
         : current.modelServer;
       /*
-       * A tier set to null removes it, and a price set to null forgets the pair;
-       * both are merged rather than replaced so a second window's stale copy
-       * cannot drop what it never saw.
-       */
-      const routing = defined.routing
-        ? mergeRoutingSettings(current.routing, defined.routing)
-        : current.routing;
-      const pricing = defined.pricing
-        ? mergePricingSettings(current.pricing, defined.pricing)
-        : current.pricing;
-      /*
-       * The capability rows are merged the same way, and `null` is the patch's
-       * own word for "clear this row": the settings document stores an absent
-       * row as absence, so a shallow spread would either fail the schema on the
-       * null or replace the other row with nothing.
+       * The vision row is merged the same way, and `null` is the patch's own
+       * word for "clear it": the settings document stores an absent row as
+       * absence, so a shallow spread would either fail the schema on the null or
+       * replace the row with nothing.
        */
       const capabilities = defined.capabilities
         ? mergeCapabilities(current.capabilities, defined.capabilities)
@@ -759,8 +731,6 @@ export class SettingsStore {
         appearance,
         recall,
         modelServer,
-        routing,
-        pricing,
         capabilities,
       });
       await this.write(merged);
@@ -888,16 +858,14 @@ export function mergeCapabilities(
   patch: CapabilitiesPatch,
 ): Capabilities {
   const merged: Capabilities = {...current};
-  for (const kind of CAPABILITY_KINDS) {
-    const value = patch[kind];
-    if (value === undefined) {
-      continue;
-    }
-    if (value === null) {
-      delete merged[kind];
-    } else {
-      merged[kind] = value;
-    }
+  const value = patch.vision;
+  if (value === undefined) {
+    return merged;
+  }
+  if (value === null) {
+    delete merged.vision;
+  } else {
+    merged.vision = value;
   }
   return merged;
 }

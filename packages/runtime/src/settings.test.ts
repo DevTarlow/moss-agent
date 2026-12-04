@@ -14,12 +14,8 @@ import {afterEach, beforeEach, describe, expect, it} from 'vitest';
 
 import {
   DEFAULT_MODEL_SERVER_URL,
-  DEFAULT_LONG_CONTEXT_TOKENS,
-  DEFAULT_ROUTING_RULES,
   defaultListenSettings,
   defaultModelServerSettings,
-  defaultPricingSettings,
-  defaultRoutingSettings,
   defaultSpeechSettings,
 } from '@marimo/protocol';
 
@@ -172,7 +168,7 @@ describe('SettingsStore', () => {
     const raw = JSON.parse(
       await readFile(join(dir, 'settings.json'), 'utf8'),
     ) as Record<string, unknown>;
-    expect(raw['version']).toBe(15);
+    expect(raw['version']).toBe(16);
     expect(raw['localModels']).toBeUndefined();
     expect(raw['modelServer']).toBeDefined();
     expect(raw['speech']).toEqual(defaultSpeechSettings());
@@ -241,60 +237,7 @@ describe('SettingsStore', () => {
     const raw = JSON.parse(
       await readFile(join(dir, 'settings.json'), 'utf8'),
     ) as Record<string, unknown>;
-    expect(raw['version']).toBe(15);
-  });
-
-  it('adds routing and an empty price list to a version 8 file', async () => {
-    await writeFile(
-      join(dir, 'settings.json'),
-      JSON.stringify({
-        version: 8,
-        sidebarWidth: 340,
-        modelServer: defaultModelServerSettings(),
-      }),
-      'utf8',
-    );
-
-    const settings = await store.load();
-    expect(settings.sidebarWidth).toBe(340);
-    // Off, with no tier: a version 8 install answers from the endpoint it had.
-    expect(settings.routing).toEqual(defaultRoutingSettings());
-    expect(settings.pricing).toEqual(defaultPricingSettings());
-    const raw = JSON.parse(
-      await readFile(join(dir, 'settings.json'), 'utf8'),
-    ) as Record<string, unknown>;
-    expect(raw['version']).toBe(15);
-    expect(raw['routing']).toEqual(defaultRoutingSettings());
-  });
-
-  it('adds the routing rules to a version 9 file and keeps its tiers', async () => {
-    await writeFile(
-      join(dir, 'settings.json'),
-      JSON.stringify({
-        version: 9,
-        routing: {
-          enabled: true,
-          tiers: {quick: {provider: 'openai', model: 'gpt-5-mini'}},
-        },
-      }),
-      'utf8',
-    );
-
-    const settings = await store.load();
-    expect(settings.routing.enabled).toBe(true);
-    expect(settings.routing.tiers.quick).toEqual({
-      provider: 'openai',
-      model: 'gpt-5-mini',
-    });
-    // Each default is what version 9 did, so no existing route changes.
-    expect(settings.routing.rules).toEqual(DEFAULT_ROUTING_RULES);
-    expect(settings.routing.longContextTokens).toBe(
-      DEFAULT_LONG_CONTEXT_TOKENS,
-    );
-    const raw = JSON.parse(
-      await readFile(join(dir, 'settings.json'), 'utf8'),
-    ) as Record<string, unknown>;
-    expect(raw['version']).toBe(15);
+    expect(raw['version']).toBe(16);
   });
 
   it('adds the computer switch off to a version 10 file', async () => {
@@ -310,7 +253,7 @@ describe('SettingsStore', () => {
     const raw = JSON.parse(
       await readFile(join(dir, 'settings.json'), 'utf8'),
     ) as Record<string, unknown>;
-    expect(raw['version']).toBe(15);
+    expect(raw['version']).toBe(16);
     expect(raw['computer']).toEqual({enabled: false});
   });
 
@@ -331,7 +274,7 @@ describe('SettingsStore', () => {
     const raw = JSON.parse(
       await readFile(join(dir, 'settings.json'), 'utf8'),
     ) as Record<string, unknown>;
-    expect(raw['version']).toBe(15);
+    expect(raw['version']).toBe(16);
     expect(raw['plugins']).toBeUndefined();
     expect(raw['memoryProvider']).toBeUndefined();
   });
@@ -352,12 +295,10 @@ describe('SettingsStore', () => {
     expect(settings.sidebarWidth).toBe(300);
     // Nothing chosen: the chat model reads pictures, and nothing draws one.
     expect(settings.capabilities).toEqual({});
-    // And the new routing rule exists without firing.
-    expect(settings.routing.rules.voice).toBe('standard');
     const raw = JSON.parse(
       await readFile(join(dir, 'settings.json'), 'utf8'),
     ) as Record<string, unknown>;
-    expect(raw['version']).toBe(15);
+    expect(raw['version']).toBe(16);
   });
 
   it('adds the spoken-approval choice to a version 13 file', async () => {
@@ -393,47 +334,17 @@ describe('SettingsStore', () => {
     const raw = JSON.parse(
       await readFile(join(dir, 'settings.json'), 'utf8'),
     ) as Record<string, unknown>;
-    expect(raw['version']).toBe(15);
-  });
-
-  it('merges routing by tier and forgets a price set to null', async () => {
-    await store.load();
-    await store.patch({
-      routing: {
-        enabled: true,
-        tiers: {quick: {provider: 'openai', model: 'gpt-5-mini'}},
-      },
-      pricing: {
-        'openai/gpt-5': {inputPerMillion: 1.25, outputPerMillion: 10},
-        'local/mine': {inputPerMillion: 0, outputPerMillion: 0},
-      },
-    });
-    await store.patch({routing: {tiers: {quick: null}}});
-
-    const settings = await store.load();
-    expect(settings.routing.enabled).toBe(true);
-    expect(settings.routing.tiers.quick).toBeUndefined();
-    expect(settings.pricing['openai/gpt-5']).toEqual({
-      inputPerMillion: 1.25,
-      outputPerMillion: 10,
-    });
-
-    await store.patch({pricing: {'local/mine': null}});
-    expect((await store.load()).pricing['local/mine']).toBeUndefined();
+    expect(raw['version']).toBe(16);
   });
 
   /*
-   * Two rows, two questions. Setting one must not answer the other, and the
-   * "not set up" option must clear its own row rather than fail the write —
-   * both were wrong while this block was spread over the stored one.
+   * A row can be set and cleared, and clearing is absence rather than a null
+   * stored in the file.
    */
-  it('merges the capability rows and clears one without touching the other', async () => {
+  it('merges the vision row and clears it', async () => {
     await store.load();
     await store.patch({
-      capabilities: {
-        vision: {provider: 'openai_completions', model: ''},
-        image: {provider: 'openai', model: 'gpt-image-1'},
-      },
+      capabilities: {vision: {provider: 'openai_completions', model: ''}},
     });
     await store.patch({
       capabilities: {vision: {provider: 'local', model: 'MiniCPM-V-4.7-1B'}},
@@ -443,20 +354,11 @@ describe('SettingsStore', () => {
       provider: 'local',
       model: 'MiniCPM-V-4.7-1B',
     });
-    // The row the visitor did not mention is still the one it was.
-    expect(settings.capabilities.image).toEqual({
-      provider: 'openai',
-      model: 'gpt-image-1',
-    });
 
-    // Null is the patch schema's word for "clear this row", not a value to store.
+    // Null is the patch schema's word for "clear the row", not a value to store.
     await store.patch({capabilities: {vision: null}});
     settings = await store.load();
     expect(settings.capabilities.vision).toBeUndefined();
-    expect(settings.capabilities.image).toEqual({
-      provider: 'openai',
-      model: 'gpt-image-1',
-    });
   });
 
   it('stores a preference and keeps every other one', async () => {
@@ -537,7 +439,7 @@ describe('SettingsStore', () => {
     const raw = JSON.parse(
       await readFile(join(dir, 'settings.json'), 'utf8'),
     ) as Record<string, unknown>;
-    expect(raw['version']).toBe(15);
+    expect(raw['version']).toBe(16);
     expect(raw['setupSeen']).toBe(true);
     expect(raw['providers']).toBeUndefined();
     expect(raw['availableModels']).toBeUndefined();
@@ -652,7 +554,7 @@ describe('SettingsStore', () => {
     const raw = JSON.parse(
       await readFile(join(dir, 'settings.json'), 'utf8'),
     ) as Record<string, unknown>;
-    expect(raw['version']).toBe(15);
+    expect(raw['version']).toBe(16);
     expect(raw['listen']).toEqual(defaultListenSettings());
   });
 

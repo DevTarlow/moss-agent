@@ -19,9 +19,7 @@ import {
   DEFAULT_MODEL_SERVER_URL,
   defaultListenSettings,
   defaultModelServerSettings,
-  defaultPricingSettings,
   defaultRecallSettings,
-  defaultRoutingSettings,
   defaultSpeechSettings,
   defaultWindowState,
   recallSettingsSchema,
@@ -247,8 +245,6 @@ function settingsShape(): Record<string, unknown> {
   return {
     appearance: defaultAppearance(),
     modelServer: defaultModelServerSettings(),
-    routing: defaultRoutingSettings(),
-    pricing: defaultPricingSettings(),
     computer: defaultComputerSettings(),
     allowPrivateNetworkFetch: false,
     mcpServers: [],

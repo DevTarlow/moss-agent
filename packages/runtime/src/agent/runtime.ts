@@ -48,7 +48,6 @@ import type {
   SessionIndexEntry,
   PendingGate,
   WebSearchProvider,
-  ImageGenerationProvider,
   A11yPort,
 } from '@marimo/agent';
 import {
@@ -64,11 +63,9 @@ import {
   MAIN_AGENT_NAME,
 } from '@marimo/protocol';
 import type {
-  AgentModel,
   BotDraft,
   CheckpointTurn,
   CheckpointUndo,
-  ModelRoute,
   PermissionMode,
   SessionPurpose,
 } from '@marimo/protocol';
@@ -112,8 +109,7 @@ import {RuntimeSkillService} from '../skill-service.js';
 import {WorkspaceStore, workspaceRootFor} from '../workspaces.js';
 import type {ResolvedModelEndpoint} from '../model-server.js';
 import {HarnessRuntime} from './harness-runtime.js';
-import type {RouteIntent} from './router.js';
-import {HarnessVersionStore} from '../harness-versions.js';
+import type {ResolveIntent} from './harness-runtime.js';
 import {CheckpointStore} from '../checkpoints.js';
 
 /** The services the app has that the agent's tools can use, if any. */
@@ -137,13 +133,6 @@ export interface AgentRuntimeOptions {
   /** Present in the window, absent in the runner, which has no browser. */
   webSearch?: WebSearchProvider;
   /**
-   * The picture maker, when one is configured.
-   *
-   * A seam rather than a setting read here, for the reason `webSearch` is one:
-   * the runtime must not import Electron, and an HTTP call is the app's.
-   */
-  image?: ImageGenerationProvider;
-  /**
    * The accessibility tree, present wherever there is a window.
    *
    * A machine without `pyatspi` is not a machine without the tool: the read
@@ -159,14 +148,7 @@ export interface AgentRuntimeOptions {
    * path run in the window and in the headless runner. Absent in a test that
    * never makes a request.
    */
-  resolveModel?: (intent: RouteIntent) => Promise<ResolvedModelEndpoint>;
-  /**
-   * Remembers an endpoint that refused a turn.
-   *
-   * The app owns one router for the process; the runtime reports the pair a
-   * failed turn used so the next route can try it last. Absent in a test.
-   */
-  onTurnFailed?: (model: AgentModel, code: string | undefined) => void;
+  resolveModel?: (intent: ResolveIntent) => Promise<ResolvedModelEndpoint>;
   /**
    * The rest of the app's tools, resolved per profile and folder.
    *
@@ -223,8 +205,6 @@ export interface AgentRuntimeOptions {
 export class AgentRuntime {
   /** The v2 turn path, built lazily so an install that never uses it pays nothing. */
   private harnessRuntime: HarnessRuntime | undefined;
-  /** The frozen specs every v2 turn has run under, by hash. */
-  private readonly harnessVersions: HarnessVersionStore;
   private readonly checkpoints: CheckpointStore;
   /** The one session index every host shares, so its write queue is real. */
   private readonly sessionIndex: FileSessionService;
@@ -256,9 +236,6 @@ export class AgentRuntime {
   private readonly feedbackStore: FeedbackStore;
 
   constructor(private readonly options: AgentRuntimeOptions) {
-    this.harnessVersions = new HarnessVersionStore({
-      rootDir: options.paths.harnessVersions,
-    });
     this.checkpoints = new CheckpointStore({root: options.paths.checkpoints});
     this.sessionIndex = new FileSessionService({
       rootDir: options.paths.sessions,
@@ -417,15 +394,6 @@ export class AgentRuntime {
       workspaceRoot,
       model: endpoint.model || 'local',
       ...(this.options.webSearch ? {webSearch: this.options.webSearch} : {}),
-      /*
-       * The picture maker is a capability row: no row means nobody draws, so
-       * the switch must not exist either. The tool follows the same rule in
-       * `prepare`, and the two have to read the same row or Settings offers a
-       * grant a turn cannot honour.
-       */
-      ...(this.options.image && settings.capabilities.image !== undefined
-        ? {image: this.options.image}
-        : {}),
       /*
        * The switch for recall exists exactly when recall does, which is the rule
        * the comment below is about: a tool the host builds but the catalogue omits
@@ -1228,23 +1196,6 @@ export class AgentRuntime {
     return summaryOf(requireEntry(entry, sessionId));
   }
 
-  /**
-   * Pins one conversation's model tier, or puts it back on Auto.
-   *
-   * A metadata write like the approval mode: the next turn reads it while it
-   * resolves its route, the bot and the install are untouched, and two chats
-   * with the same bot can answer from different models.
-   */
-  async setSessionRoute(
-    profileId: string,
-    sessionId: string,
-    route: ModelRoute,
-  ): Promise<SessionSummary> {
-    await this.assertIndexOwned(sessionId, profileId);
-    const entry = await this.sessionIndex.setSessionRoute(sessionId, route);
-    return summaryOf(requireEntry(entry, sessionId));
-  }
-
   async renameSession(
     profileId: string,
     sessionId: string,
@@ -1654,21 +1605,16 @@ export class AgentRuntime {
       ...(this.options.resolveModel === undefined
         ? {}
         : {resolveModel: this.options.resolveModel}),
-      ...(this.options.onTurnFailed === undefined
-        ? {}
-        : {onTurnFailed: this.options.onTurnFailed}),
       recallFor: async (profileId, workspaceRoot) =>
         (await this.options.services?.(profileId, workspaceRoot))
           ?.recallService,
       jobsFor: async (profileId, workspaceRoot) =>
         (await this.options.services?.(profileId, workspaceRoot))?.jobService,
-      versions: this.harnessVersions,
       checkpoints: this.checkpoints,
       ...(this.options.computer === undefined
         ? {}
         : {computer: this.options.computer}),
       ...(this.options.a11y === undefined ? {} : {a11y: this.options.a11y}),
-      ...(this.options.image === undefined ? {} : {image: this.options.image}),
       ...(this.options.webSearch === undefined
         ? {}
         : {webSearch: this.options.webSearch}),
@@ -1684,8 +1630,6 @@ export class AgentRuntime {
         (await this.sessionIndex.getIndexEntry(sessionId))?.workspaceId,
       sessionPermission: async (sessionId) =>
         (await this.sessionIndex.getIndexEntry(sessionId))?.permission,
-      sessionRoute: async (sessionId) =>
-        (await this.sessionIndex.getIndexEntry(sessionId))?.route,
       createSession: async (profileId, title, permission) => {
         const created = await this.createSession(
           profileId,
@@ -1849,6 +1793,5 @@ function summaryOf(entry: SessionIndexEntry): SessionSummary {
     ...(entry.permission === undefined
       ? {}
       : {permission: entry.permission}),
-    ...(entry.route === undefined ? {} : {route: entry.route}),
   };
 }

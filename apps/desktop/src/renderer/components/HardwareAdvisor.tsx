@@ -182,9 +182,6 @@ export function HardwareAdvisor({
             {applied ? (
               <p className="settings-why">
                 Pictures use the server at {companion.baseUrl}.
-                {settings.routing.enabled
-                  ? ' Quick follows it when that tier has no model of its own.'
-                  : ' Routing is off, so only the pictures row was pointed here.'}
               </p>
             ) : (
               <>
@@ -198,18 +195,15 @@ export function HardwareAdvisor({
                 >
                   {applying
                     ? 'Applying…'
-                    : 'Apply Vision / Quick routing ports'}
+                    : 'Point reading pictures here'}
                 </button>
                 {plan !== undefined && !plan.ok && (
                   <p className="settings-why">{plan.problem}</p>
                 )}
                 {plan !== undefined && plan.ok && (
                   <p className="settings-why">
-                    Points Reading pictures at {companion.baseUrl}
-                    {settings.routing.enabled
-                      ? ', and Quick when it has no model of its own'
-                      : ''}
-                    . The chat endpoint stays on :8080.
+                    Points Reading pictures at {companion.baseUrl}. The chat
+                    endpoint stays on :8080.
                   </p>
                 )}
               </>

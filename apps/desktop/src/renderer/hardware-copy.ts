@@ -8,9 +8,9 @@
  *
  * The apply helper is the careful one. The app has one local address in
  * settings, so a second local server is the generic OpenAI-compatible entry;
- * that entry may already be somebody's provider, a routing tier or the picture
- * maker, and repointing it blind would quietly send a conversation somewhere
- * else. Every one of those cases is a refusal with a sentence, never a write.
+ * that entry may already be somebody's provider, and repointing it blind would
+ * quietly send a conversation somewhere else. Every one of those cases is a
+ * refusal with a sentence, never a write.
  */
 import {
   formatVramGb,
@@ -119,14 +119,12 @@ export type SecondPortPlan =
   {ok: true; patch: SettingsPatch} | {ok: false; problem: string};
 
 /**
- * The patch that points the pictures row (and Quick) at the second server.
+ * The patch that points the picture reader at the second server.
  *
- * The custom endpoint has to be free: an entry already answering a turn, a
- * routing tier or the picture maker is somebody's choice, and this helper's
- * job is one click for a fresh install rather than a reassignment. `active` is
- * never in the patch, so the chat endpoint stays on :8080. Quick is written
- * only when routing is already on and has no Quick model — switching routing
- * on by itself would change where turns go for a button about pictures.
+ * The custom endpoint has to be free: an entry already answering a turn is
+ * somebody's choice, and this helper's job is one click for a fresh install
+ * rather than a reassignment. `active` is never in the patch, so the chat
+ * endpoint stays on :8080.
  */
 export function secondPortPatch(
   settings: PublicSettings,
@@ -156,32 +154,12 @@ export function secondPortPatch(
         'Clear or change that address first.',
     };
   }
-  const inUse = [
-    settings.routing.tiers.quick,
-    settings.routing.tiers.standard,
-    settings.routing.tiers.deep,
-    settings.capabilities.image,
-  ].some((choice) => choice?.provider === OPENAI_COMPLETIONS_PROVIDER_ID);
-  if (inUse) {
-    return {
-      ok: false,
-      problem:
-        'The OpenAI-compatible entry already answers a routing tier or the ' +
-        'picture tool. Move that row first, then apply this.',
-    };
-  }
-
   const patch: SettingsPatch = {
     modelServer: {configs: {openai_completions: {url: baseUrl}}},
     capabilities: {
       vision: {provider: OPENAI_COMPLETIONS_PROVIDER_ID, model: ''},
     },
   };
-  if (settings.routing.enabled && settings.routing.tiers.quick === undefined) {
-    patch.routing = {
-      tiers: {quick: {provider: OPENAI_COMPLETIONS_PROVIDER_ID, model: ''}},
-    };
-  }
   return {ok: true, patch};
 }
 

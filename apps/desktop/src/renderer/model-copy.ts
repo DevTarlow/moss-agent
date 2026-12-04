@@ -54,3 +54,8 @@ export const TOOLS_OFF_BADGE =
 export function continueLabel(cannotCallTools: boolean): string {
   return cannotCallTools ? 'Continue without tools' : 'Continue';
 }
+
+/** Thousands separated by hand, so a window count does not follow the OS locale. */
+export function formatTokens(tokens: number): string {
+  return String(tokens).replace(/\B(?=(\d{3})+(?!\d))/gu, ',');
+}

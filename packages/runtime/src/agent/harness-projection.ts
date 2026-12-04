@@ -13,7 +13,6 @@ import type {
   TokenUsage,
   ToolCallRecord,
   TranscriptMessage,
-  TurnRoute,
 } from '@marimo/protocol';
 import {
   computerImageUrl,
@@ -141,9 +140,6 @@ export async function* projectTurn(
           sessionId,
           messageId,
           ...(event.usage === undefined ? {} : {usage: event.usage}),
-          ...(event.costMicroUsd === undefined
-            ? {}
-            : {costMicroUsd: event.costMicroUsd}),
         };
         break;
       case 'turn.failed':
@@ -196,14 +192,11 @@ export function transcriptFromEvents(
 ): TranscriptMessage[] {
   const messages: TranscriptMessage[] = [];
   let current: TranscriptMessage | undefined;
-  /** The route of the turn being read, from its opening. */
-  let route: TurnRoute | undefined;
 
   for (const event of events) {
     switch (event.type) {
       case 'user.message':
         current = undefined;
-        route = undefined;
         messages.push({
           id: event.id,
           role: 'user',
@@ -225,7 +218,6 @@ export function transcriptFromEvents(
             : {reasoningMs: event.reasoningMs}),
           createdAt: event.at,
           invocationId: event.turnId,
-          ...(route === undefined ? {} : {route}),
         };
         messages.push(current);
         break;
@@ -247,7 +239,6 @@ export function transcriptFromEvents(
             text: '',
             createdAt: event.at,
             invocationId: event.turnId,
-            ...(route === undefined ? {} : {route}),
           };
           messages.push(current);
         }
@@ -285,19 +276,7 @@ export function transcriptFromEvents(
           text: '',
           createdAt: event.at,
           error: event.message,
-          ...(route === undefined ? {} : {route}),
-          ...(event.costMicroUsd === undefined
-            ? {}
-            : {costMicroUsd: event.costMicroUsd}),
         });
-        break;
-      case 'turn.completed':
-        if (current !== undefined && event.costMicroUsd !== undefined) {
-          current.costMicroUsd = event.costMicroUsd;
-        }
-        break;
-      case 'turn.started':
-        route = event.route;
         break;
       case 'approval.decided':
       case 'approval.requested':

@@ -20,11 +20,9 @@ import {z} from 'zod';
 
 import {
   DEFAULT_PERMISSION_MODE,
-  modelRouteSchema,
   permissionModeSchema,
 } from '@marimo/protocol';
 import type {
-  ModelRoute,
   PermissionMode,
   SessionPurpose,
 } from '@marimo/protocol';
@@ -106,14 +104,6 @@ export interface SessionIndexEntry {
    * document both engines already read before a turn starts.
    */
   permission?: PermissionMode;
-  /**
-   * The model tier this chat pinned, or absent for Auto.
-   *
-   * A fact about one conversation, like the approval mode, and stored beside it
-   * for the same reason: a turn reads it while resolving its route, and the
-   * index is the one document both processes already read before a turn.
-   */
-  route?: ModelRoute;
 }
 
 /**
@@ -166,12 +156,6 @@ const sessionIndexEntrySchema = z
      * which is the safe answer for a mode nobody can name here.
      */
     permission: permissionModeSchema.optional().catch(undefined),
-    /*
-     * The chat's model route, when it pinned a tier. Absent is Auto — every
-     * conversation written before routing existed, and every new one. Dropped
-     * rather than refused when unknown, for the reason `purpose` is.
-     */
-    route: modelRouteSchema.optional().catch(undefined),
   })
   .passthrough();
 
@@ -331,32 +315,6 @@ export class FileSessionService extends BaseSessionService {
     });
   }
 
-  /**
-   * Pins one conversation's tier, or puts it back on Auto.
-   *
-   * Auto is stored as absence, the same way the default approval mode is: a
-   * conversation that follows the router is not carrying a choice that could
-   * go stale against a settings change.
-   */
-  async setSessionRoute(
-    sessionId: string,
-    route: ModelRoute,
-  ): Promise<SessionIndexEntry | undefined> {
-    return await this.withLock(async () => {
-      const index = await this.readIndex();
-      const entry = index.sessions[sessionId];
-      if (!entry) {
-        return undefined;
-      }
-      if (route === 'auto') {
-        delete entry.route;
-      } else {
-        entry.route = route;
-      }
-      await this.writeIndex(index);
-      return entry;
-    });
-  }
 
   /**
    * Gives a conversation a name of its own.

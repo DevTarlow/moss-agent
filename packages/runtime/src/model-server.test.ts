@@ -44,7 +44,6 @@ describe('ModelServer', () => {
     overrides: {
       cacheMs?: number;
       readKey?: (provider: ModelProviderId) => Promise<SecretRead>;
-      pricing?: Record<string, {inputPerMillion: number; outputPerMillion: number}>;
     } = {},
   ): ModelServer {
     const {provider = 'local', ...config} = settings;
@@ -59,10 +58,7 @@ describe('ModelServer', () => {
     };
     return new ModelServer({
       modelRoot: dir,
-      readSettings: async () => ({
-        modelServer,
-        pricing: overrides.pricing ?? {},
-      }),
+      readSettings: async () => ({modelServer}),
       fetchImpl,
       ...overrides,
     });
@@ -366,7 +362,7 @@ describe('ModelServer', () => {
       expect(status.vision).toBeUndefined();
     });
 
-    it('carries the window and the price a provider lists for each model', async () => {
+    it('carries the window a provider lists for each model', async () => {
       const probe = client(
         {
           provider: 'openrouter',
@@ -376,11 +372,7 @@ describe('ModelServer', () => {
         (async () =>
           json({
             data: [
-              {
-                id: 'anthropic/claude-sonnet-4',
-                context_length: 200_000,
-                pricing: {prompt: '0.000003', completion: '0.000015'},
-              },
+              {id: 'anthropic/claude-sonnet-4', context_length: 200_000},
               // A listing that describes one model and only names another.
               {id: 'free/model'},
             ],
@@ -391,117 +383,9 @@ describe('ModelServer', () => {
       const status = await probe.status();
       expect(status.state).toBe('ready');
       expect(status.catalog).toEqual([
-        {
-          id: 'anthropic/claude-sonnet-4',
-          contextTokens: 200_000,
-          inputPerMillion: 3,
-          outputPerMillion: 15,
-        },
+        {id: 'anthropic/claude-sonnet-4', contextTokens: 200_000},
         {id: 'free/model'},
       ]);
-    });
-
-  it('omits a price the listing cannot mean', async () => {
-      const probe = client(
-        {...hosted, model: ''},
-        (async () =>
-          json({
-            data: [{id: 'gpt-5-mini', pricing: {prompt: '-1', completion: 'free'}}],
-          })) as unknown as typeof fetch,
-        {readKey: key('sk-secret')},
-      );
-
-      const status = await probe.status();
-      expect(status.state).toBe('ready');
-      // No window and no usable price: there is nothing to put in a catalogue.
-      expect(status.catalog).toBeUndefined();
-    });
-
-    it('drops a listed price above the ceiling the app can store', async () => {
-      const probe = client(
-        {
-          provider: 'openrouter',
-          url: 'https://openrouter.ai/api/v1',
-          model: 'pricey/model',
-        },
-        (async () =>
-          json({
-            data: [
-              {
-                id: 'pricey/model',
-                pricing: {prompt: '0.5', completion: '0.000015'},
-              },
-            ],
-          })) as unknown as typeof fetch,
-        {readKey: key('sk-or-secret')},
-      );
-
-      const status = await probe.status();
-      expect(status.state).toBe('ready');
-      /*
-       * 0.5 per token is $500,000 per million, past the price schema's cap. A
-       * listing in the wrong unit is "no price", not a figure to put in
-       * `turn.started` where validation would throw the turn away.
-       */
-      expect(status.catalog).toEqual([
-        {id: 'pricey/model', outputPerMillion: 15},
-      ]);
-      const resolved = await probe.resolve();
-      // Half a price is not a price, so the turn records none.
-      expect(resolved.ok && resolved.pricing).toBeUndefined();
-    });
-
-    it('prices a hosted turn from the person’s list, over the listing', async () => {
-      const probe = client(
-        {...hosted, model: 'gpt-5-mini'},
-        (async () =>
-          json({
-            data: [
-              {
-                id: 'gpt-5-mini',
-                pricing: {prompt: '0.000001', completion: '0.000002'},
-              },
-            ],
-          })) as unknown as typeof fetch,
-        {
-          readKey: key('sk-secret'),
-          pricing: {
-            'openai/gpt-5-mini': {inputPerMillion: 0.5, outputPerMillion: 1},
-          },
-        },
-      );
-
-      await probe.status();
-      const resolved = await probe.resolve();
-      expect(resolved.ok && resolved.pricing).toEqual({
-        inputPerMillion: 0.5,
-        outputPerMillion: 1,
-      });
-    });
-
-    it('takes the listing’s price when the person has none', async () => {
-      const probe = client(
-        {...hosted, model: 'gpt-5-mini'},
-        (async () =>
-          json({
-            data: [
-              {
-                id: 'gpt-5-mini',
-                pricing: {prompt: '0.000001', completion: '0.000002'},
-              },
-            ],
-          })) as unknown as typeof fetch,
-        {readKey: key('sk-secret')},
-      );
-
-      // The listing is read by a status probe; a hosted turn with a model name
-      // does not probe, so the catalogue has to be there already.
-      await probe.status();
-      const resolved = await probe.resolve();
-      expect(resolved.ok && resolved.pricing).toEqual({
-        inputPerMillion: 1,
-        outputPerMillion: 2,
-      });
     });
 
     it('sends the key as a bearer token', async () => {

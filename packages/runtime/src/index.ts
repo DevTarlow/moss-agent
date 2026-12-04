@@ -30,8 +30,8 @@ export type {AppPaths} from './paths.js';
  * outside it. Electron-free like the paths it speaks in, because the folder is
  * the unit and both processes resolve it from the same definition.
  */
-export {resolveCapability, CAPABILITY_KINDS} from './capabilities.js';
-export type {CapabilityKind, CapabilityResolveOptions} from './capabilities.js';
+export {resolveVision} from './capabilities.js';
+export type {CapabilityResolveOptions} from './capabilities.js';
 export {resetInstall} from './reset.js';
 export type {ResetReport} from './reset.js';
 
@@ -336,8 +336,6 @@ export type {ReviewDelay, ReviewDueOptions} from '@marimo/agent';
 /* The agent, assembled from what the user configured. */
 export {AgentRuntime} from './agent/runtime.js';
 export type {AgentRuntimeOptions, RuntimeServices} from './agent/runtime.js';
-export {ModelRouter} from './agent/router.js';
-export type {ModelRouterOptions, RouteIntent} from './agent/router.js';
 export {parseProfile, resolveAgentConfig} from './agent/resolve.js';
 export {createJobRunner} from './agent/job-runner.js';
 export type {JobRunnerOptions} from './agent/job-runner.js';

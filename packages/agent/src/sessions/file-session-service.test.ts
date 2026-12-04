@@ -542,27 +542,6 @@ describe('FileSessionService', () => {
     });
   });
 
-  describe("the conversation's model route", () => {
-    it('round-trips a pinned tier and keeps it through another write', async () => {
-      await newSession('routed');
-
-      const pinned = await service.setSessionRoute('routed', 'deep');
-      expect(pinned?.route).toBe('deep');
-
-      await service.renameSession('routed', 'Improving the loader');
-      expect((await service.getIndexEntry('routed'))?.route).toBe('deep');
-    });
-
-    it('writes Auto as absence, like the default approval mode', async () => {
-      await newSession('auto');
-      await service.setSessionRoute('auto', 'quick');
-
-      const entry = await service.setSessionRoute('auto', 'auto');
-      expect(entry?.route).toBeUndefined();
-      expect(Object.hasOwn(entry ?? {}, 'route')).toBe(false);
-    });
-  });
-
   describe('renaming a conversation', () => {
     it('replaces the title the first message produced', async () => {
       const session = await newSession();

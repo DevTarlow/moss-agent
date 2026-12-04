@@ -13,7 +13,6 @@ import type {AgentConfig} from '../config.js';
 import {toolsFor} from '../engine/core-tools.js';
 import {resolveHarness} from '../harness/resolve.js';
 import {MemoryStore} from '../memory/index.js';
-import type {ImageGenerationProvider} from './image-tool.js';
 
 /*
  * `start_task` is built by the v2 engine rather than by this builder, so the
@@ -537,14 +536,10 @@ describe('the tool catalogue', () => {
    * and the same service reach both sides.
    */
   it('offers every listed tool to a turn that has it, and lists nothing else', () => {
-    const image: ImageGenerationProvider = {
-      generate: async () => ({bytes: Uint8Array.from([1]), mime: 'image/png'}),
-    };
     const listed = describeTools({
       workspaceRoot: workDir,
       model: 'deepseek-chat',
       webSearch: {search: async () => []},
-      image,
       a11y: true,
       delegate: true,
       task: true,
@@ -579,7 +574,6 @@ describe('the tool catalogue', () => {
         webSearch: true,
         computer: true,
         a11y: true,
-        image,
       }).map((tool) => tool.name),
     );
     const listedNames = new Set(listed.map((entry) => entry.name));

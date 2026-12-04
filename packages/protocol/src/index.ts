@@ -29,15 +29,7 @@ import {
   computerSettingsSchema,
 } from './computer.js';
 import type {ComputerStatus} from './computer.js';
-import {pricingSettingsPatchSchema, pricingSettingsSchema} from './pricing.js';
-import {
-  modelRouteSchema,
-  routingSettingsPatchSchema,
-  routingSettingsSchema,
-} from './routing.js';
 import {capabilitiesSchema, capabilitiesPatchSchema} from './capabilities.js';
-import type {ModelRoute, TurnRoute} from './routing.js';
-import type {UsageReport} from './usage.js';
 import type {CheckpointTurn, CheckpointUndo} from './checkpoints.js';
 import {secretStorageSchema} from './mcp.js';
 import {
@@ -305,58 +297,17 @@ export type {
   SetupTierId,
 } from './hardware-advisor.js';
 
-/*
- * Which model answers a turn, and what a million tokens cost.
- *
- * Two blocks of settings with their own rules: routing names a model per kind
- * of work and a chat pins one, and the price list is what a hosted provider did
- * not publish. Both are their own modules so the classifier and the price merge
- * can be tested without building a turn.
- */
-export {
-  classifyTurn,
-  DEFAULT_LONG_CONTEXT_TOKENS,
-  DEFAULT_ROUTING_RULES,
-  defaultRoutingSettings,
-  isModelTier,
-  mergeRoutingSettings,
-  MODEL_ROUTES,
-  MODEL_TIER_LABELS,
-  MODEL_TIERS,
-  modelRouteSchema,
-  modelTierSchema,
-  modelTiersSchema,
-  ROUTING_RULE_KEYS,
-  routingRuleKeySchema,
-  routingRulesSchema,
-  routeOf,
-  routeCandidates,
-  routingSettingsPatchSchema,
-  routingSettingsSchema,
-  tierIsAssigned,
-  tierChoiceSchema,
-  turnRouteSchema,
-} from './routing.js';
 export {
   capabilitiesPatchSchema,
   capabilitiesSchema,
   defaultCapabilities,
+  visionChoiceSchema,
 } from './capabilities.js';
-export type {Capabilities, CapabilitiesPatch} from './capabilities.js';
 export type {
-  ClassifyOptions,
-  ModelRoute,
-  ModelTier,
-  ModelTiers,
-  RoutingRuleKey,
-  RoutingRules,
-  RoutingSettings,
-  RoutingSettingsPatch,
-  TierDecision,
-  TierChoice,
-  TurnIntent,
-  TurnRoute,
-} from './routing.js';
+  Capabilities,
+  CapabilitiesPatch,
+  VisionChoice,
+} from './capabilities.js';
 
 /*
  * Computer use: one install-wide switch, two per-bot tools, and the data the
@@ -384,29 +335,6 @@ export type {
   ComputerStatus,
 } from './computer.js';
 
-export {
-  costMicroUsd,
-  defaultPricingSettings,
-  MAX_PRICED_MODELS,
-  MAX_PRICE_PER_MILLION,
-  mergePricingSettings,
-  priceKey,
-  pricingSettingsPatchSchema,
-  pricingSettingsSchema,
-  tokenPriceSchema,
-  turnPrice,
-} from './pricing.js';
-export type {
-  PricingSettings,
-  PricingSettingsPatch,
-  TokenPrice,
-} from './pricing.js';
-export type {
-  UsageConversationRow,
-  UsageModelRow,
-  UsageReport,
-  UsageTotals,
-} from './usage.js';
 export type {
   CheckpointAction,
   CheckpointFile,
@@ -999,32 +927,12 @@ export const settingsSchema = z.object({
    */
   modelServer: modelServerSettingsSchema,
   /**
-   * Which model answers which kind of turn.
-   *
-   * Off is the default and off means the active endpoint answers everything, so
-   * an upgrade that added this block changes nothing about where a turn goes.
-   * The three tiers are a preference about cost and capability, not a fact about
-   * the endpoint: a person with one local server assigns none of them, and a
-   * person with a cheap and a strong provider assigns two.
-   */
-  routing: routingSettingsSchema,
-  /**
    * Which provider does which job, when the job is not a conversation.
    *
-   * Two rows, both optional, and absent means different things: no picture
-   * reader is the chat model, and no picture maker is no tool. See
+   * One optional row: no picture reader is the chat model. See
    * `./capabilities.ts`.
    */
   capabilities: capabilitiesSchema.default({}),
-  /**
-   * What the person says a model costs, by `provider/model`.
-   *
-   * A hosted provider's `/models` may report its own prices (OpenRouter does);
-   * this is what fills the gap for the providers that do not, and it is the
-   * figure the Usage card falls back to. Empty is the default and means every
-   * model is unpriced until either source answers.
-   */
-  pricing: pricingSettingsSchema,
   /**
    * Whether this install may look at the screen and use the pointer.
    *
@@ -1222,9 +1130,7 @@ export const settingsPatchSchema = settingsSchema.partial().extend({
   /* Any subset of the block, merged over what is stored — the reason above. */
   recall: recallSettingsSchema.partial().optional(),
   modelServer: modelServerPatchSchema.optional(),
-  routing: routingSettingsPatchSchema.optional(),
   capabilities: capabilitiesPatchSchema.optional(),
-  pricing: pricingSettingsPatchSchema.optional(),
   computer: computerSettingsPatchSchema.optional(),
 });
 
@@ -1892,15 +1798,6 @@ export interface SessionSummary {
    * the same bot can be careful and hands-off at the same time.
    */
   permission?: PermissionMode;
-  /**
-   * The model tier this chat pinned, or absent for Auto.
-   *
-   * A fact about one conversation, like its approval mode: the same bot can be
-   * pinned to Deep in the chat where it is improving a codebase and left on
-   * Auto where somebody is asking a question. Absent is Auto and is also every
-   * conversation written before the chooser existed.
-   */
-  route?: ModelRoute;
 }
 
 /* -------------------------------------------------------------------------- */
@@ -2035,23 +1932,6 @@ export interface TranscriptMessage {
    */
   markedWrong?: boolean;
   /**
-   * What the turn cost, when the app had a price for its model.
-   *
-   * Rides the transcript like `markedWrong`, so reopening a conversation shows
-   * the same figure the window drew when the answer arrived. Absent is "not
-   * priced": a local server has no bill, and a model with no price is unknown
-   * rather than free.
-   */
-  costMicroUsd?: number;
-  /**
-   * How the model was chosen, when routing chose it.
-   *
-   * The tier and the reason, so a reopened conversation can still say "Deep"
-   * beside an answer that came from the Deep model without re-deriving the
-   * classifier from the message.
-   */
-  route?: TurnRoute;
-  /**
    * How many earlier messages this summary replaced.
    *
    * Present only on the one message a compaction wrote, and what makes the
@@ -2113,54 +1993,6 @@ export interface SessionUsage {
   engine: 'v1' | 'v2';
   turns: number;
   usage: TokenUsage;
-}
-
-export interface HarnessReport {
-  engine: 'v2-for-new';
-  conversations: {v2: number; v1: number};
-  turns: number;
-  usage: TokenUsage;
-  /** A v2 log this build could not read, counted rather than hidden. */
-  unreadableLogs: number;
-  harnessVersions: number;
-  /** The frozen specs this bot has run under, newest first. */
-  versions: Array<{
-    hash: string;
-    harnessVersion: number;
-    /**
-     * The approval mode that turn ran under.
-     *
-     * Absent on records written before the mode was part of the spec; those
-     * ran under the default and are drawn that way.
-     */
-    permission?: PermissionMode;
-    recordedAt: string;
-  }>;
-  pendingProposals: number;
-  dismissedProposals: number;
-  reviewedConversations: number;
-  skills: number;
-  /** Earlier skill bodies kept in history, across every skill. */
-  skillVersions: number;
-  jobs: number;
-  /**
-   * What finished turns cost, and how many the user corrected.
-   *
-   * The report had counts of documents and tokens but nothing about whether a
-   * turn did its job. This is that denominator: a proposal can cite it, and the
-   * Learning card can say whether the last accepted change moved it.
-   */
-  outcomes: {
-    completed: number;
-    failed: number;
-    aborted: number;
-    toolCalls: number;
-    toolErrors: number;
-    steps: number;
-    approvals: number;
-    corrections: number;
-  };
-  paths: {harnessSessions: string; harnessVersions: string};
 }
 
 /* -------------------------------------------------------------------------- */
@@ -3216,17 +3048,6 @@ export const agentCallSchemas = {
     profileId: z.string().min(1),
     sessionId: z.string().min(1),
   }),
-  /*
-   * Runs a command against one conversation.
-   *
-   * An `invoke` rather than a turn, because a command is not something the user
-   * said: it never becomes the model's input as their words, and the answer is a
-   * result the window draws rather than a stream of events. The conversation it
-   * acted on is re-read afterwards, which is what shows the summary card.
-   */
-  'harness.report': z.object({profileId: z.string().min(1)}),
-  /* What this bot's turns used, read from the same logs the Harness card reads. */
-  'usage.report': z.object({profileId: z.string().min(1)}),
   /* The turns of one chat whose file changes can still be put back. */
   'checkpoints.list': z.object({
     profileId: z.string().min(1),
@@ -3236,10 +3057,6 @@ export const agentCallSchemas = {
     profileId: z.string().min(1),
     sessionId: z.string().min(1),
     turnId: z.string().min(1),
-  }),
-  'harness.restore': z.object({
-    profileId: z.string().min(1),
-    hash: z.string().min(1),
   }),
   'sessions.usage': z.object({
     profileId: z.string().min(1),
@@ -3694,17 +3511,6 @@ export const agentCallSchemas = {
     permission: permissionModeSchema,
   }),
   /*
-   * The chat's model tier, or `auto` to follow the router again. A metadata
-   * write like the approval mode: it needs no model and no host, and the next
-   * turn reads it while resolving its route.
-   */
-  'sessions.setRoute': z.object({
-    profileId: z.string().min(1),
-    sessionId: z.string().min(1),
-    route: modelRouteSchema,
-  }),
-
-  /*
    * Recall: the model that finds things by meaning.
    *
    * `status` is a read and the rest are buttons, for the same reason the model's
@@ -3828,11 +3634,8 @@ export interface AgentCallResults {
   'sessions.move': {session: SessionSummary};
   'sessions.rename': {session: SessionSummary};
   'sessions.compact': CompactResult;
-  'harness.report': HarnessReport;
-  'usage.report': UsageReport;
   'checkpoints.list': {turns: CheckpointTurn[]};
   'checkpoints.undo': CheckpointUndo;
-  'harness.restore': {restored: true};
   'sessions.usage': SessionUsage;
   'updates.check': UpdateCheck;
   'sessions.delete': {deleted: boolean};
@@ -3928,7 +3731,6 @@ export interface AgentCallResults {
   'hardware.detect': HardwareAdvisorReport;
   'sessions.setParticipants': {session: SessionSummary};
   'sessions.setPermission': {session: SessionSummary};
-  'sessions.setRoute': {session: SessionSummary};
   /*
    * The files, the folders the walk entered, and what the listing could not
    * show.

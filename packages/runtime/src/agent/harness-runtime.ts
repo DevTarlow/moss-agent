@@ -16,14 +16,10 @@ import type {
   Attachment,
   MemorySupersede,
   CompactResult,
-  ModelRoute,
   PendingGate,
   PermissionMode,
   StoredSkill,
   TranscriptMessage,
-  TokenPrice,
-  TurnRoute,
-  UsageReport,
 } from '@marimo/protocol';
 import {
   activeModelEndpoint,
@@ -45,7 +41,6 @@ import {
   composeHarnessInstruction,
   participantsIn,
   pendingGatesFromLog,
-  harnessHash,
   resolveHarness,
   rememberPersonalDetails,
   runReview,
@@ -55,7 +50,6 @@ import {
   type ComputerService,
   type EventStore,
   type HarnessSpec,
-  type ImageGenerationProvider,
   type JobService,
   type McpToolsetSource,
   type MemoryLike,
@@ -74,15 +68,11 @@ import {MemoryProposalStore} from '../memory-proposals.js';
 import type {ResolvedModelEndpoint} from '../model-server.js';
 import type {AppPaths} from '../paths.js';
 import type {CheckpointStore} from '../checkpoints.js';
-import type {RouteIntent} from './router.js';
-import {estimatePromptTokens} from './prompt-size.js';
 import {FileEventStore} from '../events/file-event-store.js';
-import type {HarnessVersionStore} from '../harness-versions.js';
 import type {ProfileStore} from '../profiles.js';
 import type {SettingsStore} from '../settings.js';
 import {RuntimeSkillService} from '../skill-service.js';
 import {SkillStore} from '../skills.js';
-import {buildUsageReport} from '../usage.js';
 import {workspaceRootFor} from '../workspaces.js';
 import type {WorkspaceStore} from '../workspaces.js';
 import {resolveAgentConfig} from './resolve.js';
@@ -160,6 +150,16 @@ export class HarnessRuntimeError extends Error {
   }
 }
 
+/**
+ * What the probe is told about the turn it is choosing an endpoint for.
+ *
+ * The only fact that changes the answer is whether a picture is attached: a
+ * vision row, when one is set, answers that turn instead of the chat model.
+ */
+export interface ResolveIntent {
+  attachments: number;
+}
+
 export interface HarnessRuntimeOptions {
   paths: AppPaths;
   settings: SettingsStore;
@@ -173,17 +173,7 @@ export interface HarnessRuntimeOptions {
    * the task; the probe knows whether the server is up and what it is serving.
    * Absent is a test that never makes a request.
    */
-  resolveModel?: (intent: RouteIntent) => Promise<ResolvedModelEndpoint>;
-  /** The conversation's pinned route, when it has one; absent means Auto. */
-  sessionRoute?: (sessionId: string) => Promise<ModelRoute | undefined>;
-  /**
-   * Remembers an endpoint that refused a turn.
-   *
-   * The event names the pair that ran and the code the engine reported; the
-   * router decides whether that is worth a memo. Optional because a test has no
-   * router and a failure there should not be a special case.
-   */
-  onTurnFailed?: (model: AgentModel, code: string | undefined) => void;
+  resolveModel?: (intent: ResolveIntent) => Promise<ResolvedModelEndpoint>;
   /** Injected by tests; the app builds a real ADK driver. */
   driverFactory?: (config: AgentConfig) => TurnDriver;
   /** Injected by tests; the app writes to the v2 log directory. */
@@ -228,13 +218,6 @@ export interface HarnessRuntimeOptions {
    */
   a11y?: A11yPort;
   /**
-   * The picture maker, when this install has an `image` capability row.
-   *
-   * A row that names no endpoint means no tool at all: `prepare` drops this
-   * again per turn, so clearing the row removes the tool from the next turn.
-   */
-  image?: ImageGenerationProvider;
-  /**
    * The connected connectors, read per turn.
    *
    * A function rather than a list because a server can drop while the app is
@@ -242,8 +225,6 @@ export interface HarnessRuntimeOptions {
    * already closed. The caller owns the manager; this owns the grants.
    */
   mcpServers?: () => readonly McpToolsetSource[];
-  /** The frozen-spec ledger, when this install keeps one. */
-  versions?: HarnessVersionStore;
   /**
    * The memory queue, shared with the runtime that draws Settings.
    *
@@ -282,7 +263,6 @@ export interface HarnessRuntimeOptions {
     title: string,
     permission?: PermissionMode,
   ) => Promise<{id: string; title?: string} | undefined>;
-  version?: number;
   now?: () => Date;
   createId?: () => string;
 }
@@ -292,37 +272,18 @@ interface Prepared {
   config: AgentConfig;
   /** The pair this turn actually runs on. Helpers inherit it. */
   model: AgentModel;
-  /** How that pair was chosen, when routing chose it. */
-  route?: TurnRoute;
-  /** What that pair's tokens cost, when the app has a price for them. */
-  pricing?: TokenPrice;
   harness: HarnessSpec;
   workspaceRoot: string;
   spaceId?: string;
   memory: MemoryLike;
   recall?: RecallLookup;
   jobs?: JobService;
-  /**
-   * The picture maker this turn may use, only while an `image` row exists.
-   *
-   * Read per turn rather than copied from the options: turning the row off in
-   * Settings must take the tool out of the next turn, not the next launch.
-   */
-  image?: ImageGenerationProvider;
-  /** The version this turn's harness was edited from, when it is new. */
-  parentVersion?: number;
 }
 
 /** What one prepare call knows beyond the profile and the conversation. */
 interface PrepareTurn {
-  /** The message, for the classifier. Absent for a call that is not a turn. */
-  text?: string;
-  /** How many pictures the message carries. */
+  /** How many pictures the message carries, which can choose the vision row. */
   attachments?: number;
-  /** Resume the pending turn: resolve its frozen pair, never re-choose. */
-  pinned?: boolean;
-  /** A summary, a review or a helper: the ordinary model, no verification. */
-  background?: boolean;
 }
 
 interface SessionState {
@@ -382,18 +343,12 @@ class DelegatingDriver implements TurnDriver {
  * cannot be passed here, and a port that is declared cannot be silently
  * dropped from a turn.
  *
- * `image` is passed explicitly because it is gated per turn by the capability
- * row, while the rest are facts about the process.
  */
 export function turnToolPorts(
-  options: Pick<
-    HarnessRuntimeOptions,
-    'a11y' | 'computer' | 'webSearch'
-  > & {image?: ImageGenerationProvider | undefined},
-): Pick<ToolContext, 'a11y' | 'image' | 'computer' | 'webSearch'> {
+  options: Pick<HarnessRuntimeOptions, 'a11y' | 'computer' | 'webSearch'>,
+): Pick<ToolContext, 'a11y' | 'computer' | 'webSearch'> {
   return {
     ...(options.a11y === undefined ? {} : {a11y: options.a11y}),
-    ...(options.image === undefined ? {} : {image: options.image}),
     ...(options.computer === undefined ? {} : {computer: options.computer}),
     ...(options.webSearch === undefined ? {} : {webSearch: options.webSearch}),
   };
@@ -498,29 +453,12 @@ export class HarnessRuntime {
         );
       }
       prepared = await this.prepare(answering, sessionId, {
-        text,
         attachments: turn.attachments?.length ?? 0,
       });
     } catch (error) {
       yield failed(sessionId, error);
       return;
     }
-
-    /*
-     * Audit, not the conversation. A ledger that cannot be written is worth a
-     * missing record, not a turn that never starts.
-     */
-    await this.options.versions
-      ?.record(
-        prepared.harness,
-        prepared.parentVersion === undefined
-          ? undefined
-          : {
-              parent: prepared.parentVersion,
-              reason: 'the bot or the app changed',
-            },
-      )
-      .catch(() => undefined);
 
     /*
      * A detail the person just stated is written before the model reads the
@@ -552,10 +490,6 @@ export class HarnessRuntime {
           profileId,
           text: attached.text,
           harness: prepared.harness,
-          ...(prepared.route === undefined ? {} : {route: prepared.route}),
-          ...(prepared.pricing === undefined
-            ? {}
-            : {pricing: prepared.pricing}),
           ...(turn.unattended === true ? {unattended: true} : {}),
           ...(instruction === undefined ? {} : {instruction}),
           ...(attached.attachments.length === 0
@@ -571,14 +505,6 @@ export class HarnessRuntime {
         }),
         sessionId,
       )) {
-        /*
-         * A refused key or an empty account is a fact about the endpoint, not
-         * about this turn, so the next route tries that endpoint last. The
-         * event is still yielded unchanged: the person sees the same sentence.
-         */
-        if (event.type === 'turn.failed') {
-          this.options.onTurnFailed?.(prepared.model, event.code);
-        }
         yield event;
       }
     } catch (error) {
@@ -633,11 +559,7 @@ export class HarnessRuntime {
        * endpoint now, not a value frozen with the card: a person who changed the
        * address while the card was up meant the next request to go there.
        */
-      prepared = await this.prepare(
-        gate.agentId ?? profileId,
-        params.sessionId,
-        {pinned: true},
-      );
+      prepared = await this.prepare(gate.agentId ?? profileId, params.sessionId);
     } catch (error) {
       yield failed(params.sessionId, error);
       return;
@@ -665,181 +587,6 @@ export class HarnessRuntime {
 
   async pendingGates(sessionId: string): Promise<PendingGate[]> {
     return projectPendingGates(await this.store.read(sessionId));
-  }
-
-  /**
-   * Counts for the Settings card: what this profile's v2 logs hold.
-   *
-   * A report is a read across every conversation, so it is on demand rather than
-   * on the turn path. A log this build cannot read is counted, not hidden; one
-   * bad file must not stop the rest of the report.
-   */
-  async report(profileId: string): Promise<{
-    conversations: {v2: number};
-    turns: number;
-    usage: {
-      promptTokens: number;
-      completionTokens: number;
-      totalTokens: number;
-    };
-    unreadableLogs: number;
-    harnessVersions: number;
-    versions: Array<{
-      hash: string;
-      harnessVersion: number;
-      permission?: PermissionMode;
-      recordedAt: string;
-    }>;
-    pendingProposals: number;
-    dismissedProposals: number;
-    reviewedConversations: number;
-    skills: number;
-    skillVersions: number;
-    /**
-     * What the finished turns cost, and how many the user corrected.
-     *
-     * The denominator a proposal is judged against. A metric without it says
-     * "three tool errors" and cannot say whether that is a bad week or a bad
-     * bot; `completed` beside it is what makes the number mean something.
-     */
-    outcomes: {
-      completed: number;
-      failed: number;
-      aborted: number;
-      toolCalls: number;
-      toolErrors: number;
-      steps: number;
-      approvals: number;
-      corrections: number;
-    };
-    paths: {harnessSessions: string; harnessVersions: string};
-  }> {
-    let v2 = 0;
-    let turns = 0;
-    let promptTokens = 0;
-    let completionTokens = 0;
-    let totalTokens = 0;
-    let unreadableLogs = 0;
-    const outcomes = {
-      completed: 0,
-      failed: 0,
-      aborted: 0,
-      toolCalls: 0,
-      toolErrors: 0,
-      steps: 0,
-      approvals: 0,
-      corrections: 0,
-    };
-    const ids = this.store.list === undefined ? [] : await this.store.list();
-    for (const id of ids) {
-      let events;
-      try {
-        events = await this.store.read(id);
-      } catch {
-        unreadableLogs += 1;
-        continue;
-      }
-      const owner =
-        events.find((event) => event.type === 'session.created')?.profileId ??
-        events.find((event) => event.type === 'turn.started')?.profileId;
-      if (owner !== profileId) {
-        continue;
-      }
-      v2 += 1;
-      for (const event of events) {
-        if (event.type === 'turn.started') {
-          turns += 1;
-        } else if (event.type === 'turn.completed') {
-          outcomes.completed += 1;
-          if (event.usage !== undefined) {
-            promptTokens += event.usage.promptTokens;
-            completionTokens += event.usage.completionTokens;
-            totalTokens += event.usage.totalTokens;
-          }
-        } else if (event.type === 'turn.failed') {
-          outcomes.failed += 1;
-        } else if (event.type === 'turn.aborted') {
-          outcomes.aborted += 1;
-        }
-        /*
-         * An outcome is optional because a log written before this field existed
-         * has none. Counting only what is there is the honest read: a missing
-         * outcome contributes nothing rather than a zero that looks measured.
-         */
-        if (
-          event.type === 'turn.completed' ||
-          event.type === 'turn.failed' ||
-          event.type === 'turn.aborted'
-        ) {
-          if (event.outcome !== undefined) {
-            outcomes.toolCalls += event.outcome.toolCalls;
-            outcomes.toolErrors += event.outcome.toolErrors;
-            outcomes.steps += event.outcome.steps;
-            outcomes.approvals += event.outcome.approvals;
-          }
-        }
-      }
-    }
-    const versions =
-      this.options.versions === undefined
-        ? []
-        : await this.options.versions.list().catch(() => []);
-    const ownVersions = versions.filter(
-      (record) => record.spec.id === profileId,
-    );
-    const proposalFile = await this.proposals.load();
-    const proposals =
-      proposalFile.proposals.filter(
-        (proposal) => proposal.profileId === profileId,
-      ).length;
-    const dismissedProposals = proposalFile.dismissed.length;
-    const reviewedConversations = Object.keys(proposalFile.reviewed).length;
-    outcomes.corrections = (await this.feedback.forProfile(profileId)).length;
-    const skillList = await this.skillStore.load();
-    let skillVersions = 0;
-    for (const skill of skillList) {
-      skillVersions += (await this.skillStore.history(skill.id)).length;
-    }
-    return {
-      conversations: {v2},
-      turns,
-      usage: {promptTokens, completionTokens, totalTokens},
-      unreadableLogs,
-      harnessVersions: ownVersions.length,
-      versions: ownVersions.map((record) => ({
-        hash: record.hash,
-        harnessVersion: record.harnessVersion,
-        ...(record.spec.permission === undefined
-          ? {}
-          : {permission: record.spec.permission}),
-        recordedAt: record.recordedAt,
-      })),
-      pendingProposals: proposals,
-      dismissedProposals,
-      reviewedConversations,
-      skills: skillList.length,
-      skillVersions,
-      outcomes,
-      paths: {
-        harnessSessions: this.options.paths.harnessSessions,
-        harnessVersions: this.options.paths.harnessVersions,
-      },
-    };
-  }
-
-  /**
-   * What this bot's turns used, for the Usage card.
-   *
-   * A read over the same logs the Harness card scans, grouped by period, model
-   * and conversation. It writes nothing and needs no model, so a card can open
-   * while a turn is running.
-   */
-  async usageReport(profileId: string): Promise<UsageReport> {
-    return await buildUsageReport({
-      store: this.store,
-      profileId,
-      ...(this.options.now === undefined ? {} : {now: this.options.now}),
-    });
   }
 
   /**
@@ -995,43 +742,6 @@ export class HarnessRuntime {
   }
 
   /**
-   * Puts a bot back to one recorded harness.
-   *
-   * The snapshot contains the identity, the tool grants, the skills grant, the
-   * connector grant and the model pair. It does not contain the Space, the icon
-   * or the memory files: those are not the harness, and silently moving a bot
-   * back to an old folder or an old memory would be a much larger undo than the
-   * person asked for. The next turn records the new harness as a new version.
-   */
-  async restoreHarness(
-    profileId: string,
-    hash: string,
-  ): Promise<import('@marimo/protocol').AgentProfile> {
-    if (this.options.versions === undefined) {
-      throw new HarnessRuntimeError(
-        'There is no harness ledger to restore from.',
-      );
-    }
-    const record = await this.options.versions.load(hash);
-    if (record === undefined || record.spec.id !== profileId) {
-      throw new HarnessRuntimeError(
-        'That harness version does not belong to this bot.',
-      );
-    }
-    const spec = record.spec;
-    const profile = await this.options.profiles.update(profileId, {
-      name: spec.identity.name,
-      identity: spec.identity.role,
-      persona: spec.identity.persona ?? '',
-      enabledTools: [...spec.tools.grants],
-      enabledSkills: [...spec.context.skills.enabled],
-      mcpServerIds:
-        spec.tools.mcpServerIds === 'all' ? null : [...spec.tools.mcpServerIds],
-    });
-    return profile;
-  }
-
-  /**
    * Replaces the replayed history with a model-written summary.
    *
    * The canonical log keeps every event; the summary is the only thing the ADK
@@ -1076,9 +786,7 @@ export class HarnessRuntime {
       '',
       conversation,
     ].join('\n');
-    const prepared = await this.prepare(profileId, sessionId, {
-      background: true,
-    });
+    const prepared = await this.prepare(profileId, sessionId);
     const summary = (
       await (this.options.answerer?.(prompt) ?? this.askOnce(prepared, prompt))
     ).trim();
@@ -1319,7 +1027,7 @@ export class HarnessRuntime {
     if (owner === undefined) {
       return {remembered: 0, waiting: [], events: 0};
     }
-    const prepared = await this.prepare(owner, sessionId, {background: true});
+    const prepared = await this.prepare(owner, sessionId);
     /*
      * Anything left in the queue predates facts being written straight through.
      * Applying it here, with the same memory the review is about to read, means
@@ -1519,7 +1227,6 @@ export class HarnessRuntime {
         const prepared = await this.prepare(
           proposal.profileId,
           proposal.sessionId ?? undefined,
-          {background: true},
         );
         const report = await prepared.memory.update(
           {
@@ -1657,38 +1364,13 @@ export class HarnessRuntime {
         : permissionOf(storedPermission);
 
     /*
-     * Which model answers, and why.
+     * Which model answers.
      *
-     * The endpoint is still the authority — a local server names what it is
-     * serving — but which endpoint is now a decision: a chat may pin a tier, and
-     * an Auto turn is classified from the message it is about to answer. A
-     * resume passes the pair the pending turn froze, so answering a card cannot
-     * move the conversation to a model the engine's hash check would refuse. A
-     * call that is not a turn (a summary, a review, a helper) asks for the
-     * ordinary model without verifying every tier: it is not the place to fail
-     * over, and its prompt is not the person's message.
+     * There is one endpoint, and the probe owns the answer. It is resolved per
+     * turn, so starting or stopping the server — or changing the address in
+     * Settings — is the next turn's fact rather than a restart's.
      */
     const configured = activeModelEndpoint(settings.modelServer);
-    const pending = turn.pinned === true ? lastTurnStart(events) : undefined;
-    if (turn.pinned === true && pending === undefined) {
-      throw new HarnessRuntimeError(
-        'This turn has no recorded model to resume.',
-      );
-    }
-    const intent: RouteIntent =
-      pending !== undefined
-        ? {pinned: pending.model}
-        : turn.background === true
-          ? {background: true}
-          : {
-              ...(sessionId === undefined
-                ? {}
-                : {route: await this.options.sessionRoute?.(sessionId)}),
-              text: turn.text ?? '',
-              attachments: turn.attachments ?? 0,
-              readOnly: permission === 'read-only',
-              contextTokens: estimatePromptTokens(events, turn.text ?? ''),
-            };
     const endpoint =
       this.options.resolveModel === undefined
         ? {
@@ -1699,7 +1381,9 @@ export class HarnessRuntime {
             contextTokens: configured.contextTokens,
             apiKey: '',
           }
-        : await this.options.resolveModel(intent);
+        : await this.options.resolveModel({
+            attachments: turn.attachments ?? 0,
+          });
     if (!endpoint.ok) {
       throw new HarnessRuntimeError(endpoint.problem);
     }
@@ -1707,13 +1391,6 @@ export class HarnessRuntime {
       provider: endpoint.provider,
       model: endpoint.model,
     };
-    /*
-     * A resume keeps the price the opening froze: the person's edit to the
-     * price list while a card sat on screen should not change what the turn
-     * they already started cost.
-     */
-    const pricing = pending?.pricing ?? endpoint.pricing;
-
     const resolved = await resolveAgentConfig({
       settings,
       profile,
@@ -1729,10 +1406,6 @@ export class HarnessRuntime {
 
     const memory = await this.memoryFor(profile.id, workspaceRoot);
 
-    const previous =
-      this.options.versions === undefined
-        ? undefined
-        : await this.options.versions.latestFor(profile.id);
     const resolveInput = {
       profile: {
         id: profile.id,
@@ -1757,45 +1430,23 @@ export class HarnessRuntime {
         allowPrivateNetworkFetch: settings.allowPrivateNetworkFetch,
         memorySoftLimitBytes: settings.memorySoftLimitBytes,
       },
-      version: previous?.harnessVersion ?? this.options.version ?? 1,
+      version: 1,
       workspaceRoot,
     };
-    let harness = resolveHarness(resolveInput);
-    let parentVersion: number | undefined;
-    if (previous !== undefined && harnessHash(harness) !== previous.hash) {
-      parentVersion = previous.harnessVersion;
-      harness = resolveHarness({
-        ...resolveInput,
-        version: previous.harnessVersion + 1,
-      });
-    }
+    const harness = resolveHarness(resolveInput);
 
     const recall = await this.options.recallFor?.(profile.id, workspaceRoot);
     const jobs = await this.options.jobsFor?.(profile.id, workspaceRoot);
-    /*
-     * The picture maker is a capability row, not a service: no row means
-     * nobody draws pictures, and `generate_image` must be absent rather than
-     * offered and always refusing. Read per turn so clearing the row in
-     * Settings takes the tool out of the very next turn.
-     */
-    const image =
-      settings.capabilities.image === undefined
-        ? undefined
-        : this.options.image;
     return {
       profile,
       config,
       model,
-      ...(pricing === undefined ? {} : {pricing}),
-      ...(endpoint.route === undefined ? {} : {route: endpoint.route}),
       harness,
       workspaceRoot,
       memory,
       ...(spaceId === undefined ? {} : {spaceId}),
       ...(recall === undefined ? {} : {recall}),
       ...(jobs === undefined ? {} : {jobs}),
-      ...(image === undefined ? {} : {image}),
-      ...(parentVersion === undefined ? {} : {parentVersion}),
     };
   }
 
@@ -1867,7 +1518,7 @@ export class HarnessRuntime {
             }),
         allowPrivateNetworkFetch:
           prepared.harness.tools.policy.network === 'private',
-        ...turnToolPorts({...this.options, image: prepared.image}),
+        ...turnToolPorts(this.options),
         ...(this.taskSessions.has(sessionId)
           ? {}
           : {
@@ -1977,9 +1628,7 @@ export class HarnessRuntime {
     }
     const target = resolved.target;
     try {
-      const prepared = await this.prepare(target.id, sessionId, {
-        background: true,
-      });
+      const prepared = await this.prepare(target.id, sessionId);
       const skills = this.skillToolsFor(target.id);
       return {
         harness: prepared.harness,
@@ -2005,7 +1654,7 @@ export class HarnessRuntime {
           profileId: target.id,
           allowPrivateNetworkFetch:
             prepared.harness.tools.policy.network === 'private',
-          ...turnToolPorts({...this.options, image: prepared.image}),
+          ...turnToolPorts(this.options),
         },
       };
     } catch (error) {
@@ -2191,9 +1840,7 @@ export class HarnessRuntime {
         };
       }
       const owner = profiles.find((profile) => profile.id === ownerProfileId);
-      const prepared = await this.prepare(target.id, undefined, {
-        background: true,
-      });
+      const prepared = await this.prepare(target.id);
       /*
        * No skill index here. The bot being asked has no tools, so advertising a
        * skill it cannot load would be the prompt claiming a capability the turn
@@ -2317,25 +1964,6 @@ function ownerOf(
   );
 }
 
-/**
- * The newest turn's opening.
- *
- * A resume resolves the pair it froze rather than choosing again: the engine
- * refuses a resume whose harness hash moved, and the pair is part of that hash.
- * The newest opening is the pending turn — a newer message would have abandoned
- * the card before this call could find it.
- */
-function lastTurnStart(
-  events: readonly import('@marimo/agent').SessionEvent[],
-): Extract<import('@marimo/agent').SessionEvent, {type: 'turn.started'}> | undefined {
-  for (let index = events.length - 1; index >= 0; index -= 1) {
-    const event = events[index];
-    if (event?.type === 'turn.started') {
-      return event;
-    }
-  }
-  return undefined;
-}
 
 function reviewEvents(
   events: readonly import('@marimo/agent').SessionEvent[],

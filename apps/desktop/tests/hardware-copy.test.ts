@@ -2,11 +2,10 @@
  * The advisor's copy, and the one write it makes.
  *
  * The write is the part worth a test of its own: it repoints an address that
- * may already be somebody's provider, a routing tier or the picture maker, and
- * the failure is not an error message — it is a conversation sent somewhere the
- * person did not choose. So every refusal is checked here, and so is the
- * absence of `active` from the patch: a button about pictures must not move the
- * model that answers turns.
+ * may already be somebody's provider, and the failure is not an error message —
+ * it is a conversation sent somewhere the person did not choose. So every
+ * refusal is checked here, and so is the absence of `active` from the patch: a
+ * button about pictures must not move the model that answers turns.
  */
 import {describe, expect, it} from 'vitest';
 
@@ -221,39 +220,6 @@ describe('secondPortPatch', () => {
     });
     // The chat endpoint is not the helper's to move.
     expect(plan.patch.modelServer).not.toHaveProperty('active');
-    // Routing is off, so Quick is not switched on behind the person's back.
-    expect(plan.patch.routing).toBeUndefined();
-  });
-
-  it('fills Quick too when routing is already on and has no Quick model', () => {
-    const plan = secondPortPatch(
-      settingsWith((settings) => {
-        settings.routing.enabled = true;
-      }),
-      companion,
-    );
-    expect(plan.ok).toBe(true);
-    if (!plan.ok) {
-      return;
-    }
-    expect(plan.patch.routing).toEqual({
-      tiers: {quick: {provider: 'openai_completions', model: ''}},
-    });
-  });
-
-  it('leaves an assigned Quick model alone', () => {
-    const plan = secondPortPatch(
-      settingsWith((settings) => {
-        settings.routing.enabled = true;
-        settings.routing.tiers.quick = {provider: 'openai', model: 'mini'};
-      }),
-      companion,
-    );
-    expect(plan.ok).toBe(true);
-    if (!plan.ok) {
-      return;
-    }
-    expect(plan.patch.routing).toBeUndefined();
   });
 
   it('refuses to repoint a custom entry that is a real provider', () => {
@@ -283,36 +249,6 @@ describe('secondPortPatch', () => {
       return;
     }
     expect(plan.problem).toContain('answering turns');
-  });
-
-  it('refuses when a routing tier already uses the custom entry', () => {
-    const plan = secondPortPatch(
-      settingsWith((settings) => {
-        settings.routing.tiers.deep = {
-          provider: 'openai_completions',
-          model: 'big',
-        };
-      }),
-      companion,
-    );
-    expect(plan.ok).toBe(false);
-    if (plan.ok) {
-      return;
-    }
-    expect(plan.problem).toContain('routing tier');
-  });
-
-  it('refuses when the picture maker already uses the custom entry', () => {
-    const plan = secondPortPatch(
-      settingsWith((settings) => {
-        settings.capabilities.image = {
-          provider: 'openai_completions',
-          model: 'paint',
-        };
-      }),
-      companion,
-    );
-    expect(plan.ok).toBe(false);
   });
 
   it('refuses a setup with no second address', () => {
