@@ -42,60 +42,6 @@ export function SettingsArea({
   );
 }
 
-/**
- * The Advanced area, folded until somebody opens it.
- *
- * `<details>` for the reason every card uses it: the browser already gives a
- * summary the keyboard, the click and the screen-reader state. React owns the
- * open value because every write in this dialog re-reads the settings, and a
- * redraw that let the browser reapply the default would fold a panel somebody
- * had just opened.
- */
-export function SettingsFoldArea({
-  title,
-  blurb,
-  opened,
-  onToggle,
-  children,
-}: {
-  /** The fold's name, and the key its state is stored under. */
-  title: string;
-  blurb?: string;
-  opened: ReadonlySet<string>;
-  onToggle: (title: string, expanded: boolean) => void;
-  children: ReactNode;
-}): React.JSX.Element {
-  const expanded = opened.has(title);
-  return (
-    <details
-      className="settings-area settings-area-fold"
-      open={expanded}
-      onToggle={(event) => {
-        const next = event.currentTarget.open;
-        /*
-         * The same guard `SettingsSection` uses: React writes the attribute
-         * too, and a write the browser did not get from a click fires another
-         * toggle. Ignoring the event that agrees with what is drawn leaves
-         * clicks as the only thing that counts.
-         */
-        if (next === expanded) {
-          return;
-        }
-        onToggle(title, next);
-      }}
-    >
-      <summary className="settings-area-head">
-        <span className="settings-area-chevron" aria-hidden="true">
-          {expanded ? '▾' : '▸'}
-        </span>
-        <h2 className="settings-area-title">{title}</h2>
-      </summary>
-      {blurb !== undefined && <p className="settings-area-blurb">{blurb}</p>}
-      <div className="settings-area-cards">{children}</div>
-    </details>
-  );
-}
-
 /** A stable id per area title, for `aria-labelledby`. */
 function areaId(title: string): string {
   return `settings-area-${title.toLowerCase().replace(/[^a-z0-9]+/gu, '-')}`;

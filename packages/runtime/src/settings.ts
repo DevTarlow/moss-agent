@@ -102,9 +102,6 @@ export function defaultStoredSettings(): StoredSettings {
     // Nothing opened: every section of the dialog starts folded, so a fresh
     // install opens on the list of headings rather than on eight cards.
     expandedSections: [],
-    // Nothing switched off. A command that exists is offered, and one the user
-    // turns off stays off — which is why the stored list is the *disabled* half.
-    disabledCommands: [],
     // The size the window opened at before it remembered one, placed by the OS.
     window: defaultWindowState(),
     // Where the agent starts being told that memory.md is getting full. Well
@@ -151,11 +148,12 @@ export function defaultStoredSettings(): StoredSettings {
  * 14 adds the spoken-approval choice, defaulted to the recoverable tools only.
  * Version 15 adds the capabilities block, with both rows absent. Version 16
  * removes routing, the price list and the picture maker, and leaves the picture
- * reader as the block's only row. A settings file is still read leniently, but a
- * newer version is refused so a future build's file is not overwritten by this
- * one.
+ * reader as the block's only row. Version 17 removes the commands switched off:
+ * every command the build carries is offered, and the Commands card is gone with
+ * them. A settings file is still read leniently, but a newer version is refused
+ * so a future build's file is not overwritten by this one.
  */
-const SETTINGS_VERSION = 16;
+const SETTINGS_VERSION = 17;
 
 /**
  * The versions below this one, step by step.
@@ -485,6 +483,20 @@ const SETTINGS_MIGRATIONS: readonly DocumentMigration[] = [
           : {};
       delete capabilities['image'];
       return {...rest, capabilities};
+    },
+  },
+  {
+    from: 16,
+    to: 17,
+    summary: 'removed the commands switched off',
+    migrate(document) {
+      const rest = {...document};
+      /*
+       * Deleted rather than defaulted: every command the build carries is
+       * offered, and there is no switch to disagree with.
+       */
+      delete rest['disabledCommands'];
+      return rest;
     },
   },
 ];

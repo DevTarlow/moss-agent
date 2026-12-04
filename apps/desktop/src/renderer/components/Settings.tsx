@@ -18,7 +18,7 @@
  * Learning, Custom routing, Connectors and Commands)
  * fold under **Advanced / Harness** at the bottom. That is layout, not a mode:
  * every control is still on this one screen, and the fold is one click away.
- * `SettingsArea` and `SettingsFoldArea` are the two shapes that draw it.
+ * `SettingsArea` is the shape that draws it.
  *
  * The repair that matters most is first in spirit. The app carries no model, so
  * a fresh install cannot answer until its server is connected — and the card
@@ -66,8 +66,6 @@ import type {
 } from '@marimo/protocol';
 
 import {
-  COMMAND_IDS,
-  COMMANDS,
   COMPANION_ANSWER_LENGTHS,
   SKILL_DESCRIPTION_MAX,
   SKILL_INSTRUCTIONS_MAX,
@@ -86,7 +84,7 @@ import {Capabilities} from './Capabilities.js';
 import {ModelServerSection} from './ModelServerSection.js';
 import {Recall} from './Recall.js';
 import {ResetMarimo} from './ResetMarimo.js';
-import {SettingsArea, SettingsFoldArea} from './SettingsGroup.js';
+import {SettingsArea} from './SettingsGroup.js';
 import {SettingsSection} from './SettingsSection.js';
 import {Speech} from './Speech.js';
 import {VoiceInput} from './VoiceInput.js';
@@ -418,20 +416,29 @@ export function Settings({
           to be able to fix that. The form writes into the loaded payload so the
           status beside the fields moves without a full reload.
         */}
-        <ModelServerSection
-          settings={loaded.settings}
-          opened={opened}
-          onToggle={fold}
-          onSettings={applySettings}
-          onSaved={load}
-        />
+        <SettingsArea
+          title="Model server"
+          blurb={
+            'The program that answers: where it listens, which model it ' +
+            'reports, and the key when it is a hosted provider.'
+          }
+        >
+          <ModelServerSection
+            settings={loaded.settings}
+            opened={opened}
+            onToggle={fold}
+            onSettings={applySettings}
+            onSaved={load}
+          />
+        </SettingsArea>
 
         <SettingsArea
-          title="Capabilities & computer use"
+          title="Capabilities, computer & connectors"
           blurb={
-            'Who reads and draws pictures, and whether this app may look at the ' +
-            'screen and use the pointer. The computer card also says whether this ' +
-            'session has the accessibility tree and an input backend.'
+            'Who reads pictures, whether this app may look at the screen and use ' +
+            'the pointer, and which tool servers it can reach. The computer card ' +
+            'also says whether this session has the accessibility tree and an ' +
+            'input backend.'
           }
         >
           <Capabilities
@@ -460,13 +467,30 @@ export function Settings({
               void load();
             }}
           />
+          {/*
+            Which connectors exist is not tuning: an install where nothing can be
+            reached until a server is added would look like an app with no such
+            feature. The per-agent grant lives with the agent, above; this card is
+            the install's own list, and it is where a server is dialled.
+          */}
+          <Connectors
+            servers={loaded.settings.mcpServers}
+            statuses={loaded.statuses}
+            encryptionAvailable={loaded.settings.encryptionAvailable}
+            opened={opened}
+            onToggle={fold}
+            onChange={() => {
+              void load();
+            }}
+          />
+
         </SettingsArea>
 
         <SettingsArea
           title="Companion, voice & recall"
           blurb={
-            'The surfaces that are not a chat: the floating moss, spoken replies, ' +
-            'voice input, Recall, and how the window looks.'
+            'The surfaces that are not a chat: the floating moss, spoken ' +
+            'replies, voice input, and Recall.'
           }
         >
           <SettingsSection
@@ -652,52 +676,13 @@ export function Settings({
           */}
           <Recall opened={opened} onToggle={fold} />
 
-          {/*
-            The window's own colours, beside the companion because both are facts
-            about the app rather than about the assistant: the theme reaches every window,
-            including the moss, and it is the same preference whichever chat is
-            open. It used to sit in the header, where it read as part of this
-            conversation.
-          */}
-          <SettingsSection title="Appearance" opened={opened} onToggle={fold}>
-            <div className="settings-field">
-              <span>Theme</span>
-              <div className="theme-switch" role="group" aria-label="Theme">
-                {THEME_MODES.map((mode) => (
-                  <button
-                    key={mode}
-                    type="button"
-                    className="theme-button"
-                    /* Pressed means "this is the preference", not "this is the
-                       colour" — with System chosen, neither Light nor Dark is
-                       pressed even though one of them is what you are looking at. */
-                    aria-pressed={loaded.settings.appearance.theme === mode}
-                    disabled={saving}
-                    onClick={() => {
-                      void change(async () => {
-                        await window.marimo.call('settings.set', {
-                          patch: {appearance: {theme: mode}},
-                        });
-                      });
-                    }}
-                  >
-                    {mode}
-                  </button>
-                ))}
-              </div>
-              <em className="settings-why">
-                System uses this computer’s light or dark setting. Light and Dark
-                pin one.
-              </em>
-            </div>
-          </SettingsSection>
         </SettingsArea>
 
         <SettingsArea
-          title="Assistant & memory"
+          title="Assistant"
           blurb={
-            'The assistant talking to you: its Role and Persona, its tools and ' +
-            'skills, its scheduled work, and what it remembers.'
+            'The assistant talking to you: its name, Role and Persona, its ' +
+            'abilities, and the skills it can load.'
           }
         >
           {draft !== null && loaded.profile !== undefined && (
@@ -994,6 +979,15 @@ export function Settings({
             />
           </SettingsSection>
 
+        </SettingsArea>
+
+        <SettingsArea
+          title="Memory & jobs"
+          blurb={
+            'What the assistant remembers, and the work it has been asked to ' +
+            'run on a schedule.'
+          }
+        >
           {/*
             The assistant's scheduled work, in one place.
 
@@ -1019,91 +1013,65 @@ export function Settings({
           />
         </SettingsArea>
 
-        <SettingsFoldArea
-          title="Advanced / Harness"
+        <SettingsArea
+          title="Appearance & About"
           blurb={
-            'The power-user cards: connectors and the conversation commands.'
+            'How the app looks, which version you are on, and the two ways to ' +
+            'start over.'
           }
-          opened={opened}
-          onToggle={fold}
         >
+          <SettingsSection title="Appearance" opened={opened} onToggle={fold}>
+            <div className="settings-field">
+              <span>Theme</span>
+              <div className="theme-switch" role="group" aria-label="Theme">
+                {THEME_MODES.map((mode) => (
+                  <button
+                    key={mode}
+                    type="button"
+                    className="theme-button"
+                    /* Pressed means "this is the preference", not "this is the
+                       colour" — with System chosen, neither Light nor Dark is
+                       pressed even though one of them is what you are looking at. */
+                    aria-pressed={loaded.settings.appearance.theme === mode}
+                    disabled={saving}
+                    onClick={() => {
+                      void change(async () => {
+                        await window.marimo.call('settings.set', {
+                          patch: {appearance: {theme: mode}},
+                        });
+                      });
+                    }}
+                  >
+                    {mode}
+                  </button>
+                ))}
+              </div>
+              <em className="settings-why">
+                System uses this computer’s light or dark setting. Light and Dark
+                pin one.
+              </em>
+            </div>
+          </SettingsSection>
+
           {/*
-            Which connectors exist is not tuning: an install where nothing can be
-            reached until a server is added would look like an app with no such
-            feature. The per-agent grant lives with the agent, above; this card is
-            the install's own list, and it is where a server is dialled.
+            Updates and Reset are about the install rather than about the
+            assistant or its work, so they sit together at the bottom.
+
+            The reset is last because it is the thing fewest people want, and
+            because a card that erases the rest should not sit above any of it.
+            `saving` is passed as well as the card's own state: a settings write
+            already in flight can land after the folder is emptied, and a
+            `settings.json` that comes back is a reset that silently undid itself.
           */}
-          <Connectors
-            servers={loaded.settings.mcpServers}
-            statuses={loaded.statuses}
-            encryptionAvailable={loaded.settings.encryptionAvailable}
+          <Updates opened={opened} onToggle={fold} />
+
+          <ResetMarimo
             opened={opened}
             onToggle={fold}
-            onChange={() => {
-              void load();
-            }}
+            disabled={saving}
+            {...(userDataFolder === undefined ? {} : {folder: userDataFolder})}
           />
-
-          {/*
-            Commands act on the conversation itself rather than being said in it,
-            which is why they are not a tool: a tool is something the model decides
-            to use, and this is something the user decides to run. The list is the
-            protocol's catalogue, so a command added there appears here, in the
-            composer's menu, and nowhere else needs to know about it.
-          */}
-          <SettingsSection title="Commands" opened={opened} onToggle={fold}>
-            <p className="settings-muted">
-              Commands run against a conversation from the composer&rsquo;s +
-              menu. They are off the model&rsquo;s list entirely when switched off
-              here, rather than merely discouraged.
-            </p>
-            {COMMAND_IDS.map((id) => (
-              <label className="settings-check" key={id}>
-                <input
-                  type="checkbox"
-                  checked={!loaded.settings.disabledCommands.includes(id)}
-                  disabled={saving}
-                  onChange={(event) => {
-                    const on = event.target.checked;
-                    const next = COMMAND_IDS.filter((candidate) =>
-                      candidate === id
-                        ? !on
-                        : loaded.settings.disabledCommands.includes(candidate),
-                    );
-                    void change(async () => {
-                      await window.marimo.call('settings.set', {
-                        patch: {disabledCommands: next},
-                      });
-                    });
-                  }}
-                />
-                <span>
-                  {COMMANDS[id].label}
-                  <em className="settings-why">{COMMANDS[id].blurb}</em>
-                </span>
-              </label>
-            ))}
-          </SettingsSection>
-        </SettingsFoldArea>
-
-        {/*
-          Last.
-
-          The reset is last because it is the thing fewest people want, and
-          because a card that erases the rest should not sit above any of it.
-
-          `saving` is passed as well as the card's own state: a settings write
-          already in flight can land after the folder is emptied, and a
-          `settings.json` that comes back is a reset that silently undid itself.
-        */}
-        <Updates opened={opened} onToggle={fold} />
-
-        <ResetMarimo
-          opened={opened}
-          onToggle={fold}
-          disabled={saving}
-          {...(userDataFolder === undefined ? {} : {folder: userDataFolder})}
-        />
+        </SettingsArea>
       </div>
     </div>
   );

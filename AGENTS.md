@@ -236,7 +236,7 @@ Each of these is silent when it breaks. That is the whole reason they are listed
     files only while speech is off. The text front end is the pure-TypeScript
     misaki port plus CMU and the rule fallback — **not espeak-ng**, which is
     GPLv3. This build speaks English (11 of the model's 118 voices); another
-    language is a frontend, not a label. Settings is version 16: version 6 added
+    language is a frontend, not a label. Settings is version 17: version 6 added
     `speed`, version 7 added the `listen` block for voice input, version 8 added
     hosted providers and one config per endpoint, version 11 added the
     computer-use switch, off, version 13 added the always-listening session, off,
@@ -246,7 +246,9 @@ Each of these is silent when it breaks. That is the whole reason they are listed
     rules, the price list, the plugin switches, the memory-provider choice, the
     Discord fields and `capabilities.image`, so a file from any of those
     versions arrives with `vision` as the block's only row and every deleted
-    field gone rather than defaulted.
+    field gone rather than defaulted. Version 17 deletes `disabledCommands`:
+    every command the build carries is offered in the composer's `+` menu, with
+    `/learn` only when the profile has `save_skill`.
 
 28. **Voice input is CPU-only, one surface owns the microphone, and the model is
     a verified download.** The five pinned graphs live under
@@ -420,26 +422,30 @@ exactly the old one-file store.
 
 **There is one settings screen, and it is not a mode.** Do not add a setting that
 decides which settings exist; if a control is worth having, put it on the one
-screen. The screen is grouped into four areas — Model server; Capabilities &
-computer use; Companion, voice & recall; Assistant & memory — with the
-power-user cards (Connectors and Commands) under one **Advanced / Harness** fold.
-That fold is layout, not the removed simple/power switch: every control is still
-on the one screen, the fold's open state is stored in `expandedSections` like a
-card's, and a new card belongs in one of the four areas unless it is genuinely
-power-user plumbing, in which case it goes under the fold.
+screen. The screen is five always-open areas and a footer — **Model server**;
+**Capabilities, computer & connectors**; **Companion, voice & recall**;
+**Assistant**; **Memory & jobs**; and **Appearance & About** for the theme, the
+update check and Reset. The areas stay open and a card inside one expands and
+collapses; a card's open state lives in `expandedSections` under its own title.
+That is layout, not the removed simple/power switch: every control is still on
+the one screen, and a new card belongs in the area whose question it answers.
+There is no Commands card; every command the build carries is in the composer's
+`+` menu.
 
 **There is one assistant, and it is edited in place.** The **Assistant** card
 holds its name, its Persona and its Role; **What it can do** holds the two access
-cards and every tool switch; the Skills, Jobs and Memory cards sit beside them.
-There is no roster, no create flow and no icon: an install has one profile, and a
-roster from an older build migrates to the one that was active.
+cards and every tool switch; **Skills** sits under it, and **Memory & jobs**
+holds the Memory and Jobs cards. There is no roster, no create flow and no icon:
+an install has one profile, and a roster from an older build migrates to the one
+that was active.
 
 **Jobs are set in a conversation and read in Settings.** The **Jobs** card lists
 every job the assistant has, and the conversation it came from, because a job
 belongs to the conversation that asked for it and the person should not have to
 remember which one that was. The main process joins the stored job to the
-conversation's title, because the window has no honest answer for an id that no
-longer resolves. Pause, resume and delete go through the same `JobStore` patch
+profile's name and the conversation's title; with one assistant the name is
+always the same, and the title is the part the person recognises. The window has
+no honest answer for an id that no longer resolves. Pause, resume and delete go through the same `JobStore` patch
 rules as `update_job` and `delete_job`, and every write calls `scheduler.sync()`
 and emits `job.changed`. A draft — the placeholder a "New job" leaves before a
 conversation names it — is not listed: there is no instruction and no chosen

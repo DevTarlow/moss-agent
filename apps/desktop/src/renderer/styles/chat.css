@@ -1531,29 +1531,6 @@ body.resizing-rail * {
 }
 
 /*
- * The one folded area. `<details>` gives it the keyboard, the click and the
- * announced state; these rules give it the same chevron and hit area a card's
- * heading has, so the two folds on this screen feel like one idiom.
- */
-.settings-area-head {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  cursor: pointer;
-  list-style: none;
-}
-
-.settings-area-head::-webkit-details-marker {
-  display: none;
-}
-
-.settings-area-chevron {
-  flex: none;
-  width: 1em;
-  color: var(--text-muted);
-}
-
-/*
  * A card that folds.
  *
  * The card is a plain block and the spacing lives in the body, rather than the

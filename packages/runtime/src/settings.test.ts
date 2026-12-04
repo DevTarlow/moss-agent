@@ -168,7 +168,7 @@ describe('SettingsStore', () => {
     const raw = JSON.parse(
       await readFile(join(dir, 'settings.json'), 'utf8'),
     ) as Record<string, unknown>;
-    expect(raw['version']).toBe(16);
+    expect(raw['version']).toBe(17);
     expect(raw['localModels']).toBeUndefined();
     expect(raw['modelServer']).toBeDefined();
     expect(raw['speech']).toEqual(defaultSpeechSettings());
@@ -237,7 +237,7 @@ describe('SettingsStore', () => {
     const raw = JSON.parse(
       await readFile(join(dir, 'settings.json'), 'utf8'),
     ) as Record<string, unknown>;
-    expect(raw['version']).toBe(16);
+    expect(raw['version']).toBe(17);
   });
 
   it('adds the computer switch off to a version 10 file', async () => {
@@ -253,7 +253,7 @@ describe('SettingsStore', () => {
     const raw = JSON.parse(
       await readFile(join(dir, 'settings.json'), 'utf8'),
     ) as Record<string, unknown>;
-    expect(raw['version']).toBe(16);
+    expect(raw['version']).toBe(17);
     expect(raw['computer']).toEqual({enabled: false});
   });
 
@@ -274,7 +274,7 @@ describe('SettingsStore', () => {
     const raw = JSON.parse(
       await readFile(join(dir, 'settings.json'), 'utf8'),
     ) as Record<string, unknown>;
-    expect(raw['version']).toBe(16);
+    expect(raw['version']).toBe(17);
     expect(raw['plugins']).toBeUndefined();
     expect(raw['memoryProvider']).toBeUndefined();
   });
@@ -298,7 +298,7 @@ describe('SettingsStore', () => {
     const raw = JSON.parse(
       await readFile(join(dir, 'settings.json'), 'utf8'),
     ) as Record<string, unknown>;
-    expect(raw['version']).toBe(16);
+    expect(raw['version']).toBe(17);
   });
 
   it('adds the spoken-approval choice to a version 13 file', async () => {
@@ -334,7 +334,7 @@ describe('SettingsStore', () => {
     const raw = JSON.parse(
       await readFile(join(dir, 'settings.json'), 'utf8'),
     ) as Record<string, unknown>;
-    expect(raw['version']).toBe(16);
+    expect(raw['version']).toBe(17);
   });
 
   /*
@@ -439,7 +439,7 @@ describe('SettingsStore', () => {
     const raw = JSON.parse(
       await readFile(join(dir, 'settings.json'), 'utf8'),
     ) as Record<string, unknown>;
-    expect(raw['version']).toBe(16);
+    expect(raw['version']).toBe(17);
     expect(raw['setupSeen']).toBe(true);
     expect(raw['providers']).toBeUndefined();
     expect(raw['availableModels']).toBeUndefined();
@@ -532,6 +532,25 @@ describe('SettingsStore', () => {
     });
   });
 
+  it('removes the commands switched off from a version 16 file', async () => {
+    await writeFile(
+      join(dir, 'settings.json'),
+      JSON.stringify({
+        version: 16,
+        sidebarWidth: 338,
+        disabledCommands: ['learn'],
+      }),
+      'utf8',
+    );
+    const settings = await store.load();
+    expect(settings.sidebarWidth).toBe(338);
+    const raw = JSON.parse(
+      await readFile(join(dir, 'settings.json'), 'utf8'),
+    ) as Record<string, unknown>;
+    expect(raw['version']).toBe(17);
+    expect(raw['disabledCommands']).toBeUndefined();
+  });
+
   it('adds voice input to a version 6 file and keeps the speed', async () => {
     await writeFile(
       join(dir, 'settings.json'),
@@ -554,7 +573,7 @@ describe('SettingsStore', () => {
     const raw = JSON.parse(
       await readFile(join(dir, 'settings.json'), 'utf8'),
     ) as Record<string, unknown>;
-    expect(raw['version']).toBe(16);
+    expect(raw['version']).toBe(17);
     expect(raw['listen']).toEqual(defaultListenSettings());
   });
 

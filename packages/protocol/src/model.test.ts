@@ -257,7 +257,6 @@ function settingsShape(): Record<string, unknown> {
     documentsLibraryShare: 0.34,
     filesOpen: false,
     expandedSections: [],
-    disabledCommands: [],
     window: defaultWindowState(),
     memorySoftLimitBytes: DEFAULT_MEMORY_SOFT_LIMIT_BYTES,
     memoryReviewEvents: DEFAULT_MEMORY_REVIEW_EVENTS,

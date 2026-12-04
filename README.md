@@ -65,11 +65,11 @@ A **Space** is just a folder on your computer. Marimo Bot can only read and writ
 Drag the drawer's left edge to widen it, and the divider above the editor to give the open file more room. Both are remembered.
 
 ### Assistant and skills
-There is one assistant, and you can change who it is. The **Assistant** card under **Assistant & memory** in Settings holds its name, its Role and its Persona.
+There is one assistant, and you can change who it is. The **Assistant** card in Settings holds its name, its Role and its Persona.
 
 - **Role and Persona:** The Role is the app's brief: its core job, what it may claim, and the rules every answer follows. The Persona is your own text — its character, the job in your words, and how you want to be spoken to. The Role can be put back to the app's text; the Persona can be replaced with the starter text after asking, because those are your words.
 - **When a model only thinks:** A reasoning model can end a response with its private reasoning and no words, which used to leave an empty bubble. The app now asks it once more with that reasoning handed back, and shows you the reply it should have written; a second silent answer is reported as a failed turn rather than invented. While a turn runs, three pulsing dots and **Thinking** above the answer show the model is working; once it has answered, the row reads **Thought for 8s** with no dots, and clicking either one opens the reasoning behind the reply.
-- **Skills:** Reusable procedures saved as `SKILL.md` files (e.g., how you format reports or edit drafts). It loads the full steps only when a task matches, keeping prompts lean. Settings has a **Skills** card with one switch per skill, and **Learn a skill** in the composer's `+` menu after a conversation asks it to write one; it is shown to you and saved only once you approve it.
+- **Skills:** Reusable procedures saved as `SKILL.md` files (e.g., how you format reports or edit drafts). It loads the full steps only when a task matches, keeping prompts lean. Settings has a **Skills** card with one switch per skill, and **Learn a skill** in the composer's `+` menu after a conversation asks it to write one; it is shown to you and saved only once you approve it. The command appears only when **save_skill** is switched on.
 - **Skill history:** Each skill keeps the versions it was saved under, so you can restore an earlier one from its editor. The assistant has no history card of its own: its name, Role, Persona and tools are settings, and changing one keeps no earlier version.
 
 ### Memory and Recall
@@ -80,7 +80,7 @@ There is one assistant, and you can change who it is. The **Assistant** card und
 ### Web search and connectors
 - **Web search:** On by default via DuckDuckGo. Requests include your computer's current date and time so searches for "today" or "latest" don't fall back to a model's training cutoff.
 - **Page fetching:** `http_fetch` (off by default) lets it read web pages up to 512 KiB. Local/network addresses are blocked.
-- **MCP Connectors:** Connect external tools—databases, issue trackers, or local services—using the Model Context Protocol (MCP). Connectors belong to the install and are untrusted by default, asking for approval before running any tool until you mark them trusted. A connector that is not switched on is not offered at all, and its secret is stored like any other key: encrypted, unless you let the background runner read it. Anything that is one person's own workflow — a dashboard, a task board, a tracker — belongs here rather than in the app; [docs/connectors.md](./docs/connectors.md) is the contract, with a worked example.
+- **MCP Connectors:** Connect external tools—databases, issue trackers, or local services—using the Model Context Protocol (MCP). Connectors belong to the install and are untrusted by default, asking for approval before running any tool until you mark them trusted. A connector is offered as soon as it is added, and removing it takes it away. Its secret is stored like any other key: encrypted, unless you let the background runner read it. Anything that is one person's own workflow — a dashboard, a task board, a tracker — belongs here rather than in the app; [docs/connectors.md](./docs/connectors.md) is the contract, with a worked example.
 
 ### Pictures
 Settings → **Reading pictures** decides which endpoint looks at a picture. With no row set, the model answering the turn looks at an attached image, which means a local server needs its vision projector. Setting a row sends a turn with a picture to that provider and model instead, which is how a small local chat model can hand screenshots to a hosted one. **Test connection** on the **Model server** card is what proves the address and key, because the row borrows that provider's config rather than typing its own.
@@ -162,7 +162,7 @@ If a provider refuses the key, the chat says so and offers **Update API key**, w
 Every turn goes to the model server you chose in Settings: a server on this computer or one hosted provider. There is no second model to nominate for a kind of work, and a chat never moves to another endpoint partway through an answer. A picture is the one exception, and it is a row rather than a rule: **Reading pictures** may name a different endpoint, and with no row set the picture goes to the model answering the turn.
 
 ### Old model files
-An install from before this change may still have old chat files: **Qwen2.5 VL 7B**, the app's own llama.cpp engine, or the **LFM3 1.7B**, **LFM3 VL 2B**, **LFM3 Audio 2B** and **LFM3 Omni 2B** files. They are not used any more. Settings → **Model server** lists whichever are still there, and **Remove…** deletes one after you confirm. Recall's files are under `model/recall/`, the voice model under `model/tts/` and the voice-input model under `model/listen/`; none of those is in that list.
+An install from before this change may still have old chat files: **Qwen2.5 VL 7B**, the app's own llama.cpp engine, or the **LFM3 1.7B**, **LFM3 VL 2B**, **LFM3 Audio 2B** and **LFM3 Omni 2B** files. They are not used any more. Settings → **Model server** lists whichever are still there, and a **Remove** button beside one deletes it after you confirm. Recall's files are under `model/recall/`, the voice model under `model/tts/` and the voice-input model under `model/listen/`; none of those is in that list.
 
 ## Privacy and data
 
@@ -185,12 +185,12 @@ There is no public release binary yet. On Linux, it builds to a standalone AppIm
 When you launch the app for the first time, it asks three questions:
 
 1. **A model server that answers.** Pick where the model runs — **This computer** for your own server, or a hosted provider — then point it at the address (`http://127.0.0.1:8080/v1` for llama.cpp) or paste the API key, and test the connection. With **This computer** chosen, the step also shows which MiniCPM setup fits this machine and the command to start it. The models the endpoint reports become choices you can click; anything else is still a typed name. **Continue** stays disabled until the endpoint answers, and **Set this up later** closes the flow so Settings can connect it.
-2. **A Space.** Keep the `Marimo` folder the app made with **Keep this one**, or open an existing project folder with **Choose a folder…**.
+2. **A Space.** The step starts in the `Marimo` folder the app made and names the folder it is showing. **Choose a folder…** opens an existing project folder instead, and **Continue** keeps the one on screen.
 3. **How much access.** **Standard** reads files, searches the web and keeps notes. **Full assistant** adds writing, moving and deleting files, running commands and scheduling jobs. Both are grants rather than modes: Settings repeats them as the same switches under **What it can do**, and turning one afterwards makes a mix of your own.
 
 Every step has a Back button, so an earlier answer can be changed without starting over. The last step reads back the model it found, the Space and the access you chose, and **Start chatting** opens the chat there.
 
-Settings is one screen: the **Model server** card, then the areas for pictures and computer use, for the companion, voice and Recall, and **Assistant & memory** with the assistant's name, Role, Persona, tools and skills. Connectors and Commands fold under **Advanced / Harness** at the bottom. The fold is layout, not a mode: every control is still on the one screen.
+Settings is one screen, in five areas that stay open: **Model server**; **Capabilities, computer & connectors**; **Companion, voice & recall**; **Assistant**, with its name, Role and Persona, the **Standard** and **Full assistant** cards, the tool switches and **Skills**; and **Memory & jobs**. An **Appearance & About** footer at the bottom holds the theme, the update check and **Reset Marimo Bot**.
 
 Once you're in, the sidebar holds your Spaces, `Ctrl+K` opens Recall, and closing the window leaves the app running in the system tray until you quit from there.
 
@@ -234,7 +234,7 @@ Yes. The **Assistant** card in Settings holds its name, its Role and its Persona
 
 ### Does it send my work anywhere?
 
-Only where you ask it to. A web search sends the query, a page fetch goes to the address it was given, and a connector receives what it is asked to do. The conversation itself, including this computer's date and time zone, goes to the model endpoint in Settings: a server on this computer in the local setup, or the hosted provider you chose. A spoken reply is made on this computer. Voice input records only while the microphone button is on, transcribes the audio on this computer, and sends only the finished text, and only if you send it.
+Only where you ask it to. A web search sends the query, a page fetch goes to the address it was given, and a connector receives what it is asked to do. The conversation itself, including this computer's date and time zone, goes to the model endpoint in Settings: a server on this computer in the local setup, or the hosted provider you chose. A spoken reply is made on this computer. Voice input records only while the microphone button is on, transcribes the audio on this computer, and sends the finished text when you send it, or straight away if you turned on **Send the transcript immediately**.
 
 A **Look at the screen** result is a picture, and it goes to the model that answers the turn in the same way the words do. **Control the computer** runs this machine's input backend (`xdotool`, `ydotool` or `dotool`) and sends nothing itself.
 
@@ -252,8 +252,9 @@ Recall's download contacts Hugging Face for its model and GitHub for its search 
 - **API dialect:** Hosted providers must speak the OpenAI chat-completions format (Anthropic and Gemini are accessed through their OpenAI-compatible endpoints).
 - **Scheduled jobs:** Jobs are recurring only (no one-off timers yet). The background worker has no window, so a job cannot search the web or look at the screen; those jobs run only while the main window is open.
 - **The accessibility tree needs Linux with it turned on.** **Read the screen tree** and its click work through the AT-SPI Python bindings and the desktop's own accessibility setting. Where that is missing, the tool answers with the package your distribution calls it and the **Look at the screen** + **Control the computer** pair is the fallback — so a desktop app can still be used by pixel, just less reliably.
-- **The two-server split is manual, and a screenshot is not rerouted.** The app prints both `llama-server` commands and can point the **Reading pictures** row at `:8081`, but it starts neither server. A picture you attach goes where that row says; a screenshot a turn takes with **Look at the screen** goes to the chat model that answers that turn, so a text-only chat model needs **Read the screen tree** on Linux for GUI control.
+- **The two-server split is manual, and a screenshot does not follow the picture row.** The app prints both `llama-server` commands and can point the **Reading pictures** row at `:8081`, but it starts neither server. A picture you attach goes where that row says; a screenshot a turn takes with **Look at the screen** goes to the chat model that answers that turn, so a text-only chat model needs **Read the screen tree** on Linux for GUI control.
 - **Computer control is Linux only.** X11 with `xdotool`, or either session with `ydotool` (its daemon must be running, and a scroll is Page Up or Page Down on the focused window) or `dotool`. Windows and macOS are refused with a sentence. Screen capture still works through Electron where the desktop allows it. The headless runner never has the driver, so a scheduled job cannot look or act.
+- **Plugins are not in this build.** There is no plugin folder to drop in, no plugin card in Settings, and no plugin command can run.
 - **Undo covers the file tools, for a while.** A turn's copies are kept for the last 20 of that conversation; a file edited since the turn is left alone, and a command's own writes cannot be known, so a turn that used `run_shell` cannot fully undo what it did.
 - **Voice languages:** Both spoken replies and voice input are English-only in this build. Voice input transcribes after you stop speaking (up to a 60-second cap), not live word-by-word.
 

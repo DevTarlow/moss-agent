@@ -377,8 +377,7 @@ export type {ProviderFailureKind} from './provider-failure.js';
  * request stops growing while the file keeps everything.
  */
 export const COMMAND_IDS = ['compact', 'learn'] as const;
-export const commandIdSchema = z.enum(COMMAND_IDS);
-export type CommandId = z.infer<typeof commandIdSchema>;
+export type CommandId = (typeof COMMAND_IDS)[number];
 
 export interface CommandDescriptor {
   /** What the switch and the menu item say. */
@@ -1015,16 +1014,6 @@ export const settingsSchema = z.object({
    * the user every other setting they had.
    */
   expandedSections: z.array(z.string()).catch([]),
-  /**
-   * The commands the user has switched off.
-   *
-   * A list of the ones that are *off* rather than of the ones that are on, so a
-   * command added in a later build is available to somebody who never touched
-   * this setting. `.catch` for the same reason `expandedSections` has it: a
-   * command renamed or removed later must cost its own row, not fail the
-   * settings schema and take every other preference with it.
-   */
-  disabledCommands: z.array(commandIdSchema).catch([]),
   /**
    * Where the window last was, so it opens where the user left it.
    *

@@ -538,12 +538,10 @@ export function App(): React.JSX.Element {
    * call `save_skill`, and a bot without that tool can only refuse. The command
    * would be an offer it cannot keep — invariant 9 in a menu.
    */
-  const disabledCommands = settings?.disabledCommands ?? [];
   const canWriteSkills =
     agent.profile?.enabledTools.includes('save_skill') ?? false;
   const commands = COMMAND_IDS.filter(
-    (id) =>
-      !disabledCommands.includes(id) && (id !== 'learn' || canWriteSkills),
+    (id) => id !== 'learn' || canWriteSkills,
   ).map((id) => ({id, ...COMMANDS[id]}));
 
   /*

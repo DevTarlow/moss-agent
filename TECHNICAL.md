@@ -70,8 +70,8 @@ pnpm build:web   # the renderer bundle — `build` alone leaves it stale
 | Done        | The app downloads no chat model. The first run connects an endpoint — a local server or a hosted provider — tests it and names the model; Settings → Model server owns that connection and lists any Qwen, engine or LFM3 files an older install left behind for removal                                                                                                                                                                                                                                                    |
 | Done        | The chat: streamed answers rendered as markdown, tool calls that fold away, copy buttons, a rail of Spaces with the conversations filed under the one they work in, light and dark following the OS or chosen                                                                                                                                                                                                                                                                                                                |
 | Done        | Spaces: a folder that holds its own chats and its documents — the files in it, listed in a library and editable in the window when they are UTF-8 text, with a revision on every write so a stale tab cannot clobber what an agent wrote                                                                                                                                                                                                                                                                                    |
-| Done        | One assistant: a name, a Role, a Persona, and a grant of tools and skills on a single profile. Profiles are a version 2 document — one `profile` rather than a roster — and an older list migrates by keeping the one that was active                                                                                                                                                                                                                                                                                        |
-| Done        | One settings screen: the everyday cards grouped by question, the one assistant under **Assistant & memory**, and Connectors and Commands under one fold                                                                                                                                                                                                                                                                                                                                                                      |
+| Done        | One assistant: a name, a Role, a Persona, and a grant of tools and skills on a single profile. Profiles are a version 2 document — `{version: 2, profile, legacy?}`, one `profile` rather than a roster — and an older list migrates by keeping the one that was active, with its old folders carried in `legacy` until the workspaces store takes them                                                                                                                                                                           |
+| Done        | One settings screen: the cards grouped by the question they answer, with the model server card at the top and the one assistant edited in place                                                                                                                                                                                                                                                                                                                                                                              |
 | Done        | The agent core: every conversation runs on the v2 harness — a canonical append-only JSONL log, a frozen spec whose hash a turn records, one ADK adapter behind a boundary test, and a tool set whose availability follows the grant. The session index is a runtime-owned `FileSessionService`, so create/list/rename/move/delete and the transcript need no turn engine. The old `AgentHost` is deleted. See `docs/harness-v2.md` |
 | Done        | Approvals that survive a restart, because a pending call is derived from the stored conversation rather than held in memory                                                                                                                                                                                                                                                                                                                                                                                                  |
 | Done        | MCP connectors: add one in Settings, test it from the same form, and choose whether to trust it — untrusted servers ask before every call. The assistant uses the ones that are switched on, and a scheduled job dials them too                                                                                                                                                                                                                                                                                               |
@@ -339,12 +339,14 @@ gate, not a second kind. There is one assistant, so there is no second question
 about which agent may use it: a server that is switched on is offered, and one
 that is off is not.
 
-**The connection and the switch are the install's.** `mcpServers` in the settings
-document says how to reach a server once — a command, an address, where its
-secret goes — and each server's own `enabled` switch is the grant. The harness
-spec records `mcpServerIds: 'all'` as the literal that says there is no narrower
-grant to apply, and the ids matter only because a rename must not lose a server
-and a name freed by a delete must not be inherited by a new one.
+**The connection is the install's.** `mcpServers` in the settings document says
+how to reach a server once — a command, an address, where its secret goes — and
+the saved server is `enabled`, which is the field the manager filters on. The
+card has no separate grant to tick: with one assistant, the install's list is the
+grant. The harness spec records `mcpServerIds: 'all'` as the literal that says
+there is no narrower grant to apply, and the ids matter only because a rename
+must not lose a server and a name freed by a delete must not be inherited by a
+new one.
 
 **The filter sits where the tool list is built, so a switched-off server is
 absent rather than refused.** `grantedMcpSources` narrows the live toolsets as a
@@ -357,12 +359,11 @@ setting can change while the app runs. A trusted server's tools are ungated; an
 untrusted one's carry `always`, which the driver merges with the chat's own
 approval rules rather than replacing them.
 
-**The switch is drawn from the settings document, not from live connections.** It
+**The list is drawn from the settings document, not from live connections.** It
 has to exist _before_ the server is reachable, or a connector that cannot be
 dialled yet — a wrong command, a secret this process cannot read — is one nobody
 can decide about. Adding, testing and trusting a server is on the one settings
-screen, because that is a capability the user has; the switch itself is on the
-server's own row.
+screen, because that is a capability the user has.
 
 **A connector's secret carries a consent, and the consent has to travel with
 the write.** `secretStorage` is per connector and
@@ -595,22 +596,23 @@ model name, the fallback window and the live status are visible. Older installs 
 engine or LFM3 files; the card lists those leftovers for removal rather than
 offering them as a task choice. The connector list is on the same screen
 for the reason from the other end — a capability nobody can see is one nobody
-turns on, and its own switch is the grant.
+turns on, and adding a server is what offers it.
 
-**The screen is four areas and one fold.** A column of cards is a shape nobody
-can scan, so the everyday ones are grouped — Model server; Capabilities &
-computer use; Companion, voice & recall; Assistant & memory — and the power-user
-cards (Connectors and Commands) fold under **Advanced / Harness** at the bottom.
-That is layout, not the removed two-size switch: every control is still on the
-one screen, and the fold is one click away. Its open state lives in
-`expandedSections` under its own title, the same list a card's fold uses, so a
-restart puts somebody back where they were looking, and the smoke check asserts a
-fresh install opens with it shut.
+**The screen is five always-open areas and a footer.** A column of cards is a
+shape nobody can scan, so the ones that belong together sit together:
+**Model server**; **Capabilities, computer & connectors**; **Companion, voice &
+recall**; **Assistant**; and **Memory & jobs**, with **Appearance & About** at the
+bottom for the theme, the update check and **Reset Marimo Bot**. The areas are
+always open; a card inside one expands and collapses, and its open state lives in
+`expandedSections` under its own title, so a restart puts somebody back where
+they were looking. That is layout, not the removed two-size switch: every control
+is still on the one screen.
 
-**Assistant & memory is where the one assistant lives.** The **Assistant** card
-holds its name, its Persona and its Role; **What it can do** holds the two access
-cards and every tool switch; the Skills, Jobs and Memory cards sit beside them.
-There is no roster and no icon: one profile, edited in place.
+**The assistant's own area is where it lives.** The **Assistant** card holds its
+name, its Persona and its Role; **What it can do** holds the **Standard** and
+**Full assistant** cards and every tool switch; **Skills** sits under it.
+**Memory & jobs** holds the Memory and Jobs cards. There is no roster and no
+icon: one profile, edited in place.
 
 **The `marimo-asset` scheme draws an attached picture, and it names a conversation rather
 than a folder.** A message's text spells the files it carries, relative to the
@@ -653,6 +655,12 @@ store through the same service. The assistant's save writes the file and then
 grants the name; the editor does not grant, because a list of switches is where
 the person makes that decision. A rename carries the grant with it, and a removal
 drops the grant with the file.
+
+**The composer's commands are not settings any more.** There is no Commands card:
+every command the build carries is in the `+` menu, and `/learn` appears only
+when the profile has `save_skill`, because the command asks the model to call it.
+Version 17 of the settings document deleted the `disabledCommands` list with the
+card that wrote it.
 
 An older build kept skills in `skills.json`. It is imported into folders once and
 renamed to `skills.json.imported`, not deleted: the file is still the user's, and
@@ -1179,7 +1187,7 @@ and 118 voices; this build ships the 11 English voices and the English front end
 Another language is a per-language G2P and a voice pack, not a line in the
 picker; the card names the 11 it can actually speak.
 
-**Settings are version 16.** The model block is `{active, configs}`, one config
+**Settings are version 17.** The model block is `{active, configs}`, one config
 per endpoint; `7 -> 8` moved the old flat address into the `local` config and
 left every provider at its catalogue default, so an existing install still opens
 on its own server, and the rest of the block is merged endpoint by endpoint. The
@@ -1199,7 +1207,10 @@ switches, the memory-provider choice, the Discord fields and the picture maker �
 so a file from any of those versions arrives with `vision` as the capability
 block's only row and every deleted field gone rather than defaulted. Deleting is
 the point: a field left behind would let a hand-edited file carry a setting
-nothing reads.
+nothing reads. **Version 17 deletes `disabledCommands`**, because every command
+the build carries is offered in the composer's `+` menu and there is no Commands
+card left to switch one off in; the menu offers `/learn` only when the profile
+has `save_skill`, since that command asks the model to call it.
 
 ### Voice input is a second small model, on the CPU
 

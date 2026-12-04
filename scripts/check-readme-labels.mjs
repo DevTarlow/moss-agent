@@ -47,12 +47,14 @@ function requireMatch(text, pattern, what, file) {
   return match[1];
 }
 
-const [readme, documents, protocol, permissionCopy] = await Promise.all([
-  read('README.md'),
-  read('apps/desktop/src/renderer/components/Documents.tsx'),
-  read('packages/protocol/src/index.ts'),
-  read('apps/desktop/src/renderer/permission-copy.ts'),
-]);
+const [readme, documents, settings, protocol, permissionCopy] =
+  await Promise.all([
+    read('README.md'),
+    read('apps/desktop/src/renderer/components/Documents.tsx'),
+    read('apps/desktop/src/renderer/components/Settings.tsx'),
+    read('packages/protocol/src/index.ts'),
+    read('apps/desktop/src/renderer/permission-copy.ts'),
+  ]);
 
 /* -------------------------------------------------------------------------- */
 /* Labels the window draws                                                     */
@@ -117,6 +119,34 @@ if (commandTitle !== undefined && !readme.includes(`**${commandTitle}**`)) {
     `The Learn command is labelled “${commandTitle}”, but README.md does not ` +
       'quote that label. Name the control the person can actually choose.',
   );
+}
+
+/* -------------------------------------------------------------------------- */
+/* The cards on the one settings screen                                        */
+/* -------------------------------------------------------------------------- */
+
+/*
+ * The five areas and the footer, read from the component that draws them. A
+ * renamed card is a section of the guide nobody can find on the screen, so the
+ * title in README must be the title in Settings.
+ */
+const areaTitles = [
+  ...settings.matchAll(/<SettingsArea\s+title="([^"]+)"/gu),
+].map((match) => match[1]);
+if (areaTitles.length < 6) {
+  fail(
+    `Read ${String(areaTitles.length)} settings areas from Settings.tsx; the one ` +
+      'screen has five areas and an Appearance & About footer. Update the guard ' +
+      'with the new shape.',
+  );
+}
+for (const title of areaTitles) {
+  if (!readme.includes(`**${title}**`)) {
+    fail(
+      `The Settings area “${title}” is not quoted in bold in README.md. Name the ` +
+        'screen the reader will see.',
+    );
+  }
 }
 
 /* -------------------------------------------------------------------------- */
