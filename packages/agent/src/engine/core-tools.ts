@@ -39,6 +39,7 @@ import {recallTool} from './recall-tool.js';
 import {LEARNING_TOOLS} from './learning-tools.js';
 import {SKILL_TOOLS} from './skill-tools.js';
 import {COMPUTER_TOOLS} from './computer-tools.js';
+import {browserTool} from './browser-tool.js';
 import {
   describeToolError,
   outcome,
@@ -585,6 +586,7 @@ export const CORE_TOOLS: readonly AnyToolDefinition[] = [
   ...JOB_TOOLS,
   ...WEB_TOOLS,
   ...KNOWLEDGE_TOOLS,
+  browserTool,
   ...COMPUTER_TOOLS,
 ];
 
@@ -605,6 +607,7 @@ export interface ToolAvailability {
   webSearch?: boolean;
   learning?: boolean;
   computer?: boolean;
+  browser?: boolean;
 }
 
 export function toolsFor(
@@ -641,7 +644,8 @@ export function toolsFor(
       (tool.requiresJobs !== true || available.jobs === true) &&
       (tool.requiresWebSearch !== true || available.webSearch === true) &&
       (tool.requiresLearning !== true || available.learning === true) &&
-      (tool.requiresComputer !== true || available.computer === true)
+      (tool.requiresComputer !== true || available.computer === true) &&
+      (tool.requiresBrowser !== true || available.browser === true)
     );
   });
 }

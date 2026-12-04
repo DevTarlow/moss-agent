@@ -141,6 +141,8 @@ export interface ToolContext {
   checkpoint?: CheckpointWriter;
   /** Present only when this install may use the computer at all. */
   computer?: ComputerService;
+  /** The app's own browser, when this turn has one. */
+  browser?: BrowserPort;
 }
 
 export interface ToolDefinition<Args = unknown> {
@@ -167,9 +169,31 @@ export interface ToolDefinition<Args = unknown> {
   requiresLearning?: boolean;
   /** A tool that needs web search is absent when no provider is present. */
   requiresWebSearch?: boolean;
+  /** A tool that drives the app's own browser is absent without one. */
+  requiresBrowser?: boolean;
   /** A tool that needs the desktop is absent without a computer service. */
   requiresComputer?: boolean;
   execute(args: Args, context: ToolContext): Promise<ToolOutcome>;
+}
+
+/** What one browser action is, as the tool asks for it. */
+export type BrowserCommand =
+  | {kind: 'open'; url: string}
+  | {kind: 'read'}
+  | {kind: 'click'; target: string; by: 'selector' | 'text'}
+  | {kind: 'type'; target: string; text: string; enter: boolean}
+  | {kind: 'press'; key: string}
+  | {kind: 'back'}
+  | {kind: 'close'};
+
+export interface BrowserAnswer {
+  ok: boolean;
+  text: string;
+}
+
+/** The app's own browser, as a tool sees it. */
+export interface BrowserPort {
+  act(command: BrowserCommand): Promise<BrowserAnswer>;
 }
 
 export type AnyToolDefinition = ToolDefinition<Record<string, unknown>>;

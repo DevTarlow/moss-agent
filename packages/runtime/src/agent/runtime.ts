@@ -50,6 +50,7 @@ import type {
   PendingGate,
   WebSearchProvider,
   ImageGenerationProvider,
+  BrowserPort,
 } from '@marimo/agent';
 import {
   availableBotTemplates,
@@ -150,6 +151,13 @@ export interface AgentRuntimeOptions {
    * the runtime must not import Electron, and an HTTP call is the app's.
    */
   image?: ImageGenerationProvider;
+  /**
+   * The app's own browser, when this process has a window to drive.
+   *
+   * Absent in the headless runner, which must not act on a page nobody is
+   * watching — the same rule the computer driver follows.
+   */
+  browser?: BrowserPort;
   /**
    * Finds the model server and answers where a turn should send its request.
    *
@@ -441,6 +449,7 @@ export class AgentRuntime {
       provider,
       ...(this.options.webSearch ? {webSearch: this.options.webSearch} : {}),
       ...(this.options.image ? {image: this.options.image} : {}),
+      ...(this.options.browser ? {browser: this.options.browser} : {}),
       /*
        * The switch for recall exists exactly when recall does, which is the rule
        * the comment below is about: a tool the host builds but the catalogue omits
@@ -486,6 +495,8 @@ export class AgentRuntime {
        * whether there is a switch to tick at all.
        */
       computer: settings.computer.enabled,
+      // The browser is the window's, not a switch: the runner simply has none.
+      browser: this.options.browser !== undefined,
     });
 
     return {
@@ -1718,6 +1729,9 @@ export class AgentRuntime {
       ...(this.options.computer === undefined
         ? {}
         : {computer: this.options.computer}),
+      ...(this.options.browser === undefined
+        ? {}
+        : {browser: this.options.browser}),
       hooks: this.pluginHooks,
       memoryFor: async (profileId, workspaceRoot) =>
         await this.memoryFor(profileId, workspaceRoot),
@@ -1751,6 +1765,9 @@ export class AgentRuntime {
         ? {}
         : {webSearch: this.options.webSearch}),
       ...(this.options.image === undefined ? {} : {image: this.options.image}),
+      ...(this.options.browser === undefined
+        ? {}
+        : {browser: this.options.browser}),
       /*
        * The same live list the old host used. A connector is dialled by the
        * manager the app owns, and the facade must ask it per turn rather than

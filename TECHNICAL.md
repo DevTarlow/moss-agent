@@ -1589,6 +1589,17 @@ there. The tool writes `images/<name>.png` into the Space and never replaces a
 file, so the turn's copy has nothing to restore; the picture is not attached to
 the conversation, so the model does not claim to have looked at it.
 
+## The browser
+
+`browser` is a core tool definition (`packages/agent/src/engine/browser-tool.ts`)
+whose seam is `BrowserPort` in `tool-contract.ts`, so it is offered only where the
+main process built one — never in the runner. The adapter is
+`apps/desktop/src/main/browser.ts`: one `BrowserWindow` with
+`persist:marimo-browser`, shown when it opens an address, one action at a time
+through a promise queue. Reading and clicking use `executeJavaScript`; a key uses
+`sendInputEvent`. `open` is http and https only. Every action carries
+`gate: 'always'`, and the queue is what keeps two turns from interleaving clicks.
+
 ## Data
 
 Everything lives under the app's user-data directory — on Linux,

@@ -66,6 +66,7 @@ import {
 import {createRecallTool} from './recall-tools.js';
 import type {RecallLookup} from './recall-tools.js';
 import {createShellTool} from './shell-tool.js';
+import {browserTool} from '../engine/browser-tool.js';
 import {createGenerateImageTool} from './image-tool.js';
 import type {ImageGenerationProvider} from './image-tool.js';
 import {createLoadSkillTool, createSaveSkillTool} from './skill-tools.js';
@@ -288,6 +289,8 @@ export function describeTools(options: {
    * has no `generate_image` line, so no switch can grant a tool that cannot draw.
    */
   image?: ImageGenerationProvider;
+  /** Whether this install has a browser to drive, so the switch exists. */
+  browser?: boolean;
   /**
    * Whether this install has another agent to hand work to.
    *
@@ -399,6 +402,9 @@ export function describeTools(options: {
     proposePolicyTool,
     ...(options.task === true ? [startTaskTool] : []),
     ...(options.computer === true ? COMPUTER_TOOLS : []),
+    // The browser exists exactly when this process has a window to drive, so a
+    // headless install is never offered a switch for it.
+    ...(options.browser === true ? [browserTool] : []),
   ].map((tool) => ({
     name: tool.name,
     description: tool.description,
@@ -510,6 +516,8 @@ const TOOL_BLURBS: Record<string, string> = {
   save_skill:
     'Write down a procedure it worked out, so it can follow the same steps next ' +
     'time instead of working them out again.',
+  browser:
+    'Open, read and act on a web page in the browser this app owns.',
   generate_image:
     'Draw a picture from a description and save it in your Space. Needs a ' +
     'picture maker chosen in Settings.',

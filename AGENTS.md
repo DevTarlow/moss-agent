@@ -328,7 +328,19 @@ Each of these is silent when it breaks. That is the whole reason they are listed
     and in the tool result, not a silent no-op. Deleting the conversation
     deletes its pictures.
 
-34. **A plugin is a folder the app reads, never code it imports.** The manifest
+34. **The browser is the app's own window, and every action is a card.** `browser`
+    is a core definition beside the computer tools, `requiresBrowser`, and it is
+    offered only where a `BrowserPort` exists — the window, never the runner,
+    which has no page to drive and nobody watching it. Its partition is
+    `persist:marimo-browser` under the app's data folder, so a login survives a
+    restart and nothing is shared with the person's own browser. `open` is http
+    and https only: a `file://` URL would let a turn read the disk
+    the app can read, which is not what the tool is for. Every action carries
+    `gate: 'always'`, including a read, because reading a page is reaching the
+    internet on the person's behalf. One action at a time through a queue: two
+    turns driving one page interleave clicks nobody asked for.
+
+35. **A plugin is a folder the app reads, never code it imports.** The manifest
     lives at `userData/plugins/<name>/plugin.json`, and the folder name and the
     manifest name have to agree. `PluginStore` lists malformed and future
     manifests with their problem instead of skipping them; `PluginHost` answers
@@ -341,7 +353,7 @@ Each of these is silent when it breaks. That is the whole reason they are listed
     permissions. A plugin cannot grant a tool, write a profile, answer an
     approval or remove a gate.
 
-35. **A hook may make a turn more careful, never less.** `UserPromptSubmit` may
+36. **A hook may make a turn more careful, never less.** `UserPromptSubmit` may
     allow or block; `PreToolUse` may allow, deny or ask; `PostToolUse` only
     observes. A tool hook is skipped on a resume because the person already
     answered the card this call waited on, and its `ask` is suppressed in a
@@ -350,7 +362,7 @@ Each of these is silent when it breaks. That is the whole reason they are listed
     denies the call; a post hook that cannot answer is ignored. A hook never
     changes a tool's arguments or adds context to a prompt.
 
-36. **A memory provider is a deliberate replacement, and the files stay.**
+37. **A memory provider is a deliberate replacement, and the files stay.**
     `settings.memoryProvider` names one enabled plugin with a memory command;
     `MemoryLike` is the narrow surface the turn, its tools and the review use.
     The provider answers `read`, `update`, `prune`, `forget` and optionally
@@ -360,7 +372,7 @@ Each of these is silent when it breaks. That is the whole reason they are listed
     cannot answer is a sentence in the tool or the card, not a reason to rewrite
     memory.
 
-37. **A personal workflow is an extension, not a capability.** The app is
+38. **A personal workflow is an extension, not a capability.** The app is
     universal, so a dashboard, a task board or a tracker somebody runs on their
     own machine is a tool server they connect through MCP — optionally prefilled
     by a plugin's connector preset and taught by a skill — and never a store, a
@@ -369,7 +381,7 @@ Each of these is silent when it breaks. That is the whole reason they are listed
     the settings schema and in the guide, and that is the failure this rule
     exists to prevent.
 
-38. **A spoken yes answers only for a tool whose effect the turn kept a copy of.**
+39. **A spoken yes answers only for a tool whose effect the turn kept a copy of.**
     `speech.approval` is the switch (`safe` by default, `never` for somebody who
     wants a word to approve nothing), and `VOICE_APPROVAL_TOOLS` — `write_file`
     over an existing file and `move_file` onto a taken name — is the list. It is

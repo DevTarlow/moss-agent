@@ -103,6 +103,12 @@ export type {
   WebSearchResult,
 } from './tools/web-search-tool.js';
 export {createGenerateImageTool, imageName} from './tools/image-tool.js';
+export {browserTool} from './engine/browser-tool.js';
+export type {
+  BrowserAnswer,
+  BrowserCommand,
+  BrowserPort,
+} from './engine/tool-contract.js';
 export type {
   GeneratedImage,
   ImageGenerationProvider,

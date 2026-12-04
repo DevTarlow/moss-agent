@@ -1081,6 +1081,7 @@ ${task}`,
           webSearch: context.webSearch !== undefined,
           learning: context.learning !== undefined,
           computer: context.computer !== undefined,
+          browser: context.browser !== undefined,
         })),
       ...(this.options.mcpTools?.(harness) ?? []),
     ].filter((definition) => omitTools?.has(definition.name) !== true);
