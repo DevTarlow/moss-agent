@@ -236,13 +236,14 @@ Each of these is silent when it breaks. That is the whole reason they are listed
     files only while speech is off. The text front end is the pure-TypeScript
     misaki port plus CMU and the rule fallback — **not espeak-ng**, which is
     GPLv3. This build speaks English (11 of the model's 118 voices); another
-    language is a frontend, not a label. Settings is version 12: version 6 added
+    language is a frontend, not a label. Settings is version 13: version 6 added
     `speed`, version 7 added the `listen` block for voice input, version 8 added
     hosted providers and one config per endpoint, version 9 added model
     routing and the price list, both off by default, version 10 added the
     routing rules and the long-context threshold, version 11 added the
-    computer-use switch, off, and version 12 added the plugin switches and the
-    memory-provider choice, both off/empty.
+    computer-use switch, off, version 12 added the plugin switches and the
+    memory-provider choice, both off/empty, and version 13 added the
+    always-listening session, off, with its wake phrase and follow-up window.
 
 29. **Voice input is CPU-only, one surface owns the microphone, and the model is
     a verified download.** The five pinned graphs live under
@@ -255,6 +256,15 @@ Each of these is silent when it breaks. That is the whole reason they are listed
     seconds, and every `MediaStreamTrack` is stopped when recording ends. A
     transcript whose clip id is stale is dropped before it reaches a composer.
     The model is English-only, MIT-licensed, and uses no GPU memory.
+    **A session is the same lease with a different ending.** `beginSession` is
+    granted only when `listen.alwaysListen` is on, and it is kept alive by a ping
+    every third of its `idleMs` rather than released by a transcription:
+    `transcribeSegment` decodes many utterances under one token and leaves the
+    lease alone, and the host takes it back when a ping stops. A tokenless
+    `listen.cancel` never ends a session — a window that lost its token must not
+    stop the companion's microphone — only that token, or the switch turning off,
+    does. The segmenter ends an utterance, not a timer; the 15-second cap is the
+    guard, and a clip below the decoder's floor is dropped rather than raised.
 
 30. **A routed turn's frozen pair is the pair that answered, and failover
     happens before the turn starts.** The router resolves a candidate with a

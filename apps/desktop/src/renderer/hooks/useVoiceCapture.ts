@@ -15,7 +15,7 @@
 import {useCallback, useEffect, useRef, useState} from 'react';
 
 import {LISTEN_MAX_SECONDS, LISTEN_MIN_SECONDS} from '@marimo/protocol';
-import type {ListenSurface} from '@marimo/protocol';
+import type {ListenCaptureGrant, ListenSurface} from '@marimo/protocol';
 
 import workletUrl from '../audio/pcm-worklet.js?url&no-inline';
 import {
@@ -40,6 +40,16 @@ export interface UseVoiceCaptureOptions {
   deviceId: string | null;
   deviceLabel: string | null;
   autoStopOnSilence: boolean;
+  /**
+   * Receives the microphone's blocks instead of accumulating one clip.
+   *
+   * A listening session needs the audio while it arrives — it is the segmenter's
+   * input, not a recording transcribed at the end — so this turns the hook into a
+   * pass-through. With it set, `stop()` returns no clip, and the silence and
+   * duration limits belong to the listener: those are per-utterance decisions,
+   * and one session makes many utterances.
+   */
+  stream?: (samples: Float32Array, rms: number, sampleRate: number) => void;
   /** Overrides the app-wide 60-second cap; the Settings test uses 10. */
   maxSeconds?: number;
   /** The barge-in: called synchronously before the lease is requested. */
@@ -58,6 +68,14 @@ export interface VoiceCapture {
   start: () => Promise<void>;
   stop: () => Promise<CapturedClip | null>;
   cancel: () => void;
+  /**
+   * The lease the microphone is held under, or undefined.
+   *
+   * A session transcribes many clips under one token and this hook owns the
+   * token, so a caller that streams reads it here rather than owning the
+   * lease's lifecycle as well.
+   */
+  currentToken: () => string | undefined;
 }
 
 interface Session {
@@ -72,6 +90,8 @@ interface Session {
   speechSeen: boolean;
   silentSince: number | undefined;
   lastLevelAt: number;
+  /** The keep-alive for a session lease; zero for a clip. */
+  pingTimer: number;
   closed: boolean;
   elapsedTimer: number;
   maxTimer: number;
@@ -109,6 +129,7 @@ export function useVoiceCapture(options: UseVoiceCaptureOptions): VoiceCapture {
     current.closed = true;
     clearInterval(current.elapsedTimer);
     clearTimeout(current.maxTimer);
+    clearInterval(current.pingTimer);
     // The tracks go first: the OS indicator turns off here, not after resample.
     for (const track of current.stream.getTracks()) {
       track.stop();
@@ -163,6 +184,16 @@ export function useVoiceCapture(options: UseVoiceCaptureOptions): VoiceCapture {
       setLevel(0);
       setElapsedMs(0);
     }
+    /*
+     * A streamed recording has no clip to transcribe: the utterance was handed
+     * to the listener block by block, and whatever is left in the segmenter is
+     * the listener's to flush. The lease is not released here either — a session
+     * ends it, and ending one is the session hook's decision.
+     */
+    if (config.current.stream !== undefined) {
+      stoppingRef.current = false;
+      return null;
+    }
     try {
       const samples = concatChunks(current.chunks);
       if (samples.length < LISTEN_MIN_SECONDS * 16_000) {
@@ -214,9 +245,24 @@ export function useVoiceCapture(options: UseVoiceCaptureOptions): VoiceCapture {
     let stream: MediaStream | undefined;
     let context: AudioContext | undefined;
     try {
-      const grant = await window.marimo.call('listen.beginCapture', {
-        surface: config.current.surface,
-      });
+      /*
+       * The stream is the session: there is no clip to release a lease with, so
+       * the lease has to be one that a ping keeps alive. The two grants answer
+       * the same shape, which is what lets the rest of this function be one
+       * path.
+       */
+      const grant: ListenCaptureGrant & {idleMs?: number} =
+        config.current.stream === undefined
+          ? await window.marimo.call('listen.beginCapture', {
+              surface: config.current.surface,
+            })
+          : await window.marimo.call('listen.beginSession', {
+              // Settings never streams; the capture test is a clip by design.
+              surface:
+                config.current.surface === 'settings'
+                  ? 'pet'
+                  : config.current.surface,
+            });
       if (attempt.current !== run) {
         if (grant.token !== undefined) {
           void window.marimo
@@ -259,6 +305,7 @@ export function useVoiceCapture(options: UseVoiceCaptureOptions): VoiceCapture {
         speechSeen: false,
         silentSince: undefined,
         lastLevelAt: 0,
+        pingTimer: 0,
         closed: false,
         elapsedTimer: 0,
         maxTimer: 0,
@@ -267,7 +314,6 @@ export function useVoiceCapture(options: UseVoiceCaptureOptions): VoiceCapture {
         if (current.closed || session.current !== current) {
           return;
         }
-        chunks.push(pcm);
         const now = Date.now();
         if (now - current.lastLevelAt > 80) {
           current.lastLevelAt = now;
@@ -275,6 +321,12 @@ export function useVoiceCapture(options: UseVoiceCaptureOptions): VoiceCapture {
             setLevel(Math.min(1, rms / 0.15));
           }
         }
+        const stream = config.current.stream;
+        if (stream !== undefined) {
+          stream(pcm, rms, current.sourceRate);
+          return;
+        }
+        chunks.push(pcm);
         if (config.current.autoStopOnSilence) {
           if (isSpeech(rms)) {
             current.speechSeen = true;
@@ -321,15 +373,40 @@ export function useVoiceCapture(options: UseVoiceCaptureOptions): VoiceCapture {
           setElapsedMs(Date.now() - current.startedAt);
         }
       }, 200);
-      current.maxTimer = window.setTimeout(() => {
-        if (current.closed) {
-          return;
-        }
-        callbacks.current.onNotice?.(
-          `The ${String(maxSeconds)}-second limit was reached.`,
-        );
-        void stopRef.current();
-      }, maxSeconds * 1000);
+      if (config.current.stream === undefined) {
+        current.maxTimer = window.setTimeout(() => {
+          if (current.closed) {
+            return;
+          }
+          callbacks.current.onNotice?.(
+            `The ${String(maxSeconds)}-second limit was reached.`,
+          );
+          void stopRef.current();
+        }, maxSeconds * 1000);
+      }
+      if (config.current.stream !== undefined) {
+        /*
+         * Three pings per lease, so two may be lost without the host taking the
+         * microphone back. A host that has already ended it answers `alive:
+         * false`, and the tracks go with it: a lease the host has forgotten must
+         * not keep the OS indicator on.
+         */
+        const pingMs = Math.max(5_000, (grant.idleMs ?? 45_000) / 3);
+        const held = token;
+        current.pingTimer = window.setInterval(() => {
+          void window.marimo
+            .call('listen.sessionPing', {token: held})
+            .then((answer) => {
+              if (!answer.alive && !current.closed) {
+                callbacks.current.onNotice?.(
+                  'The microphone was released. Listening stopped.',
+                );
+                cancelRef.current();
+              }
+            })
+            .catch(() => undefined);
+        }, pingMs);
+      }
       pendingToken.current = undefined;
       if (mounted.current) {
         setRecording(true);
@@ -385,7 +462,21 @@ export function useVoiceCapture(options: UseVoiceCaptureOptions): VoiceCapture {
     });
   }, [options.surface]);
 
-  return {recording, starting, level, elapsedMs, start, stop, cancel};
+  const currentToken = useCallback(
+    (): string | undefined => session.current?.token ?? pendingToken.current,
+    [],
+  );
+
+  return {
+    recording,
+    starting,
+    level,
+    elapsedMs,
+    start,
+    stop,
+    cancel,
+    currentToken,
+  };
 }
 
 async function createCaptureNode(

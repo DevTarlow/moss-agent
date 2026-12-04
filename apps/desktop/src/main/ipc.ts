@@ -605,6 +605,13 @@ export function registerIpcHandler(dependencies: IpcDependencies): void {
     'listen.transcribe': async (params) =>
       await agent().transcribeListen(params),
     'listen.cancel': (params) => agent().cancelListen(params.token),
+    'listen.beginSession': async (params) =>
+      await agent().beginListenSession(params.surface),
+    'listen.sessionPing': (params) =>
+      agent().pingListenSession(params.token),
+    'listen.endSession': (params) => agent().endListenSession(params.token),
+    'listen.transcribeSegment': async (params) =>
+      await agent().transcribeListenSegment(params),
 
     'profiles.list': async () => await agent().profiles(),
 

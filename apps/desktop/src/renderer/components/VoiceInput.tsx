@@ -535,6 +535,71 @@ export function VoiceInput({
         </span>
       </label>
 
+      <label className="settings-check">
+        <input
+          type="checkbox"
+          checked={settings.listen.alwaysListen}
+          disabled={saving}
+          onChange={(event) => {
+            void set({listen: {alwaysListen: event.target.checked}});
+          }}
+        />
+        <span>
+          Listen while the app runs
+          <em className="settings-why">
+            Opens the microphone in the companion window instead of waiting for
+            a press, and stops when it hears you say the phrase below. The
+            system’s microphone indicator stays on while it is listening, so
+            turning this off is the way to be sure nothing is hearing you.
+            Everything said is transcribed on this computer; only the sentence
+            that names the app becomes a turn.
+          </em>
+        </span>
+      </label>
+
+      {settings.listen.alwaysListen && (
+        <>
+          <label className="settings-field">
+            <span>The phrase that starts a turn</span>
+            <input
+              type="text"
+              value={settings.listen.wakePhrase}
+              disabled={saving}
+              maxLength={64}
+              onChange={(event) => {
+                void set({listen: {wakePhrase: event.target.value}});
+              }}
+            />
+            <em className="settings-why">
+              Said anywhere in a sentence, matched to the transcript rather than
+              a separate wake-word model. Leave it with a word in it.
+            </em>
+          </label>
+          <label className="settings-field">
+            <span>Seconds a second sentence may skip the phrase</span>
+            <input
+              type="number"
+              min={0}
+              max={120}
+              value={settings.listen.followUpSeconds}
+              disabled={saving}
+              onChange={(event) => {
+                const value = Number(event.target.value);
+                if (Number.isFinite(value)) {
+                  void set({
+                    listen: {followUpSeconds: Math.round(value)},
+                  });
+                }
+              }}
+            />
+            <em className="settings-why">
+              After an answer, “and the other one” is a new turn without saying
+              the phrase again. Zero means every turn names the app.
+            </em>
+          </label>
+        </>
+      )}
+
       {installed && !settings.listen.enabled && (
         <div className="settings-actions">
           {confirmRemove ? (

@@ -29,6 +29,7 @@ import type {
   AgentUiEvent,
   ListenCaptureGrant,
   ListenDownloadProgress,
+  ListenSessionGrant,
   ListenSettings,
   ListenStatus,
   ListenSurface,
@@ -38,6 +39,8 @@ import {
   LISTEN_MAX_SECONDS,
   LISTEN_MIN_SECONDS,
   LISTEN_MODEL_BYTES,
+  LISTEN_SEGMENT_MAX_SECONDS,
+  LISTEN_SESSION_IDLE_MS,
 } from '@marimo/protocol';
 import {
   installListen,
@@ -102,6 +105,20 @@ interface Capture {
   timer: NodeJS.Timeout;
 }
 
+/**
+ * The microphone held open for a conversation rather than a press.
+ *
+ * The timer is not a length limit: a session lasts as long as the renderer keeps
+ * saying it is alive. It is the same safety net the one-shot lease has, at the
+ * same kind of interval, for the same failure — a window that crashed without
+ * calling anything must not leave the microphone dead until the app is quit.
+ */
+interface Session {
+  token: string;
+  surface: ListenSurface;
+  timer: NodeJS.Timeout;
+}
+
 interface Transcription {
   controller: AbortController;
   token: string;
@@ -113,6 +130,7 @@ export class ListenHost {
   private loading: Promise<Loaded> | undefined;
   private download: DownloadState | undefined;
   private capture: Capture | undefined;
+  private session: Session | undefined;
   private transcribing: Transcription | undefined;
   private idle: NodeJS.Timeout | undefined;
   private disposed = false;
@@ -172,6 +190,11 @@ export class ListenHost {
     if (this.capture !== undefined) {
       throw new Error(
         'Stop the recording before downloading the voice-input model.',
+      );
+    }
+    if (this.session !== undefined) {
+      throw new Error(
+        'Stop listening before downloading the voice-input model.',
       );
     }
     await this.releaseLoaded();
@@ -246,6 +269,11 @@ export class ListenHost {
           'model.',
       );
     }
+    if (this.session !== undefined) {
+      throw new Error(
+        'Stop listening before removing the voice-input model.',
+      );
+    }
     if (!isOwnedListenDir(this.options.dir)) {
       throw new Error(
         'The voice-input model directory is not the one this app owns.',
@@ -278,6 +306,13 @@ export class ListenHost {
         granted: false,
         reason: 'in-use',
         holder: this.capture.surface,
+      };
+    }
+    if (this.session !== undefined) {
+      return {
+        granted: false,
+        reason: 'in-use',
+        holder: this.session.surface,
       };
     }
     const settings = await this.options.readSettings();
@@ -324,32 +359,185 @@ export class ListenHost {
     sampleRate: number;
     clipId: string;
   }): Promise<ListenTranscription> {
-    const cancelled: ListenTranscription = {
-      text: '',
-      cancelled: true,
-      truncated: false,
-      ms: 0,
-      clipId: input.clipId,
-    };
+    const cancelled = this.cancelledTranscription(input.clipId);
     if (this.capture?.token !== input.token) {
       return cancelled;
-    }
-    if (this.transcribing !== undefined) {
-      throw new Error('A voice-input transcription is already running.');
     }
     if (input.sampleRate !== 16_000) {
       throw new Error('The voice-input model needs 16 kHz audio.');
     }
-    let bytes: Buffer;
-    try {
-      bytes = Buffer.from(input.pcm, 'base64');
-    } catch (failure) {
-      throw new Error(`The recording could not be read: ${describe(failure)}.`);
-    }
-    const pcm = pcmFromInt16(bytes);
+    const pcm = this.pcmOf(input.pcm);
     if (pcm.length < LISTEN_MIN_SECONDS * 16_000) {
       this.releaseCapture(input.token);
       throw new Error('The recording was too short to transcribe.');
+    }
+    try {
+      return await this.decode(input, pcm, LISTEN_MAX_SECONDS, cancelled);
+    } finally {
+      this.releaseCapture(input.token);
+    }
+  }
+
+  /**
+   * Claims the microphone for a conversation, not a press.
+   *
+   * The same lease as a capture with a different ending: it is kept alive by
+   * `pingSession` instead of being released by a transcription, because a
+   * session has many utterances. The one-shot capture is refused while one is
+   * open, so the "one surface owns the microphone" rule holds across both.
+   *
+   * It refuses when `alwaysListen` is off as well as when voice input is: the
+   * renderer only opens a session for that switch, so a session without it is a
+   * stale request from a window that has not caught up.
+   */
+  async beginSession(
+    surface: 'window' | 'pet',
+  ): Promise<ListenSessionGrant> {
+    if (this.transcribing !== undefined) {
+      return {granted: false, reason: 'transcribing'};
+    }
+    if (this.capture !== undefined) {
+      return {granted: false, reason: 'in-use', holder: this.capture.surface};
+    }
+    if (this.session !== undefined) {
+      return {granted: false, reason: 'in-use', holder: this.session.surface};
+    }
+    const settings = await this.options.readSettings();
+    if (!settings.enabled || !settings.alwaysListen) {
+      return {granted: false, reason: 'disabled'};
+    }
+    if (!(await this.installed())) {
+      return {granted: false, reason: 'not-installed'};
+    }
+    const access =
+      this.options.ensureAccess === undefined
+        ? true
+        : await this.options.ensureAccess();
+    if (!access) {
+      return {granted: false, reason: 'permission-denied'};
+    }
+    const token = randomUUID();
+    this.session = {
+      token,
+      surface,
+      timer: this.startSessionTimer(),
+    };
+    this.options.onCaptureStarted?.();
+    this.emit({type: 'listen.capture', active: true, surface});
+    return {granted: true, token, idleMs: LISTEN_SESSION_IDLE_MS};
+  }
+
+  /**
+   * Renews a session's lease.
+   *
+   * A session is idle by definition — that is what it is for — so there is no
+   * traffic to prove the renderer is still there. This is that proof, and a
+   * token that no longer matches means the lease was taken back and the renderer
+   * has to ask again rather than assume it still owns the microphone.
+   */
+  pingSession(token: string): {alive: boolean} {
+    if (this.session === undefined || this.session.token !== token) {
+      return {alive: false};
+    }
+    clearTimeout(this.session.timer);
+    this.session.timer = this.startSessionTimer();
+    return {alive: true};
+  }
+
+  /** Lets the microphone go, and abandons a segment being decoded. */
+  endSession(token: string): {ended: boolean} {
+    if (this.session === undefined || this.session.token !== token) {
+      return {ended: false};
+    }
+    this.clearSession();
+    return {ended: true};
+  }
+
+  /**
+   * Ends any session, for a settings write that turned listening off.
+   *
+   * Separate from `endSession` because there is no token to present: the window
+   * that owned it is about to be told, a moment later, that the switch moved.
+   */
+  stopListening(): {stopped: boolean} {
+    if (this.session === undefined) {
+      return {stopped: false};
+    }
+    this.clearSession();
+    return {stopped: true};
+  }
+
+  /**
+   * Transcribes one utterance of a session.
+   *
+   * The decode is the same as a press; what differs is the ending. A segment
+   * leaves the lease alone, because the next utterance arrives under the same
+   * token, and a clip too short to hold a word is dropped rather than raised —
+   * the voice detector decides what counts as speech, and a cough is not worth a
+   * sentence in the transcript.
+   */
+  async transcribeSegment(input: {
+    token: string;
+    pcm: string;
+    sampleRate: number;
+    clipId: string;
+  }): Promise<ListenTranscription> {
+    const cancelled = this.cancelledTranscription(input.clipId);
+    if (this.session === undefined || this.session.token !== input.token) {
+      return cancelled;
+    }
+    if (input.sampleRate !== 16_000) {
+      throw new Error('The voice-input model needs 16 kHz audio.');
+    }
+    const pcm = this.pcmOf(input.pcm);
+    if (pcm.length < LISTEN_MIN_SECONDS * 16_000) {
+      return cancelled;
+    }
+    const result = await this.decode(
+      input,
+      pcm,
+      LISTEN_SEGMENT_MAX_SECONDS,
+      cancelled,
+    );
+    /*
+     * A decoded segment is proof the window is alive, so it renews the lease the
+     * same way a ping does. Without this a talkative person and a silent one are
+     * treated the same, and the session would be dropped mid-sentence.
+     */
+    this.pingSession(input.token);
+    return result;
+  }
+
+  private cancelledTranscription(clipId: string): ListenTranscription {
+    return {text: '', cancelled: true, truncated: false, ms: 0, clipId};
+  }
+
+  /** Base64 of little-endian Int16, which is what both callers send. */
+  private pcmOf(pcm: string): Float32Array {
+    let bytes: Buffer;
+    try {
+      bytes = Buffer.from(pcm, 'base64');
+    } catch (failure) {
+      throw new Error(`The recording could not be read: ${describe(failure)}.`);
+    }
+    return pcmFromInt16(bytes);
+  }
+
+  /**
+   * The shared decode: one at a time, and a failure drops the graphs.
+   *
+   * A failed inference may have left the session in an unknown state, so the
+   * next clip starts from a clean load rather than reusing it. The lease is the
+   * caller's business — a press releases it in `finally`, a session does not.
+   */
+  private async decode(
+    input: {token: string; sampleRate: number; clipId: string},
+    pcm: Float32Array,
+    maxSeconds: number,
+    cancelled: ListenTranscription,
+  ): Promise<ListenTranscription> {
+    if (this.transcribing !== undefined) {
+      throw new Error('A voice-input transcription is already running.');
     }
     const controller = new AbortController();
     this.transcribing = {
@@ -365,7 +553,7 @@ export class ListenHost {
         config: loaded.config,
         tokenizer: loaded.tokenizer,
         graphs: loaded.graphs,
-        maxSeconds: LISTEN_MAX_SECONDS,
+        maxSeconds,
         signal: controller.signal,
       });
       this.touch();
@@ -380,16 +568,37 @@ export class ListenHost {
       if (failure instanceof ListenCancelledError) {
         return cancelled;
       }
-      /*
-       * A failed inference may have left a session in an unknown state. Dropping
-       * the load makes the next press start clean rather than reuse it.
-       */
       await this.releaseLoaded();
       throw new Error(describe(failure));
     } finally {
       this.transcribing = undefined;
-      this.releaseCapture(input.token);
     }
+  }
+
+  /** Ends the session at the host's own patience, which is a ping that stopped. */
+  private startSessionTimer(): NodeJS.Timeout {
+    const timer = setTimeout(() => {
+      this.clearSession();
+    }, LISTEN_SESSION_IDLE_MS);
+    timer.unref?.();
+    return timer;
+  }
+
+  private clearSession(): void {
+    const session = this.session;
+    if (session === undefined) {
+      return;
+    }
+    clearTimeout(session.timer);
+    this.session = undefined;
+    /*
+     * A decode in flight belongs to the window that has just lost the lease, and
+     * its result must not arrive as text from a session nobody owns.
+     */
+    if (this.transcribing?.token === session.token) {
+      this.transcribing.controller.abort();
+    }
+    this.emit({type: 'listen.capture', active: false, surface: session.surface});
   }
 
   /**
@@ -418,6 +627,19 @@ export class ListenHost {
       this.emit({type: 'listen.capture', active: false, surface});
       cancelled = true;
     }
+    /*
+     * A session ends only on its own token. No token means "cancel whatever this
+     * window was doing", and a window that lost its token — or one that was
+     * never recording — must not stop the companion's microphone for it.
+     */
+    if (
+      this.session !== undefined &&
+      token !== undefined &&
+      this.session.token === token
+    ) {
+      this.clearSession();
+      cancelled = true;
+    }
     return {cancelled};
   }
 
@@ -429,6 +651,7 @@ export class ListenHost {
     this.transcribing?.controller.abort();
     this.transcribing = undefined;
     this.clearCapture();
+    this.clearSession();
     this.idle = this.clearIdle(this.idle);
     void this.releaseLoaded();
   }

@@ -172,7 +172,7 @@ describe('SettingsStore', () => {
     const raw = JSON.parse(
       await readFile(join(dir, 'settings.json'), 'utf8'),
     ) as Record<string, unknown>;
-    expect(raw['version']).toBe(12);
+    expect(raw['version']).toBe(13);
     expect(raw['localModels']).toBeUndefined();
     expect(raw['modelServer']).toBeDefined();
     expect(raw['speech']).toEqual(defaultSpeechSettings());
@@ -241,7 +241,7 @@ describe('SettingsStore', () => {
     const raw = JSON.parse(
       await readFile(join(dir, 'settings.json'), 'utf8'),
     ) as Record<string, unknown>;
-    expect(raw['version']).toBe(12);
+    expect(raw['version']).toBe(13);
   });
 
   it('adds routing and an empty price list to a version 8 file', async () => {
@@ -263,7 +263,7 @@ describe('SettingsStore', () => {
     const raw = JSON.parse(
       await readFile(join(dir, 'settings.json'), 'utf8'),
     ) as Record<string, unknown>;
-    expect(raw['version']).toBe(12);
+    expect(raw['version']).toBe(13);
     expect(raw['routing']).toEqual(defaultRoutingSettings());
   });
 
@@ -294,7 +294,7 @@ describe('SettingsStore', () => {
     const raw = JSON.parse(
       await readFile(join(dir, 'settings.json'), 'utf8'),
     ) as Record<string, unknown>;
-    expect(raw['version']).toBe(12);
+    expect(raw['version']).toBe(13);
   });
 
   it('adds the computer switch off to a version 10 file', async () => {
@@ -310,7 +310,7 @@ describe('SettingsStore', () => {
     const raw = JSON.parse(
       await readFile(join(dir, 'settings.json'), 'utf8'),
     ) as Record<string, unknown>;
-    expect(raw['version']).toBe(12);
+    expect(raw['version']).toBe(13);
     expect(raw['computer']).toEqual({enabled: false});
   });
 
@@ -328,9 +328,36 @@ describe('SettingsStore', () => {
     const raw = JSON.parse(
       await readFile(join(dir, 'settings.json'), 'utf8'),
     ) as Record<string, unknown>;
-    expect(raw['version']).toBe(12);
+    expect(raw['version']).toBe(13);
     expect(raw['plugins']).toEqual({enabled: []});
     expect(raw['memoryProvider']).toBe('');
+  });
+
+  /*
+   * The session's default is off with a phrase already in it: a version 12 file
+   * listened on a press, so the switch must arrive off, and the phrase must not
+   * arrive blank because a session with nothing to say could never start.
+   */
+  it('adds the listening session to a version 12 file and keeps the microphone', async () => {
+    await writeFile(
+      join(dir, 'settings.json'),
+      JSON.stringify({
+        version: 12,
+        listen: {enabled: true, deviceId: 'mic-1', deviceLabel: 'Desk mic'},
+      }),
+      'utf8',
+    );
+
+    const settings = await store.load();
+    // The chosen microphone survives; the session arrives off and usable.
+    expect(settings.listen.deviceId).toBe('mic-1');
+    expect(settings.listen.alwaysListen).toBe(false);
+    expect(settings.listen.wakePhrase.length).toBeGreaterThan(0);
+    expect(settings.listen.followUpSeconds).toBeGreaterThanOrEqual(0);
+    const raw = JSON.parse(
+      await readFile(join(dir, 'settings.json'), 'utf8'),
+    ) as Record<string, unknown>;
+    expect(raw['version']).toBe(13);
   });
 
   it('merges routing by tier and forgets a price set to null', async () => {
@@ -437,7 +464,7 @@ describe('SettingsStore', () => {
     const raw = JSON.parse(
       await readFile(join(dir, 'settings.json'), 'utf8'),
     ) as Record<string, unknown>;
-    expect(raw['version']).toBe(12);
+    expect(raw['version']).toBe(13);
     expect(raw['setupSeen']).toBe(true);
     expect(raw['providers']).toBeUndefined();
     expect(raw['availableModels']).toBeUndefined();
@@ -548,7 +575,7 @@ describe('SettingsStore', () => {
     const raw = JSON.parse(
       await readFile(join(dir, 'settings.json'), 'utf8'),
     ) as Record<string, unknown>;
-    expect(raw['version']).toBe(12);
+    expect(raw['version']).toBe(13);
     expect(raw['listen']).toEqual(defaultListenSettings());
   });
 
@@ -581,6 +608,10 @@ describe('SettingsStore', () => {
       deviceLabel: 'Desk mic',
       autoSend: true,
       autoStopOnSilence: false,
+      // The session fields a version 12 file gains on the way through.
+      alwaysListen: false,
+      wakePhrase: 'hey marimo',
+      followUpSeconds: 20,
     });
   });
 });

@@ -161,12 +161,14 @@ export function defaultStoredSettings(): StoredSettings {
  * named tiers, off) and the price list (empty). Version 10 adds the routing
  * rules and the long-context threshold, defaulted to what version 9 did. Version
  * 11 adds the computer-use switch, off. Version 12 adds the plugin switches,
- * off, and the memory provider choice, empty for the app's own files. A settings
- * file is still read
+ * off, and the memory provider choice, empty for the app's own files. Version 13
+ * adds the always-listening session: the switch off, the wake phrase and the
+ * follow-up window, so a file from before it behaves exactly as it did. A
+ * settings file is still read
  * leniently, but a newer version is refused so a future build's file is not
  * overwritten by this one.
  */
-const SETTINGS_VERSION = 12;
+const SETTINGS_VERSION = 13;
 
 /**
  * The versions below this one, step by step.
@@ -409,6 +411,31 @@ const SETTINGS_MIGRATIONS: readonly DocumentMigration[] = [
          */
         plugins: defaultPluginSettings(),
         memoryProvider: '',
+      };
+    },
+  },
+  {
+    from: 12,
+    to: 13,
+    summary: 'added the always-listening voice session',
+    migrate(document) {
+      const stored = document['listen'];
+      return {
+        ...document,
+        /*
+         * Merged rather than replaced: a person who chose a microphone and
+         * turned on **Send the transcript immediately** keeps both. The three
+         * new fields come from the default block, and the default session is
+         * off — which is what version 12 did, a microphone on a press only.
+         */
+        listen: {
+          ...defaultListenSettings(),
+          ...(stored !== null &&
+          typeof stored === 'object' &&
+          !Array.isArray(stored)
+            ? stored
+            : {}),
+        },
       };
     },
   },

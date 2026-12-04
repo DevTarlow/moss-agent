@@ -64,6 +64,7 @@ import type {
   JobSummary,
   LeftOverModelId,
   ListenCaptureGrant,
+  ListenSessionGrant,
   ListenStatus,
   ListenSurface,
   ListenTranscription,
@@ -1871,6 +1872,14 @@ export class AgentService {
       this.listen.cancel();
     }
     /*
+     * The session switch is the microphone's, not the model's: turning it off
+     * has to let go of a lease that would otherwise keep the device open while
+     * the window caught up with the new setting.
+     */
+    if (patch.listen?.alwaysListen === false) {
+      this.listen.stopListening();
+    }
+    /*
      * The cached probe belonged to the old endpoint. Only a model patch changes
      * the endpoint; invalidating on every preference write would turn a theme
      * change into a request to a hosted provider.
@@ -1951,6 +1960,32 @@ export class AgentService {
 
   cancelListen(token?: string): {cancelled: boolean} {
     return this.listen.cancel(token);
+  }
+
+  /** Claims the microphone for a conversation; one session at a time. */
+  async beginListenSession(
+    surface: 'window' | 'pet',
+  ): Promise<ListenSessionGrant> {
+    return await this.listen.beginSession(surface);
+  }
+
+  /** Says the window holding a session is still alive. */
+  pingListenSession(token: string): {alive: boolean} {
+    return this.listen.pingSession(token);
+  }
+
+  endListenSession(token: string): {ended: boolean} {
+    return this.listen.endSession(token);
+  }
+
+  /** Transcribes one utterance of a session; the lease is left alone. */
+  async transcribeListenSegment(input: {
+    token: string;
+    pcm: string;
+    sampleRate: number;
+    clipId: string;
+  }): Promise<ListenTranscription> {
+    return await this.listen.transcribeSegment(input);
   }
 
   async listSessions(profileId?: string): Promise<SessionSummary[]> {

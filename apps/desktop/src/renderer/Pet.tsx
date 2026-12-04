@@ -43,6 +43,7 @@ import {gateCopy} from './gate-copy.js';
 import {useAgent} from './hooks/useAgent.js';
 import {useSpokenReplies} from './hooks/useSpokenReplies.js';
 import {useVoiceInput} from './hooks/useVoiceInput.js';
+import {useVoiceSession} from './hooks/useVoiceSession.js';
 import {appendTranscript} from './voice-insert.js';
 
 export function Pet(): React.JSX.Element {
@@ -109,6 +110,53 @@ export function Pet(): React.JSX.Element {
       setDraft((current) => appendTranscript(current, text));
     },
   });
+
+  /*
+   * Always-listening: the session opens with the window rather than with a
+   * press. It is the same microphone the button below uses, so only one of the
+   * two can hold it at a time and the button is hidden while a session is open.
+   */
+  const session = useVoiceSession({
+    settings: listen,
+    onTranscript: (text) => {
+      void agent.send(text, 'pet').then((ok) => {
+        if (!ok) {
+          setDraft((current) => appendTranscript(current, text));
+        }
+      });
+    },
+    onSpeech: spoken.stop,
+    busy: () => busy,
+  });
+  /**
+   * Whether the switch has already opened a session.
+   *
+   * A session the host released is not reopened automatically: the only ways
+   * that happens in a live window are the switch being turned off and the
+   * microphone permission being withdrawn, and both of those want the person to
+   * decide, not a retry loop.
+   */
+  const autoStarted = useRef(false);
+  const sessionListening = session.listening;
+  useEffect(() => {
+    const wanted =
+      listen.enabled && listen.alwaysListen && voice.installed && canAnswer;
+    if (!wanted) {
+      autoStarted.current = false;
+      if (sessionListening) {
+        void session.stop();
+      }
+      return;
+    }
+    if (autoStarted.current) {
+      return;
+    }
+    autoStarted.current = true;
+    void session.start();
+    // `session` is rebuilt every render; the switch and the two flags are the
+    // facts the effect reads.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [listen.enabled, listen.alwaysListen, voice.installed, canAnswer, sessionListening]);
 
   useEffect(() => {
     let cancelled = false;
@@ -439,22 +487,45 @@ export function Pet(): React.JSX.Element {
             }
           }}
         />
-        {listen.enabled && voice.installed && canAnswer && (
-          <MicButton
-            phase={voice.phase}
-            level={voice.level}
-            elapsedMs={voice.elapsedMs}
-            remoteSurface={voice.remoteSurface}
-            compact
-            onStart={() => {
-              void voice.start();
+        {sessionListening ? (
+          <button
+            type="button"
+            className="pet-listening"
+            title={
+              session.note ??
+              `Listening for “${listen.wakePhrase}”. Click to stop.`
+            }
+            onClick={() => {
+              void session.stop();
             }}
-            onStop={() => {
-              void voice.stop();
-            }}
-            onCancel={voice.cancel}
-            onSetup={() => undefined}
-          />
+          >
+            <span
+              className="pet-listening-dot"
+              style={{opacity: 0.45 + Math.min(0.55, session.level)}}
+            />
+            Listening
+          </button>
+        ) : (
+          listen.enabled &&
+          !listen.alwaysListen &&
+          voice.installed &&
+          canAnswer && (
+            <MicButton
+              phase={voice.phase}
+              level={voice.level}
+              elapsedMs={voice.elapsedMs}
+              remoteSurface={voice.remoteSurface}
+              compact
+              onStart={() => {
+                void voice.start();
+              }}
+              onStop={() => {
+                void voice.stop();
+              }}
+              onCancel={voice.cancel}
+              onSetup={() => undefined}
+            />
+          )
         )}
         {spoken.speaking && (
           <button

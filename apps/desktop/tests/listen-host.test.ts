@@ -116,6 +116,7 @@ describe('ListenHost', () => {
       installed?: boolean;
       graphs?: ListenGraphs;
       enabled?: boolean;
+      alwaysListen?: boolean;
       access?: boolean;
       onCaptureStarted?: () => void;
     } = {},
@@ -123,6 +124,7 @@ describe('ListenHost', () => {
     const current = {
       ...defaultListenSettings(),
       enabled: options.enabled ?? true,
+      alwaysListen: options.alwaysListen ?? true,
     };
     return new ListenHost({
       dir,
@@ -183,6 +185,115 @@ describe('ListenHost', () => {
     });
     expect((await subject.beginCapture('pet')).granted).toBe(true);
     subject.dispose();
+  });
+
+  /*
+   * A session is the same lease with a different ending: many utterances under
+   * one token, kept alive by a ping. The cases here are the ones that decide
+   * whether a window can lose the microphone to nobody, or hold it for ever.
+   */
+  describe('the listening session', () => {
+    it('refuses the session when the switch is off', async () => {
+      const subject = host({alwaysListen: false});
+      expect(await subject.beginSession('pet')).toEqual({
+        granted: false,
+        reason: 'disabled',
+      });
+      subject.dispose();
+    });
+
+    it('holds one session, and blocks the press-to-talk lease', async () => {
+      const subject = host();
+      const session = await subject.beginSession('pet');
+      expect(session.granted).toBe(true);
+      expect(session.token).toBeDefined();
+      expect(session.idleMs).toBeGreaterThan(0);
+      expect(events).toContainEqual({
+        type: 'listen.capture',
+        active: true,
+        surface: 'pet',
+      });
+      // The one-shot capture is the same microphone, so it is refused.
+      expect(await subject.beginCapture('window')).toEqual({
+        granted: false,
+        reason: 'in-use',
+        holder: 'pet',
+      });
+      // And a second session names the surface holding it.
+      expect(await subject.beginSession('window')).toEqual({
+        granted: false,
+        reason: 'in-use',
+        holder: 'pet',
+      });
+      expect(subject.endSession(session.token ?? '')).toEqual({ended: true});
+      expect(events).toContainEqual({
+        type: 'listen.capture',
+        active: false,
+        surface: 'pet',
+      });
+      subject.dispose();
+    });
+
+    it('answers a stale token, for a ping and for a segment', async () => {
+      const subject = host();
+      const session = await subject.beginSession('pet');
+      expect(subject.pingSession('gone')).toEqual({alive: false});
+      expect(subject.pingSession(session.token ?? '')).toEqual({alive: true});
+      const stale = await subject.transcribeSegment({
+        token: 'gone',
+        pcm: Buffer.alloc(9_600).toString('base64'),
+        sampleRate: 16_000,
+        clipId: 'c1',
+      });
+      expect(stale.cancelled).toBe(true);
+      subject.dispose();
+    });
+
+    it('decodes a segment without releasing the lease', async () => {
+      const subject = host();
+      const session = await subject.beginSession('pet');
+      const result = await subject.transcribeSegment({
+        token: session.token ?? '',
+        pcm: Buffer.alloc(9_600).toString('base64'),
+        sampleRate: 16_000,
+        clipId: 'c2',
+      });
+      expect(result.cancelled).toBe(false);
+      expect(result.clipId).toBe('c2');
+      // The lease is still the session's: a press is still refused.
+      expect((await subject.beginCapture('window')).reason).toBe('in-use');
+      subject.dispose();
+    });
+
+    it('ends only on its own token, never on a tokenless cancel', async () => {
+      const subject = host();
+      const session = await subject.beginSession('pet');
+      // The window that lost its token cancels "everything": not this.
+      expect(subject.cancel()).toEqual({cancelled: false});
+      expect(subject.pingSession(session.token ?? '')).toEqual({alive: true});
+      expect(subject.stopListening()).toEqual({stopped: true});
+      expect(subject.pingSession(session.token ?? '')).toEqual({alive: false});
+      subject.dispose();
+    });
+
+    it('lets the microphone go when the ping stops', async () => {
+      vi.useFakeTimers();
+      try {
+        const subject = host();
+        const session = await subject.beginSession('pet');
+        expect(subject.pingSession(session.token ?? '')).toEqual({alive: true});
+        await vi.advanceTimersByTimeAsync(60_000);
+        expect(subject.pingSession(session.token ?? '')).toEqual({alive: false});
+        expect(events).toContainEqual({
+          type: 'listen.capture',
+          active: false,
+          surface: 'pet',
+        });
+        subject.dispose();
+      } finally {
+        vi.useRealTimers();
+      }
+    });
   });
 
   it('lets the Settings test use the microphone before voice input is enabled', async () => {

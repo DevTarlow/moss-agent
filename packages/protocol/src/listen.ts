@@ -52,6 +52,26 @@ export const LISTEN_MAX_SECONDS = 60;
  */
 export const LISTEN_MIN_SECONDS = 0.3;
 
+/**
+ * How long one segment of a listening session may be.
+ *
+ * A session is not a dictation: it cuts on silence, and this is only what stops
+ * somebody leaving a radio on from feeding the decoder a sixty-second clip it
+ * was never meant to hold. Fifteen seconds is longer than any sentence and
+ * short enough that the answer starts while the person still remembers asking.
+ */
+export const LISTEN_SEGMENT_MAX_SECONDS = 15;
+
+/**
+ * How long a session may go without a ping before the host takes the mic back.
+ *
+ * The renderer pings while its window is alive, so this is a safety net rather
+ * than a policy: a crashed window must not leave the microphone dead until the
+ * app is quit. It is three times the ping interval, which is long enough for two
+ * missed pings and short enough that "wait a minute" is still a recovery.
+ */
+export const LISTEN_SESSION_IDLE_MS = 45_000;
+
 /** The surfaces that can ask for the microphone. */
 export const LISTEN_SURFACES = ['window', 'pet', 'settings'] as const;
 
@@ -76,6 +96,32 @@ export const listenSettingsSchema = z.object({
   autoSend: z.boolean(),
   /** Off is click-to-start/stop; on stops after trailing silence. */
   autoStopOnSilence: z.boolean(),
+  /**
+   * Whether the microphone is open while the app runs, instead of on a press.
+   *
+   * Off by default, and separate from `enabled` on purpose: this is the
+   * difference between a microphone waiting for a press and one that is open
+   * while somebody works, and it is its own bargain because it is its own
+   * decision. `enabled` says voice input exists; this says it never sleeps.
+   */
+  alwaysListen: z.boolean(),
+  /**
+   * What the person says to start a turn.
+   *
+   * A phrase matched against the transcript rather than a wake-word model: the
+   * speech-to-text is already here, so adding a word costs a setting instead of
+   * a download and a licence. The price is that the microphone has to be
+   * transcribing to hear it, which is exactly what `alwaysListen` buys and what
+   * the indicator admits.
+   */
+  wakePhrase: z.string().trim().min(1).max(64),
+  /**
+   * How long after an answer the phrase may be left out.
+   *
+   * The follow-up window is what makes this a conversation: "and the other one"
+   * is a second turn, not a second press. Zero means every turn names the app.
+   */
+  followUpSeconds: z.number().int().min(0).max(120),
 });
 
 export type ListenSettings = z.infer<typeof listenSettingsSchema>;
@@ -92,6 +138,15 @@ export function defaultListenSettings(): ListenSettings {
     // Silence detection is a convenience, and a noisy room makes it the wrong
     // answer. Off by default; the person turns it on knowing their room.
     autoStopOnSilence: false,
+    // The microphone is open only while somebody is pressing it, until they say
+    // otherwise. A fresh install asks for the device for a reason.
+    alwaysListen: false,
+    // The name in the wake phrase is the app's own, so it is a default rather
+    // than an empty field: a phrase typing is the one thing nobody wants to.
+    wakePhrase: 'hey marimo',
+    // Long enough for "no, the other one" and short enough that a remark to
+    // somebody else in the room does not become a turn ten minutes later.
+    followUpSeconds: 20,
   };
 }
 
@@ -150,6 +205,22 @@ export type ListenCaptureReason =
 export interface ListenCaptureGrant {
   granted: boolean;
   token?: string;
+  reason?: ListenCaptureReason;
+  holder?: ListenSurface;
+}
+
+/**
+ * The answer to a listening session.
+ *
+ * A session is the same lease as a capture, kept alive by a ping rather than
+ * released by a transcription. `idleMs` is the host's own patience, sent so the
+ * renderer can ping comfortably inside it instead of guessing a number.
+ */
+export interface ListenSessionGrant {
+  granted: boolean;
+  token?: string;
+  /** How long the host waits for the next ping before it takes the mic back. */
+  idleMs?: number;
   reason?: ListenCaptureReason;
   holder?: ListenSurface;
 }

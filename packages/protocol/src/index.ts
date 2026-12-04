@@ -60,6 +60,7 @@ import type {
   ListenCaptureGrant,
   ListenSettings,
   ListenStatus,
+  ListenSessionGrant,
   ListenSurface,
   ListenTranscription,
 } from './listen.js';
@@ -124,6 +125,8 @@ export {
   LISTEN_MIN_SECONDS,
   LISTEN_MODEL_BYTES,
   LISTEN_MODEL_LABEL,
+  LISTEN_SEGMENT_MAX_SECONDS,
+  LISTEN_SESSION_IDLE_MS,
   LISTEN_SURFACES,
   listenSettingsPatchSchema,
   listenSettingsSchema,
@@ -136,6 +139,7 @@ export type {
   ListenSettings,
   ListenSettingsPatch,
   ListenStatus,
+  ListenSessionGrant,
   ListenSurface,
   ListenTranscription,
 } from './listen.js';
@@ -3815,6 +3819,31 @@ export const agentCallSchemas = {
   'listen.cancel': z.object({
     token: z.string().min(1).max(100).optional(),
   }),
+  /*
+   * A listening session: the microphone open while the person works.
+   *
+   * `beginSession` is `beginCapture` with a different ending — the lease is kept
+   * alive by `sessionPing` instead of being released by a transcription, because
+   * a session has many utterances and a capture has one. `transcribeSegment` is
+   * the many: the same decode, capped shorter, and it leaves the lease alone.
+   */
+  'listen.beginSession': z.object({
+    surface: z.enum(['window', 'pet']),
+  }),
+  'listen.sessionPing': z.object({
+    token: z.string().min(1).max(100),
+  }),
+  'listen.endSession': z.object({
+    token: z.string().min(1).max(100),
+  }),
+  'listen.transcribeSegment': z.object({
+    token: z.string().min(1).max(100),
+    /** Base64 of little-endian Int16 at 16 kHz, capped like `listen.transcribe`. */
+    pcm: z.string().min(1).max(3_200_000),
+    sampleRate: z.literal(16000),
+    /** The renderer's own id, echoed back so a stale result can be dropped. */
+    clipId: z.string().min(1).max(100),
+  }),
 
   /*
    * What is still waiting for an answer, and what the user has already refused.
@@ -4292,6 +4321,10 @@ export interface AgentCallResults {
   'listen.beginCapture': ListenCaptureGrant;
   'listen.transcribe': ListenTranscription;
   'listen.cancel': {cancelled: boolean};
+  'listen.beginSession': ListenSessionGrant;
+  'listen.sessionPing': {alive: boolean};
+  'listen.endSession': {ended: boolean};
+  'listen.transcribeSegment': ListenTranscription;
   'service.status': ServiceStatus;
   'service.enable': ServiceChange;
   'service.disable': ServiceChange;
