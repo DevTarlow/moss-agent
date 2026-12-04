@@ -282,6 +282,15 @@ Each of these is silent when it breaks. That is the whole reason they are listed
     `listen.alwaysListen: false` before it cancels the session: a session that
     closed while the switch stayed on would be listening again at the next
     launch, which is not what "stop listening" asks for.
+    **Half-duplex, and a floor on what counts as speech.** There is no echo
+    cancellation, so the session is muted — blocks dropped and the utterance in
+    hand abandoned — while a turn runs or a reply is read aloud; the alternative
+    is transcribing the app's own voice. `minVoicedMs` (250 ms of genuinely
+    voiced audio, not clip length) is what stops one block of room noise plus the
+    pre-roll becoming a decoder input: a model asked to transcribe silence
+    answers with what a transcript usually ends with, and `SILENCE_ARTIFACTS`
+    drops the phrase-less remainder — "Thank you." is the commonest — before it
+    can arm the follow-up window that produced it.
 
 30. **A routed turn's frozen pair is the pair that answered, and failover
     happens before the turn starts.** The router resolves a candidate with a

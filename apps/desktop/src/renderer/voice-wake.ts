@@ -120,3 +120,33 @@ export function isStopPhrase(transcript: string): boolean {
   const text = normalise(transcript).replace(/[.!?]+$/u, '').trim();
   return STOP_LOOKUP.has(text);
 }
+
+/**
+ * What the recogniser says when it was handed silence.
+ *
+ * A speech model trained on captions has learned what a transcript ends with,
+ * and an empty clip still produces one. "Thank you." is the commonest, and it is
+ * not hypothetical: an always-listening session that hears a breath after an
+ * answer invents one and the follow-up window sends it as a turn.
+ *
+ * Narrow on purpose. It only applies to a transcript that arrived inside the
+ * follow-up window *without* the phrase, and only to these exact sentences — a
+ * person who says "thank you" to the app has said the phrase too, or is asking
+ * for something.
+ */
+export const SILENCE_ARTIFACTS: readonly string[] = [
+  'thank you',
+  'thank you very much',
+  'thanks for watching',
+  'thanks for watching everyone',
+  'please subscribe',
+  'subtitles by the amara org community',
+  'you',
+];
+
+const ARTIFACT_LOOKUP = new Set(SILENCE_ARTIFACTS);
+
+/** Whether a phrase-less transcript is the recogniser talking to itself. */
+export function isSilenceArtifact(transcript: string): boolean {
+  return ARTIFACT_LOOKUP.has(normalise(transcript).replace(/[.!?]+$/u, '').trim());
+}

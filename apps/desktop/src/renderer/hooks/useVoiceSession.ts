@@ -27,7 +27,11 @@ import {
 } from '../voice-audio.js';
 import {VoiceSegmenter} from '../voice-segmenter.js';
 import type {VoiceSegment} from '../voice-segmenter.js';
-import {isStopPhrase, parseWake} from '../voice-wake.js';
+import {
+  isSilenceArtifact,
+  isStopPhrase,
+  parseWake,
+} from '../voice-wake.js';
 import {useVoiceCapture} from './useVoiceCapture.js';
 
 export interface UseVoiceSessionOptions {
@@ -38,6 +42,16 @@ export interface UseVoiceSessionOptions {
   onSpeech?: () => void;
   /** Whether a turn is already running, so a second send would be refused. */
   busy: () => boolean;
+  /**
+   * Whether the app itself is making noise — a turn running, or a reply being
+   * read aloud.
+   *
+   * The microphone is half-duplex while this is true: blocks are dropped and the
+   * utterance in hand is abandoned. Without echo cancellation the alternative is
+   * a session that transcribes the app's own voice, which is how a reply becomes
+   * next turn's question.
+   */
+  muted: () => boolean;
 }
 
 export interface VoiceSession {
@@ -69,6 +83,8 @@ export function useVoiceSession(options: UseVoiceSessionOptions): VoiceSession {
   settings.current = options.settings;
   const busy = useRef(options.busy);
   busy.current = options.busy;
+  const muted = useRef(options.muted);
+  muted.current = options.muted;
   const onTranscript = useRef(options.onTranscript);
   onTranscript.current = options.onTranscript;
   const onSpeech = useRef(options.onSpeech);
@@ -83,6 +99,11 @@ export function useVoiceSession(options: UseVoiceSessionOptions): VoiceSession {
     autoStopOnSilence: false,
     stream: (samples, rms, sampleRate) => {
       sourceRate.current = sampleRate;
+      if (muted.current()) {
+        // The room can wait. A sentence half-heard across a reply is not one.
+        segmenter.current?.reset();
+        return;
+      }
       const state =
         segmenter.current ??
         new VoiceSegmenter({
@@ -140,6 +161,14 @@ export function useVoiceSession(options: UseVoiceSessionOptions): VoiceSession {
         followUp: Date.now() < armedUntil.current,
       });
       if (!match.matched) {
+        return;
+      }
+      /*
+       * A phrase-less "Thank you." is the recogniser finishing a sentence it was
+       * not given. It is dropped before it arms the follow-up, so the phantom
+       * cannot extend the window that produced it.
+       */
+      if (match.followUp && isSilenceArtifact(match.text)) {
         return;
       }
       /*

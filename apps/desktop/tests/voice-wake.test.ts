@@ -8,8 +8,10 @@
 import {describe, expect, it} from 'vitest';
 
 import {
+  isSilenceArtifact,
   isStopPhrase,
   parseWake,
+  SILENCE_ARTIFACTS,
   STOP_PHRASES,
 } from '../src/renderer/voice-wake.js';
 
@@ -93,5 +95,23 @@ describe('isStopPhrase', () => {
   it('never treats a request that happens to contain one as a stop', () => {
     expect(isStopPhrase('stop the timer at five')).toBe(false);
     expect(isStopPhrase('cancel the meeting reminder')).toBe(false);
+  });
+});
+
+describe('isSilenceArtifact', () => {
+  it('recognises what the recogniser says to an empty clip', () => {
+    for (const phrase of SILENCE_ARTIFACTS) {
+      expect(isSilenceArtifact(`${phrase}.`), phrase).toBe(true);
+    }
+    // The one from the screenshot, with its punctuation and case.
+    expect(isSilenceArtifact('Thank you.')).toBe(true);
+  });
+
+  it('never mistakes a request for it', () => {
+    expect(isSilenceArtifact('thank you for the reminder, set another one')).toBe(
+      false,
+    );
+    expect(isSilenceArtifact('add a task')).toBe(false);
+    expect(isSilenceArtifact('')).toBe(false);
   });
 });

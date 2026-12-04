@@ -162,6 +162,10 @@ export function Pet(): React.JSX.Element {
     },
     onSpeech: spoken.stop,
     busy: () => busy,
+    // Half-duplex: the microphone is dropped while a turn runs or a reply is
+    // being read aloud. Without echo cancellation the app would otherwise
+    // transcribe its own voice and answer itself.
+    muted: () => busy || spoken.speaking,
   });
   /**
    * Whether the switch has already opened a session.

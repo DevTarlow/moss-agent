@@ -45,11 +45,22 @@ export interface SegmenterOptions {
    * block before it. Three hundred milliseconds covers a syllable and a breath.
    */
   preRollMs?: number;
+  /**
+   * How much genuinely voiced audio an utterance needs before it is decoded.
+   *
+   * Without this a single 80 ms block of room noise starts a segment, the
+   * pre-roll pads it to a third of a second, and the decoder is handed what is
+   * effectively silence. A model trained on transcripts answers silence with the
+   * sentence a transcript usually ends with — "Thank you." — which is the
+   * phantom turn this floor exists to prevent.
+   */
+  minVoicedMs?: number;
   /** RMS below this is quiet. Overridable for a test, never from a setting. */
   threshold?: number;
 }
 
 const DEFAULT_SILENCE_MS = 900;
+const DEFAULT_MIN_VOICED_MS = 250;
 const DEFAULT_MAX_MS = 15_000;
 const DEFAULT_PREROLL_MS = 300;
 
@@ -59,6 +70,9 @@ export class VoiceSegmenter {
   private readonly maxMs: number;
   private readonly preRollSamples: number;
   private readonly threshold: number | undefined;
+  private readonly minVoicedMs: number;
+  /** How much of the utterance in hand was actually voiced. */
+  private voicedMs = 0;
 
   /** Quiet blocks kept in case the next one contains the start of a word. */
   private preRoll: Float32Array[] = [];
@@ -77,6 +91,7 @@ export class VoiceSegmenter {
       ((options.preRollMs ?? DEFAULT_PREROLL_MS) / 1000) * options.sampleRate,
     );
     this.threshold = options.threshold;
+    this.minVoicedMs = options.minVoicedMs ?? DEFAULT_MIN_VOICED_MS;
   }
 
   /** Whether the segmenter is holding the beginning of an utterance. */
@@ -114,13 +129,26 @@ export class VoiceSegmenter {
       this.preRollLength = 0;
       this.speechSeen = true;
       this.silentMs = 0;
+      this.voicedMs = blockMs;
       return this.limit();
     }
 
     this.pending.push(samples);
     this.pendingSamples += samples.length;
     this.silentMs = voiced ? 0 : this.silentMs + blockMs;
+    if (voiced) {
+      this.voicedMs += blockMs;
+    }
     if (this.silentMs >= this.silenceMs) {
+      /*
+       * Too little speech to be speech. Dropped rather than decoded: the model
+       * would answer it, and on a clip this empty the answer it gives is the
+       * one it gives every empty clip.
+       */
+      if (this.voicedMs < this.minVoicedMs) {
+        this.reset();
+        return null;
+      }
       return this.emit('silence');
     }
     return this.limit();
@@ -138,6 +166,10 @@ export class VoiceSegmenter {
       this.reset();
       return null;
     }
+    if (this.voicedMs < this.minVoicedMs) {
+      this.reset();
+      return null;
+    }
     const segment = this.emit('flush');
     /* A flush is short by nature; one below the decoder's floor is not words. */
     return segment !== null && segment.durationMs >= 300 ? segment : null;
@@ -151,6 +183,7 @@ export class VoiceSegmenter {
     this.pendingSamples = 0;
     this.silentMs = 0;
     this.speechSeen = false;
+    this.voicedMs = 0;
   }
 
   private keepPreRoll(samples: Float32Array): void {

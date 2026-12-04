@@ -36,24 +36,27 @@ describe('VoiceSegmenter', () => {
     segmenter.push(block(QUIET), QUIET);
     segmenter.push(block(QUIET), QUIET);
     segmenter.push(block(QUIET), QUIET);
-    expect(segmenter.push(block(LOUD), LOUD)).toBeNull();
+    for (let i = 0; i < 4; i += 1) {
+      expect(segmenter.push(block(LOUD), LOUD)).toBeNull();
+    }
     expect(segmenter.speaking).toBe(true);
     const segment = segmenter.flush();
     expect(segment).not.toBeNull();
-    // Four quiet blocks of pre-roll and the voiced one.
-    expect(segment?.samples.length).toBe(BLOCK * 5);
+    // Four quiet blocks of pre-roll and the four voiced ones.
+    expect(segment?.samples.length).toBe(BLOCK * 8);
   });
 
   it('ends an utterance after a stretch of quiet', () => {
     const segmenter = new VoiceSegmenter({sampleRate: RATE, silenceMs: 240});
-    segmenter.push(block(LOUD), LOUD);
-    expect(segmenter.push(block(LOUD), LOUD)).toBeNull();
+    for (let i = 0; i < 4; i += 1) {
+      segmenter.push(block(LOUD), LOUD);
+    }
     expect(segmenter.push(block(QUIET), QUIET)).toBeNull();
     expect(segmenter.push(block(QUIET), QUIET)).toBeNull();
     const segment = segmenter.push(block(QUIET), QUIET);
     expect(segment?.reason).toBe('silence');
-    // Two voiced blocks, two quiet blocks, and the one that tripped the timeout.
-    expect(segment?.samples.length).toBe(BLOCK * 5);
+    // Four voiced blocks and the three quiet ones that ended them.
+    expect(segment?.samples.length).toBe(BLOCK * 7);
     expect(segmenter.speaking).toBe(false);
   });
 
@@ -71,7 +74,9 @@ describe('VoiceSegmenter', () => {
 
   it('starts a new utterance after one ends', () => {
     const segmenter = new VoiceSegmenter({sampleRate: RATE, silenceMs: 160});
-    segmenter.push(block(LOUD), LOUD);
+    for (let i = 0; i < 4; i += 1) {
+      segmenter.push(block(LOUD), LOUD);
+    }
     expect(segmenter.push(block(QUIET), QUIET)).toBeNull();
     const ended = segmenter.push(block(QUIET), QUIET);
     expect(ended?.reason).toBe('silence');
@@ -84,5 +89,30 @@ describe('VoiceSegmenter', () => {
     segmenter.push(block(LOUD), LOUD);
     // One 80 ms block is below the voice-input model's own floor.
     expect(segmenter.flush()).toBeNull();
+  });
+
+  /*
+   * The phantom turn, as a unit test. A breath is one voiced block; the pre-roll
+   * pads it to a clip the decoder will happily answer with "Thank you.", which
+   * is exactly the turn this floor stops.
+   */
+  it('drops a burst too short to be speech instead of decoding it', () => {
+    const segmenter = new VoiceSegmenter({sampleRate: RATE, silenceMs: 160});
+    segmenter.push(block(QUIET), QUIET);
+    segmenter.push(block(LOUD), LOUD);
+    expect(segmenter.push(block(QUIET), QUIET)).toBeNull();
+    const ended = segmenter.push(block(QUIET), QUIET);
+    expect(ended).toBeNull();
+    expect(segmenter.speaking).toBe(false);
+  });
+
+  it('still emits once enough of it was voiced', () => {
+    const segmenter = new VoiceSegmenter({sampleRate: RATE, silenceMs: 160});
+    for (let i = 0; i < 4; i += 1) {
+      segmenter.push(block(LOUD), LOUD);
+    }
+    segmenter.push(block(QUIET), QUIET);
+    const ended = segmenter.push(block(QUIET), QUIET);
+    expect(ended?.reason).toBe('silence');
   });
 });
