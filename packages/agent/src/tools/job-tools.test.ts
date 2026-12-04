@@ -136,7 +136,6 @@ describe('scheduling tools', () => {
       const tools = createTools(config(), {
         memory: new MemoryStore({workspaceRoot: workDir}),
         model: 'deepseek-chat',
-        provider: 'deepseek',
       });
       expect(tools.map((tool) => tool.name)).not.toContain('create_job');
     });
@@ -145,7 +144,6 @@ describe('scheduling tools', () => {
       const tools = createTools(config(), {
         memory: new MemoryStore({workspaceRoot: workDir}),
         model: 'deepseek-chat',
-        provider: 'deepseek',
         jobService: fakeJobs(),
       });
       expect(tools.map((tool) => tool.name).slice(12)).toEqual([

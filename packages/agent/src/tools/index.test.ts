@@ -10,7 +10,10 @@ import {join} from 'node:path';
 import {afterEach, beforeEach, describe, expect, it} from 'vitest';
 
 import type {AgentConfig} from '../config.js';
+import {toolsFor} from '../engine/core-tools.js';
+import {resolveHarness} from '../harness/resolve.js';
 import {MemoryStore} from '../memory/index.js';
+import type {ImageGenerationProvider} from './image-tool.js';
 
 /*
  * The two request tools are built by the v2 engine, because they write to the
@@ -92,7 +95,6 @@ describe('createTools', () => {
         createTools(config(), {
           memory: memory(),
           model: 'deepseek-chat',
-          provider: 'deepseek',
         }),
       ),
     ).toEqual([
@@ -119,7 +121,6 @@ describe('createTools', () => {
       createTools(config(), {
         memory: memory(),
         model: 'deepseek-chat',
-        provider: 'deepseek',
         webSearch: provider,
       }),
     );
@@ -131,7 +132,6 @@ describe('createTools', () => {
         createTools(config(), {
           memory: memory(),
           model: 'deepseek-chat',
-          provider: 'deepseek',
         }),
       ),
     ).not.toContain('web_search');
@@ -155,7 +155,6 @@ describe('createTools', () => {
       createTools(config(), {
         memory: memory(),
         model: 'deepseek-chat',
-        provider: 'deepseek',
         jobService: jobs,
       }),
     );
@@ -213,7 +212,6 @@ describe('createTools', () => {
         createTools(config(), {
           memory: memory(),
           model: 'deepseek-chat',
-          provider: 'deepseek',
         }),
       ),
     ).not.toContain('save_skill');
@@ -248,7 +246,6 @@ describe('createTools', () => {
         createTools(config(), {
           memory: memory(),
           model: 'deepseek-chat',
-          provider: 'deepseek',
         }),
       ),
     ).not.toContain('load_skill');
@@ -258,7 +255,6 @@ describe('createTools', () => {
     const tools = createTools(config(), {
       memory: memory(),
       model: 'deepseek-chat',
-      provider: 'deepseek',
     });
     expect(names(tools)).not.toContain('google_search');
   });
@@ -267,7 +263,6 @@ describe('createTools', () => {
     const tools = createTools(config(), {
       memory: memory(),
       model: 'deepseek-chat',
-      provider: 'deepseek',
     });
     const shell = tools.find((tool) => tool.name === 'run_shell');
     expect(shell).toBeDefined();
@@ -288,7 +283,6 @@ describe('createTools', () => {
           createTools(profileConfig, {
             memory: memory(),
             model: 'deepseek-chat',
-            provider: 'deepseek',
           }),
         ),
       ).toEqual(['read_file', 'write_file']);
@@ -301,7 +295,6 @@ describe('createTools', () => {
           createTools(profileConfig, {
             memory: memory(),
             model: 'deepseek-chat',
-            provider: 'deepseek',
           }),
         ),
       ).toEqual([]);
@@ -317,7 +310,6 @@ describe('createTools', () => {
           createTools(profileConfig, {
             memory: memory(),
             model: 'deepseek-chat',
-            provider: 'deepseek',
           }),
         ),
       ).toEqual(['read_file']);
@@ -333,7 +325,6 @@ describe('createTools', () => {
     const tools = createTools(config(), {
       memory: memory(),
       model: 'deepseek-chat',
-      provider: 'deepseek',
       webSearch: {search: async () => []},
     });
     const offenders: string[] = [];
@@ -416,7 +407,6 @@ describe('the safe defaults', () => {
       {
         memory: new MemoryStore({workspaceRoot: workDir}),
         model: 'deepseek-chat',
-        provider: 'deepseek',
         // Present so the web-search name resolves; the defaults name it.
         webSearch: {search: async () => []},
         // And recall, which is a default too — offered, and only *buildable*
@@ -481,12 +471,7 @@ describe('the tool catalogue', () => {
     });
   });
 
-  /*
-   * DeepSeek on both sides of every comparison below, because the provider is
-   * what decides whether `google_search` exists: built with one provider here
-   * and described with another, a comparison would report the grounding tool as
-   * either unreachable or unlisted when neither is true.
-   */
+  /* DeepSeek on both sides of every comparison below, for the same endpoint. */
   function config(): AgentConfig {
     return {
       baseUrl: 'http://127.0.0.1:1',
@@ -518,7 +503,6 @@ describe('the tool catalogue', () => {
     return createTools(config(), {
       memory: new MemoryStore({workspaceRoot: workDir}),
       model: 'deepseek-chat',
-      provider: 'deepseek',
       webSearch: {search: async () => []},
       ...services(),
     })
@@ -536,7 +520,6 @@ describe('the tool catalogue', () => {
       describeTools({
         workspaceRoot: workDir,
         model: 'deepseek-chat',
-        provider: 'deepseek',
         webSearch: {search: async () => []},
         delegate: true,
         // The engine builds `start_task`, and the runtime passes `task: true`;
@@ -554,6 +537,81 @@ describe('the tool catalogue', () => {
   });
 
   /*
+   * The comparison the catalogue was missing: not "can the old builder build
+   * it" but "can a turn offer it". The two answers had drifted — browser,
+   * desktop_tree and generate_image were listed in Settings and absent from
+   * every turn, so a person granted a switch that did nothing. The services
+   * here are booleans and stubs because nothing is executed; what is checked is
+   * that the same grant and the same service reach both sides.
+   */
+  it('offers every listed tool to a turn that has it, and lists nothing else', () => {
+    const image: ImageGenerationProvider = {
+      generate: async () => ({bytes: Uint8Array.from([1]), mime: 'image/png'}),
+    };
+    const listed = describeTools({
+      workspaceRoot: workDir,
+      model: 'deepseek-chat',
+      webSearch: {search: async () => []},
+      image,
+      browser: true,
+      a11y: true,
+      delegate: true,
+      task: true,
+      jobs: true,
+      skills: true,
+      recall: true,
+      computer: true,
+    });
+    const spec = resolveHarness({
+      profile: {
+        id: 'everything',
+        name: 'Everything',
+        role: 'A test bot.',
+        enabledTools: listed.map((entry) => entry.name),
+        enabledSkills: [],
+      },
+      app: {
+        model: {provider: 'deepseek', model: 'deepseek-chat'},
+        allowPrivateNetworkFetch: false,
+        learning: {mode: 'propose', retainTraces: false},
+      },
+      workspaceRoot: workDir,
+      version: 1,
+    });
+    const offered = new Set(
+      toolsFor(spec, {
+        memory: true,
+        skills: true,
+        delegate: true,
+        task: true,
+        jobs: true,
+        recall: true,
+        webSearch: true,
+        learning: true,
+        computer: true,
+        browser: true,
+        a11y: true,
+        image,
+      }).map((tool) => tool.name),
+    );
+    const listedNames = new Set(listed.map((entry) => entry.name));
+
+    expect(
+      [...listedNames].filter((name) => !offered.has(name)),
+    ).toEqual([]);
+    /*
+     * `load_skill` has no switch by design: its grant is the skill itself, and
+     * the reader is offered whenever the app can read the library. It is the
+     * one name a turn may have that the catalogue does not list.
+     */
+    expect(
+      [...offered].filter(
+        (name) => !listedNames.has(name) && name !== 'load_skill',
+      ),
+    ).toEqual([]);
+  });
+
+  /*
    * Thrown rather than defaulted, so a tool added without a blurb fails here
    * instead of appearing as a blank line on a settings screen. The message names
    * the tool, because whoever hits it needs to know which one.
@@ -562,7 +620,6 @@ describe('the tool catalogue', () => {
     const entries = describeTools({
       workspaceRoot: workDir,
       model: 'deepseek-chat',
-      provider: 'deepseek',
       webSearch: {search: async () => []},
       delegate: true,
       task: true,
@@ -592,7 +649,6 @@ describe('the tool catalogue', () => {
     const entries = describeTools({
       workspaceRoot: workDir,
       model: 'deepseek-chat',
-      provider: 'deepseek',
       webSearch: {search: async () => []},
       jobs: true,
       // Recall is one of the defaults, so the catalogue that checks the defaults
@@ -667,7 +723,6 @@ describe('the capability presets', () => {
         {
           memory: new MemoryStore({workspaceRoot: workDir}),
           model: 'deepseek-chat',
-          provider: 'deepseek',
           webSearch: {search: async () => []},
           jobService: {} as never,
           skillService: {} as never,

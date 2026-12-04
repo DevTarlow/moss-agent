@@ -72,7 +72,6 @@ import type {
   CheckpointUndo,
   ModelRoute,
   PermissionMode,
-  ProviderId,
   SessionPurpose,
 } from '@marimo/protocol';
 import type {
@@ -445,20 +444,21 @@ export class AgentRuntime {
      */
     const profiles = await this.profileStore.profiles().catch(() => []);
 
-    /*
-     * The catalogue is drawn for the endpoint that will answer. The one tool it
-     * decides is `GOOGLE_SEARCH`, which belongs to Gemini's grounding API and is
-     * never offered for a local model; the active provider id is passed so the
-     * decision is made by the same function rather than by a second `if` here.
-     */
+    /* The model name is what the endpoint reports, for the card's own copy. */
     const endpoint = activeModelEndpoint(settings.modelServer);
-    const provider: ProviderId = endpoint.provider;
     const tools = describeTools({
       workspaceRoot,
       model: endpoint.model || 'local',
-      provider,
       ...(this.options.webSearch ? {webSearch: this.options.webSearch} : {}),
-      ...(this.options.image ? {image: this.options.image} : {}),
+      /*
+       * The picture maker is a capability row: no row means nobody draws, so
+       * the switch must not exist either. The tool follows the same rule in
+       * `prepare`, and the two have to read the same row or Settings offers a
+       * grant a turn cannot honour.
+       */
+      ...(this.options.image && settings.capabilities.image !== undefined
+        ? {image: this.options.image}
+        : {}),
       ...(this.options.browser ? {browser: this.options.browser} : {}),
       /*
        * The switch for recall exists exactly when recall does, which is the rule
@@ -1744,6 +1744,10 @@ export class AgentRuntime {
         ? {}
         : {browser: this.options.browser}),
       ...(this.options.a11y === undefined ? {} : {a11y: this.options.a11y}),
+      ...(this.options.image === undefined ? {} : {image: this.options.image}),
+      ...(this.options.webSearch === undefined
+        ? {}
+        : {webSearch: this.options.webSearch}),
       hooks: this.pluginHooks,
       memoryFor: async (profileId, workspaceRoot) =>
         await this.memoryFor(profileId, workspaceRoot),
@@ -1773,14 +1777,6 @@ export class AgentRuntime {
               ...(created.title === undefined ? {} : {title: created.title}),
             };
       },
-      ...(this.options.webSearch === undefined
-        ? {}
-        : {webSearch: this.options.webSearch}),
-      ...(this.options.image === undefined ? {} : {image: this.options.image}),
-      ...(this.options.browser === undefined
-        ? {}
-        : {browser: this.options.browser}),
-      ...(this.options.a11y === undefined ? {} : {a11y: this.options.a11y}),
       /*
        * The same live list the old host used. A connector is dialled by the
        * manager the app owns, and the facade must ask it per turn rather than

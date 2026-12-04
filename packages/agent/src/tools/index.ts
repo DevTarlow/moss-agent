@@ -17,14 +17,13 @@
  * always, `write_file` and `move_file` only when they would replace an existing
  * file, and `rename_file` never — it refuses a name that is taken rather than
  * replacing what is there. `web_search` appears
- * only when the host injected a provider, and `GOOGLE_SEARCH` only for a model
- * that supports the built-in. The scheduling and Discord tools appear only when
- * the app injected the service behind them, because a tool the app cannot carry
- * out is a promise the model would make and break.
+ * only when the host injected a provider. The scheduling and Discord tools
+ * appear only when the app injected the service behind them, because a tool the
+ * app cannot carry out is a promise the model would make and break.
  */
 import type {BaseTool} from '@google/adk';
 
-import type {ProviderId} from '@marimo/protocol';
+import {LOCAL_PROVIDER_ID} from '@marimo/protocol';
 
 import type {AgentConfig} from '../config.js';
 import {MemoryStore} from '../memory/index.js';
@@ -56,7 +55,6 @@ import {
   createUpdateJobTool,
 } from './job-tools.js';
 import type {JobService} from './job-tools.js';
-import {groundingTools} from './grounding.js';
 import {createSearchKnowledgeBaseTool} from './knowledge-tools.js';
 import {
   createPruneMemoryTool,
@@ -68,7 +66,7 @@ import type {RecallLookup} from './recall-tools.js';
 import {createShellTool} from './shell-tool.js';
 import {browserTool} from '../engine/browser-tool.js';
 import {desktopTreeTool} from '../engine/a11y-tool.js';
-import {createGenerateImageTool} from './image-tool.js';
+import {generateImageTool} from '../engine/image-tool.js';
 import type {ImageGenerationProvider} from './image-tool.js';
 import {createLoadSkillTool, createSaveSkillTool} from './skill-tools.js';
 import type {SkillLibrary, SkillService} from './skill-tools.js';
@@ -275,15 +273,6 @@ export function controlPresets(
 export function describeTools(options: {
   workspaceRoot: string;
   model: string;
-  /**
-   * The provider the model is served by, for the one tool that depends on it.
-   *
-   * `GOOGLE_SEARCH` is offered only to a Gemini model, and "is this Gemini" is a
-   * question about the provider rather than about the model id: a local server
-   * can be started with a file whose name happens to contain the word, and
-   * grounding is not something it can do.
-   */
-  provider: ProviderId;
   webSearch?: WebSearchProvider;
   /**
    * Present only when a picture maker is configured; without it the catalogue
@@ -344,12 +333,11 @@ export function describeTools(options: {
       baseUrl: '',
       model: options.model,
       /*
-       * Copied through rather than invented: the provider decides whether
-       * `GOOGLE_SEARCH` exists at all, which is a fact about the *catalogue* —
-       * what the app would offer this install — and a placeholder here would
-       * list a Gemini tool for a machine that has never configured Gemini.
+       * A stand-in. Nothing built here reads it any more: the one tool this
+       * builder used to decide by provider was Gemini's grounding built-in,
+       * which this build's transport cannot carry.
        */
-      provider: options.provider,
+      provider: LOCAL_PROVIDER_ID,
       // A stand-in for the same reason: building a tool reads no credential.
       apiKey: '',
       systemPrompt: '',
@@ -359,9 +347,7 @@ export function describeTools(options: {
     {
       memory: new MemoryStore({workspaceRoot: options.workspaceRoot}),
       model: options.model,
-      provider: options.provider,
       ...(options.webSearch ? {webSearch: options.webSearch} : {}),
-      ...(options.image ? {image: options.image} : {}),
       /*
        * Stand-ins. Nothing here is executed — a description is a property of the
        * tool — so the services only need to exist, not to work.
@@ -409,6 +395,9 @@ export function describeTools(options: {
     // headless install is never offered a switch for it.
     ...(options.browser === true ? [browserTool] : []),
     ...(options.a11y === true ? [desktopTreeTool] : []),
+    // A picture maker is a capability row rather than a service: without one,
+    // the tool would be a switch that grants a call which always refuses.
+    ...(options.image !== undefined ? [generateImageTool] : []),
   ].map((tool) => ({
     name: tool.name,
     description: tool.description,
@@ -537,15 +526,8 @@ export interface ToolDependencies {
   memory: MemoryStore;
   /** Model the agent will call, which the transport sends as the request's. */
   model: string;
-  /** Which service serves that model; decides whether grounding applies. */
-  provider: ProviderId;
   /** Present only in the desktop app; without it `web_search` is not offered. */
   webSearch?: WebSearchProvider;
-  /**
-   * Present only when the person configured a picture maker; without it
-   * `generate_image` is not offered, because there is nothing to draw with.
-   */
-  image?: ImageGenerationProvider;
   /**
    * Present only in the desktop app; without it the scheduling tools are not
    * offered, because a job nobody can run is worse than no tool at all.
@@ -663,17 +645,8 @@ function baseTools(config: AgentConfig, deps: ToolDependencies): BaseTool[] {
   if (deps.webSearch) {
     tools.push(createWebSearchTool({provider: deps.webSearch}));
   }
-  if (deps.image) {
-    tools.push(
-      createGenerateImageTool({
-        provider: deps.image,
-        workspaceRoot: config.workspaceRoot,
-      }),
-    );
-  }
 
   tools.push(createShellTool({workspaceRoot: config.workspaceRoot}));
-  tools.push(...groundingTools(deps.provider));
 
   /*
    * Scheduling is offered only when the app has somewhere to keep jobs. The

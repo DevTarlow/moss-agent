@@ -42,21 +42,31 @@ export const SPACE_MUTATING_TOOLS: ReadonlySet<string> = new Set([
   'move_file',
   'rename_file',
   'delete_file',
+  /*
+   * A drawn picture is a new file in the Space. It is not one of the four file
+   * tools, so it has to be named here or a Read Only chat could create files
+   * through the picture maker while being told it cannot write.
+   */
+  'generate_image',
   'run_shell',
 ]);
 
 /**
  * Everything a Read Only chat does not offer.
  *
- * The Space-mutating set plus `control_computer`: a read-only chat may still
- * *look* at the screen if the bot has the tool, because looking changes
- * nothing, but it may not move the pointer or type. The name says what the
- * list is for rather than what each tool touches, because the two kinds no
- * longer share a noun.
+ * The Space-mutating set plus the three tools that act on the world: a
+ * read-only chat may still *look* at the screen if the bot has the tool,
+ * because looking changes nothing, but it may not move the pointer, type, or
+ * reach into a page. `browser` and `desktop_tree` each bundle an acting action
+ * with a looking one, and a tool list offers tools rather than actions, so a
+ * Read Only chat keeps the look-only paths (`look_at_screen`, `http_fetch`)
+ * instead of half a tool.
  */
 export const READ_ONLY_EXCLUDED_TOOLS: ReadonlySet<string> = new Set([
   ...SPACE_MUTATING_TOOLS,
   'control_computer',
+  'browser',
+  'desktop_tree',
 ]);
 
 /** The stored value, with the absent case answered by the default. */

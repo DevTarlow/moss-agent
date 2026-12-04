@@ -19,7 +19,7 @@ import type {AgentUiEvent, PermissionMode} from '@marimo/protocol';
 import {ProfileStore} from '../profiles.js';
 import {SettingsStore} from '../settings.js';
 import {WorkspaceStore} from '../workspaces.js';
-import {HarnessRuntime} from './harness-runtime.js';
+import {HarnessRuntime, turnToolPorts} from './harness-runtime.js';
 import {HarnessVersionStore} from '../harness-versions.js';
 import {LearningProposalStore} from '../learning-proposals.js';
 import {MemoryProposalStore} from '../memory-proposals.js';
@@ -1876,5 +1876,36 @@ describe('HarnessRuntime', () => {
     const events = await runtime.transcript('s1');
     expect(events).toHaveLength(1);
     expect(events[0]).toMatchObject({role: 'user', text: 'Wait'});
+  });
+});
+
+/*
+ * The ports a turn may reach, in one place.
+ *
+ * The failure this pins is the one the app shipped with: the runtime handed the
+ * browser, the accessibility tree and the picture maker to the facade, the
+ * facade declared none of them, and every turn was offered none of the three
+ * while Settings went on showing the switches. A function rather than two
+ * spreads means the driver's context and a helper's cannot drift again.
+ */
+describe('turnToolPorts', () => {
+  it('carries every port the process has', () => {
+    const browser = {act: async () => ({ok: true, text: 'ok'})};
+    const a11y = {
+      read: async () => ({ok: true as const, apps: [], truncated: false}),
+      click: async () => ({ok: true, text: 'ok'}),
+    };
+    const image = {
+      generate: async () => ({bytes: Uint8Array.from([1]), mime: 'image/png'}),
+    };
+    const ports = turnToolPorts({browser, a11y, image});
+    expect(ports.browser).toBe(browser);
+    expect(ports.a11y).toBe(a11y);
+    expect(ports.image).toBe(image);
+  });
+
+  it('leaves a port this process has not got absent', () => {
+    expect(turnToolPorts({})).toEqual({});
+    expect(turnToolPorts({image: undefined})).not.toHaveProperty('image');
   });
 });

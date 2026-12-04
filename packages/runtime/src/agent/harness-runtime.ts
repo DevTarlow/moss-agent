@@ -55,9 +55,12 @@ import {
   runReview,
   type AgentConfig,
   type AnyToolDefinition,
+  type A11yPort,
+  type BrowserPort,
   type ComputerService,
   type EventStore,
   type HarnessSpec,
+  type ImageGenerationProvider,
   type JobService,
   type LearningToolService,
   type McpToolsetSource,
@@ -249,6 +252,28 @@ export interface HarnessRuntimeOptions {
    */
   computer?: ComputerService;
   /**
+   * The app's own browser, when this process has a window to drive.
+   *
+   * The runner never does. Absent removes `browser` from every turn, which is
+   * the rule a scheduled run follows: nobody is watching the page it would act
+   * on.
+   */
+  browser?: BrowserPort;
+  /**
+   * The desktop's accessibility tree, when this machine has one.
+   *
+   * Absent in the runner for the same reason as the browser, and absent on a
+   * machine with no `pyatspi`, where the tool answers a sentence instead.
+   */
+  a11y?: A11yPort;
+  /**
+   * The picture maker, when this install has an `image` capability row.
+   *
+   * A row that names no endpoint means no tool at all: `prepare` drops this
+   * again per turn, so clearing the row removes the tool from the next turn.
+   */
+  image?: ImageGenerationProvider;
+  /**
    * The connected connectors, read per turn.
    *
    * A function rather than a list because a server can drop while the app is
@@ -317,6 +342,13 @@ interface Prepared {
   memory: MemoryLike;
   recall?: RecallLookup;
   jobs?: JobService;
+  /**
+   * The picture maker this turn may use, only while an `image` row exists.
+   *
+   * Read per turn rather than copied from the options: turning the row off in
+   * Settings must take the tool out of the next turn, not the next launch.
+   */
+  image?: ImageGenerationProvider;
   /** The version this turn's harness was edited from, when it is new. */
   parentVersion?: number;
 }
@@ -378,6 +410,37 @@ class DelegatingDriver implements TurnDriver {
     }
     return this.current.resume(input);
   }
+}
+
+/**
+ * The services a turn may reach, as its tool context sees them.
+ *
+ * One function rather than two hand-written spreads: the driver's context and
+ * a helper's were assembled separately, and the two had already drifted — a
+ * helper had no browser and no accessibility tree. Taking the runtime's own
+ * options is the point: a port that is not declared on `HarnessRuntimeOptions`
+ * cannot be passed here, and a port that is declared cannot be silently
+ * dropped from a turn.
+ *
+ * `image` is passed explicitly because it is gated per turn by the capability
+ * row, while the rest are facts about the process.
+ */
+export function turnToolPorts(
+  options: Pick<
+    HarnessRuntimeOptions,
+    'browser' | 'a11y' | 'computer' | 'webSearch'
+  > & {image?: ImageGenerationProvider | undefined},
+): Pick<
+  ToolContext,
+  'browser' | 'a11y' | 'image' | 'computer' | 'webSearch'
+> {
+  return {
+    ...(options.browser === undefined ? {} : {browser: options.browser}),
+    ...(options.a11y === undefined ? {} : {a11y: options.a11y}),
+    ...(options.image === undefined ? {} : {image: options.image}),
+    ...(options.computer === undefined ? {} : {computer: options.computer}),
+    ...(options.webSearch === undefined ? {} : {webSearch: options.webSearch}),
+  };
 }
 
 export class HarnessRuntime {
@@ -2343,6 +2406,16 @@ export class HarnessRuntime {
 
     const recall = await this.options.recallFor?.(profile.id, workspaceRoot);
     const jobs = await this.options.jobsFor?.(profile.id, workspaceRoot);
+    /*
+     * The picture maker is a capability row, not a service: no row means
+     * nobody draws pictures, and `generate_image` must be absent rather than
+     * offered and always refusing. Read per turn so clearing the row in
+     * Settings takes the tool out of the very next turn.
+     */
+    const image =
+      settings.capabilities.image === undefined
+        ? undefined
+        : this.options.image;
     return {
       profile,
       config,
@@ -2355,6 +2428,7 @@ export class HarnessRuntime {
       ...(spaceId === undefined ? {} : {spaceId}),
       ...(recall === undefined ? {} : {recall}),
       ...(jobs === undefined ? {} : {jobs}),
+      ...(image === undefined ? {} : {image}),
       ...(parentVersion === undefined ? {} : {parentVersion}),
     };
   }
@@ -2434,12 +2508,7 @@ export class HarnessRuntime {
             }),
         allowPrivateNetworkFetch:
           prepared.harness.tools.policy.network === 'private',
-        ...(this.options.webSearch === undefined
-          ? {}
-          : {webSearch: this.options.webSearch}),
-        ...(this.options.computer === undefined
-          ? {}
-          : {computer: this.options.computer}),
+        ...turnToolPorts({...this.options, image: prepared.image}),
         ...(this.taskSessions.has(sessionId)
           ? {}
           : {
@@ -2577,12 +2646,7 @@ export class HarnessRuntime {
           profileId: target.id,
           allowPrivateNetworkFetch:
             prepared.harness.tools.policy.network === 'private',
-          ...(this.options.webSearch === undefined
-            ? {}
-            : {webSearch: this.options.webSearch}),
-          ...(this.options.computer === undefined
-            ? {}
-            : {computer: this.options.computer}),
+          ...turnToolPorts({...this.options, image: prepared.image}),
         },
       };
     } catch (error) {

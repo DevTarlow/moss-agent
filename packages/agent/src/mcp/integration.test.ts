@@ -56,11 +56,10 @@ function server(overrides: Partial<McpServer> = {}): McpServer {
 }
 
 /** Everything `createTools` needs for the tools that do not need a service. */
-function baseDeps(): Pick<ToolDependencies, 'memory' | 'model' | 'provider'> {
+function baseDeps(): Pick<ToolDependencies, 'memory' | 'model'> {
   return {
     memory: new MemoryStore({workspaceRoot: process.cwd()}),
     model: 'deepseek-chat',
-    provider: 'deepseek',
   };
 }
 

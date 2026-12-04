@@ -10,6 +10,7 @@ import type {
   HarnessSpec,
 } from '../harness/spec.js';
 import {CORE_TOOLS, gateFor, toolsFor} from './core-tools.js';
+import type {ImageGenerationProvider} from '../tools/image-tool.js';
 import type {ComputerService, ToolContext} from './tool-contract.js';
 
 const app: HarnessAppDefaults = {
@@ -579,5 +580,51 @@ describe('the core tools', () => {
     expect(result.ok).toBe(true);
     expect(String(result.result)).toContain('file file.txt');
     expect(String(result.result)).toContain('entry');
+  });
+});
+
+/*
+ * The three tools that reach outside the Space.
+ *
+ * They share a rule: the port is the switch. A browser with no window, a tree
+ * with no accessibility session and a picture maker with no endpoint are all
+ * absent rather than offered and refused, because a model that is told it can
+ * act will narrate the action it could not take.
+ */
+describe('the reach tools', () => {
+  const grants = ['browser', 'desktop_tree', 'generate_image'];
+
+  const image: ImageGenerationProvider = {
+    generate: async () => ({bytes: Uint8Array.from([1]), mime: 'image/png'}),
+  };
+
+  it('offers each one only where its port exists', () => {
+    const spec = harness('/tmp/space', grants);
+    expect(toolsFor(spec, {}).map((entry) => entry.name)).toEqual([]);
+    expect(
+      toolsFor(spec, {browser: true}).map((entry) => entry.name),
+    ).toEqual(['browser']);
+    expect(
+      toolsFor(spec, {a11y: true}).map((entry) => entry.name),
+    ).toEqual(['desktop_tree']);
+    expect(
+      toolsFor(spec, {image}).map((entry) => entry.name),
+    ).toEqual(['generate_image']);
+  });
+
+  it('gates every browser and tree action', () => {
+    expect(tool('browser').gate).toBe('always');
+    expect(tool('desktop_tree').gate).toBe('always');
+    // Drawing a new picture asks nothing: it writes a file that did not exist.
+    expect(tool('generate_image').gate).toBeUndefined();
+  });
+
+  it('lets a Read Only chat act on nothing outside the Space', () => {
+    const spec = harness('/tmp/space', grants, 'read-only');
+    expect(
+      toolsFor(spec, {browser: true, a11y: true, image}).map(
+        (entry) => entry.name,
+      ),
+    ).toEqual([]);
   });
 });
