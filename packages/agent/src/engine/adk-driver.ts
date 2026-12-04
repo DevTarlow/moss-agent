@@ -79,6 +79,15 @@ export interface AdkDriverOptions {
   /** Injected for tests; the app uses the v2 core tool set. */
   toolDefinitions?: (harness: HarnessSpec) => readonly AnyToolDefinition[];
   /**
+   * Tools a plugin offers this turn.
+   *
+   * Separate from `toolDefinitions` because they do not replace the built-ins:
+   * a plugin adds tools beside them. The caller has already decided the gate —
+   * a plugin's tools ask until the person trusts it — and the names are already
+   * prefixed with the plugin, so two plugins cannot collide.
+   */
+  pluginTools?: (harness: HarnessSpec) => readonly AnyToolDefinition[];
+  /**
    * A connector's tools for this harness, read fresh for each turn.
    *
    * Separate from `toolDefinitions` because they are not the app's own tools:
@@ -811,6 +820,7 @@ export class AdkDriver implements TurnDriver {
           computer: context.computer !== undefined,
           a11y: context.a11y !== undefined,
         })),
+      ...(this.options.pluginTools?.(harness) ?? []),
       ...(this.options.mcpTools?.(harness) ?? []),
     ].filter((definition) => omitTools?.has(definition.name) !== true);
   }

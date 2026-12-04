@@ -1,0 +1,67 @@
+{
+  "apiVersion": 1,
+  "name": "discord",
+  "version": "0.1.0",
+  "description": "Send and read Discord channel messages with a bot token.",
+  "entry": "dist/index.mjs",
+  "tools": [
+    {
+      "name": "send_message",
+      "description": "Send a message to a Discord channel. Give the channel id and the text. The channel id can be left out when a default channel is set in Settings.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "channel_id": {
+            "type": "string",
+            "description": "The channel id as a string of digits. Leave it out to use the default channel."
+          },
+          "text": {
+            "type": "string",
+            "description": "The message to send, up to 2000 characters."
+          }
+        },
+        "required": ["text"],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "read_messages",
+      "description": "Read the most recent messages in a Discord channel, oldest first. Give the channel id and how many to read. The channel id can be left out when a default channel is set in Settings.",
+      "readOnly": true,
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "channel_id": {
+            "type": "string",
+            "description": "The channel id as a string of digits. Leave it out to use the default channel."
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100,
+            "default": 10,
+            "description": "How many recent messages to read, from 1 to 100."
+          }
+        },
+        "additionalProperties": false
+      }
+    }
+  ],
+  "connectors": [],
+  "config": [
+    {
+      "key": "bot_token",
+      "label": "Bot token",
+      "description": "From the Discord developer portal: your application, Bot, Reset Token. It is stored encrypted and is never shown to the window again.",
+      "secret": true,
+      "required": true
+    },
+    {
+      "key": "default_channel",
+      "label": "Default channel id",
+      "description": "Used when a tool call does not name a channel. Turn on Developer Mode in Discord to copy a channel id.",
+      "secret": false,
+      "required": false
+    }
+  ]
+}

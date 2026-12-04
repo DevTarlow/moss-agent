@@ -36,7 +36,8 @@ packages/agent      Everything ADK: the OpenAI-compatible client, tool set,
 packages/runtime    The Electron-free half of the app proper: where files live,
                     secrets with the cipher injected, the jobs/profiles/
                     workspaces/settings/skills/memory-proposal stores, the
-                    documents service, the model-server probe, the recall supervisor,
+                    documents service, the plugin host, the model-server probe,
+                    the recall supervisor,
                     installer and pins, the voice model's pins, installer,
                     front end and WAV engine, and voice input's pins, installer,
                     tokenizer and five-graph engine, and the hardware advisor's
@@ -248,7 +249,9 @@ Each of these is silent when it breaks. That is the whole reason they are listed
     versions arrives with `vision` as the block's only row and every deleted
     field gone rather than defaulted. Version 17 deletes `disabledCommands`:
     every command the build carries is offered in the composer's `+` menu, with
-    `/learn` only when the profile has `save_skill`.
+    `/learn` only when the profile has `save_skill`. Version 18 adds the plugin
+    block — three empty lists and their plain config — so a plugin is off until
+    somebody switches it on.
 
 28. **Voice input is CPU-only, one surface owns the microphone, and the model is
     a verified download.** The five pinned graphs live under
@@ -379,6 +382,21 @@ Each of these is silent when it breaks. That is the whole reason they are listed
     The app still starts no server and writes no setting — the report is text and
     a copy button, and the second port is the existing `openai_completions` entry
     rather than a new config field. Detection stores and sends nothing.
+
+34. **A plugin is a child process, and its tools are the person's decision.**
+    The manifest is `userData/plugins/<name>/marimo-plugin.json`; the app never
+    imports the folder. An enabled plugin is one child process speaking JSON-RPC
+    2.0 over stdin and stdout, one message per line, started with its folder as
+    the working directory (an `entry` runs under the app's own binary in Node
+    mode; a `command` is an argument vector, never a shell). Switching it off or
+    quitting sends `shutdown` and then ends the process; a crash is reported and
+    the next call restarts it, with a backoff. Its tools are
+    `plugin_<plugin>_<tool>`, gated `always` unless `settings.plugins.trusted`
+    names the plugin, with the chat's approval mode still the ceiling.
+    `allowTurns` is a third, separate switch: only then may `host/turn` ask the
+    assistant a question, answered in a `Plugin: <name>` conversation. A secret
+    is `plugin:<name>:<key>` in the same encrypted store as a provider's key,
+    never returned to the window, and the runner never starts a plugin.
 
 ## Documents
 

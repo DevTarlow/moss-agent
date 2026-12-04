@@ -389,6 +389,15 @@ export type {JobTone} from '@marimo/protocol';
 
 /* The assistant. */
 export {ProfileStore} from './profiles.js';
+
+/* Plugins: the folder, the child process, and the tools it offers. */
+export {PluginHost, PluginStore} from './plugins.js';
+export type {
+  PluginEntry,
+  PluginHostOptions,
+  PluginStoreOptions,
+} from './plugins.js';
+export {pluginToolDefinitions} from './plugin-tools.js';
 export type {
   LegacyWorkspaces as LegacyProfileWorkspaces,
   ProfileFile,

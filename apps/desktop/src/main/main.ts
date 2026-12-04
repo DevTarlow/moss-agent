@@ -46,6 +46,7 @@ import {
 } from '../shared/chromium-flags.js';
 
 import {registerIpcHandler} from './ipc.js';
+import {PluginService} from './plugins.js';
 import {Companion} from './companion.js';
 import {noticeFor, trayMenu} from './tray.js';
 import type {TrayItem} from './tray.js';
@@ -192,6 +193,8 @@ const RESET_EXIT_MS = 400;
 
 let mainWindow: BrowserWindow | undefined;
 let agent: AgentService | undefined;
+/** The plugins, while the app is open. */
+let pluginService: PluginService | undefined;
 
 /**
  * The geometry to open with.
@@ -672,7 +675,12 @@ async function bootstrap(): Promise<void> {
    * alternative is a process with no window and nothing to click, which is the
    * one failure a desktop app cannot recover from.
    */
-  agent = new AgentService({paths, sendEvent: broadcast});
+  agent = new AgentService({
+    paths,
+    sendEvent: broadcast,
+    pluginTools: async () =>
+      (await pluginService?.toolDefinitions()) ?? [],
+  });
   try {
     await agent.start();
   } catch (error) {
@@ -682,9 +690,38 @@ async function bootstrap(): Promise<void> {
     agent = undefined;
   }
 
+  /*
+   * Plugins start after the agent, and their tools are read through a closure,
+   * so a plugin switched on later reaches the next turn. A plugin failure here
+   * is logged rather than fatal: the window and the chat still work without it.
+   */
+  pluginService = new PluginService({
+    paths,
+    settings: {
+      load: async () => await (agent ?? failNoAgent()).settings(),
+      patch: async (patch) => {
+        const service = agent ?? failNoAgent();
+        await service.updateSettings(patch);
+        return await service.settings();
+      },
+    },
+    runTurn: async (plugin, text) =>
+      (await agent?.pluginTurn(plugin, text)) ?? {
+        ok: false,
+        text: 'The assistant is not running.',
+      },
+    onChanged: () => {
+      broadcast({type: 'plugins.changed'});
+    },
+  });
+  void pluginService.startEnabled().catch((error: unknown) => {
+    console.error('[marimo] a plugin did not start:', error);
+  });
+
   registerIpcHandler({
     paths,
     agent: () => agent,
+    plugins: () => pluginService,
     /*
      * The preference as stored, read fresh each time rather than cached: the
      * window can change it, and a cached answer would leave the theme switch
@@ -1033,6 +1070,11 @@ function maybeNotify(event: AgentUiEvent): void {
   shown.show();
 }
 
+/** A settings read or write before the agent exists is a startup-order bug. */
+function failNoAgent(): never {
+  throw new Error('The agent is not running.');
+}
+
 /**
  * Stops the agent before the process goes.
  *
@@ -1058,6 +1100,11 @@ async function shutdown(): Promise<void> {
   shuttingDown = true;
   companion?.destroy();
   companion = undefined;
+  const plugins = pluginService;
+  pluginService = undefined;
+  await plugins?.dispose().catch((error: unknown) => {
+    console.error('[marimo] a plugin did not stop cleanly:', error);
+  });
   const service = agent;
   agent = undefined;
   await service?.stop().catch((error: unknown) => {

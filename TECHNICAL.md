@@ -385,6 +385,56 @@ silently skipped, so the server was dialled without its credential and answered 
 401 that reads as a wrong token. The reader now raises the store's own sentence,
 which the manager turns into the connector's status and the runner reports.
 
+### A plugin is a child process
+
+**A plugin is a folder under `userData/plugins/` with a `marimo-plugin.json` at
+its root.** The manifest names tools, the connector presets it can offer, and the
+settings and secrets it needs. The app never imports it and never runs it in its
+own process: an enabled plugin is one child process, started with its folder as
+the working directory and its stdin and stdout carrying JSON-RPC 2.0, one message
+per line. An `entry` file is run with the app's own binary in Node mode, so a
+plugin needs no Node install; a `command` is the other option, for something
+native or another runtime, and it is spawned as an argument vector and never
+through a shell.
+
+**Lifetime is the switch and the quit.** A plugin that is off has no process; a
+plugin that is switched on starts on its first tool call, or at launch when it
+declares work of its own; switching it off, or quitting, sends `shutdown` and then
+ends the process. A crash is reported and the next call starts a fresh process,
+with a backoff so a broken plugin cannot spin. The headless runner never has the
+host, so a scheduled job cannot call a plugin's tools: the runner is the process
+with no window and nobody watching, which is the last place untrusted code
+belongs.
+
+**A plugin's tools ask until the person trusts the plugin.** Each becomes
+`plugin_<plugin>_<tool>`, a name that carries its owner and therefore cannot
+collide; the gate is `always` unless `settings.plugins.trusted` names the plugin,
+and the chat's own approval mode is still a ceiling over that (`full-access`
+removes the card, a read-only chat keeps it). Its arguments are the plugin's own
+to validate; the manifest's `inputSchema` is documentation for the person reading
+the folder, not a second validator the app enforces.
+
+**The three switches are separate.** `enabled` says whether it runs,
+`trusted` says whether its tools skip the card, and `allowTurns` says whether it
+may ask the assistant a question through `host/turn` — answered in a conversation
+titled `Plugin: <name>` so the person can see what was asked. A plugin can be
+useful without either of the last two, and a plugin that can ask the assistant a
+question is a much larger decision than one that cannot.
+
+**A secret is a plugin secret, and the card never gets it back.** Manifest
+`config` fields with `secret: true` are stored as `plugin:<name>:<key>` in the
+same secret store as a hosted provider's key, encrypted, with no plaintext
+concession — the runner never runs a plugin, so there is no second process that
+has to read it. The card reports whether one is set. Plain fields live in
+`settings.plugins.config` and are drawn as ordinary inputs.
+
+**A connector preset is a catalogue entry, not a transport.** A manifest
+`connectors` entry is offered by the Plugins card as **Add connector**, which
+writes an ordinary MCP server into `mcpServers`, switched off and waiting for its
+secret on the Connectors card. One path for a connection, one consent for its
+secret, and a plugin that cannot grant a tool, answer an approval or write a
+profile.
+
 ### Recall: finding things by meaning, on the machine that has them
 
 Searching for a word finds the places that word appears. Recall finds the places a

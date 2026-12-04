@@ -84,6 +84,7 @@ import type {
   WorkspaceState,
 } from '@marimo/protocol';
 import {reviewDelay} from '@marimo/agent';
+import type {AnyToolDefinition} from '@marimo/agent';
 
 import type {AppPaths} from '../paths.js';
 import {DocumentService} from '../documents.js';
@@ -119,6 +120,13 @@ export interface AgentRuntimeOptions {
   paths: AppPaths;
   /** Present in the window, absent in the runner, which has no browser. */
   webSearch?: WebSearchProvider;
+  /**
+   * The tools the installed plugins offer.
+   *
+   * Absent in the runner: it starts no plugin processes, so a scheduled job
+   * never calls one. The window passes the host's definitions.
+   */
+  pluginTools?: () => Promise<readonly AnyToolDefinition[]>;
   /**
    * The accessibility tree, present wherever there is a window.
    *
@@ -1303,6 +1311,9 @@ export class AgentRuntime {
       ...(this.options.webSearch === undefined
         ? {}
         : {webSearch: this.options.webSearch}),
+      ...(this.options.pluginTools === undefined
+        ? {}
+        : {pluginTools: this.options.pluginTools}),
       memoryFor: async (profileId, workspaceRoot) =>
         await this.memoryFor(profileId, workspaceRoot),
       /*

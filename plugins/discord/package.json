@@ -1,0 +1,17 @@
+{
+  "name": "marimo-plugin-discord",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@11.7.0",
+  "description": "An example Marimo Bot plugin: send and read Discord messages.",
+  "scripts": {
+    "build": "esbuild index.mjs --bundle --platform=node --format=esm --external:none --outfile=dist/index.mjs"
+  },
+  "dependencies": {
+    "@marimo/plugin-sdk": "link:../../packages/plugin-sdk"
+  },
+  "devDependencies": {
+    "esbuild": "^0.28.2"
+  }
+}

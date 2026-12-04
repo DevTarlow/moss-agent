@@ -164,6 +164,15 @@ export interface HarnessRuntimeOptions {
    */
   mcpServers?: () => readonly McpToolsetSource[];
   /**
+   * The tools the installed plugins offer this turn.
+   *
+   * Read per turn rather than at construction: a plugin switched on in Settings
+   * offers its tools on the next turn, and one switched off loses them. The
+   * definitions already carry the gate the person's trust decides. Absent in
+   * the runner, which starts no plugin processes.
+   */
+  pluginTools?: () => Promise<readonly AnyToolDefinition[]>;
+  /**
    * The memory queue, shared with the runtime that draws Settings.
    *
    * Two instances over one file would each cache their own copy, and a dismissal
@@ -216,6 +225,8 @@ interface Prepared {
   memory: MemoryLike;
   recall?: RecallLookup;
   jobs?: JobService;
+  /** Tools the enabled plugins offer this turn. */
+  pluginTools: readonly AnyToolDefinition[];
 }
 
 /** What one prepare call knows beyond the profile and the conversation. */
@@ -1249,6 +1260,7 @@ export class HarnessRuntime {
       workspaceRoot,
     };
     const harness = resolveHarness(resolveInput);
+    const pluginTools = (await this.options.pluginTools?.()) ?? [];
 
     const recall = await this.options.recallFor?.(profile.id, workspaceRoot);
     const jobs = await this.options.jobsFor?.(profile.id, workspaceRoot);
@@ -1262,6 +1274,7 @@ export class HarnessRuntime {
       ...(spaceId === undefined ? {} : {spaceId}),
       ...(recall === undefined ? {} : {recall}),
       ...(jobs === undefined ? {} : {jobs}),
+      pluginTools,
     };
   }
 
@@ -1296,6 +1309,7 @@ export class HarnessRuntime {
       resolveModel: () => this.llmFor(prepared.config),
       computerRoot: this.options.paths.computer,
       mcpTools: (harness) => this.mcpToolsFor(harness),
+      pluginTools: () => prepared.pluginTools,
       promptContext: async () => ({
         memory: await prepared.memory.readForPrompt(),
         skills: (await this.skillService.grantedForProfile(profileId)).map(

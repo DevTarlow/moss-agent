@@ -2,6 +2,7 @@
   "files": [],
   "references": [
     {"path": "./packages/protocol"},
+    {"path": "./packages/plugin-sdk"},
     {"path": "./packages/agent"},
     {"path": "./packages/runtime"},
     // The runner project, which references the main process's project: building

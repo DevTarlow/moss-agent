@@ -20,9 +20,10 @@ that belongs to you is a tool server.
    your house rules — which tool does what, what a good task line looks like, and
    what to say when the server is not there.
 
-The worked example beside this page, `docs/connectors/example/`, is all three:
-`dashboard.mjs` (a dependency-free server), `plugin.json` (the preset), and
-`skills/dashboard/SKILL.md`.
+The worked example beside this page, `docs/connectors/example/`, is the server
+(`dashboard.mjs`), an optional `marimo-plugin.json` that offers it as a preset for
+one click, and a skill (`skills/dashboard/SKILL.md`) you can paste into Settings →
+**Skills**.
 
 ## The wire
 
@@ -69,33 +70,23 @@ computer** or **An HTTP endpoint**, and fill in what that choice needs. Then:
   same approval path as `write_file`: one card per call, naming what it will do.
   That is the default, and it should stay the default for anything that can
   write.
-- **Your bots → Tools** decides which bots may use it at all. A connector a bot
-  was not granted is not in its tool list — not refused when the model tries it,
-  simply absent, so the prompt never advertises it.
+- **What it can do** decides which of the assistant's tools are offered. A
+  connector's tools are offered only while the server is switched on and
+  connected — not refused when the model tries them, simply absent, so the
+  prompt never advertises them.
 - A secret is an environment variable or request header whose value lives in the
   secret store. It is written encrypted unless you tick the box that lets the
   background runner read it, and its value never crosses to the window.
 
-A bot that needs a connector it does not have can ask for one: the request waits
-in **Learning** until you answer it.
-
 ## Shipping it as a plugin
 
 If you want other people to connect your dashboard with one click, put a
-`plugin.json` in a folder with your server and declare a connector preset — see
-`example/plugin.json`. Enabling the plugin offers the preset in the Connectors
-card; trust, the secret and the per-bot grant stay the person's decisions,
-because a plugin cannot grant a tool, answer a card, or write a profile.
-
-Two caveats worth knowing before you try it:
-
-- A `stdio` preset's `command` and `args` are spawned by the app, not by the
-  plugin, so a relative path resolves against the app rather than your folder.
-  Put an absolute path in the preset, or document the one edit the person has to
-  make.
-- A plugin can also contribute a read-only skill, which is the natural home for
-  the house rules. Keep the skill beside the server so they cannot drift: a tool
-  description and a skill that disagree teach the model two different things.
+`marimo-plugin.json` in a plugin folder and declare a `connectors` entry — see
+`docs/plugins.md` and the Discord example under `plugins/`. The Plugins card
+offers it with an **Add connector** button that writes an ordinary entry into the
+Connectors card, switched off. Trust and the secret stay the person's decisions:
+a plugin cannot grant a tool, answer a card or write a profile, and the
+connector's own secret is still configured on the Connectors card.
 
 ## When it goes wrong
 

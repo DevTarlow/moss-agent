@@ -91,7 +91,7 @@ import type {
   Workspace,
   WorkspaceState,
 } from '@marimo/protocol';
-import type {JobService} from '@marimo/agent';
+import type {AnyToolDefinition, JobService} from '@marimo/agent';
 
 
 
@@ -162,6 +162,14 @@ export interface AgentServiceOptions {
   paths: AppPaths;
   /** Where a turn's events are sent. */
   sendEvent: (event: AgentUiEvent) => void;
+  /**
+   * The tools enabled plugins offer, read per turn.
+   *
+   * A callback rather than a list because the plugin service is built after
+   * this one — it needs a turn to exist before it can ask the agent a question
+   * — and because switching a plugin on has to reach the next turn.
+   */
+  pluginTools?: () => Promise<readonly AnyToolDefinition[]>;
 }
 
 export class AgentService {
@@ -440,6 +448,9 @@ export class AgentService {
         },
       },
       mcpServers: () => this.mcp.toolsets(),
+      ...(options.pluginTools === undefined
+        ? {}
+        : {pluginTools: options.pluginTools}),
       /*
        * The window's driver. Its presence is what puts the two tools in a
        * turn; the switch and the bot's grant are still the first two decisions,
@@ -1672,6 +1683,57 @@ export class AgentService {
     return await this.runtime.updateProfile(patch);
   }
 
+  /**
+   * One turn for a plugin that has been allowed to ask.
+   *
+   * The turn runs in its own conversation, titled for the plugin, so the person
+   * can open it and see what a plugin asked and what the assistant said. The
+   * text is collected rather than streamed because the caller is an RPC method
+   * on the plugin's side: it needs one answer. A turn that parks on an approval
+   * answers with what it has so far, and the card waits in that conversation.
+   */
+  async pluginTurn(
+    plugin: string,
+    text: string,
+  ): Promise<{ok: boolean; text: string}> {
+    const settings = await this.runtime.settings();
+    if (!settings.plugins.allowTurns.includes(plugin)) {
+      return {
+        ok: false,
+        text: `The "${plugin}" plugin may not ask the assistant a question.`,
+      };
+    }
+    const profile = await this.profile();
+    const title = `Plugin: ${plugin}`;
+    const sessions = await this.listSessions();
+    const existing = sessions.find((session) => session.title === title);
+    const session =
+      existing ?? (await this.createSession(profile.id, undefined, title));
+    const harness = this.runtime.harness();
+    if (harness.isRunning(session.id)) {
+      return {
+        ok: false,
+        text: `The assistant is still answering the last question from "${plugin}".`,
+      };
+    }
+    let answer = '';
+    for await (const event of harness.run(profile.id, session.id, text)) {
+      if (event.type === 'text.delta') {
+        answer += event.text;
+      }
+      if (event.type === 'turn.failed') {
+        return {ok: false, text: event.message};
+      }
+    }
+    return {
+      ok: true,
+      text:
+        answer.length === 0
+          ? 'The assistant ended the turn without saying anything.'
+          : answer,
+    };
+  }
+
   async updateSettings(
     patch: Parameters<AgentRuntime['updateSettings']>[0],
   ): Promise<void> {
@@ -1818,15 +1880,20 @@ export class AgentService {
   async createSession(
     profileId: string,
     spaceId?: string,
+    title?: string,
   ): Promise<SessionSummary> {
-    // No title: the store names a chat from the first thing said in it.
+    /*
+     * No title in the ordinary case: the store names a chat from the first
+     * thing said in it. A plugin's conversation is the exception — it is
+     * created empty and titled so the person can find it again.
+     */
     const session = await this.runtime.createSession(
       profileId,
-      undefined,
+      title,
       spaceId,
     );
     if (session === undefined) {
-      throw new Error(`There is no bot called "${profileId}".`);
+      throw new Error('There is no assistant by that id.');
     }
     return session;
   }

@@ -82,6 +82,7 @@ import {Jobs} from './Jobs.js';
 import {Memory} from './Memory.js';
 import {Capabilities} from './Capabilities.js';
 import {ModelServerSection} from './ModelServerSection.js';
+import {Plugins} from './Plugins.js';
 import {Recall} from './Recall.js';
 import {ResetMarimo} from './ResetMarimo.js';
 import {SettingsArea} from './SettingsGroup.js';
@@ -484,6 +485,11 @@ export function Settings({
             }}
           />
 
+          <Plugins
+            opened={opened}
+            onToggle={fold}
+            encryptionAvailable={loaded.settings.encryptionAvailable}
+          />
         </SettingsArea>
 
         <SettingsArea

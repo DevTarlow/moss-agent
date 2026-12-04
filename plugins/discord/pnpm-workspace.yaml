@@ -1,0 +1,17 @@
+# A plugin folder is its own small install. Without this file pnpm walks up to
+# the repository's workspace, which does not include plugins/*, and installs the
+# repository instead of this folder.
+packages:
+  - '.'
+
+# The repository keeps pnpm's store and cache inside the checkout, because the
+# development environment only permits writes there. A plugin is built in place
+# before it is copied, so it can use the same store. After the copy it needs
+# only the manifest and `dist/`.
+storeDir: ../../.pnpm-store
+cacheDir: ../../.npmcache
+
+# esbuild fetches its platform binary in an install script, and pnpm blocks
+# build scripts by default. This is the one script this folder needs.
+allowBuilds:
+  esbuild: true

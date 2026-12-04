@@ -41,6 +41,7 @@ import {hardwareReport} from '@marimo/runtime';
 import {PRODUCT_NAME} from '../shared/product.js';
 
 import {attachableFiles} from './attach.js';
+import type {PluginService} from './plugins.js';
 import type {AgentService} from './agent.js';
 import {settingsForWindow} from './public-settings.js';
 import {safeStorageCipher} from './secrets.js';
@@ -96,6 +97,13 @@ export interface IpcDependencies {
    * handler says so rather than appearing to work.
    */
   onReset?: () => Promise<void>;
+  /**
+   * The plugins, once the app has started them.
+   *
+   * A getter because the service is built after the agent it can ask a
+   * question, and a window that opens early should still get a card.
+   */
+  plugins?: () => PluginService | undefined;
 }
 
 /** Every call this app answers, with its result type pinned to the protocol. */
@@ -107,6 +115,15 @@ type Handlers = {
 
 export function registerIpcHandler(dependencies: IpcDependencies): void {
   const themeMode = dependencies.themeMode ?? ((): ThemeMode => 'system');
+
+  /** The plugin service, or a sentence for a window that opened before it. */
+  const plugins = (): PluginService => {
+    const service = dependencies.plugins?.();
+    if (service === undefined) {
+      throw new Error('The plugins have not started yet.');
+    }
+    return service;
+  };
 
   /** The agent, or a thrown sentence naming what went wrong at startup. */
   const agent = (): AgentService => {
@@ -715,6 +732,23 @@ export function registerIpcHandler(dependencies: IpcDependencies): void {
       agent().abort(params.profileId, params.sessionId),
 
     'mcp.statuses': async () => agent().mcpStatuses(),
+
+    /* Plugins: the card, and the switches behind it. */
+    'plugins.list': async () => await plugins().list(),
+    'plugins.setEnabled': async (params) =>
+      await plugins().setEnabled(params.name, params.enabled),
+    'plugins.setTrusted': async (params) =>
+      await plugins().setTrusted(params.name, params.trusted),
+    'plugins.setAllowTurns': async (params) =>
+      await plugins().setAllowTurns(params.name, params.allowTurns),
+    'plugins.setConfig': async (params) =>
+      await plugins().setConfig(params.name, params.values),
+    'plugins.setSecret': async (params) =>
+      await plugins().setSecret(params.name, params.key, params.value),
+    'plugins.addConnector': async (params) =>
+      await plugins().addConnector(params.name, params.connectorId),
+    'plugins.openFolder': async (params) =>
+      await plugins().openFolder(params.name),
   };
 
   ipcMain.handle(

@@ -28,6 +28,13 @@ import {
 } from './computer.js';
 import type {ComputerStatus} from './computer.js';
 import {capabilitiesSchema, capabilitiesPatchSchema} from './capabilities.js';
+import {
+  defaultPluginsSettings,
+  pluginNameSchema,
+  pluginsSettingsPatchSchema,
+  pluginsSettingsSchema,
+} from './plugin.js';
+import type {PluginsState} from './plugin.js';
 import type {CheckpointTurn, CheckpointUndo} from './checkpoints.js';
 import {secretStorageSchema} from './mcp.js';
 import {
@@ -286,6 +293,27 @@ export {
   defaultCapabilities,
   visionChoiceSchema,
 } from './capabilities.js';
+export {
+  defaultPluginsSettings,
+  PLUGIN_API_VERSION,
+  pluginConfigFieldSchema,
+  pluginConnectorSchema,
+  pluginManifestSchema,
+  pluginNameSchema,
+  pluginsSettingsPatchSchema,
+  pluginsSettingsSchema,
+  pluginToolSchema,
+} from './plugin.js';
+export type {
+  PluginConfigField,
+  PluginConnector,
+  PluginManifest,
+  PluginTool,
+  PluginsSettings,
+  PluginsSettingsPatch,
+  PluginsState,
+  PluginView,
+} from './plugin.js';
 export type {
   Capabilities,
   CapabilitiesPatch,
@@ -904,6 +932,13 @@ export const settingsSchema = z.object({
    */
   capabilities: capabilitiesSchema.default({}),
   /**
+   * The plugin switches and their plain config.
+   *
+   * Secrets are in the secret store, not here. See `./plugin.ts` for why the
+   * three lists are separate.
+   */
+  plugins: pluginsSettingsSchema.default(defaultPluginsSettings()),
+  /**
    * Whether this install may look at the screen and use the pointer.
    *
    * The switch is not the grant: the two tools are per-bot grants in
@@ -1092,6 +1127,8 @@ export const settingsPatchSchema = settingsSchema.partial().extend({
   modelServer: modelServerPatchSchema.optional(),
   capabilities: capabilitiesPatchSchema.optional(),
   computer: computerSettingsPatchSchema.optional(),
+  /* Any subset of the block, merged over what is stored — the reason above. */
+  plugins: pluginsSettingsPatchSchema.optional(),
 });
 
 /*
@@ -2356,6 +2393,8 @@ export type AgentUiEvent =
    * which is precisely the moment they are most likely to go looking for it.
    */
   | {type: 'skills.changed'}
+  /** A plugin was switched on or off, trusted, configured, or crashed. */
+  | {type: 'plugins.changed'}
   /*
    * The recall model's own four, shaped like a download's and separate from
    * everything else on purpose: the card that draws them has different words to
@@ -3240,6 +3279,44 @@ export const agentCallSchemas = {
     id: z.string().min(1),
     entryId: z.string().min(1),
   }),
+  /*
+   * The plugins.
+   *
+   * A list, and a write per switch, because each is a decision about one
+   * plugin. `plugins.setSecret` takes `null` to forget one; a secret never
+   * comes back out.
+   */
+  'plugins.list': z.object({}),
+  'plugins.setEnabled': z.object({
+    name: pluginNameSchema,
+    enabled: z.boolean(),
+  }),
+  'plugins.setTrusted': z.object({
+    name: pluginNameSchema,
+    trusted: z.boolean(),
+  }),
+  'plugins.setAllowTurns': z.object({
+    name: pluginNameSchema,
+    allowTurns: z.boolean(),
+  }),
+  'plugins.setConfig': z.object({
+    name: pluginNameSchema,
+    values: z.record(
+      z.string(),
+      z.union([z.string().max(10_000), z.number(), z.boolean()]),
+    ),
+  }),
+  'plugins.setSecret': z.object({
+    name: pluginNameSchema,
+    key: z.string().min(1).max(64),
+    value: z.string().max(10_000).nullable(),
+  }),
+  'plugins.addConnector': z.object({
+    name: pluginNameSchema,
+    connectorId: z.string().min(1).max(48),
+  }),
+  'plugins.openFolder': z.object({name: pluginNameSchema}),
+
   /* Preferences, including the two that decide whether hidden jobs can run. */
   'settings.get': z.object({}),
   'settings.set': z.object({patch: settingsPatchSchema}),
@@ -3400,6 +3477,14 @@ export interface AgentCallResults {
   'skills.history': {entries: SkillHistoryEntry[]};
   'skills.restore': {skills: StoredSkill[]; saved: StoredSkill};
   'settings.get': {settings: PublicSettings};
+  'plugins.list': PluginsState;
+  'plugins.setEnabled': PluginsState;
+  'plugins.setTrusted': PluginsState;
+  'plugins.setAllowTurns': PluginsState;
+  'plugins.setConfig': PluginsState;
+  'plugins.setSecret': PluginsState;
+  'plugins.addConnector': PluginsState;
+  'plugins.openFolder': {opened: boolean};
   'settings.set': {settings: PublicSettings};
 }
 

@@ -26,6 +26,7 @@ import {
   companionSettingsSchema,
   computerSettingsSchema,
   defaultCapabilities,
+  defaultPluginsSettings,
   defaultComputerSettings,
   defaultAppearance,
   defaultModelServerSettings,
@@ -47,6 +48,8 @@ import {
 } from '@marimo/protocol';
 import type {
   Capabilities,
+  PluginsSettings,
+  PluginsSettingsPatch,
   CapabilitiesPatch,
   ModelServerPatch,
   ModelServerSettings,
@@ -64,6 +67,7 @@ export function defaultStoredSettings(): StoredSettings {
     modelServer: defaultModelServerSettings(),
     // Nothing chosen: pictures go to the model answering the turn.
     capabilities: defaultCapabilities(),
+    plugins: defaultPluginsSettings(),
     // Off, and off means the two tools do not exist: no catalogue entry, no
     // tool in a turn, nothing to grant.
     computer: defaultComputerSettings(),
@@ -150,10 +154,11 @@ export function defaultStoredSettings(): StoredSettings {
  * removes routing, the price list and the picture maker, and leaves the picture
  * reader as the block's only row. Version 17 removes the commands switched off:
  * every command the build carries is offered, and the Commands card is gone with
- * them. A settings file is still read leniently, but a newer version is refused
- * so a future build's file is not overwritten by this one.
+ * them. Version 18 adds the plugin switches, all off, and their plain config. A
+ * settings file is still read leniently, but a newer version is refused so a
+ * future build's file is not overwritten by this one.
  */
-const SETTINGS_VERSION = 17;
+const SETTINGS_VERSION = 18;
 
 /**
  * The versions below this one, step by step.
@@ -499,6 +504,14 @@ const SETTINGS_MIGRATIONS: readonly DocumentMigration[] = [
       return rest;
     },
   },
+  {
+    from: 17,
+    to: 18,
+    summary: 'added the plugin switches, all off',
+    migrate(document) {
+      return {...document, plugins: defaultPluginsSettings()};
+    },
+  },
 ];
 
 /** One place for how the settings document is read and checked for writing. */
@@ -541,6 +554,27 @@ export async function readLegacyProfileSeed(file: string): Promise<{
   } catch {
     return {};
   }
+}
+
+/**
+ * The plugin config, merged plugin by plugin and key by key.
+ *
+ * Undefined is "leave it alone"; a value replaces that one key. Removing a key
+ * is spelled by the caller sending an empty string, which the plugin sees as a
+ * blank value — the same rule the rest of the settings use.
+ */
+function mergePluginConfig(
+  current: PluginsSettings['config'],
+  patch: PluginsSettingsPatch['config'] | undefined,
+): PluginsSettings['config'] {
+  if (patch === undefined) {
+    return current;
+  }
+  const merged: PluginsSettings['config'] = {...current};
+  for (const [plugin, values] of Object.entries(patch)) {
+    merged[plugin] = {...(current[plugin] ?? {}), ...values};
+  }
+  return merged;
 }
 
 export class SettingsStore {
@@ -734,6 +768,23 @@ export class SettingsStore {
       const capabilities = defined.capabilities
         ? mergeCapabilities(current.capabilities, defined.capabilities)
         : current.capabilities;
+      /*
+       * The plugin block is merged one field at a time, and its config one
+       * plugin at a time. A switch flips one list; a secret's neighbour must
+       * not be lost because a window's copy predated it.
+       */
+      const plugins = defined.plugins
+        ? {
+            enabled: defined.plugins.enabled ?? current.plugins.enabled,
+            trusted: defined.plugins.trusted ?? current.plugins.trusted,
+            allowTurns:
+              defined.plugins.allowTurns ?? current.plugins.allowTurns,
+            config: mergePluginConfig(
+              current.plugins.config,
+              defined.plugins.config,
+            ),
+          }
+        : current.plugins;
       const merged = settingsSchema.parse({
         ...current,
         ...defined,
@@ -744,6 +795,7 @@ export class SettingsStore {
         recall,
         modelServer,
         capabilities,
+        plugins,
       });
       await this.write(merged);
       this.cache = merged;

@@ -168,7 +168,7 @@ describe('SettingsStore', () => {
     const raw = JSON.parse(
       await readFile(join(dir, 'settings.json'), 'utf8'),
     ) as Record<string, unknown>;
-    expect(raw['version']).toBe(17);
+    expect(raw['version']).toBe(18);
     expect(raw['localModels']).toBeUndefined();
     expect(raw['modelServer']).toBeDefined();
     expect(raw['speech']).toEqual(defaultSpeechSettings());
@@ -237,7 +237,7 @@ describe('SettingsStore', () => {
     const raw = JSON.parse(
       await readFile(join(dir, 'settings.json'), 'utf8'),
     ) as Record<string, unknown>;
-    expect(raw['version']).toBe(17);
+    expect(raw['version']).toBe(18);
   });
 
   it('adds the computer switch off to a version 10 file', async () => {
@@ -253,11 +253,11 @@ describe('SettingsStore', () => {
     const raw = JSON.parse(
       await readFile(join(dir, 'settings.json'), 'utf8'),
     ) as Record<string, unknown>;
-    expect(raw['version']).toBe(17);
+    expect(raw['version']).toBe(18);
     expect(raw['computer']).toEqual({enabled: false});
   });
 
-  it('keeps a version 11 preference and drops the plugin block it no longer has', async () => {
+  it('keeps a version 11 preference and arrives with the new plugin switches', async () => {
     await writeFile(
       join(dir, 'settings.json'),
       JSON.stringify({version: 11, sidebarWidth: 308}),
@@ -266,16 +266,29 @@ describe('SettingsStore', () => {
 
     const settings = await store.load();
     expect(settings.sidebarWidth).toBe(308);
-    // The version 12 migration adds the old plugin block on the way through,
-    // and the current schema drops it on the way out: a plugin system with no
-    // code behind it must not survive as a stored preference.
-    expect('plugins' in settings).toBe(false);
+    /*
+     * The version 12 block is gone, and version 18's own block arrives empty.
+     * The old fields must not survive under the new name: a memory provider or
+     * an enabled list from a build with no plugin host would be a switch for
+     * something that cannot run.
+     */
+    expect(settings.plugins).toEqual({
+      enabled: [],
+      trusted: [],
+      allowTurns: [],
+      config: {},
+    });
     expect('memoryProvider' in settings).toBe(false);
     const raw = JSON.parse(
       await readFile(join(dir, 'settings.json'), 'utf8'),
     ) as Record<string, unknown>;
-    expect(raw['version']).toBe(17);
-    expect(raw['plugins']).toBeUndefined();
+    expect(raw['version']).toBe(18);
+    expect(raw['plugins']).toEqual({
+      enabled: [],
+      trusted: [],
+      allowTurns: [],
+      config: {},
+    });
     expect(raw['memoryProvider']).toBeUndefined();
   });
 
@@ -298,7 +311,7 @@ describe('SettingsStore', () => {
     const raw = JSON.parse(
       await readFile(join(dir, 'settings.json'), 'utf8'),
     ) as Record<string, unknown>;
-    expect(raw['version']).toBe(17);
+    expect(raw['version']).toBe(18);
   });
 
   it('adds the spoken-approval choice to a version 13 file', async () => {
@@ -334,7 +347,7 @@ describe('SettingsStore', () => {
     const raw = JSON.parse(
       await readFile(join(dir, 'settings.json'), 'utf8'),
     ) as Record<string, unknown>;
-    expect(raw['version']).toBe(17);
+    expect(raw['version']).toBe(18);
   });
 
   /*
@@ -439,7 +452,7 @@ describe('SettingsStore', () => {
     const raw = JSON.parse(
       await readFile(join(dir, 'settings.json'), 'utf8'),
     ) as Record<string, unknown>;
-    expect(raw['version']).toBe(17);
+    expect(raw['version']).toBe(18);
     expect(raw['setupSeen']).toBe(true);
     expect(raw['providers']).toBeUndefined();
     expect(raw['availableModels']).toBeUndefined();
@@ -532,6 +545,32 @@ describe('SettingsStore', () => {
     });
   });
 
+  it('adds the plugin switches to a version 17 file, all off', async () => {
+    await writeFile(
+      join(dir, 'settings.json'),
+      JSON.stringify({version: 17, sidebarWidth: 339}),
+      'utf8',
+    );
+    const settings = await store.load();
+    expect(settings.sidebarWidth).toBe(339);
+    expect(settings.plugins).toEqual({
+      enabled: [],
+      trusted: [],
+      allowTurns: [],
+      config: {},
+    });
+    const raw = JSON.parse(
+      await readFile(join(dir, 'settings.json'), 'utf8'),
+    ) as Record<string, unknown>;
+    expect(raw['version']).toBe(18);
+    expect(raw['plugins']).toEqual({
+      enabled: [],
+      trusted: [],
+      allowTurns: [],
+      config: {},
+    });
+  });
+
   it('removes the commands switched off from a version 16 file', async () => {
     await writeFile(
       join(dir, 'settings.json'),
@@ -547,7 +586,7 @@ describe('SettingsStore', () => {
     const raw = JSON.parse(
       await readFile(join(dir, 'settings.json'), 'utf8'),
     ) as Record<string, unknown>;
-    expect(raw['version']).toBe(17);
+    expect(raw['version']).toBe(18);
     expect(raw['disabledCommands']).toBeUndefined();
   });
 
@@ -573,7 +612,7 @@ describe('SettingsStore', () => {
     const raw = JSON.parse(
       await readFile(join(dir, 'settings.json'), 'utf8'),
     ) as Record<string, unknown>;
-    expect(raw['version']).toBe(17);
+    expect(raw['version']).toBe(18);
     expect(raw['listen']).toEqual(defaultListenSettings());
   });
 

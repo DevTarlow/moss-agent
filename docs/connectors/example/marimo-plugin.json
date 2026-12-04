@@ -1,0 +1,16 @@
+{
+  "apiVersion": 1,
+  "name": "dashboard",
+  "version": "1.0.0",
+  "description": "Offers the local dashboard server as a connector.",
+  "entry": "index.mjs",
+  "connectors": [
+    {
+      "id": "dashboard",
+      "name": "Dashboard",
+      "blurb": "The dashboard server beside this file.",
+      "transport": "stdio",
+      "command": ["node", "/absolute/path/to/dashboard.mjs"]
+    }
+  ]
+}
