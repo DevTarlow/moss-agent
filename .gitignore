@@ -45,3 +45,8 @@ apps/desktop/.model-cache/
 # .marimo-* temp directories the pattern above describes, and it is never part
 # of the app.
 .agents/
+
+# A manual smoke run's throwaway user-data directory, when it was made inside
+# the checkout instead of the system temp directory. The script itself uses
+# mkdtemp outside the repository.
+apps/desktop/.smoke-ud/
