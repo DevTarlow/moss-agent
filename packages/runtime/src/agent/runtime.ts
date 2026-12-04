@@ -49,6 +49,7 @@ import type {
   SessionIndexEntry,
   PendingGate,
   WebSearchProvider,
+  ImageGenerationProvider,
 } from '@marimo/agent';
 import {
   availableBotTemplates,
@@ -142,6 +143,13 @@ export interface AgentRuntimeOptions {
   paths: AppPaths;
   /** Present in the window, absent in the runner, which has no browser. */
   webSearch?: WebSearchProvider;
+  /**
+   * The picture maker, when one is configured.
+   *
+   * A seam rather than a setting read here, for the reason `webSearch` is one:
+   * the runtime must not import Electron, and an HTTP call is the app's.
+   */
+  image?: ImageGenerationProvider;
   /**
    * Finds the model server and answers where a turn should send its request.
    *
@@ -432,6 +440,7 @@ export class AgentRuntime {
       model: endpoint.model || 'local',
       provider,
       ...(this.options.webSearch ? {webSearch: this.options.webSearch} : {}),
+      ...(this.options.image ? {image: this.options.image} : {}),
       /*
        * The switch for recall exists exactly when recall does, which is the rule
        * the comment below is about: a tool the host builds but the catalogue omits
@@ -1741,6 +1750,7 @@ export class AgentRuntime {
       ...(this.options.webSearch === undefined
         ? {}
         : {webSearch: this.options.webSearch}),
+      ...(this.options.image === undefined ? {} : {image: this.options.image}),
       /*
        * The same live list the old host used. A connector is dialled by the
        * manager the app owns, and the facade must ask it per turn rather than

@@ -102,6 +102,13 @@ export type {
   WebSearchRequest,
   WebSearchResult,
 } from './tools/web-search-tool.js';
+export {createGenerateImageTool, imageName} from './tools/image-tool.js';
+export type {
+  GeneratedImage,
+  ImageGenerationProvider,
+  ImageGenerationRequest,
+  ImageToolContext,
+} from './tools/image-tool.js';
 export {
   AGENT_DATA_DIR,
   DEFAULT_PROFILE_ID,

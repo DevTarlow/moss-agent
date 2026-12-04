@@ -28,6 +28,7 @@ import {
   ModelRouter,
   ModelServer,
   modelDir,
+  resolveCapability,
   secretReaderFor,
   sortJobs,
   listenDir,
@@ -104,6 +105,7 @@ import {shell} from 'electron';
 
 import {modelSecretStore, secretStore} from './secrets.js';
 import {shouldUseV2} from './harness-route.js';
+import {RemoteImageProvider} from './image.js';
 import {BrowserSearchProvider} from './search/search-window.js';
 import {createComputer} from './computer.js';
 import type {DesktopComputer} from './computer-service.js';
@@ -183,6 +185,30 @@ export class AgentService {
    * call: it is a window, and a window per search would be a window per search.
    */
   private readonly search = new BrowserSearchProvider();
+  /**
+   * The picture maker, or a sentence saying why it cannot draw.
+   *
+   * The row is resolved per call rather than at startup: changing the endpoint
+   * in Settings must apply to the next picture, and an endpoint that refused is
+   * a sentence in the tool result rather than a tool that is quietly absent.
+   */
+  private readonly image = new RemoteImageProvider({
+    resolve: async () => {
+      const settings = await this.runtime.settings();
+      const resolved = await resolveCapability('image', {
+        capabilities: settings.capabilities,
+        resolvePair: async (pair, options) =>
+          await this.models.resolvePair(pair, options),
+      });
+      return resolved === undefined
+        ? undefined
+        : {
+            baseUrl: resolved.baseUrl,
+            model: resolved.model,
+            apiKey: resolved.apiKey,
+          };
+    },
+  });
   /**
    * Scheduled jobs, and the clock that runs them.
    *
@@ -443,6 +469,7 @@ export class AgentService {
     this.runtime = new AgentRuntime({
       paths,
       webSearch: this.search,
+      image: this.image,
       /*
        * Where the turn sends its request. The address is a preference the
        * person can change while the app is open, so the runtime asks the probe

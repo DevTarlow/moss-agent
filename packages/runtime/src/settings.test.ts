@@ -172,7 +172,7 @@ describe('SettingsStore', () => {
     const raw = JSON.parse(
       await readFile(join(dir, 'settings.json'), 'utf8'),
     ) as Record<string, unknown>;
-    expect(raw['version']).toBe(14);
+    expect(raw['version']).toBe(15);
     expect(raw['localModels']).toBeUndefined();
     expect(raw['modelServer']).toBeDefined();
     expect(raw['speech']).toEqual(defaultSpeechSettings());
@@ -241,7 +241,7 @@ describe('SettingsStore', () => {
     const raw = JSON.parse(
       await readFile(join(dir, 'settings.json'), 'utf8'),
     ) as Record<string, unknown>;
-    expect(raw['version']).toBe(14);
+    expect(raw['version']).toBe(15);
   });
 
   it('adds routing and an empty price list to a version 8 file', async () => {
@@ -263,7 +263,7 @@ describe('SettingsStore', () => {
     const raw = JSON.parse(
       await readFile(join(dir, 'settings.json'), 'utf8'),
     ) as Record<string, unknown>;
-    expect(raw['version']).toBe(14);
+    expect(raw['version']).toBe(15);
     expect(raw['routing']).toEqual(defaultRoutingSettings());
   });
 
@@ -294,7 +294,7 @@ describe('SettingsStore', () => {
     const raw = JSON.parse(
       await readFile(join(dir, 'settings.json'), 'utf8'),
     ) as Record<string, unknown>;
-    expect(raw['version']).toBe(14);
+    expect(raw['version']).toBe(15);
   });
 
   it('adds the computer switch off to a version 10 file', async () => {
@@ -310,7 +310,7 @@ describe('SettingsStore', () => {
     const raw = JSON.parse(
       await readFile(join(dir, 'settings.json'), 'utf8'),
     ) as Record<string, unknown>;
-    expect(raw['version']).toBe(14);
+    expect(raw['version']).toBe(15);
     expect(raw['computer']).toEqual({enabled: false});
   });
 
@@ -328,7 +328,7 @@ describe('SettingsStore', () => {
     const raw = JSON.parse(
       await readFile(join(dir, 'settings.json'), 'utf8'),
     ) as Record<string, unknown>;
-    expect(raw['version']).toBe(14);
+    expect(raw['version']).toBe(15);
     expect(raw['plugins']).toEqual({enabled: []});
     expect(raw['memoryProvider']).toBe('');
   });
@@ -338,6 +338,25 @@ describe('SettingsStore', () => {
    * listened on a press, so the switch must arrive off, and the phrase must not
    * arrive blank because a session with nothing to say could never start.
    */
+  it('adds the capability rows to a version 14 file without picking a provider', async () => {
+    await writeFile(
+      join(dir, 'settings.json'),
+      JSON.stringify({version: 14, sidebarWidth: 300}),
+      'utf8',
+    );
+
+    const settings = await store.load();
+    expect(settings.sidebarWidth).toBe(300);
+    // Nothing chosen: the chat model reads pictures, and nothing draws one.
+    expect(settings.capabilities).toEqual({});
+    // And the new routing rule exists without firing.
+    expect(settings.routing.rules.voice).toBe('standard');
+    const raw = JSON.parse(
+      await readFile(join(dir, 'settings.json'), 'utf8'),
+    ) as Record<string, unknown>;
+    expect(raw['version']).toBe(15);
+  });
+
   it('adds the spoken-approval choice to a version 13 file', async () => {
     await writeFile(
       join(dir, 'settings.json'),
@@ -371,7 +390,7 @@ describe('SettingsStore', () => {
     const raw = JSON.parse(
       await readFile(join(dir, 'settings.json'), 'utf8'),
     ) as Record<string, unknown>;
-    expect(raw['version']).toBe(14);
+    expect(raw['version']).toBe(15);
   });
 
   it('merges routing by tier and forgets a price set to null', async () => {
@@ -478,7 +497,7 @@ describe('SettingsStore', () => {
     const raw = JSON.parse(
       await readFile(join(dir, 'settings.json'), 'utf8'),
     ) as Record<string, unknown>;
-    expect(raw['version']).toBe(14);
+    expect(raw['version']).toBe(15);
     expect(raw['setupSeen']).toBe(true);
     expect(raw['providers']).toBeUndefined();
     expect(raw['availableModels']).toBeUndefined();
@@ -593,7 +612,7 @@ describe('SettingsStore', () => {
     const raw = JSON.parse(
       await readFile(join(dir, 'settings.json'), 'utf8'),
     ) as Record<string, unknown>;
-    expect(raw['version']).toBe(14);
+    expect(raw['version']).toBe(15);
     expect(raw['listen']).toEqual(defaultListenSettings());
   });
 

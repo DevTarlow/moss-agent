@@ -92,6 +92,7 @@ export const ROUTING_RULE_KEYS = [
   'longContext',
   'shortQuestion',
   'background',
+  'voice',
 ] as const;
 
 export const routingRuleKeySchema = z.enum(ROUTING_RULE_KEYS);
@@ -116,6 +117,11 @@ export const routingRulesSchema = z.object({
   longContext: modelTierSchema.default('standard'),
   shortQuestion: modelTierSchema.default('quick'),
   background: modelTierSchema.default('standard'),
+  /*
+   * A spoken turn is the one that has somebody waiting in real time. Standard
+   * means the rule does not fire, which is what every file from before it did.
+   */
+  voice: modelTierSchema.default('standard'),
 });
 
 export type RoutingRules = z.infer<typeof routingRulesSchema>;
@@ -193,6 +199,7 @@ export const routingSettingsPatchSchema = z.object({
       longContext: modelTierSchema.optional(),
       shortQuestion: modelTierSchema.optional(),
       background: modelTierSchema.optional(),
+      voice: modelTierSchema.optional(),
     })
     .optional(),
   longContextTokens: z

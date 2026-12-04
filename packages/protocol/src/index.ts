@@ -40,6 +40,7 @@ import {
   routingSettingsPatchSchema,
   routingSettingsSchema,
 } from './routing.js';
+import {capabilitiesSchema, capabilitiesPatchSchema} from './capabilities.js';
 import type {ModelRoute, TurnRoute} from './routing.js';
 import type {UsageReport} from './usage.js';
 import type {CheckpointTurn, CheckpointUndo} from './checkpoints.js';
@@ -313,6 +314,12 @@ export {
   tierChoiceSchema,
   turnRouteSchema,
 } from './routing.js';
+export {
+  capabilitiesPatchSchema,
+  capabilitiesSchema,
+  defaultCapabilities,
+} from './capabilities.js';
+export type {Capabilities, CapabilitiesPatch} from './capabilities.js';
 export type {
   ClassifyOptions,
   ModelRoute,
@@ -1097,6 +1104,14 @@ export const settingsSchema = z.object({
    */
   routing: routingSettingsSchema,
   /**
+   * Which provider does which job, when the job is not a conversation.
+   *
+   * Two rows, both optional, and absent means different things: no picture
+   * reader is the chat model, and no picture maker is no tool. See
+   * `./capabilities.ts`.
+   */
+  capabilities: capabilitiesSchema.default({}),
+  /**
    * What the person says a model costs, by `provider/model`.
    *
    * A hosted provider's `/models` may report its own prices (OpenRouter does);
@@ -1330,6 +1345,7 @@ export const settingsPatchSchema = settingsSchema.partial().extend({
   recall: recallSettingsSchema.partial().optional(),
   modelServer: modelServerPatchSchema.optional(),
   routing: routingSettingsPatchSchema.optional(),
+  capabilities: capabilitiesPatchSchema.optional(),
   pricing: pricingSettingsPatchSchema.optional(),
   computer: computerSettingsPatchSchema.optional(),
   plugins: pluginSettingsPatchSchema.optional(),

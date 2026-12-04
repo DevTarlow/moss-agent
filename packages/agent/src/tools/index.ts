@@ -66,6 +66,8 @@ import {
 import {createRecallTool} from './recall-tools.js';
 import type {RecallLookup} from './recall-tools.js';
 import {createShellTool} from './shell-tool.js';
+import {createGenerateImageTool} from './image-tool.js';
+import type {ImageGenerationProvider} from './image-tool.js';
 import {createLoadSkillTool, createSaveSkillTool} from './skill-tools.js';
 import type {SkillLibrary, SkillService} from './skill-tools.js';
 import {createHttpFetchTool} from './web-tools.js';
@@ -282,6 +284,11 @@ export function describeTools(options: {
   provider: ProviderId;
   webSearch?: WebSearchProvider;
   /**
+   * Present only when a picture maker is configured; without it the catalogue
+   * has no `generate_image` line, so no switch can grant a tool that cannot draw.
+   */
+  image?: ImageGenerationProvider;
+  /**
    * Whether this install has another agent to hand work to.
    *
    * A boolean where `createTools` takes the seam itself: the catalogue only has
@@ -348,6 +355,7 @@ export function describeTools(options: {
       model: options.model,
       provider: options.provider,
       ...(options.webSearch ? {webSearch: options.webSearch} : {}),
+      ...(options.image ? {image: options.image} : {}),
       /*
        * Stand-ins. Nothing here is executed — a description is a property of the
        * tool — so the services only need to exist, not to work.
@@ -502,6 +510,9 @@ const TOOL_BLURBS: Record<string, string> = {
   save_skill:
     'Write down a procedure it worked out, so it can follow the same steps next ' +
     'time instead of working them out again.',
+  generate_image:
+    'Draw a picture from a description and save it in your Space. Needs a ' +
+    'picture maker chosen in Settings.',
   send_discord_message: 'Post a message to your Discord server.',
   read_discord_messages: 'Read recent messages in a Discord channel.',
   list_discord_channels: 'See which Discord channels it can reach.',
@@ -516,6 +527,11 @@ export interface ToolDependencies {
   provider: ProviderId;
   /** Present only in the desktop app; without it `web_search` is not offered. */
   webSearch?: WebSearchProvider;
+  /**
+   * Present only when the person configured a picture maker; without it
+   * `generate_image` is not offered, because there is nothing to draw with.
+   */
+  image?: ImageGenerationProvider;
   /**
    * Present only in the desktop app; without it the scheduling tools are not
    * offered, because a job nobody can run is worse than no tool at all.
@@ -632,6 +648,14 @@ function baseTools(config: AgentConfig, deps: ToolDependencies): BaseTool[] {
 
   if (deps.webSearch) {
     tools.push(createWebSearchTool({provider: deps.webSearch}));
+  }
+  if (deps.image) {
+    tools.push(
+      createGenerateImageTool({
+        provider: deps.image,
+        workspaceRoot: config.workspaceRoot,
+      }),
+    );
   }
 
   tools.push(createShellTool({workspaceRoot: config.workspaceRoot}));

@@ -25,6 +25,7 @@ import {
   appearanceSchema,
   companionSettingsSchema,
   computerSettingsSchema,
+  defaultCapabilities,
   defaultComputerSettings,
   defaultAppearance,
   defaultModelServerSettings,
@@ -72,6 +73,9 @@ export function defaultStoredSettings(): StoredSettings {
     // Off, with no tier assigned: one endpoint answers every turn until the
     // person says which model is the quick one and which is the deep one.
     routing: defaultRoutingSettings(),
+    // Nothing chosen: pictures go to the model answering the turn, and there is
+    // no picture maker until one is named.
+    capabilities: defaultCapabilities(),
     // Off, and off means the two tools do not exist: no catalogue entry, no
     // tool in a turn, nothing to grant.
     computer: defaultComputerSettings(),
@@ -164,12 +168,14 @@ export function defaultStoredSettings(): StoredSettings {
  * off, and the memory provider choice, empty for the app's own files. Version 13
  * adds the always-listening session: the switch off, the wake phrase and the
  * follow-up window, so a file from before it behaves exactly as it did. Version
- * 14 adds the spoken-approval choice, defaulted to the recoverable tools only. A
- * settings file is still read
+ * 14 adds the spoken-approval choice, defaulted to the recoverable tools only.
+ * Version 15 adds the capabilities block — a picture reader and a picture maker,
+ * both absent — and the `voice` routing rule, set to Standard so it does not
+ * fire. A settings file is still read
  * leniently, but a newer version is refused so a future build's file is not
  * overwritten by this one.
  */
-const SETTINGS_VERSION = 14;
+const SETTINGS_VERSION = 15;
 
 /**
  * The versions below this one, step by step.
@@ -360,6 +366,9 @@ const SETTINGS_MIGRATIONS: readonly DocumentMigration[] = [
          * model has a price the app could show.
          */
         routing: defaultRoutingSettings(),
+    // Nothing chosen: pictures go to the model answering the turn, and there is
+    // no picture maker until one is named.
+    capabilities: defaultCapabilities(),
         pricing: defaultPricingSettings(),
       };
     },
@@ -462,6 +471,25 @@ const SETTINGS_MIGRATIONS: readonly DocumentMigration[] = [
             ? stored
             : {}),
         },
+      };
+    },
+  },
+
+  {
+    from: 14,
+    to: 15,
+    summary: 'added the capability providers and the voice routing rule',
+    migrate(document) {
+      return {
+        ...document,
+        /*
+         * No picture reader and no picture maker, which is exactly what version
+         * 14 did: pictures go to the model answering the turn, and `generate_image`
+         * does not exist. The routing block is left alone because its rule
+         * schema supplies `voice: standard` on read, and Standard is the rule
+         * that does not fire.
+         */
+        capabilities: defaultCapabilities(),
       };
     },
   },

@@ -30,6 +30,8 @@ export type {AppPaths} from './paths.js';
  * outside it. Electron-free like the paths it speaks in, because the folder is
  * the unit and both processes resolve it from the same definition.
  */
+export {resolveCapability, CAPABILITY_KINDS} from './capabilities.js';
+export type {CapabilityKind, CapabilityResolveOptions} from './capabilities.js';
 export {resetInstall} from './reset.js';
 export type {ResetReport} from './reset.js';
 

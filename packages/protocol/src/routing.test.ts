@@ -39,6 +39,8 @@ describe('routing settings', () => {
       longContext: 'standard',
       shortQuestion: 'quick',
       background: 'standard',
+      // The rule a version 14 file gains, set so it does not fire.
+      voice: 'standard',
     });
   });
 

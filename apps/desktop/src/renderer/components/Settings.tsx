@@ -87,6 +87,7 @@ import {Jobs} from './Jobs.js';
 import {Learning} from './Learning.js';
 import {UsageCard} from './Usage.js';
 import {Memory} from './Memory.js';
+import {Capabilities} from './Capabilities.js';
 import {ModelServerSection} from './ModelServerSection.js';
 import type {PopoverAnchor} from './Popover.js';
 import {Recall} from './Recall.js';
@@ -1358,6 +1359,18 @@ export function Settings({
             </span>
           </label>
         </SettingsSection>
+
+        <Capabilities
+          opened={opened}
+          onToggle={fold}
+          settings={loaded.settings}
+          saving={saving}
+          onPatch={(patch) =>
+            change(async () => {
+              await window.marimo.call('settings.set', {patch});
+            })
+          }
+        />
 
         <Speech
           opened={opened}

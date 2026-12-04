@@ -240,7 +240,7 @@ Each of these is silent when it breaks. That is the whole reason they are listed
     files only while speech is off. The text front end is the pure-TypeScript
     misaki port plus CMU and the rule fallback — **not espeak-ng**, which is
     GPLv3. This build speaks English (11 of the model's 118 voices); another
-    language is a frontend, not a label. Settings is version 14: version 6 added
+    language is a frontend, not a label. Settings is version 15: version 6 added
     `speed`, version 7 added the `listen` block for voice input, version 8 added
     hosted providers and one config per endpoint, version 9 added model
     routing and the price list, both off by default, version 10 added the
@@ -248,8 +248,9 @@ Each of these is silent when it breaks. That is the whole reason they are listed
     computer-use switch, off, version 12 added the plugin switches and the
     memory-provider choice, both off/empty, and version 13 added the
     always-listening session, off, with its wake phrase and follow-up window,
-    and version 14 added the spoken-approval choice, defaulted to the
-    recoverable tools only.
+    version 14 added the spoken-approval choice, defaulted to the recoverable
+    tools only, and version 15 added the capability rows — both absent — and the
+    `voice` routing rule, set to Standard so it does not fire.
 
 29. **Voice input is CPU-only, one surface owns the microphone, and the model is
     a verified download.** The five pinned graphs live under
@@ -286,7 +287,13 @@ Each of these is silent when it breaks. That is the whole reason they are listed
     place a model is named. A rule set to Standard does not fire; a long-context
     decision uses the four-characters-per-token estimate of the replayed
     conversation, not the provider's token count, and the reason says so. The
-    background rule is what lets a Deep turn hand work to a Quick helper.
+    background rule is what lets a Deep turn hand work to a Quick helper. **A
+    capability is the same kind of rule**, in `settings.capabilities`: `vision`
+    absent means the model answering the turn and `image` absent means no tool at
+    all, `resolveCapability` proves a row before the turn with the same probe, and
+    a row that refuses resolves to nothing rather than to a broken endpoint. A
+    capability borrows its address and key from the provider config, so there is
+    one place an address lives and one place **Test connection** proves it.
 
 31. **A turn's price is frozen with it, and its cost is the sum of its
     requests.** `turn.started` records the price and `turn.completed` the cost in

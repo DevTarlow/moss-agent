@@ -1570,6 +1570,25 @@ apps/desktop
   scripts/smoke.mjs Boots a real window and proves the bridge and the UI work
 ```
 
+## Capabilities
+
+A turn's model is chosen by the router; a *capability* is chosen by
+`settings.capabilities`, and the two are different questions. `vision` is who
+looks at a picture and `image` is who draws one; absent means "the model answering
+the turn" for the first and "no tool at all" for the second, which is why the two
+absences are not one sentinel. `resolveCapability` in
+`packages/runtime/src/capabilities.ts` proves a row with the same pre-turn probe
+the router uses and answers nothing when it refuses — the default, never a broken
+endpoint.
+
+The port is `ImageGenerationProvider` in `packages/agent/src/tools/image-tool.ts`,
+and the adapter is `apps/desktop/src/main/image.ts`: one OpenAI-compatible
+`images/generations` call, using the address and key the row's provider already
+has, because an address lives in one place and **Test connection** proves it
+there. The tool writes `images/<name>.png` into the Space and never replaces a
+file, so the turn's copy has nothing to restore; the picture is not attached to
+the conversation, so the model does not claim to have looked at it.
+
 ## Data
 
 Everything lives under the app's user-data directory — on Linux,
