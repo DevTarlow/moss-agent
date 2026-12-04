@@ -24,11 +24,13 @@ import {
 const DESCRIPTION =
   'Use the browser this app owns to read and act on a web page. Open an address ' +
   'first; then read the page, or click a link or button by its visible text or ' +
-  'a CSS selector, or type into a field. The person approves every action ' +
-  'unless this chat is Full Access. It is a separate browser with its own ' +
-  'logins: it cannot see anything the person has open elsewhere. Read before ' +
-  'acting, and act on what you read rather than on what you assume the page ' +
-  'says.';
+  'a CSS selector, or type into a field named by its label, placeholder or ' +
+  'name. When the person says "open a browser", "go to" or "look this up", ' +
+  'this is the tool; if they gave no address, ask which one rather than ' +
+  'guessing. The person approves every action unless this chat is Full Access. ' +
+  'It is a separate browser with its own logins: it cannot see anything the ' +
+  'person has open elsewhere. Read before acting, and act on what you read ' +
+  'rather than on what you assume the page says.';
 
 const ACTIONS = [
   'open',
@@ -61,11 +63,18 @@ export const browserTool: AnyToolDefinition = {
       .trim()
       .max(200)
       .optional()
-      .describe('What to click or type into: an exact label or a CSS selector.'),
+      .describe(
+        'What to click or type into: an exact label, a field label or ' +
+          'placeholder, or a CSS selector.',
+      ),
     by: z
       .enum(['text', 'selector'])
       .optional()
-      .describe('How to read target. Defaults to text.'),
+      .describe(
+        'How to read target. Defaults to text: a visible label for click, or ' +
+          'a field label, placeholder or name for type. selector means a CSS ' +
+          'selector.',
+      ),
     text: z
       .string()
       .max(4_000)
@@ -129,7 +138,7 @@ function commandFrom(
         ? 'The type action needs a target field.'
         : text === undefined
           ? 'The type action needs text.'
-          : {kind: 'type', target, text, enter: args['enter'] !== false};
+          : {kind: 'type', target, text, enter: args['enter'] !== false, by};
     case 'press':
       return key === undefined
         ? 'The press action needs a key.'

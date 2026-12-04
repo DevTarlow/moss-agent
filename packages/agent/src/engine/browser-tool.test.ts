@@ -54,7 +54,25 @@ describe('browser', () => {
     expect(
       (await run({action: 'type', target: '#q', text: 'hello'})).seen,
     ).toEqual([
-      {kind: 'type', target: '#q', text: 'hello', enter: true},
+      {kind: 'type', target: '#q', text: 'hello', enter: true, by: 'text'},
+    ]);
+    expect(
+      (
+        await run({
+          action: 'type',
+          target: 'Search',
+          text: 'moss',
+          by: 'selector',
+        })
+      ).seen,
+    ).toEqual([
+      {
+        kind: 'type',
+        target: 'Search',
+        text: 'moss',
+        enter: true,
+        by: 'selector',
+      },
     ]);
     expect((await run({action: 'press', key: 'Return'})).seen).toEqual([
       {kind: 'press', key: 'Return'},

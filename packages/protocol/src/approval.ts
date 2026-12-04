@@ -227,6 +227,94 @@ export function summarizeApproval(
     };
   }
 
+  /*
+   * The browser and the screen tree are the two cards a person sees before the
+   * app reaches outside the Space, and both used to fall through to the raw
+   * arguments: a card headed "Use browser" with `{"action":"open",…}` under it
+   * tells nobody what they are about to approve. The headline names the action
+   * in words; the primary line carries the one argument that decides it.
+   */
+  if (tool === 'browser') {
+    const action = stringValue(record['action']) ?? 'act';
+    const url = stringValue(record['url']);
+    const target = stringValue(record['target']);
+    const key = stringValue(record['key']);
+    const typed = stringValue(record['text']);
+    const note =
+      'This is the app’s own browser, with its own logins. Every action asks ' +
+      'unless the chat is Full Access.';
+    switch (action) {
+      case 'open':
+        return {
+          headline: 'Open a web page',
+          primary: url ?? pretty(args),
+          note,
+        };
+      case 'read':
+        return {
+          headline: 'Read the page',
+          primary: 'The page’s text comes back to the model.',
+          note,
+        };
+      case 'click':
+        return {
+          headline: 'Click a link or button',
+          primary: target ?? pretty(args),
+          note,
+        };
+      case 'type':
+        return {
+          headline: 'Type into a field',
+          primary: target ?? pretty(args),
+          note:
+            typed === undefined
+              ? 'It will type into this field.'
+              : `Type: ${previewOf(typed)}`,
+        };
+      case 'press':
+        return {
+          headline: 'Press a key',
+          primary: key ?? pretty(args),
+          note,
+        };
+      case 'back':
+        return {
+          headline: 'Go back a page',
+          primary: 'One page back in the app’s browser.',
+          note,
+        };
+      case 'close':
+        return {
+          headline: 'Close the browser window',
+          primary: 'The window closes; its logins are kept.',
+          note,
+        };
+      default:
+        return {headline: 'Use the app’s browser', primary: pretty(args), note};
+    }
+  }
+
+  if (tool === 'desktop_tree') {
+    const action = stringValue(record['action']) ?? 'read';
+    const name = stringValue(record['name']);
+    const path = stringValue(record['path']);
+    const note =
+      'It reads the desktop’s accessibility tree. Every action asks unless ' +
+      'the chat is Full Access.';
+    if (action === 'click') {
+      return {
+        headline: 'Click a control by name',
+        primary: name ?? path ?? pretty(args),
+        note,
+      };
+    }
+    return {
+      headline: 'Read what is on screen',
+      primary: 'The roles and names of the open windows.',
+      note,
+    };
+  }
+
   if (tool === 'ask_agent') {
     const agent = stringValue(record['agent']);
     const task = stringValue(record['task']);

@@ -231,3 +231,72 @@ describe('summarizeApproval for the other gated tools', () => {
     expect(typed.primary).toBe('Type: hello');
   });
 });
+
+/**
+ * The two cards that used to be raw arguments.
+ *
+ * A person approving "Use browser" with `{"action":"open","url":…}` underneath
+ * has to parse JSON to decide; the companion bubble has room for one line, and
+ * that line was the JSON. Each action now says what it does and the one
+ * argument that matters.
+ */
+describe('summarizeApproval for the reach tools', () => {
+  it('names the page an open action goes to', () => {
+    const preview = summarizeApproval('browser', {
+      action: 'open',
+      url: 'https://example.com/notes',
+    });
+    expect(preview.headline).toBe('Open a web page');
+    expect(preview.primary).toBe('https://example.com/notes');
+    expect(preview.note).toContain('own browser');
+    expect(preview.primary).not.toContain('{');
+  });
+
+  it('says what a read, click, type and key action do', () => {
+    const read = summarizeApproval('browser', {action: 'read'});
+    expect(read.headline).toBe('Read the page');
+
+    const click = summarizeApproval('browser', {
+      action: 'click',
+      target: 'Sign in',
+    });
+    expect(click.headline).toBe('Click a link or button');
+    expect(click.primary).toBe('Sign in');
+
+    const typed = summarizeApproval('browser', {
+      action: 'type',
+      target: 'Search',
+      text: 'moss',
+    });
+    expect(typed.headline).toBe('Type into a field');
+    expect(typed.primary).toBe('Search');
+    expect(typed.note).toBe('Type: moss');
+
+    const key = summarizeApproval('browser', {
+      action: 'press',
+      key: 'Return',
+    });
+    expect(key.headline).toBe('Press a key');
+    expect(key.primary).toBe('Return');
+  });
+
+  it('falls back to the arguments for an action it does not know', () => {
+    const preview = summarizeApproval('browser', {action: 'hover'});
+    expect(preview.headline).toBe('Use the app’s browser');
+    expect(preview.primary).toContain('hover');
+  });
+
+  it('names the screen read and the control a tree click acts on', () => {
+    const read = summarizeApproval('desktop_tree', {action: 'read'});
+    expect(read.headline).toBe('Read what is on screen');
+    expect(read.primary).toContain('open windows');
+    expect(read.note).toContain('accessibility tree');
+
+    const click = summarizeApproval('desktop_tree', {
+      action: 'click',
+      name: 'Save',
+    });
+    expect(click.headline).toBe('Click a control by name');
+    expect(click.primary).toBe('Save');
+  });
+});

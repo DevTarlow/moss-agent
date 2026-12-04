@@ -28,6 +28,45 @@ const PARTITION = 'persist:marimo-browser';
 /** How much of a page is read back, before the model is spending its window. */
 const READ_CHARS = 12_000;
 
+/**
+ * The controls a read names, so `type` has something to aim at.
+ *
+ * Read in the page rather than derived from the body text, because a
+ * placeholder never appears in `innerText`. Ten is the cap: a page with
+ * hundreds of fields is a form, and the model needs the visible few.
+ */
+const FIELDS_SCRIPT = `(() => {
+  const nodes = Array.from(
+    document.querySelectorAll('input, textarea, select'),
+  );
+  const lines = [];
+  const seen = new Set();
+  for (const node of nodes) {
+    const type =
+      node instanceof HTMLSelectElement
+        ? 'select'
+        : node instanceof HTMLTextAreaElement
+          ? 'textarea'
+          : (node.getAttribute('type') || 'text');
+    if (type === 'hidden') continue;
+    const labels = node.labels
+      ? Array.from(node.labels).map((label) => (label.textContent ?? '').trim())
+      : [];
+    const name =
+      (node.getAttribute('aria-label') ?? '').trim() ||
+      (node.getAttribute('placeholder') ?? '').trim() ||
+      labels.find((text) => text.length > 0) ||
+      (node.getAttribute('name') ?? '').trim() ||
+      node.id;
+    const line = name ? type + ': ' + name : type;
+    if (seen.has(line)) continue;
+    seen.add(line);
+    lines.push(line);
+    if (lines.length >= 10) break;
+  }
+  return lines;
+})()`;
+
 import type {BrowserCommand} from '@marimo/agent';
 
 /** Every action the tool may ask for, and the answer it gets. */
@@ -70,6 +109,17 @@ export class AppBrowser {
   /** Destroys the window and refuses further actions. */
   dispose(): void {
     this.disposed = true;
+    this.closeWindow();
+  }
+
+  /**
+   * Destroys the window, and leaves the service usable.
+   *
+   * `close` is an action the model may ask for, so it must not be the same
+   * thing as shutdown: a person who asked it to close the window and then asked
+   * it to open a page found the browser permanently "shutting down".
+   */
+  private closeWindow(): void {
     const window = this.window;
     this.window = undefined;
     if (window !== undefined && !window.isDestroyed()) {
@@ -83,7 +133,7 @@ export class AppBrowser {
     }
     try {
       if (action.kind === 'close') {
-        this.dispose();
+        this.closeWindow();
         return {ok: true, text: 'Closed the browser window.'};
       }
       if (action.kind === 'open') {
@@ -103,7 +153,13 @@ export class AppBrowser {
         case 'click':
           return await this.click(window, action.target, action.by);
         case 'type':
-          return await this.type(window, action.target, action.text, action.enter);
+          return await this.type(
+            window,
+            action.target,
+            action.text,
+            action.enter,
+            action.by,
+          );
         case 'press':
           return await this.press(window, action.key);
         case 'back':
@@ -143,6 +199,7 @@ export class AppBrowser {
     if (!window.isVisible()) {
       window.show();
     }
+    window.focus();
     return {
       ok: true,
       text: `Opened ${window.webContents.getURL()}.`,
@@ -191,10 +248,24 @@ export class AppBrowser {
       true,
     );
     const body = typeof text === 'string' ? text.trim() : '';
+    /*
+     * The body text does not show a field's placeholder, and a model that can
+     * only read words cannot name the box it is being asked to fill. The list
+     * is a hint, not the whole page: a handful of controls, in the order they
+     * appear, each by the name a person would use for it.
+     */
+    const fields = await this.fields(contents);
+    const fieldBlock =
+      fields.length === 0
+        ? ''
+        : `\n\nFields on this page:\n${fields
+            .map((field) => `- ${field}`)
+            .join('\n')}`;
     if (body.length === 0) {
       return {
         ok: true,
-        text: `The page at ${contents.getURL()} has no text to read.`,
+        text:
+          `The page at ${contents.getURL()} has no text to read.` + fieldBlock,
         url: contents.getURL(),
       };
     }
@@ -205,9 +276,20 @@ export class AppBrowser {
         capped +
         (body.length > READ_CHARS
           ? `\n\n[stopped at ${String(READ_CHARS)} characters; the page continues]`
-          : ''),
+          : '') +
+        fieldBlock,
       url: contents.getURL(),
     };
+  }
+
+  /** The form controls a person could name, as short `type: name` lines. */
+  private async fields(
+    contents: BrowserWindow['webContents'],
+  ): Promise<string[]> {
+    const read = await contents.executeJavaScript(FIELDS_SCRIPT, true);
+    return Array.isArray(read)
+      ? read.filter((entry): entry is string => typeof entry === 'string')
+      : [];
   }
 
   private async click(
@@ -261,15 +343,54 @@ export class AppBrowser {
     target: string,
     text: string,
     enter: boolean,
+    by: 'selector' | 'text',
   ): Promise<BrowserResult> {
     /*
      * The value is set through the native setter and an input event, because a
      * framework's own change handler is what a page listens to: assigning
      * `.value` alone leaves a controlled input unchanged and the page looking
      * empty.
+     *
+     * `text` finds the field the way a person would name it — its label, its
+     * placeholder, its name or id — and only then falls back to a selector, so
+     * a turn that read the page and saw "Search" can type into it without
+     * guessing at markup it was never shown.
      */
+    const finder =
+      by === 'selector'
+        ? `const node = document.querySelector(${JSON.stringify(target)});`
+        : `const wanted = ${JSON.stringify(target)}.trim().toLowerCase();
+      const named = (node) => {
+        const own = [
+          node.getAttribute('aria-label'),
+          node.getAttribute('placeholder'),
+          node.getAttribute('name'),
+          node.id,
+        ].map((value) => (value ?? '').trim().toLowerCase());
+        const labels = node.labels
+          ? Array.from(node.labels).map((label) =>
+              (label.textContent ?? '').trim().toLowerCase(),
+            )
+          : [];
+        const all = [...own, ...labels].filter((value) => value.length > 0);
+        return (
+          all.includes(wanted) ||
+          all.some((value) => value.includes(wanted))
+        );
+      };
+      const fields = Array.from(
+        document.querySelectorAll('input, textarea, select'),
+      );
+      let node = fields.find(named) ?? null;
+      if (node === null) {
+        try {
+          node = document.querySelector(${JSON.stringify(target)});
+        } catch {
+          node = null;
+        }
+      }`;
     const script = `(() => {
-      const node = document.querySelector(${JSON.stringify(target)});
+      ${finder}
       if (node === null) return false;
       const prototype = node instanceof HTMLTextAreaElement
         ? HTMLTextAreaElement.prototype
@@ -283,7 +404,13 @@ export class AppBrowser {
     })()`;
     const typed = await window.webContents.executeJavaScript(script, true);
     if (typed !== true) {
-      return {ok: false, text: `Nothing on the page matches ${target}.`};
+      return {
+        ok: false,
+        text:
+          by === 'selector'
+            ? `Nothing on the page matches ${target}.`
+            : `No field on the page is called “${target}”.`,
+      };
     }
     if (enter) {
       await this.press(window, 'Return');
