@@ -257,8 +257,6 @@ function settingsShape(): Record<string, unknown> {
     speech: defaultSpeechSettings(),
     listen: defaultListenSettings(),
     sidebarWidth: 272,
-    todosWidth: 288,
-    notesWidth: 288,
     filesWidth: 320,
     documentsWidth: 420,
     documentsLibraryShare: 0.34,

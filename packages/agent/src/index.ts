@@ -78,7 +78,6 @@ export type {
   DiscordService,
   DiscordToolContext,
 } from './tools/discord-tools.js';
-export {deskTools} from './tools/desk-tools.js';
 export {createRecallTool, RECALL_SCOPES} from './tools/recall-tools.js';
 export type {
   RecallAnswer,
@@ -88,11 +87,6 @@ export type {
   RecallScope,
   RecallToolContext,
 } from './tools/recall-tools.js';
-export type {
-  DeskEdit,
-  DeskService,
-  DeskToolContext,
-} from './tools/desk-tools.js';
 export {
   createLoadSkillTool,
   createSaveSkillTool,

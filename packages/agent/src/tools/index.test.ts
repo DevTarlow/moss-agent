@@ -169,68 +169,6 @@ describe('createTools', () => {
   });
 
   /**
-   * The desk is the app's own two documents, so the tools follow the same rule
-   * the scheduling ones do: no service, no tools. The placement matters because
-   * the catalogue is what a profile's checkboxes are seeded from.
-   */
-  it('adds the desk tools only when a desk service is injected', () => {
-    const desk = {
-      todos: async () => ({items: [], activeId: null, open: true}),
-      addTodo: async () => ({items: [], activeId: null, open: true}),
-      updateTodo: async () => ({
-        document: {items: [], activeId: null, open: true},
-        found: false,
-      }),
-      removeTodo: async () => ({
-        document: {items: [], activeId: null, open: true},
-        found: false,
-      }),
-      notes: async () => ({items: [], open: false}),
-      addNote: async () => ({items: [], open: false}),
-      updateNote: async () => ({
-        document: {items: [], open: false},
-        found: false,
-      }),
-      removeNote: async () => ({
-        document: {items: [], open: false},
-        found: false,
-      }),
-    };
-    expect(
-      names(
-        createTools(config(), {
-          memory: memory(),
-          model: 'deepseek-chat',
-          provider: 'deepseek',
-        }),
-      ),
-    ).not.toContain('list_todos');
-
-    const withDesk = names(
-      createTools(config(), {
-        memory: memory(),
-        model: 'deepseek-chat',
-        provider: 'deepseek',
-        deskService: desk,
-      }),
-    );
-    expect(withDesk.slice(13, 21)).toEqual([
-      'list_todos',
-      'add_todo',
-      'update_todo',
-      'remove_todo',
-      'list_notes',
-      'add_note',
-      'update_note',
-      'remove_note',
-    ]);
-    // And the scheduling tools still come after them.
-    expect(withDesk.indexOf('run_shell')).toBeLessThan(
-      withDesk.indexOf('list_todos'),
-    );
-  });
-
-  /**
    * Writing a skill is a grant like any other now.
    *
    * It used to be appended after the profile's selection because it was the
@@ -567,7 +505,6 @@ describe('the tool catalogue', () => {
       jobService: {} as never,
       skillService: {} as never,
       discordService: {} as never,
-      deskService: {} as never,
       recallService: recallStub(),
       delegate: {
         start: async () => ({problem: 'nothing is resolved here'}),
@@ -608,7 +545,6 @@ describe('the tool catalogue', () => {
         jobs: true,
         skills: true,
         discord: true,
-        desk: true,
         recall: true,
       }).map((entry) => entry.name),
     );
@@ -633,7 +569,6 @@ describe('the tool catalogue', () => {
       jobs: true,
       skills: true,
       discord: true,
-      desk: true,
       recall: true,
     });
 
@@ -737,7 +672,6 @@ describe('the capability presets', () => {
           jobService: {} as never,
           skillService: {} as never,
           discordService: {} as never,
-          deskService: {} as never,
           recallService: recallStub(),
           delegate: {
             start: async () => ({problem: 'nothing is resolved here'}),

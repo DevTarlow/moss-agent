@@ -1686,10 +1686,15 @@ Known gaps, stated plainly:
 - **No auto-update.** A release is a file you download again.
 - **A `.deb` is not built.** It needs a `homepage` in its metadata and this
   project has no published URL; the AppImage is self-contained and runs anywhere.
-- **Discord and the notes/to-do desk are not wired into the app.** The tools and
-  the schemas are there and the settings schema still carries the fields, but
-  nothing in the window configures them, so they are unreachable. They are
-  scheduled for nothing — somebody should either wire them or remove them.
+- **Discord is not wired into the app.** The tools and the schemas are there and
+  the settings schema still carries the fields, but nothing in the window
+  configures them, so they are unreachable. It is scheduled for nothing —
+  somebody should either wire it or remove it.
+- **A personal workflow is an extension, not a capability here.** A to-do list,
+  a task board or a dashboard is a tool server the person runs, connected
+  through MCP and taught by a skill. The half-built desk this repository used to
+  carry was removed rather than wired; `docs/connectors.md` is the contract and
+  the rule is invariant 37.
 - **CUDA is llama.cpp's choice, not this app's.** The chat model is the server the
   person started, so the graphics backend, the offload and the driver floor are
   its settings. The recall engine deliberately starts with zero offload because

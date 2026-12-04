@@ -88,7 +88,7 @@ The bot cannot change its Role, its Persona or the app's rules, and it cannot gi
 ### Web search and connectors
 - **Web search:** On by default via DuckDuckGo. Requests include your computer's current date and time so searches for "today" or "latest" don't fall back to a model's training cutoff.
 - **Page fetching:** `http_fetch` (off by default) lets a bot read web pages up to 512 KiB. Local/network addresses are blocked.
-- **MCP Connectors:** Connect external tools—databases, issue trackers, or local services—using the Model Context Protocol (MCP). Connectors are per-bot and untrusted by default, asking for approval before running any tool until you mark them trusted. A connector that is not ticked is not offered to that bot at all, and its secret is stored like any other key: encrypted, unless you let the background runner read it. A bot can ask for one it does not have, and the request waits in **Learning**.
+- **MCP Connectors:** Connect external tools—databases, issue trackers, or local services—using the Model Context Protocol (MCP). Connectors are per-bot and untrusted by default, asking for approval before running any tool until you mark them trusted. A connector that is not ticked is not offered to that bot at all, and its secret is stored like any other key: encrypted, unless you let the background runner read it. A bot can ask for one it does not have, and the request waits in **Learning**. Anything that is one person's own workflow — a dashboard, a task board, a tracker — belongs here rather than in the app; [docs/connectors.md](./docs/connectors.md) is the contract, with a worked example.
 
 ### Computer use
 This is the widest permission in the app, so it has three layers and all three are off or narrow until you decide otherwise.
@@ -286,7 +286,7 @@ Recall's download contacts Hugging Face for its model and GitHub for its search 
 - **Undo covers the file tools, for a while.** A turn's copies are kept for the last 20 of that conversation; a file edited since the turn is left alone, and a command's own writes cannot be known, so a turn that used `run_shell` cannot fully undo what it did.
 - **Cost is only as good as the price.** A provider that reports no token counts shows no cost, a model with no price shows tokens only, and a price you set is not applied back to turns that already finished. The figures are US dollars per million tokens.
 - **Voice languages:** Both spoken replies and voice input are English-only in this build. Voice input transcribes after you stop speaking (up to a 60-second cap), not live word-by-word.
-- **Work in progress:** Discord integration, notes, and to-do lists are partially built but not exposed in the UI yet.
+- **Work in progress:** Discord integration is partially built but not exposed in the UI yet.
 
 ## Requirements
 
@@ -301,6 +301,7 @@ Recall's download contacts Hugging Face for its model and GitHub for its search 
 
 - Architecture, code layout, and build instructions: [TECHNICAL.md](./TECHNICAL.md)
 - Conversation format specification: [docs/harness-v2.md](./docs/harness-v2.md)
+- Connecting your own tool server, with a worked example: [docs/connectors.md](./docs/connectors.md)
 - Working notes and project conventions: [AGENTS.md](./AGENTS.md)
 
 ## Where the ideas came from

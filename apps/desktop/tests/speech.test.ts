@@ -111,6 +111,6 @@ describe('isBargeIn', () => {
     expect(
       isBargeIn({type: 'listen.capture', active: false, surface: 'pet'}),
     ).toBe(false);
-    expect(isBargeIn({type: 'todos.changed'})).toBe(false);
+    expect(isBargeIn({type: 'job.changed', jobId: 'j1'})).toBe(false);
   });
 });

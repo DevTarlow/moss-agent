@@ -41,7 +41,6 @@ import {
 import type {
   ComputerService,
   MemoryLike,
-  DeskService,
   DiscordService,
   JobService,
   MemoryForgetRequest,
@@ -125,7 +124,6 @@ import type {PluginInfo} from '@marimo/protocol';
 /** The services the app has that the agent's tools can use, if any. */
 export interface RuntimeServices {
   jobService?: JobService;
-  deskService?: DeskService;
   discordService?: DiscordService;
   /**
    * Recall, when this install has it switched on.

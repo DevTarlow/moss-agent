@@ -18,9 +18,9 @@
  * file, and `rename_file` never — it refuses a name that is taken rather than
  * replacing what is there. `web_search` appears
  * only when the host injected a provider, and `GOOGLE_SEARCH` only for a model
- * that supports the built-in. The scheduling, Discord and desk tools appear only
- * when the app injected the service behind them, because a tool the app cannot
- * carry out is a promise the model would make and break.
+ * that supports the built-in. The scheduling and Discord tools appear only when
+ * the app injected the service behind them, because a tool the app cannot carry
+ * out is a promise the model would make and break.
  */
 import type {BaseTool} from '@google/adk';
 
@@ -38,8 +38,6 @@ import {startTaskTool} from '../engine/task-tools.js';
 import {ASK_AGENT_TOOL, createAskAgentTool} from './ask-agent-tool.js';
 import type {AgentDelegation} from './ask-agent-tool.js';
 import {createDraftBotTool} from './bot-tools.js';
-import {deskTools} from './desk-tools.js';
-import type {DeskService} from './desk-tools.js';
 import {discordTools} from './discord-tools.js';
 import type {DiscordService} from './discord-tools.js';
 import {
@@ -174,14 +172,6 @@ export const CAPABILITY_PRESETS: readonly CapabilityPreset[] = [
       'create_job',
       'update_job',
       'delete_job',
-      'list_todos',
-      'add_todo',
-      'update_todo',
-      'remove_todo',
-      'list_notes',
-      'add_note',
-      'update_note',
-      'remove_note',
       'save_skill',
     ],
     recommended: false,
@@ -191,11 +181,11 @@ export const CAPABILITY_PRESETS: readonly CapabilityPreset[] = [
 /**
  * The presets, narrowed to the tools this install actually has.
  *
- * An install with no Discord bot and no desk has neither set of tools, and a
- * card that promised them would be the same failure as a switch for a tool that
- * does not exist: something the user chose that grants nothing. Intersecting
- * here means the window can write exactly the list it was handed, and there is
- * no second place where the rule about missing tools lives.
+ * An install with no Discord bot has neither set of tools, and a card that
+ * promised them would be the same failure as a switch for a tool that does not
+ * exist: something the user chose that grants nothing. Intersecting here means
+ * the window can write exactly the list it was handed, and there is no second
+ * place where the rule about missing tools lives.
  */
 export function capabilityPresets(
   available: Iterable<string>,
@@ -311,7 +301,6 @@ export function describeTools(options: {
   jobs?: boolean;
   skills?: boolean;
   discord?: boolean;
-  desk?: boolean;
   /**
    * Whether this install has recall, so the switch for it exists.
    *
@@ -374,7 +363,6 @@ export function describeTools(options: {
       ...(options.jobs === true ? {jobService: {} as never} : {}),
       ...(options.skills === true ? {skillService: {} as never} : {}),
       ...(options.discord === true ? {discordService: {} as never} : {}),
-      ...(options.desk === true ? {deskService: {} as never} : {}),
       /* A stand-in that claims both corpora, so the tool is built and listed. */
       ...(options.recall === true
         ? {
@@ -514,14 +502,6 @@ const TOOL_BLURBS: Record<string, string> = {
   save_skill:
     'Write down a procedure it worked out, so it can follow the same steps next ' +
     'time instead of working them out again.',
-  list_todos: 'See the to-do list.',
-  add_todo: 'Add something to the to-do list.',
-  update_todo: 'Tick something off, or change it.',
-  remove_todo: 'Delete something from the to-do list.',
-  list_notes: 'Read the notes it has kept for you.',
-  add_note: 'Write a note.',
-  update_note: 'Edit a note.',
-  remove_note: 'Delete a note.',
   send_discord_message: 'Post a message to your Discord server.',
   read_discord_messages: 'Read recent messages in a Discord channel.',
   list_discord_channels: 'See which Discord channels it can reach.',
@@ -547,11 +527,6 @@ export interface ToolDependencies {
    * be promises the model could not keep.
    */
   discordService?: DiscordService;
-  /**
-   * Present only in the desktop app; without it the to-do and notes tools are
-   * not offered, because there is no document for them to read or write.
-   */
-  deskService?: DeskService;
   /**
    * Present only when the app has somewhere to keep a user's skills; without it
    * `save_skill` is not offered, and `/learn` has nothing to write with.
@@ -661,15 +636,6 @@ function baseTools(config: AgentConfig, deps: ToolDependencies): BaseTool[] {
 
   tools.push(createShellTool({workspaceRoot: config.workspaceRoot}));
   tools.push(...groundingTools(deps.provider));
-
-  /*
-   * The desk: the to-do list and the notes. Offered only when the app has the
-   * two documents, for the same reason as the scheduling tools — a tool that
-   * could not read anything is a promise the model would make and break.
-   */
-  if (deps.deskService) {
-    tools.push(...deskTools({desk: deps.deskService}));
-  }
 
   /*
    * Scheduling is offered only when the app has somewhere to keep jobs. The

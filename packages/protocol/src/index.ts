@@ -1172,9 +1172,7 @@ export const settingsSchema = z.object({
    * to the drag handler.
    */
   sidebarWidth: z.number().int().min(200).max(560),
-  todosWidth: z.number().int().min(200).max(560),
-  /** Notes and Files have their own widths for the same reason. */
-  notesWidth: z.number().int().min(200).max(560),
+  /** The Files rail has its own width for the same reason as the sidebar's. */
   filesWidth: z.number().int().min(200).max(560),
   /**
    * The Documents drawer's width.
@@ -2342,103 +2340,6 @@ export interface HarnessReport {
 }
 
 /* -------------------------------------------------------------------------- */
-/* To-dos                                                                      */
-/* -------------------------------------------------------------------------- */
-
-/**
- * One item on the to-do list.
- *
- * `text` is trimmed and non-empty as a contract: the panel has no way to render
- * a blank row, so an empty item is refused at the boundary instead of being
- * stored and shown as a gap the user cannot explain.
- */
-export const todoItemSchema = z.object({
-  id: z.string().min(1),
-  text: z.string().trim().min(1),
-  done: z.boolean(),
-  createdAt: z.string().min(1),
-});
-
-export type TodoItem = z.infer<typeof todoItemSchema>;
-
-/**
- * The list, which is also the whole document on disk.
- *
- * Sent and stored as one value rather than as per-item calls: the list is small,
- * the editing rules live in one place, and replacing it wholesale means there is
- * no way for the window and the file to disagree about what an edit did.
- */
-export const todosSchema = z
-  .object({
-    /** In the order they were added; the pinned item is not reordered here. */
-    items: z.array(todoItemSchema),
-    /** The item currently picked out at the top of the panel, if any. */
-    activeId: z.string().nullable(),
-    /** Whether the panel is open. Part of the document so the layout sticks. */
-    open: z.boolean(),
-  })
-  // A pin pointing at nothing would render as a highlight with no item under it,
-  // so the tie between the two fields is enforced rather than tolerated.
-  .refine(
-    (todos) =>
-      todos.activeId === null ||
-      todos.items.some((item) => item.id === todos.activeId),
-    {message: 'activeId must name an item on the list'},
-  );
-
-export type Todos = z.infer<typeof todosSchema>;
-
-/**
- * The list as it is stored: a version beside it, so the file format can change
- * without the list's own schema having to carry the version.
- *
- * It lives here rather than in the store because `zod` belongs to this package;
- * the main process reads the file through this schema.
- */
-export const todosFileSchema = z.object({
-  version: z.literal(1),
-  todos: todosSchema,
-});
-
-/* -------------------------------------------------------------------------- */
-/* Notes                                                                       */
-/* -------------------------------------------------------------------------- */
-
-/**
- * One note: a scrap of text the user means to paste somewhere.
- *
- * Deliberately as small as a to-do item minus the checkbox — there is nothing to
- * tick off and nothing to schedule, so a note is its text and when it was
- * written. Blank text is refused here for the same reason it is on a to-do: the
- * rail has no way to draw a row with nothing in it.
- */
-export const noteItemSchema = z.object({
-  id: z.string().min(1),
-  text: z.string().trim().min(1),
-  createdAt: z.string().min(1),
-});
-
-export type NoteItem = z.infer<typeof noteItemSchema>;
-
-/**
- * The notes, and whether their rail is open — the same shape as the to-do list,
- * down to the view state travelling in the document, so closing and reopening
- * the window comes back to the rail the user left open.
- */
-export const notesSchema = z.object({
-  /** In the order they were written. */
-  items: z.array(noteItemSchema),
-  open: z.boolean(),
-});
-
-export type Notes = z.infer<typeof notesSchema>;
-
-export const notesFileSchema = z.object({
-  version: z.literal(1),
-  notes: notesSchema,
-});
-
-/* -------------------------------------------------------------------------- */
 /* Files                                                                       */
 /* -------------------------------------------------------------------------- */
 
@@ -3219,16 +3120,6 @@ export type AgentUiEvent =
    * which is one call and cannot leave it showing half of two versions.
    */
   | {type: 'job.changed'; jobId: string}
-  /**
-   * The agent wrote to the to-do list or the notes through its own tools.
-   *
-   * The rail is showing the copy that was just replaced, and — worse — the
-   * renderer's copy is what the *next* edit is computed from, so a rail that did
-   * not reload would write the agent's change away on the user's next click.
-   * There is no id to carry: the document is small and is reloaded whole.
-   */
-  | {type: 'todos.changed'}
-  | {type: 'notes.changed'}
   /**
    * The agent saved a skill through `/learn`.
    *

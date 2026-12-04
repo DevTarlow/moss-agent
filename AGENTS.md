@@ -337,6 +337,15 @@ Each of these is silent when it breaks. That is the whole reason they are listed
     cannot answer is a sentence in the tool or the card, not a reason to rewrite
     memory.
 
+37. **A personal workflow is an extension, not a capability.** The app is
+    universal, so a dashboard, a task board or a tracker somebody runs on their
+    own machine is a tool server they connect through MCP — optionally prefilled
+    by a plugin's connector preset and taught by a skill — and never a store, a
+    schema or a card in this repository. The core grows switches, not
+    integrations; the desk this build once carried was dead code advertised in
+    the settings schema and in the guide, and that is the failure this rule
+    exists to prevent.
+
 ## Documents
 
 Every file the app owns carries a `version` and is read through

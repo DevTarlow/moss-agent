@@ -102,8 +102,6 @@ export function defaultStoredSettings(): StoredSettings {
     // Match the design tokens, so the first launch looks like the stylesheet says
     // it should, and a later drag starts from wherever the user left it.
     sidebarWidth: 272,
-    todosWidth: 288,
-    notesWidth: 288,
     filesWidth: 320,
     // The drawer's default, and the width the stylesheet uses before the stored
     // preference has loaded. Wide enough for a markdown preview, narrow enough
