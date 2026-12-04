@@ -28,9 +28,6 @@ import {permissionOf, READ_ONLY_EXCLUDED_TOOLS} from '@marimo/protocol';
 
 import {describeLocalTime} from '../clock.js';
 import type {GateRule, HarnessSpec} from '../harness/spec.js';
-import {draftBotTool} from './bot-tools.js';
-import {startTaskTool} from './task-tools.js';
-import {askAgentTool} from './delegation-tools.js';
 import {MEMORY_TOOLS} from './memory-tools.js';
 import {JOB_TOOLS} from './job-tools.js';
 import {KNOWLEDGE_TOOLS} from './knowledge-tool.js';
@@ -576,10 +573,7 @@ export const CORE_TOOLS: readonly AnyToolDefinition[] = [
   runShell,
   ...MEMORY_TOOLS,
   ...SKILL_TOOLS,
-  askAgentTool,
-  startTaskTool,
   recallTool,
-  draftBotTool,
   ...JOB_TOOLS,
   ...WEB_TOOLS,
   ...KNOWLEDGE_TOOLS,
@@ -597,8 +591,6 @@ export const CORE_TOOLS: readonly AnyToolDefinition[] = [
 export interface ToolAvailability {
   memory?: boolean;
   skills?: boolean;
-  delegate?: boolean;
-  task?: boolean;
   recall?: boolean;
   jobs?: boolean;
   webSearch?: boolean;
@@ -634,8 +626,6 @@ export function toolsFor(
         harness.workspaceRoot !== undefined) &&
       (tool.requiresMemory !== true || available.memory === true) &&
       (tool.requiresSkills !== true || available.skills === true) &&
-      (tool.requiresDelegate !== true || available.delegate === true) &&
-      (tool.requiresTask !== true || available.task === true) &&
       (tool.requiresRecall !== true || available.recall === true) &&
       (tool.requiresJobs !== true || available.jobs === true) &&
       (tool.requiresWebSearch !== true || available.webSearch === true) &&

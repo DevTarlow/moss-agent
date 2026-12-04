@@ -33,7 +33,6 @@ import {
   listenDir,
   turnInstruction,
   ttsDir,
-  BOT_BUILDER_INSTRUCTION,
 } from '@marimo/runtime';
 import type {ProcessLock} from '@marimo/runtime';
 import type {
@@ -50,9 +49,9 @@ import {
 } from '@marimo/protocol';
 import type {
   AgentProfile,
+  ProfilePatch,
   AgentUiEvent,
   Attachment,
-  BotDraft,
   CompactResult,
   CheckpointTurn,
   CheckpointUndo,
@@ -97,7 +96,6 @@ import type {JobService} from '@marimo/agent';
 
 
 import {modelSecretStore, secretStore} from './secrets.js';
-import {shouldUseV2} from './harness-route.js';
 import {DesktopA11y} from './a11y.js';
 import {BrowserSearchProvider} from './search/search-window.js';
 import {createComputer} from './computer.js';
@@ -279,9 +277,9 @@ export class AgentService {
        * see either. Called lazily by the indexer, which is why closing over
        * `this.runtime` before it exists is safe.
        */
-      listConversations: async (profileId) => {
+      listConversations: async () => {
         const harness = this.runtime.harness();
-        const sessions = await this.runtime.listSessions(profileId);
+        const sessions = await this.runtime.listSessions();
         return await Promise.all(
           sessions.map(async (session) => {
             if (!(await harness.hasLog(session.id))) {
@@ -292,10 +290,7 @@ export class AgentService {
               };
             }
             try {
-              const conversation = await harness.conversationFor(
-                profileId,
-                session.id,
-              );
+              const conversation = await harness.conversationFor(session.id);
               return {
                 sessionId: session.id,
                 title: conversation.title || session.title,
@@ -387,16 +382,8 @@ export class AgentService {
     this.speech = new SpeechHost({
       dir: ttsDir({userData: paths.userData}),
       readSettings: async () => (await this.runtime.settings()).speech,
-      /*
-       * The bot that wrote the answer may have its own voice and speed. The
-       * lead has no `agentId` on its message, so the active profile is the
-       * fallback — which is the conversation's own agent for a chat it started.
-       */
-      resolveOverride: async (agentId) => {
-        const {profiles, activeProfileId} = await this.profiles();
-        const id = agentId ?? activeProfileId;
-        return profiles.find((profile) => profile.id === id)?.speech ?? {};
-      },
+      /* One assistant, so its own voice and speed come from Settings. */
+      resolveOverride: async () => ({}),
       sendEvent: (event) => {
         options.sendEvent(event);
       },
@@ -574,10 +561,8 @@ export class AgentService {
    */
   async jobsForSettings(): Promise<{jobs: JobSummary[]; problem?: string}> {
     const read = await this.jobsStore.loadChecked();
-    const {profiles} = await this.profiles();
-    const names = new Map(
-      profiles.map((profile) => [profile.id, profile.name]),
-    );
+    const profile = await this.profile();
+    const names = new Map([[profile.id, profile.name]]);
 
     /*
      * Only the owners and conversations the list actually names are read. A
@@ -589,33 +574,27 @@ export class AgentService {
      * card can still say what runs and when, and the conversation button is
      * simply absent when the title is unknown.
      */
-    const owners = new Set(read.jobs.jobs.map((job) => job.profileId));
     const wantedSessions = new Set(
       read.jobs.jobs
         .map((job) => job.sessionId)
         .filter((sessionId): sessionId is string => sessionId !== null),
     );
     const titles = new Map<string, string>();
-    for (const profile of profiles) {
-      if (!owners.has(profile.id)) {
-        continue;
-      }
-      try {
-        for (const session of await this.runtime.listSessions(profile.id)) {
-          if (wantedSessions.has(session.id)) {
-            titles.set(session.id, session.title);
-          }
+    try {
+      for (const session of await this.runtime.listSessions()) {
+        if (wantedSessions.has(session.id)) {
+          titles.set(session.id, session.title);
         }
-      } catch {
-        // The jobs still list; `sessionTitle` below stays `null`.
       }
+    } catch {
+      // The jobs still list; `sessionTitle` below stays `null`.
     }
 
     const jobs = sortJobs(
       read.jobs.jobs.filter((job) => !isPlaceholder(job)),
     ).map((job) => ({
       job,
-      profileName: names.get(job.profileId) ?? 'A bot that is no longer here',
+      profileName: names.get(job.profileId) ?? profile.name,
       sessionTitle:
         job.sessionId === null ? null : (titles.get(job.sessionId) ?? null),
     }));
@@ -847,7 +826,7 @@ export class AgentService {
     profileId: string;
     workspaceRoot?: string;
   }> {
-    const profile = await this.runtime.activeProfile();
+    const profile = await this.runtime.profile();
     const state = await this.runtime.workspaces();
     const active = state.workspaces.find(
       (entry) => entry.id === state.activeWorkspaceId,
@@ -1423,13 +1402,8 @@ export class AgentService {
     return this.mcp.statuses();
   }
 
-  async profiles(): Promise<{
-    profiles: AgentProfile[];
-    activeProfileId: string;
-  }> {
-    const profiles = await this.runtime.profiles();
-    const active = await this.runtime.activeProfile();
-    return {profiles, activeProfileId: active.id};
+  async profile(): Promise<AgentProfile> {
+    return await this.runtime.profile();
   }
 
   /** The tools and skills a pick-list can offer, as this install builds them. */
@@ -1501,10 +1475,6 @@ export class AgentService {
     entryId: string,
   ): Promise<{skills: StoredSkill[]; saved: StoredSkill}> {
     return await this.runtime.restoreSkill(id, entryId);
-  }
-
-  async selectProfile(profileId: string): Promise<void> {
-    await this.runtime.selectProfile(profileId);
   }
 
   /**
@@ -1639,45 +1609,6 @@ export class AgentService {
   }
 
   /**
-   * Sets who is in a conversation, the lead first. An empty list clears it.
-   *
-   * A write and nothing else: the next turn resolves who is in the chat from the
-   * index entry, so there is no host to rebuild and no turn to interrupt.
-   */
-  async setParticipants(
-    profileId: string,
-    sessionId: string,
-    agentIds: string[],
-  ): Promise<SessionSummary> {
-    const hasLog = await this.harnessHasLog(sessionId);
-    const summary = (await this.runtime.listSessions(profileId)).find(
-      (session) => session.id === sessionId,
-    );
-    /*
-     * A new group is opened by setting its members before its first turn. With
-     * no log and no messages, that write is what starts v2 for it; an empty
-     * participant list does not force the new engine on a cleared chat.
-     */
-    const startV2 =
-      hasLog ||
-      (agentIds.length > 0 &&
-        summary !== undefined &&
-        summary.messageCount === 0 &&
-        true);
-    if (startV2) {
-      await this.runtime
-        .harness()
-        .setParticipants(profileId, sessionId, agentIds);
-      if (summary === undefined) {
-        throw new Error(`Unknown session: ${sessionId}`);
-      }
-      const {agentIds: _previous, ...rest} = summary;
-      return agentIds.length > 1 ? {...rest, agentIds} : rest;
-    }
-    return await this.runtime.setParticipants(profileId, sessionId, agentIds);
-  }
-
-  /**
    * Sets one conversation's approval mode.
    *
    * The index is the one document the v2 turn path and the rail both read, so a
@@ -1737,30 +1668,8 @@ export class AgentService {
     await this.runtime.deleteSession(profileId, sessionId);
   }
 
-  async updateProfile(
-    profileId: string,
-    patch: Parameters<AgentRuntime['updateProfile']>[1],
-  ): Promise<void> {
-    await this.runtime.updateProfile(profileId, patch);
-  }
-
-  async createProfile(draft?: BotDraft, sourceCallId?: string) {
-    const created = await this.runtime.createProfile(draft, sourceCallId);
-    await this.runtime.selectProfile(created.id);
-    return created;
-  }
-
-  /**
-   * Removes a bot, its conversations, its schedule and what it remembered.
-   *
-   * The runtime first and the jobs second, because that call is the one that
-   * refuses the last bot — and it refuses *before* it destroys anything. Taking
-   * a bot's schedule away and then declining to take the bot would be a change
-   * somebody did not ask for.
-   */
-  async removeProfile(profileId: string): Promise<void> {
-    await this.runtime.removeProfile(profileId);
-    await this.jobsStore.removeForProfile(profileId);
+  async updateProfile(patch: ProfilePatch): Promise<AgentProfile> {
+    return await this.runtime.updateProfile(patch);
   }
 
   async updateSettings(
@@ -1812,12 +1721,8 @@ export class AgentService {
   }
 
   /** Starts a spoken reply; chunks arrive as `speech.audio` events. */
-  speak(
-    text: string,
-    agentId?: string,
-    utteranceId?: string,
-  ): {utteranceId: string} {
-    return this.speech.speak(text, agentId, utteranceId);
+  speak(text: string, utteranceId?: string): {utteranceId: string} {
+    return this.speech.speak(text, undefined, utteranceId);
   }
 
   stopSpeech(utteranceId: string): {stopped: boolean} {
@@ -1892,11 +1797,8 @@ export class AgentService {
     return await this.listen.transcribeSegment(input);
   }
 
-  async listSessions(profileId?: string): Promise<SessionSummary[]> {
-    const sessions = await this.runtime.listSessions(profileId);
-    if (profileId === undefined) {
-      return sessions;
-    }
+  async listSessions(): Promise<SessionSummary[]> {
+    const sessions = await this.runtime.listSessions();
     const harness = this.runtime.harness();
     return await Promise.all(
       sessions.map(async (session) => {
@@ -1904,13 +1806,10 @@ export class AgentService {
           return session;
         }
         const info = await harness.sessionInfo(session.id);
-        const {agentIds: _previous, ...rest} = session;
         return {
-          ...rest,
+          ...session,
           ...(info.title === undefined ? {} : {title: info.title}),
           messageCount: info.messageCount,
-          ...(info.agentIds.length > 1 ? {agentIds: info.agentIds} : {}),
-          ...(info.purpose === undefined ? {} : {purpose: info.purpose}),
         };
       }),
     );
@@ -1930,16 +1829,6 @@ export class AgentService {
       throw new Error(`There is no bot called "${profileId}".`);
     }
     return session;
-  }
-
-  /**
-   * Starts the conversation that makes a bot.
-   *
-   * The runtime owns the purpose and the tool check; this only names it. There
-   * is no turn here — the window opens the session and draws the opening card.
-   */
-  async startBotBuilder(profileId: string): Promise<SessionSummary> {
-    return await this.runtime.startBuilderSession(profileId);
   }
 
   /**
@@ -1983,56 +1872,11 @@ export class AgentService {
     if (await this.harnessHasLog(sessionId)) {
       const harness = this.runtime.harness();
       return {
-        messages: await harness.transcript(sessionId, profileId),
+        messages: await harness.transcript(sessionId),
         pending: await harness.pendingGates(sessionId),
       };
     }
     return await this.runtime.transcript(profileId, sessionId);
-  }
-
-  /**
-   * Whether this turn should run on the v2 engine.
-   *
-   * A conversation that already has a v2 log stays on it, so turning the preview
-   * off does not abandon a turn that is waiting on a card. A conversation with a
-   * v1 history stays on v1, because two formats in one transcript would lose
-   * whichever half the window is not reading. Only an empty conversation starts
-   * on v2, and only when the preview is on.
-   */
-  private async useHarness(
-    profileId: string,
-    sessionId: string,
-    agentId: string | undefined,
-  ): Promise<boolean> {
-    const hasLog = await this.harnessHasLog(sessionId);
-    if (hasLog || agentId !== undefined) {
-      return shouldUseV2({
-        hasLog,
-        addressed: agentId !== undefined,
-      });
-    }
-    try {
-      /*
-       * The index answers this without building a host. A conversation with a
-       * row and no messages is new work; only an id the index does not know
-       * falls back to the old transcript read.
-       */
-      const sessions = await this.runtime.listSessions(profileId);
-      const summary = sessions.find((session) => session.id === sessionId);
-      return shouldUseV2({
-        hasLog,
-        addressed: false,
-        ...(summary === undefined
-          ? {
-              fallbackEmpty:
-                (await this.runtime.transcript(profileId, sessionId)).messages
-                  .length === 0,
-            }
-          : {indexMessageCount: summary.messageCount}),
-      });
-    } catch {
-      return false;
-    }
   }
 
   private async harnessHasLog(sessionId: string): Promise<boolean> {
@@ -2065,7 +1909,6 @@ export class AgentService {
     sessionId: string,
     text: string,
     origin?: 'window' | 'pet' | 'voice',
-    agentId?: string,
     attachments?: readonly Attachment[],
   ): Promise<{accepted: boolean}> {
     /*
@@ -2095,8 +1938,7 @@ export class AgentService {
       }
     }
 
-    if (await this.useHarness(profileId, sessionId, agentId)) {
-      const harness = this.runtime.harness();
+    const harness = this.runtime.harness();
       if (harness.isRunning(sessionId)) {
         this.options.sendEvent({
           type: 'turn.failed',
@@ -2109,12 +1951,6 @@ export class AgentService {
         return {accepted: false};
       }
       const settings = await this.runtime.settings();
-      const v2Info = (await harness.hasLog(sessionId))
-        ? await harness.sessionInfo(sessionId)
-        : undefined;
-      const purpose =
-        v2Info?.purpose ??
-        (await this.runtime.sessionPurpose(profileId, sessionId));
       /*
      * A spoken turn uses the spoken length, on every surface that speaks. A
      * window turn with speech off has no length preference; a pet turn falls
@@ -2141,18 +1977,16 @@ export class AgentService {
               undefined,
               spokenLength,
             )
-          : purpose === 'bot-builder'
-            ? BOT_BUILDER_INSTRUCTION
-            : spokenLength === undefined
-              ? undefined
-              : turnInstruction(
-                  'window',
-                  settings.companion.answerLength,
-                  undefined,
-                  spokenLength,
-                );
+          : spokenLength === undefined
+            ? undefined
+            : turnInstruction(
+                'window',
+                settings.companion.answerLength,
+                undefined,
+                spokenLength,
+              );
       this.pump(
-        harness.run(profileId, sessionId, text, agentId, instruction, purpose, {
+        harness.run(profileId, sessionId, text, instruction, {
           ...(attachments === undefined || attachments.length === 0
             ? {}
             : {attachments: [...attachments]}),
@@ -2160,17 +1994,6 @@ export class AgentService {
         origin,
       );
       return {accepted: true};
-    }
-
-    this.options.sendEvent({
-      type: 'turn.failed',
-      sessionId,
-      messageId: '',
-      code: 'engine',
-      message:
-        'This conversation could not be brought forward to the current engine. Open it again to retry the migration.',
-    });
-    return {accepted: false};
   }
 
   async approve(

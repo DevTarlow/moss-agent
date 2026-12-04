@@ -37,9 +37,9 @@ export interface SpokenReply {
   stop: () => void;
   /**
    * Speak any text on demand. `id` is what the message's Speak/Stop button
-   * compares; `agentId` lets the host apply that bot's voice and speed.
+   * compares.
    */
-  speak: (text: string, id?: string, agentId?: string) => Promise<void>;
+  speak: (text: string, id?: string) => Promise<void>;
 }
 
 export function useSpokenReplies(options: {
@@ -49,7 +49,6 @@ export function useSpokenReplies(options: {
     id: string;
     text: string;
     origin?: 'window' | 'pet' | 'voice';
-    agentId?: string;
   } | null;
   /**
    * The turn in flight, for the one thing worth saying before it finishes.
@@ -113,7 +112,7 @@ export function useSpokenReplies(options: {
   }, [finish]);
 
   const speak = useCallback(
-    async (text: string, id?: string, agentId?: string): Promise<void> => {
+    async (text: string, id?: string): Promise<void> => {
       const cleaned = toSpeech(text);
       if (cleaned.trim().length === 0) {
         return;
@@ -128,7 +127,6 @@ export function useSpokenReplies(options: {
         await window.marimo.call('speech.speak', {
           text: cleaned,
           utteranceId,
-          ...(agentId === undefined ? {} : {agentId}),
         });
       } catch {
         if (run.current === session && utterance.current === utteranceId) {
@@ -225,7 +223,7 @@ export function useSpokenReplies(options: {
     spoken.current = turn.id;
     const said = preamble.current?.text ?? null;
     preamble.current = null;
-    void speak(completionSpeech(turn.text, said), turn.id, turn.agentId);
+    void speak(completionSpeech(turn.text, said), turn.id);
   }, [options.enabled, options.surface, options.turn, speak]);
 
   /*

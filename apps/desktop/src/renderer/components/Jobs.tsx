@@ -14,7 +14,7 @@
  */
 import {useCallback, useEffect, useState} from 'react';
 
-import type {AgentProfile, JobSummary, JobTone} from '@marimo/protocol';
+import type {JobSummary, JobTone} from '@marimo/protocol';
 import {
   describeCron,
   jobTone,
@@ -23,7 +23,6 @@ import {
 } from '@marimo/protocol';
 
 import {describe} from '../describe.js';
-import {BotAvatar} from './BotAvatar.js';
 import {KeepRunning} from './KeepRunning.js';
 import {SettingsSection} from './SettingsSection.js';
 
@@ -71,12 +70,10 @@ function lastRunText(entry: JobSummary, now: Date): string {
 export function Jobs({
   opened,
   onToggle,
-  profiles,
   onOpenConversation,
 }: {
   opened: ReadonlySet<string>;
   onToggle: (title: string, expanded: boolean) => void;
-  profiles: AgentProfile[];
   /**
    * Opens the job's conversation. Absent in a window that cannot navigate; the
    * card then leaves the button off rather than offering a dead one.
@@ -188,50 +185,13 @@ export function Jobs({
     }
   };
 
-  /*
-   * Grouped by the owner the main process named, not by the window's profile
-   * list. The name travels with the job so a bot that was removed cannot make
-   * its leftover jobs disappear into another group; the roster is used only for
-   * the avatar, and a missing profile leaves the name standing.
-   */
-  const groups: Array<{
-    profileId: string;
-    profileName: string;
-    profile: AgentProfile | undefined;
-    jobs: JobSummary[];
-  }> = [];
-  const groupAt = new Map<string, (typeof groups)[number]>();
-  for (const entry of entries ?? []) {
-    const existing = groupAt.get(entry.job.profileId);
-    if (existing !== undefined) {
-      existing.jobs.push(entry);
-      continue;
-    }
-    const group = {
-      profileId: entry.job.profileId,
-      profileName: entry.profileName,
-      profile: profiles.find((profile) => profile.id === entry.job.profileId),
-      jobs: [entry],
-    };
-    groupAt.set(entry.job.profileId, group);
-    groups.push(group);
-  }
-  // The roster's order, with anything no longer in it last.
-  const rosterOrder = new Map(
-    profiles.map((profile, index) => [profile.id, index]),
-  );
-  groups.sort(
-    (left, right) =>
-      (rosterOrder.get(left.profileId) ?? Infinity) -
-      (rosterOrder.get(right.profileId) ?? Infinity),
-  );
-
   return (
     <SettingsSection title="Jobs" opened={opened} onToggle={onToggle}>
       <p className="settings-muted">
-        Every bot&rsquo;s scheduled jobs, in one place. A job runs in its own
-        conversation, with the same tools and approvals as a chat — so an
-        approval it hits waits for you rather than going ahead on its own.
+        Everything the assistant has been asked to run on a schedule. A job
+        runs in its own conversation, with the same tools and approvals as a
+        chat — so an approval it hits waits for you rather than going ahead on
+        its own.
       </p>
 
       <h4 className="settings-group">While the app is closed</h4>
@@ -262,52 +222,41 @@ export function Jobs({
          */
         problem === null ? (
           <p className="settings-muted">
-            No jobs yet. Ask a bot to schedule one in a conversation — for
+            No jobs yet. Ask it to schedule one in a conversation — for
             example, &ldquo;every weekday at 9, summarise my inbox&rdquo;. It
-            appears here under the bot that owns it, with the words it will run.
+            appears here with the words it will run.
           </p>
         ) : null
       ) : (
         <>
-          {groups.map((group) => (
-            <div className="settings-job-group" key={group.profileId}>
-              <h4 className="settings-group settings-job-owner">
-                {group.profile !== undefined && (
-                  <BotAvatar profile={group.profile} size="sm" />
-                )}
-                {group.profileName}
-              </h4>
-              {group.jobs.map((entry) => (
-                <JobCard
-                  key={entry.job.id}
-                  entry={entry}
-                  now={now}
-                  busy={busy !== null}
-                  confirming={confirming === entry.job.id}
-                  canOpen={
-                    group.profile !== undefined &&
-                    onOpenConversation !== undefined &&
-                    entry.job.sessionId !== null &&
-                    entry.sessionTitle !== null
-                  }
-                  onPause={() => {
-                    void setEnabled(entry);
-                  }}
-                  onOpen={() => {
-                    void open(entry);
-                  }}
-                  onAskDelete={() => {
-                    setConfirming(entry.job.id);
-                  }}
-                  onCancelDelete={() => {
-                    setConfirming(null);
-                  }}
-                  onDelete={() => {
-                    void remove(entry.job.id);
-                  }}
-                />
-              ))}
-            </div>
+          {entries.map((entry) => (
+            <JobCard
+              key={entry.job.id}
+              entry={entry}
+              now={now}
+              busy={busy !== null}
+              confirming={confirming === entry.job.id}
+              canOpen={
+                onOpenConversation !== undefined &&
+                entry.job.sessionId !== null &&
+                entry.sessionTitle !== null
+              }
+              onPause={() => {
+                void setEnabled(entry);
+              }}
+              onOpen={() => {
+                void open(entry);
+              }}
+              onAskDelete={() => {
+                setConfirming(entry.job.id);
+              }}
+              onCancelDelete={() => {
+                setConfirming(null);
+              }}
+              onDelete={() => {
+                void remove(entry.job.id);
+              }}
+            />
           ))}
         </>
       )}

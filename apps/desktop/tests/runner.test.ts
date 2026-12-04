@@ -110,7 +110,7 @@ describe('runDue', () => {
       defaultSkills: [],
     });
     await profiles.load();
-    const profile = await profiles.activeProfile();
+    const profile = await profiles.profile();
 
     await writeFile(
       paths.jobs,

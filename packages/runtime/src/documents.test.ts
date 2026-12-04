@@ -738,11 +738,12 @@ describe('AgentRuntime documents', () => {
   });
 
   /*
-   * The rule that makes a saved chat more than a transcript dump: a helper's
-   * words are written under the helper's name. The lead's are not tagged in the
-   * stored events, so they answer to the conversation's own agent.
+   * There is one assistant, so every model message is written under its name —
+   * including words stored before the roster collapsed, when a helper's events
+   * carried an author of their own. The export describes the conversation the
+   * window now shows, not the roster that produced it.
    */
-  it('saves a conversation with every agent under its own name', async () => {
+  it('saves a conversation under the assistant’s name', async () => {
     const saved = await runtime.saveChatAsDocument(
       'marimo',
       sessionId,
@@ -758,8 +759,12 @@ describe('AgentRuntime documents', () => {
     expect(markdown).toContain('# Parser output');
     expect(markdown).toMatch(/Saved on \d{4}-\d{2}-\d{2}\./u);
     expect(markdown).toContain('## You\n\nshow me the parser output');
-    expect(markdown).toContain('## Marimo Bot\n\nHere it is.');
-    expect(markdown).toContain('## Researcher\n\nI checked the tokens.');
+    // Consecutive assistant events project to one message now that their
+    // `agentId` is gone, so two model events from a pre-collapse log are one
+    // heading with their words joined.
+    expect(markdown).toContain(
+      '## Marimo Bot\n\nHere it is.I checked the tokens.',
+    );
   });
 
   it('refuses to save a conversation over a document already there', async () => {

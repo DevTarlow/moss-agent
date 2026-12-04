@@ -130,24 +130,14 @@ describe('the docs.* calls', () => {
     await writeFile(
       paths.profiles,
       `${JSON.stringify({
-        version: 1,
-        activeProfileId: 'marimo',
-        profiles: [
-          {
-            id: 'marimo',
-            name: 'Marimo Bot',
-            identity: '',
-            enabledTools: [],
-            enabledSkills: [],
-          },
-          {
-            id: 'researcher',
-            name: 'Researcher',
-            identity: '',
-            enabledTools: [],
-            enabledSkills: [],
-          },
-        ],
+        version: 2,
+        profile: {
+          id: 'marimo',
+          name: 'Marimo Bot',
+          identity: '',
+          enabledTools: [],
+          enabledSkills: [],
+        },
       })}\n`,
       'utf8',
     );
@@ -157,7 +147,6 @@ describe('the docs.* calls', () => {
       `${[
         stored('user', 'user', 'show me the parser output'),
         stored('marimo', 'model', 'Here it is.'),
-        stored('a_researcher', 'model', 'I checked the tokens.'),
       ].join('\n')}\n`,
       'utf8',
     );
@@ -287,7 +276,7 @@ describe('the docs.* calls', () => {
     );
   });
 
-  it('saves a conversation as a document, with each agent named', async () => {
+  it('saves a conversation as a document, with each speaker named', async () => {
     const saved = await call('docs.saveChat', {
       profileId: 'marimo',
       sessionId: SESSION_ID,
@@ -300,7 +289,6 @@ describe('the docs.* calls', () => {
     expect(markdown).toContain('# Parser output');
     expect(markdown).toContain('## You\n\nshow me the parser output');
     expect(markdown).toContain('## Marimo Bot\n\nHere it is.');
-    expect(markdown).toContain('## Researcher\n\nI checked the tokens.');
   });
 
   it('refuses an unknown space and a path that leaves it', async () => {

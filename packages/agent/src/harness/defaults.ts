@@ -17,7 +17,6 @@ import type {HarnessBuiltin} from './spec.js';
 export const DEFAULT_BUDGETS = {
   maxSteps: 24,
   maxToolCalls: 32,
-  maxDelegations: 3,
   timeoutMs: 10 * 60_000,
 } as const;
 
@@ -91,11 +90,6 @@ export const DEFAULT_HARNESS: HarnessBuiltin = {
     },
     budgets: DEFAULT_BUDGETS,
   },
-  collaborators: {
-    mode: 'lead',
-    maxDepth: 1,
-  },
-  // Trace is added by the resolver only when the user asked for retention.
   // Redaction and the loop guard are always on: neither records anything.
   plugins: ['redaction', 'loop-guard'],
 };

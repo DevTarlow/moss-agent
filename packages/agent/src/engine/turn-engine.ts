@@ -48,7 +48,7 @@ export interface RunParams {
   /** A run nobody was watching: a scheduled job, today. */
   unattended?: boolean;
   /** Session metadata, when this turn is the first in a new conversation. */
-  session?: {title: string; spaceId?: string; purpose?: 'bot-builder'};
+  session?: {title: string; spaceId?: string};
 }
 
 export interface ApproveParams {
@@ -211,9 +211,6 @@ export class TurnEngine {
           ...(params.session?.spaceId === undefined
             ? {}
             : {spaceId: params.session.spaceId}),
-          ...(params.session?.purpose === undefined
-            ? {}
-            : {purpose: params.session.purpose}),
         });
       }
       opening.push(
@@ -703,7 +700,6 @@ export class TurnEngine {
       turnId: params.turnId,
       type: 'assistant.message',
       author: params.harness.identity.name,
-      agentId: params.harness.id,
       text: answer,
     };
     await this.append(params.sessionId, [assistant]);
@@ -778,8 +774,7 @@ export class TurnEngine {
           turnId: params.turnId,
           type: 'assistant.message',
           author: params.harness.identity.name,
-          agentId: params.harness.id,
-          text,
+              text,
           ...(reasoning.trim().length === 0
             ? {}
             : {
@@ -816,8 +811,7 @@ export class TurnEngine {
           tool: event.tool,
           args: event.args,
           author: params.harness.identity.name,
-          agentId: params.harness.id,
-        };
+            };
         await this.append(params.sessionId, [call]);
         yield {type: 'event', event: call};
         return;
@@ -842,8 +836,7 @@ export class TurnEngine {
           tool: event.tool,
           ok: event.ok,
           result: event.result,
-          agentId: params.harness.id,
-        };
+            };
         await this.append(params.sessionId, [result]);
         yield {type: 'event', event: result};
         return;
@@ -874,8 +867,7 @@ export class TurnEngine {
           ...(event.hint === undefined ? {} : {hint: event.hint}),
           ...(state.usage === undefined ? {} : {usage: state.usage}),
           author: params.harness.identity.name,
-          agentId: params.harness.id,
-        };
+            };
         await this.append(params.sessionId, [gate]);
         yield {type: 'event', event: gate};
         return;

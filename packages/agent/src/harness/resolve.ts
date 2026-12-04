@@ -19,7 +19,6 @@ import {DEFAULT_HARNESS} from './defaults.js';
 import {guidanceForTools, harnessSpecSchema} from './spec.js';
 import type {
   Budgets,
-  Collaborators,
   GateRule,
   HarnessAppDefaults,
   HarnessBuiltin,
@@ -162,17 +161,6 @@ function mergeToolPolicy(
   };
 }
 
-function mergeCollaborators(
-  builtin: HarnessBuiltin['collaborators'],
-  overrides: HarnessOverrides['collaborators'],
-): Collaborators {
-  return {
-    mode: overrides?.mode ?? builtin.mode,
-    delegates: overrides?.delegates ?? [],
-    maxDepth: 1,
-  };
-}
-
 /**
  * Resolves one turn's harness.
  *
@@ -210,10 +198,7 @@ export function resolveHarness(input: ResolveHarnessInput): HarnessSpec {
     permission === 'read-only'
       ? grants.filter((tool) => !READ_ONLY_EXCLUDED_TOOLS.has(tool))
       : grants;
-  const mcpServerIds = input.profile.mcpServerIds ?? 'all';
-  const connectorsAvailable =
-    hasConnectors && (mcpServerIds === 'all' || mcpServerIds.length > 0);
-
+  const connectorsAvailable = hasConnectors;
   const context = mergeContext(
     builtin.context,
     profileOverrides?.context,
@@ -232,18 +217,11 @@ export function resolveHarness(input: ResolveHarnessInput): HarnessSpec {
     enabled: [...input.profile.enabledSkills],
     advertise: true,
   };
-
   const {policy, budgets} = mergeToolPolicy(
     builtin.tools,
     profileOverrides?.tools,
     input.app,
   );
-
-  const collaborators = mergeCollaborators(
-    builtin.collaborators,
-    profileOverrides?.collaborators,
-  );
-
   const persona = input.profile.persona?.trim();
 
   return deepFreeze(harnessSpecSchema.parse({
@@ -263,11 +241,15 @@ export function resolveHarness(input: ResolveHarnessInput): HarnessSpec {
     tools: {
       grants,
       guidance: guidanceForTools(offered, connectorsAvailable),
-      mcpServerIds,
+      /*
+       * Every connector the install has, switched on or off at the server's own
+       * switch. The per-profile grant is gone with the roster; the installed
+       * switches are the grant now, and `all` is the literal that says so.
+       */
+      mcpServerIds: 'all',
       policy,
       budgets,
     },
-    collaborators,
     model,
     plugins: [...builtin.plugins],
   }));

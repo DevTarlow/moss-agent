@@ -8,13 +8,11 @@
  * changing copy. The split is deliberate rather than an oversight, so the next
  * reader does not "fix" one half of it.
  *
- * The Bots heading is both a switcher and a door: the avatars below it change
- * whose conversations the tree shows, and the `+` beside the heading makes
- * another bot without a trip through Settings. A rule separates that group from
- * the Spaces below it, where each space's row carries the two doors to it: the
- * `+` starts a chat inside that space and the folder opens it in the file
- * manager. The `+` sits on the row rather than beside the Spaces heading because
- * a chat has to land in a named place, and a heading cannot say which one.
+ * There is one assistant, so there is no roster to switch between: the rail is
+ * the Spaces, and each space's row carries the two doors to it — the `+` starts
+ * a chat inside that space and the folder opens it in the file manager. The `+`
+ * sits on the row rather than beside the Spaces heading because a chat has to
+ * land in a named place, and a heading cannot say which one.
  *
  * Every agent shares the list, so this is navigation over places, not over
  * agents. The conversation on screen is always under the space it belongs to,
@@ -26,7 +24,7 @@
  */
 import {useEffect, useMemo, useRef, useState} from 'react';
 
-import type {AgentProfile, SessionSummary, Workspace} from '@marimo/protocol';
+import type {SessionSummary, Workspace} from '@marimo/protocol';
 
 import {clampRailWidth, MAX_RAIL_WIDTH, MIN_RAIL_WIDTH} from '../layout.js';
 import {permissionLabel, permissionTone} from '../permission-copy.js';
@@ -35,7 +33,6 @@ import {
   RAIL_SESSIONS_SHOWN,
   sliceSessions,
 } from '../workspace-groups.js';
-import {BotAvatar} from './BotAvatar.js';
 import {SessionMenu} from './SessionMenu.js';
 import {WorkspaceMenu} from './WorkspaceMenu.js';
 import type {PopoverAnchor} from './Popover.js';
@@ -49,8 +46,7 @@ type OpenMenu =
 type Editing = {kind: 'session' | 'workspace'; id: string; value: string};
 
 export function WorkspaceRail({
-  bots,
-  activeProfileId,
+  profileId,
   workspaces,
   sessions,
   activeSessionId,
@@ -59,8 +55,6 @@ export function WorkspaceRail({
   width,
   onResize,
   onResizeEnd,
-  onSelectProfile,
-  onNewBot,
   onOpenSession,
   onNewSession,
   onSelectWorkspace,
@@ -72,10 +66,8 @@ export function WorkspaceRail({
   onRenameSession,
   onDeleteSession,
 }: {
-  /** Every bot in the install, in the roster's own order. */
-  bots: AgentProfile[];
-  /** The bot whose conversations the Spaces tree below is showing. */
-  activeProfileId: string | null;
+  /** The one assistant, for the calls a session menu makes about it. */
+  profileId: string | null;
   workspaces: Workspace[];
   sessions: SessionSummary[];
   activeSessionId: string | null;
@@ -87,9 +79,6 @@ export function WorkspaceRail({
   onResize: (width: number) => void;
   /** Writes the width the drag settled on, so it survives a restart. */
   onResizeEnd: (width: number) => void;
-  onSelectProfile: (profileId: string) => void;
-  /** Opens the New bot dialog, the same one Settings uses. */
-  onNewBot: () => void;
   onOpenSession: (sessionId: string) => void;
   /** Starts a chat, in the space named or in the space on screen. */
   onNewSession: (workspaceId?: string) => void;
@@ -450,7 +439,7 @@ export function WorkspaceRail({
   };
 
   return (
-    <aside className="rail" aria-label="Bots and spaces">
+    <aside className="rail" aria-label="Spaces">
       {/*
         The rail's right edge, and the only pointer target that is not content.
         It sits inside the aside rather than in a grid column of its own: a
@@ -482,45 +471,6 @@ export function WorkspaceRail({
           setMenu(null);
         }}
       >
-        <section className="rail-bots" aria-label="Bots">
-          <div className="rail-bots-head">
-            <h2 className="rail-group-head">Bots</h2>
-            <button
-              type="button"
-              className="rail-bots-new"
-              title="New bot"
-              aria-label="New bot"
-              disabled={disabled}
-              onClick={onNewBot}
-            >
-              +
-            </button>
-          </div>
-          {bots.map((bot) => {
-            const active = bot.id === activeProfileId;
-            return (
-              <button
-                type="button"
-                className="rail-bot"
-                key={bot.id}
-                aria-current={active ? 'true' : undefined}
-                title={
-                  active ? `${bot.name} is active` : `Switch to ${bot.name}`
-                }
-                onClick={() => {
-                  onSelectProfile(bot.id);
-                }}
-              >
-                <BotAvatar profile={bot} size="sm" />
-                <span className="rail-bot-name">{bot.name}</span>
-              </button>
-            );
-          })}
-        </section>
-
-        {/* The two areas are not one list: bot rows switch, space rows open. */}
-        <hr className="rail-divider" />
-
         <div className="rail-spaces-head">
           <h2 className="rail-group-head">Spaces</h2>
           <button
@@ -535,7 +485,7 @@ export function WorkspaceRail({
 
         {groups.length === 0 && (
           <p className="rail-empty">
-            No spaces yet. Load one and every bot can work in it.
+            No spaces yet. Load one and the assistant can work in it.
           </p>
         )}
 
@@ -656,7 +606,7 @@ export function WorkspaceRail({
       {menuSession !== undefined && menu !== null && (
         <SessionMenu
           session={menuSession}
-          profileId={activeProfileId ?? ''}
+          profileId={profileId ?? ''}
           workspaces={workspaces}
           anchor={menu.anchor}
           onClose={() => {

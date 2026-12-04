@@ -139,7 +139,7 @@ async function setup(): Promise<{deps: RuntimeDeps; profileId: string}> {
       now: () => new Date('2026-01-01T00:00:00.000Z'),
       createId: () => `id-${(counter += 1)}`,
     },
-    profileId: profileFile.activeProfileId,
+    profileId: profileFile.profile.id,
   };
 }
 
@@ -237,31 +237,16 @@ describe('HarnessRuntime', () => {
 
     // A narrower mode survives an unattended run; only full access is refused.
     await collect(
-      runtime.run(profileId, 's1', 'Three', undefined, undefined, undefined, {
-        unattended: true,
-      }),
+      runtime.run(profileId, 's1', 'Three', undefined, {unattended: true}),
     );
     expect(driver.inputs[2]?.harness.permission).toBe('read-only');
 
     mode = 'full-access';
     await collect(
-      runtime.run(profileId, 's1', 'Four', undefined, undefined, undefined, {
-        unattended: true,
-      }),
+      runtime.run(profileId, 's1', 'Four', undefined, {unattended: true}),
     );
     expect(driver.inputs[3]?.harness.permission).toBe('workspace-write');
     expect(driver.inputs[3]?.harness.tools.grants).toEqual(['current_time']);
-  });
-
-  it('refuses to read a conversation as another bot', async () => {
-    const driver = new ScriptedDriver([
-      [{type: 'step'}, {type: 'message', text: 'Hello'}, {type: 'done'}],
-    ]);
-    const {runtime, profileId} = await runtimeFor(driver);
-    await collect(runtime.run(profileId, 's1', 'Hi'));
-    await expect(runtime.transcript('s1', 'somebody-else')).rejects.toThrow(
-      /another bot/,
-    );
   });
 
   /*
@@ -409,74 +394,17 @@ describe('HarnessRuntime', () => {
     expect(await runtime.pendingGates('s1')).toEqual([]);
   });
 
-  it('lets an addressed participant answer in the same conversation', async () => {
-    const driver = new ScriptedDriver([
-      [
-        {type: 'step'},
-        {type: 'message', text: 'The reader answers.'},
-        {type: 'done'},
-      ],
-    ]);
-    const {deps, profileId} = await setup();
-    const other = await deps.profiles.create({
-      name: 'Reader',
-      role: (name) => `You are ${name}.`,
-      tools: ['current_time'],
-    });
-    const runtime = runtimeFrom(deps, () => driver);
-    const members = await runtime.setParticipants(profileId, 's1', [
-      profileId,
-      other.id,
-    ]);
-    expect(members).toEqual([profileId, other.id]);
-
-    await collect(runtime.run(profileId, 's1', 'Reader, look.', other.id));
-    const transcript = await runtime.transcript('s1', profileId);
-    expect(
-      transcript.find((message) => message.role === 'assistant'),
-    ).toMatchObject({
-      text: 'The reader answers.',
-      agentId: other.id,
-    });
-  });
-
-  it('refuses an address for an agent that is not in the conversation', async () => {
-    const driver = new ScriptedDriver([]);
-    const {deps, profileId} = await setup();
-    const other = await deps.profiles.create({
-      name: 'Reader',
-      role: (name) => `You are ${name}.`,
-      tools: ['current_time'],
-    });
-    const runtime = runtimeFrom(deps, () => driver);
-    await collect(runtime.run(profileId, 's1', 'Hello'));
-    const events = await collect(
-      runtime.run(profileId, 's1', 'Reader?', other.id),
-    );
-    expect(events[0]).toMatchObject({type: 'turn.failed'});
-    expect(
-      String(events[0]?.type === 'turn.failed' ? events[0].message : ''),
-    ).toContain('not in this conversation');
-  });
-
-  it('answers the sidebar with a v2 title, count and membership', async () => {
+  it('answers the sidebar with a v2 title and count', async () => {
     const driver = new ScriptedDriver([
       [{type: 'step'}, {type: 'message', text: 'Hello'}, {type: 'done'}],
     ]);
     const {deps, profileId} = await setup();
-    const other = await deps.profiles.create({
-      name: 'Reader',
-      role: (name) => `You are ${name}.`,
-      tools: [],
-    });
     const runtime = runtimeFrom(deps, () => driver);
-    await runtime.setParticipants(profileId, 's1', [profileId, other.id]);
     await collect(runtime.run(profileId, 's1', 'A first question'));
 
     expect(await runtime.sessionInfo('s1')).toMatchObject({
       title: 'A first question',
       messageCount: 1,
-      agentIds: [profileId, other.id],
     });
   });
 
@@ -494,38 +422,6 @@ describe('HarnessRuntime', () => {
     await runtime.deleteSession(profileId, 's1');
     expect(await runtime.hasLog('s1')).toBe(false);
     expect(await runtime.transcript('s1')).toEqual([]);
-  });
-
-  it('asks another bot with its own instructions and memory', async () => {
-    const {deps, profileId} = await setup();
-    const other = await deps.profiles.create({
-      name: 'Reader',
-      role: (name) => `You are ${name}.`,
-      tools: [],
-    });
-    let seen = '';
-    const runtime = runtimeFrom(
-      deps,
-      () => new ScriptedDriver([]),
-      undefined,
-      async (prompt) => {
-        seen = prompt;
-        return 'Tabs are better.';
-      },
-    );
-    const answer = await runtime.askAgent(
-      profileId,
-      'Reader',
-      'Tabs or spaces?',
-    );
-    expect(answer).toEqual({ok: true, result: 'Tabs are better.'});
-    expect(seen).toContain('You are Reader.');
-    expect(seen).toContain('Tabs or spaces?');
-
-    const missing = await runtime.askAgent(profileId, 'Nobody', 'Hello?');
-    expect(missing.ok).toBe(false);
-    expect(missing.result).toContain('Nobody');
-    expect(other.id).not.toBe(profileId);
   });
 
   it('answers one conversation’s usage from its own log', async () => {
@@ -547,112 +443,6 @@ describe('HarnessRuntime', () => {
       turns: 1,
       usage: {promptTokens: 7, completionTokens: 3, totalTokens: 10},
     });
-  });
-
-  it('starts a task in its own conversation and returns immediately', async () => {
-    const driver = new ScriptedDriver([
-      [{type: 'step'}, {type: 'message', text: 'Starting.'}, {type: 'done'}],
-      [
-        {type: 'step'},
-        {type: 'message', text: 'The task is done.'},
-        {type: 'done'},
-      ],
-    ]);
-    const {deps, profileId} = await setup();
-    const other = await deps.profiles.create({
-      name: 'Reader',
-      role: (name) => `You are ${name}.`,
-      tools: ['current_time'],
-    });
-    let openedFor = '';
-    const runtime = new HarnessRuntime({
-      ...deps,
-      driverFactory: () => driver,
-      createSession: async (targetId, title) => {
-        openedFor = targetId;
-        return {id: 'task-1', title};
-      },
-    });
-    await collect(runtime.run(profileId, 's1', 'Start.'));
-    const started = await runtime.startTask(
-      profileId,
-      'Reader',
-      'Read the folder.',
-      's1',
-    );
-    expect(started.ok).toBe(true);
-    expect(started.result).toContain('Read the folder.');
-    expect(openedFor).toBe(other.id);
-
-    let posted = '';
-    for (let attempt = 0; attempt < 50; attempt += 1) {
-      const transcript = await runtime.transcript('s1', profileId);
-      posted =
-        transcript.find((message) => message.agentId === other.id)?.text ?? '';
-      if (posted.length > 0) {
-        break;
-      }
-      await new Promise((resolve) => setTimeout(resolve, 0));
-    }
-    expect(posted).toBe('The task is done.');
-  });
-
-  /*
-   * A person says "the Reader bot", and so does the model. The name it is given
-   * back has to be the roster's, or the work never starts for the one-word
-   * difference.
-   */
-  it('starts a task for the bot a person named loosely', async () => {
-    const driver = new ScriptedDriver([
-      [{type: 'step'}, {type: 'message', text: 'Starting.'}, {type: 'done'}],
-      [{type: 'step'}, {type: 'message', text: 'Done.'}, {type: 'done'}],
-    ]);
-    const {deps, profileId} = await setup();
-    const other = await deps.profiles.create({
-      name: 'Reader',
-      role: (name) => `You are ${name}.`,
-      tools: ['current_time'],
-    });
-    let openedFor = '';
-    const runtime = new HarnessRuntime({
-      ...deps,
-      driverFactory: () => driver,
-      createSession: async (targetId, title) => {
-        openedFor = targetId;
-        return {id: 'task-2', title};
-      },
-    });
-    await collect(runtime.run(profileId, 's1', 'Start.'));
-    const started = await runtime.startTask(
-      profileId,
-      'the Reader bot',
-      'Read the folder.',
-      's1',
-    );
-    expect(started.ok).toBe(true);
-    expect(openedFor).toBe(other.id);
-  });
-
-  it('names the roster when the named bot does not exist', async () => {
-    const driver = new ScriptedDriver([
-      [{type: 'step'}, {type: 'message', text: 'Starting.'}, {type: 'done'}],
-    ]);
-    const {deps, profileId} = await setup();
-    await deps.profiles.create({
-      name: 'Reader',
-      role: (name) => `You are ${name}.`,
-      tools: ['current_time'],
-    });
-    const runtime = new HarnessRuntime({
-      ...deps,
-      driverFactory: () => driver,
-      createSession: async (_targetId, title) => ({id: 'task-3', title}),
-    });
-    await collect(runtime.run(profileId, 's1', 'Start.'));
-    const started = await runtime.startTask(profileId, 'Fern', 'Read.', 's1');
-    expect(started.ok).toBe(false);
-    expect(started.result).toContain('Reader');
-    expect(started.result).toContain('Use one of those names');
   });
 
   it('compacts a v2 conversation into a summary that covers the old events', async () => {
@@ -687,7 +477,7 @@ describe('HarnessRuntime', () => {
       text: 'They discussed two questions.',
       coversThrough: events.at(-2)?.id,
     });
-    expect(await runtime.transcript('s1', profileId)).toHaveLength(4);
+    expect(await runtime.transcript('s1')).toHaveLength(4);
   });
 
   it('gives the recall indexer a v2 conversation', async () => {
@@ -697,7 +487,7 @@ describe('HarnessRuntime', () => {
     const {deps, profileId} = await setup();
     const runtime = runtimeFrom(deps, () => driver);
     await collect(runtime.run(profileId, 's1', 'Hello.'));
-    const conversation = await runtime.conversationFor(profileId, 's1');
+    const conversation = await runtime.conversationFor('s1');
     expect(conversation.title).toBe('Hello.');
     expect(conversation.events).toHaveLength(2);
     expect(conversation.events[0]).toMatchObject({
@@ -706,31 +496,6 @@ describe('HarnessRuntime', () => {
     });
     expect(conversation.events[1]?.author).toBe('Marimo Bot');
     expect(conversation.events[1]?.content.parts[0]?.text).toBe('Hi there.');
-  });
-
-  it('keeps a builder session’s purpose in its own log', async () => {
-    const driver = new ScriptedDriver([
-      [
-        {type: 'step'},
-        {type: 'message', text: 'What should it do?'},
-        {type: 'done'},
-      ],
-    ]);
-    const {deps, profileId} = await setup();
-    const runtime = runtimeFrom(deps, () => driver);
-    await collect(
-      runtime.run(
-        profileId,
-        'builder-1',
-        'Make me a bot.',
-        undefined,
-        'Builder instruction.',
-        'bot-builder',
-      ),
-    );
-    expect(await runtime.sessionInfo('builder-1')).toMatchObject({
-      purpose: 'bot-builder',
-    });
   });
 
   it('remembers a fact without waiting for a click', async () => {
@@ -972,7 +737,7 @@ describe('HarnessRuntime', () => {
    */
   it('captures a personal detail before the turn that answers it', async () => {
     const {deps, profileId} = await setup();
-    await deps.profiles.update(profileId, {
+    await deps.profiles.update({
       enabledTools: [
         'current_time',
         'read_memory',
@@ -1309,8 +1074,8 @@ describe('HarnessRuntime', () => {
  * The failure this pins is the one the app shipped with: the runtime handed the
  * accessibility tree and the picture maker to the facade, the facade declared
  * neither, and every turn was offered none of them while Settings went on
- * showing the switches. A function rather than two spreads means the driver's
- * context and a helper's cannot drift again.
+ * showing the switches. One function rather than a hand-written spread means
+ * the ports a turn reaches cannot drift from the runtime's again.
  */
 describe('turnToolPorts', () => {
   it('carries every port the process has', () => {

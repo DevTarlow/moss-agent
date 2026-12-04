@@ -12,7 +12,6 @@
  * to keep in step with the first. The one exception is a turn's *own* refusal,
  * which is not an error in this sense — see `AgentService.send`.
  */
-import {randomUUID} from 'node:crypto';
 import {stat} from 'node:fs/promises';
 
 import {
@@ -42,7 +41,6 @@ import {hardwareReport} from '@marimo/runtime';
 import {PRODUCT_NAME} from '../shared/product.js';
 
 import {attachableFiles} from './attach.js';
-import {uploadBotAvatar} from './avatar.js';
 import type {AgentService} from './agent.js';
 import {settingsForWindow} from './public-settings.js';
 import {safeStorageCipher} from './secrets.js';
@@ -137,7 +135,7 @@ export function registerIpcHandler(dependencies: IpcDependencies): void {
       throw new Error(`${PRODUCT_NAME} is not running.`);
     }
     const settings = await service.settings();
-    const profiles = await service.profiles();
+    const profile = await service.profile();
     const modelServer = await service.modelServerStatus();
     const modelKey = await service.modelKeyState();
 
@@ -152,15 +150,8 @@ export function registerIpcHandler(dependencies: IpcDependencies): void {
       encryptionAvailable: safeStorageCipher.available(),
       modelKey,
       modelServer,
-      profiles: profiles.profiles,
-      activeProfileId: profiles.activeProfileId,
+      profile,
     });
-  }
-
-  /** Both halves of what the window needs after an agent changes. */
-  async function profileState(service: AgentService) {
-    const {profiles, activeProfileId} = await service.profiles();
-    return {profiles, activeProfileId};
   }
 
   /**
@@ -294,14 +285,6 @@ export function registerIpcHandler(dependencies: IpcDependencies): void {
       dependencies.onSettingsChanged?.();
       return {settings: await publicSettings()};
     },
-
-    'sessions.setParticipants': async (params) => ({
-      session: await agent().setParticipants(
-        params.profileId,
-        params.sessionId,
-        params.agentIds,
-      ),
-    }),
 
     'sessions.setPermission': async (params) => ({
       session: await agent().setSessionPermission(
@@ -566,7 +549,7 @@ export function registerIpcHandler(dependencies: IpcDependencies): void {
     'speech.sample': async (params) =>
       await agent().sampleSpeech(params.voice, params.speed),
     'speech.speak': async (params) =>
-      agent().speak(params.text, params.agentId, params.utteranceId),
+      agent().speak(params.text, params.utteranceId),
     'speech.stop': async (params) => agent().stopSpeech(params.utteranceId),
     'speech.remove': async () => await agent().removeSpeech(),
 
@@ -595,68 +578,16 @@ export function registerIpcHandler(dependencies: IpcDependencies): void {
     'listen.transcribeSegment': async (params) =>
       await agent().transcribeListenSegment(params),
 
-    'profiles.list': async () => await agent().profiles(),
-
-    'profiles.catalog': async () => await agent().catalog(),
-
-    'profiles.update': async (params) => {
-      await agent().updateProfile(params.profileId, params.patch);
-      return await profileState(agent());
-    },
-
-    'profiles.create': async (params) => {
-      const agent0 = agent();
-      const created = await agent0.createProfile(
-        params.draft,
-        params.sourceCallId,
-      );
-      // Switched to straight away: somebody who adds an agent wants to be
-      // looking at it, not at the one they were on. The caller gets the bot it
-      // made as well, because every flow here selects the lead back before it
-      // answers.
-      await agent0.selectProfile(created.id);
-      return {...(await profileState(agent0)), created};
-    },
-
-    'profiles.select': async (params) => {
-      const service = agent();
-      await service.selectProfile(params.profileId);
-      return await profileState(service);
-    },
-
-    /*
-     * The picker and the picture are main-process work; the profile only learns
-     * that this bot now wears a custom icon. The profile is checked before the
-     * picker opens, so a stale id fails before a file can be written for nobody.
-     */
-    'profiles.uploadAvatar': async (params) => {
-      const service = agent();
-      const {profiles} = await service.profiles();
-      if (!profiles.some((entry) => entry.id === params.profileId)) {
-        throw new Error(`Unknown bot: ${params.profileId}`);
-      }
-      const changed = await uploadBotAvatar(
-        dependencies.paths.avatars,
-        params.profileId,
-      );
-      if (changed) {
-        await service.updateProfile(params.profileId, {
-          avatar: {kind: 'custom', id: randomUUID()},
-        });
-      }
-      return {...(await profileState(service)), changed};
-    },
-
-    'profiles.remove': async (params) => {
-      const service = agent();
-      await service.removeProfile(params.profileId);
-      return await profileState(service);
-    },
-
     /*
      * The user's skills. `save_skill` writes the same files from inside a turn;
      * these are the two ways a person edits one without asking the model.
      */
+    'profiles.catalog': async () => await agent().catalog(),
+
+    'profiles.update': async (params) => ({
+      profile: await agent().updateProfile(params.patch),
+    }),
+
     'skills.list': async () => ({skills: await agent().skills()}),
     'skills.save': async (params) =>
       await agent().saveSkill(params.draft, params.id),
@@ -729,16 +660,10 @@ export function registerIpcHandler(dependencies: IpcDependencies): void {
       return {opened: (await shell.openPath(workspace.path)) === ''};
     },
 
-    'sessions.list': async (params) => ({
-      sessions: await agent().listSessions(params.profileId),
-    }),
+    'sessions.list': async () => ({sessions: await agent().listSessions()}),
 
     'sessions.create': async (params) => ({
       session: await agent().createSession(params.profileId, params.spaceId),
-    }),
-
-    'sessions.startBuilder': async (params) => ({
-      session: await agent().startBotBuilder(params.profileId),
     }),
 
     'sessions.get': async (params) =>
@@ -774,7 +699,6 @@ export function registerIpcHandler(dependencies: IpcDependencies): void {
         params.sessionId,
         params.text,
         params.origin,
-        params.agentId,
         params.attachments,
       ),
 

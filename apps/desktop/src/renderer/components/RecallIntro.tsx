@@ -199,14 +199,11 @@ export function RecallIntro({
  * is additive: nothing the user has already granted is taken away.
  */
 async function grantTool(settings: PublicSettings): Promise<void> {
-  const profile = settings.profiles.find(
-    (entry) => entry.id === settings.activeProfileId,
-  );
-  if (profile === undefined || profile.enabledTools.includes('recall')) {
+  const profile = settings.profile;
+  if (profile.enabledTools.includes('recall')) {
     return;
   }
   await window.marimo.call('profiles.update', {
-    profileId: profile.id,
     patch: {enabledTools: [...profile.enabledTools, 'recall']},
   });
 }

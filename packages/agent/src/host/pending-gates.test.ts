@@ -14,7 +14,7 @@
 import {describe, expect, it} from 'vitest';
 
 import type {AdkEvent} from '../sessions/file-session-service.js';
-import {gatesAskedBy, pendingGatesIn} from './gates.js';
+import {pendingGatesIn} from './gates.js';
 import {buildCompactedEvent} from './compaction.js';
 
 const GATE = 'adk_request_confirmation';
@@ -29,20 +29,6 @@ function event(
     timestamp: 1_700_000_000_000,
     content: {parts},
   } as unknown as AdkEvent;
-}
-
-/** The same, with the author a delegated helper's gate needs. */
-function from(
-  author: string,
-  invocationId: string,
-  ...parts: Array<Record<string, unknown>>
-): AdkEvent {
-  return {...event(invocationId, ...parts), author};
-}
-
-/** A tool call that is not a gate, such as the parent's `ask_agent`. */
-function call(id: string, name: string): Record<string, unknown> {
-  return {functionCall: {id, name, args: {}}};
 }
 
 /** The call ADK makes when a tool needs approving. */
@@ -158,83 +144,6 @@ describe('pendingGatesIn', () => {
     ]);
 
     expect(gates.map((entry) => entry.callId)).toEqual(['call_2']);
-  });
-
-  /*
-   * The duplicate card, as it looked on screen: a helper parks on `write_file`,
-   * the parent raises its own `ask_agent` card, and both were drawn — the child's
-   * dead one and the parent's live one. The child's gate is still part of the
-   * conversation, but once the parent's invocation is the newest, the parent's
-   * card is the only question the user is being asked.
-   */
-  it('reports only the parent card when a helper has parked', () => {
-    const events = [
-      from('marimo', 'parent-1', {text: 'ask the helper'}),
-      from('helper', 'child-1', gate('child-gate', 'write_file', {path: 'a'})),
-      from(
-        'marimo',
-        'parent-1',
-        gate('parent-gate', 'ask_agent', {agent: 'Writer'}),
-      ),
-    ];
-
-    expect(pendingGatesIn(events).map((entry) => entry.callId)).toEqual([
-      'parent-gate',
-    ]);
-  });
-
-  /*
-   * And the parent's tool still needs the child's call, because that is the one
-   * ADK can execute with the user's decision. The two questions have different
-   * answers, which is why there are two readers rather than one with a flag.
-   */
-  it('still finds the helper gate the parent card is about', () => {
-    const events = [
-      from('marimo', 'parent-1', {text: 'ask the helper'}),
-      from('helper', 'child-1', gate('child-gate', 'write_file', {path: 'a'})),
-      from(
-        'marimo',
-        'parent-1',
-        gate('parent-gate', 'ask_agent', {agent: 'Writer'}),
-      ),
-    ];
-
-    expect(gatesAskedBy(events, 'helper').map((entry) => entry.callId)).toEqual(
-      ['child-gate'],
-    );
-  });
-
-  it('stops reporting a helper gate once the decision answered it', () => {
-    expect(
-      gatesAskedBy(
-        [
-          from('helper', 'child-1', gate('child-gate', 'write_file')),
-          from('user', 'parent-2', answer('child-gate')),
-        ],
-        'helper',
-      ),
-    ).toEqual([]);
-  });
-
-  /*
-   * A gate from a delegation the user walked away from is still unanswered on
-   * disk. A later click approves a different call, and executing the old one
-   * because it happens to be in the same conversation would run an action
-   * nobody is looking at — so the lookup is scoped to the current ask_agent
-   * call, and a call the log cannot name yields nothing rather than everything.
-   */
-  it('ignores a helper gate from an abandoned delegation', () => {
-    const events = [
-      from('marimo', 'parent-1', call('old-ask', 'ask_agent')),
-      from('helper', 'child-old', gate('old-gate', 'write_file')),
-      from('marimo', 'parent-2', call('new-ask', 'ask_agent')),
-      from('helper', 'child-new', gate('new-gate', 'write_file')),
-    ];
-
-    expect(
-      gatesAskedBy(events, 'helper', 'new-ask').map((entry) => entry.callId),
-    ).toEqual(['new-gate']);
-    expect(gatesAskedBy(events, 'helper', 'missing-ask')).toEqual([]);
   });
 
   /*

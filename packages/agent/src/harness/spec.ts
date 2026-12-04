@@ -4,7 +4,7 @@
  * A turn used to be assembled from a profile, a settings document and a handful
  * of booleans that each reader interpreted for itself. The harness is the same
  * facts collected once, resolved once, and frozen for the life of a turn: who
- * the agent is, what it is told, what it may use, what it may delegate, which
+ * the agent is, what it is told, what it may use, which
  * model answers and how much it may spend. Every turn records the hash of this
  * object, so a question about what the agent was allowed to do at a particular
  * moment has an exact answer rather than a guess about a settings file that has
@@ -85,10 +85,6 @@ export const CAPABILITY_GUIDANCE = [
     tools: ['list_jobs', 'create_job', 'update_job', 'delete_job'],
   },
   {
-    id: 'delegation',
-    tools: ['ask_agent'],
-  },
-  {
     id: 'skills',
     tools: ['save_skill', 'load_skill'],
   },
@@ -103,7 +99,7 @@ export type CapabilityGuidanceId = (typeof CAPABILITY_GUIDANCE)[number]['id'];
  * secrets out of logs. They are named rather than passed as objects because the
  * spec is data: a stored harness cannot smuggle a function into a document.
  */
-export const pluginIdSchema = z.enum(['loop-guard', 'trace', 'redaction']);
+export const pluginIdSchema = z.enum(['loop-guard', 'redaction']);
 
 export type PluginId = z.infer<typeof pluginIdSchema>;
 
@@ -112,8 +108,6 @@ export const budgetSchema = z.object({
   maxSteps: z.number().int().positive(),
   /** Tool calls in one turn, across every step. */
   maxToolCalls: z.number().int().positive(),
-  /** Helper runs in one turn. Depth is one regardless. */
-  maxDelegations: z.number().int().nonnegative(),
   /** Wall clock for the turn. */
   timeoutMs: z.number().int().positive(),
 });
@@ -167,15 +161,6 @@ export const toolsSchema = z.object({
 
 export type HarnessTools = z.infer<typeof toolsSchema>;
 
-export const collaboratorsSchema = z.object({
-  mode: z.enum(['lead', 'participant']),
-  delegates: z.array(z.string().min(1)),
-  /** Depth is one by construction; this is the assertion, not a setting. */
-  maxDepth: z.literal(1),
-});
-
-export type Collaborators = z.infer<typeof collaboratorsSchema>;
-
 export const harnessSpecSchema = z.object({
   /** The profile this spec was resolved for. */
   id: z.string().min(1),
@@ -208,7 +193,6 @@ export const harnessSpecSchema = z.object({
   workspaceRoot: z.string().min(1).optional(),
   context: contextSchema,
   tools: toolsSchema,
-  collaborators: collaboratorsSchema,
   model: agentModelSchema.extend({
     maxOutputTokens: z.number().int().positive().optional(),
   }),
@@ -252,12 +236,6 @@ export const harnessOverridesSchema = z.object({
         })
         .optional(),
       budgets: budgetSchema.partial().optional(),
-    })
-    .optional(),
-  collaborators: z
-    .object({
-      mode: z.enum(['lead', 'participant']).optional(),
-      delegates: z.array(z.string().min(1)).optional(),
     })
     .optional(),
 });
@@ -314,7 +292,6 @@ export interface HarnessBuiltin {
     skills: Omit<HarnessContext['skills'], 'enabled'>;
   };
   tools: Omit<HarnessTools, 'grants' | 'guidance' | 'mcpServerIds'>;
-  collaborators: Omit<Collaborators, 'delegates'>;
   plugins: readonly PluginId[];
 }
 

@@ -70,64 +70,11 @@ export interface LiveTurn {
   origin?: 'window' | 'pet' | 'voice';
 }
 
-/**
- * A helper agent's work, while it happens.
- *
- * Keyed by the parent's tool call, because that is what the window draws it in
- * place of: the turn is suspended inside `ask_agent`, so a thread *is* that call,
- * opened.
- *
- * The helper's own tool calls arrive on the same stream as the parent's — there
- * is one turn running — and are filed here rather than left in the turn's list.
- * A call that runs while a helper holds the turn belongs inside the helper's
- * group; left at the top level it would read as the parent's own work, which is
- * exactly what a group chat must not do.
- */
-export interface Delegation {
-  /**
-   * The helper, as the events named it.
-   *
-   * The events' own record, kept whole: `agentId` is who it is and `name` is
-   * what to draw, and the two are held together because a rename between the
-   * event and the render is not the window's to reconcile.
-   */
-  agentId: string;
-  name: string;
-  task: string;
-  text: string;
-  /**
-   * When the window saw it start.
-   *
-   * Only the fallback for a finish that arrives with no duration to show; the
-   * engine's own `ms` is the measurement, because it is the process that timed
-   * the work.
-   */
-  startedAt: number;
-  /** The helper's calls, in the order they started. */
-  toolCalls: LiveToolCall[];
-  /** Set by `delegate.finished`; absent while the helper is still working. */
-  done?: boolean;
-  /** Whether it worked — absent until `done`. */
-  ok?: boolean;
-  /** How long the engine measured, in milliseconds. */
-  ms?: number;
-  error?: string;
-}
-
 export interface AgentController {
   ready: boolean;
   /** Why the window has nothing to show, when it has nothing to show. */
   error: string | null;
   profile: AgentProfile | undefined;
-  /**
-   * Every agent in the install, as `profiles.list` answered.
-   *
-   * The whole roster rather than the active one, because a window that can name
-   * an `agentId` — a delegated message, a conversation's members — has to be able
-   * to turn it into a name and an initial, and an id it cannot find has to be
-   * drawn as something honest.
-   */
-  agents: AgentProfile[];
   sessions: SessionSummary[];
   sessionId: string | null;
   messages: TranscriptMessage[];
@@ -146,17 +93,7 @@ export interface AgentController {
     id: string;
     text: string;
     origin?: 'window' | 'pet' | 'voice';
-    /** The bot whose answer this was, when it was not the conversation lead. */
-    agentId?: string;
   } | null;
-  /**
-   * Work the lead has handed to another agent, by the parent's tool call id.
-   *
-   * Emptied when the turn ends, however it ends. A thread that kept spinning
-   * after its turn had failed or been stopped would be the window insisting on
-   * work nothing is doing any more.
-   */
-  delegations: Record<string, Delegation>;
   /**
    * The user's own words, sent but not yet read back from the conversation.
    *
@@ -170,19 +107,11 @@ export interface AgentController {
    */
   busy: boolean;
   /**
-   * Sends a message, and answers whether the turn was accepted.
+   * Sends one message.
    *
    * The answer is what lets the composer keep what was typed: a refusal — a
    * turn already running, an unknown conversation — is not a failure the user
    * should have to retype a prompt to recover from.
-   *
-   * `agentId` is the member the user addressed with `@`, when they addressed
-   * one. The engine refuses an agent this conversation does not hold, so it is
-   * passed through rather than checked here: who is a participant is a fact about
-   * the stored conversation, and the window's copy of it is a copy.
-   */
-  /**
-   * Sends one message.
    *
    * `attachments` are the images the composer is handing over; each one still
    * names a path relative to the Space, because the main process resolves it
@@ -191,7 +120,6 @@ export interface AgentController {
   send: (
     text: string,
     origin?: 'window' | 'pet' | 'voice',
-    agentId?: string,
     attachments?: readonly PickedFile[],
   ) => Promise<boolean>;
   decide: (callId: string, confirmed: boolean) => Promise<void>;
@@ -243,22 +171,6 @@ export interface AgentController {
    */
   newSession: (spaceId?: string) => Promise<void>;
   /**
-   * Starts the conversation that makes a bot, and opens it.
-   *
-   * Answers a result rather than throwing: the setup flow has a screen to keep
-   * up and a sentence to show when the lead cannot draft, and an exception
-   * there would be a blank wizard.
-   */
-  startBotBuilder: () => Promise<{ok: boolean; problem?: string}>;
-  /**
-   * What the open conversation is for, when it is not an ordinary chat.
-   *
-   * Read off the session summary rather than kept as separate state: the
-   * purpose is a stored fact about the conversation, and a reloaded window
-   * reads it back from the same list the rail does.
-   */
-  sessionPurpose: SessionSummary['purpose'];
-  /**
    * How the open conversation asks for approval; absent is the default.
    *
    * Read off the session summary like the purpose, so the badge survives a
@@ -274,32 +186,14 @@ export interface AgentController {
    */
   checkpoints: CheckpointTurn[];
   /**
-   * Switches to another bot, and lands on its newest conversation.
+   * Opens one conversation.
    *
-   * The switch is the same `profiles.select` Settings uses; what this adds is
-   * the reload. Conversations are scoped by profile, so the rail, the header and
-   * the transcript are all wrong until the active bot's list is read again.
-   */
-  selectProfile: (profileId: string) => Promise<void>;
-  /**
-   * Re-reads the roster, and moves nothing else.
-   *
-   * A bot made from a draft card changes who is in the rail while the person
-   * stays in the conversation that made it. `reload` would also land on the
-   * active bot's newest chat, which is not that conversation.
-   */
-  refreshProfiles: () => Promise<void>;
-  /**
-   * Opens one conversation, switching bots first when it belongs to another.
-   *
-   * Settings' Jobs card is the caller. A job can belong to a bot the window is
-   * not looking at, and opening its chat has to move the rail and the transcript
-   * to that bot too — `open` alone would load one bot's conversation under
-   * another bot's profile. A deleted conversation is a refusal the card can show
-   * rather than a blank chat.
+   * Settings' Jobs card is the caller. This reads the stored conversation and
+   * answers a refusal rather than throwing, because a job can name a
+   * conversation that has since been deleted and the card has a sentence to
+   * show for it.
    */
   openConversation: (
-    profileId: string,
     sessionId: string,
   ) => Promise<{ok: boolean; problem?: string}>;
   dismissError: () => void;
@@ -334,17 +228,9 @@ export interface AgentController {
   moveSession: (sessionId: string, workspaceId: string | null) => Promise<void>;
   renameSession: (sessionId: string, title: string) => Promise<void>;
   /**
-   * Names the agents in a conversation, lead first.
-   *
-   * A group is something a chat grows into, so this is not a field of creating
-   * one: the same call adds the second agent and puts the list back the way it
-   * was. An empty list means "just the agent that owns it".
-   */
-  setParticipants: (sessionId: string, agentIds: string[]) => Promise<void>;
-  /**
    * Sets how the open conversation asks for approval.
    *
-   * A fact about this chat rather than the bot: the profile's grant is
+   * A fact about this chat rather than the assistant: the profile's grant is
    * untouched, and the next turn resolves against the mode the window shows.
    */
   setPermission: (permission: PermissionMode) => Promise<void>;
@@ -382,16 +268,11 @@ export function useAgent(
     setErrorCode(message === null ? null : code);
   };
   const [profile, setProfile] = useState<AgentProfile | undefined>();
-  const [agents, setAgents] = useState<AgentProfile[]>([]);
   const [sessions, setSessions] = useState<SessionSummary[]>([]);
   const [sessionId, setSessionId] = useState<string | null>(null);
   const [messages, setMessages] = useState<TranscriptMessage[]>([]);
   const [storedPending, setStoredPending] = useState<PendingGate[]>([]);
   const [live, setLive] = useState<LiveTurn | null>(null);
-  /** The live answer as it streams, for the completion that clears it. */
-  const [delegations, setDelegations] = useState<Record<string, Delegation>>(
-    {},
-  );
   const [outbox, setOutbox] = useState<string | null>(null);
   /**
    * The last finished answer, for the speaking hook.
@@ -404,7 +285,6 @@ export function useAgent(
     id: string;
     text: string;
     origin?: 'window' | 'pet' | 'voice';
-    agentId?: string;
   } | null>(null);
   /**
    * The text as it streamed, read once at the completion.
@@ -439,17 +319,6 @@ export function useAgent(
   /** Read inside the listener, for the same reason. */
   const profileRef = useRef<AgentProfile | undefined>(undefined);
   profileRef.current = profile;
-
-  /**
-   * The delegation the turn is currently inside, if any.
-   *
-   * A ref rather than a lookup in the state above, because the tool-call cases
-   * need it synchronously: a helper's call can arrive in the same batch as the
-   * `delegate.started` that opened it, and state read from a closure would still
-   * be a render behind. There is at most one, because the turn that started it is
-   * suspended until it finishes.
-   */
-  const helperAtWork = useRef<string | null>(null);
 
   const loadTranscript = useCallback(
     async (profileId: string, id: string): Promise<TranscriptMessage[]> => {
@@ -488,8 +357,6 @@ export function useAgent(
       openSession.current = id;
       setSessionId(id);
       setLive(null);
-      setDelegations({});
-      helperAtWork.current = null;
       setStoredPending([]);
       setMessages([]);
       setOutbox(null);
@@ -618,20 +485,9 @@ export function useAgent(
 
   const boot = useCallback(async (): Promise<void> => {
     try {
-      const listed = await window.marimo.call('profiles.list', {});
-      const active =
-        listed.profiles.find((entry) => entry.id === listed.activeProfileId) ??
-        listed.profiles[0];
+      const {settings} = await window.marimo.call('settings.get', {});
+      const active = settings.profile;
       setProfile(active);
-      // The roster, not just the active agent: a group chat is drawn with names
-      // this window has to look up by id, including agents that are not talking.
-      setAgents(listed.profiles);
-
-      if (active === undefined) {
-        reportError('This install has no bot. Reopen the app to create one.');
-        setReady(true);
-        return;
-      }
 
       /*
        * The spaces, before the conversations: the rail draws every conversation
@@ -640,9 +496,7 @@ export function useAgent(
        */
       applyWorkspaceState(await window.marimo.call('workspaces.list', {}));
 
-      const {sessions: existing} = await window.marimo.call('sessions.list', {
-        profileId: active.id,
-      });
+      const {sessions: existing} = await window.marimo.call('sessions.list', {});
       setSessions(existing);
 
       /*
@@ -670,99 +524,28 @@ export function useAgent(
   }, [loadTranscript, applyWorkspaceState]);
 
   /**
-   * Re-reads the roster without moving the conversation.
+   * Opens one named conversation.
    *
-   * A bot made from a draft card is in the rail immediately; the person stays
-   * in the builder conversation that made it, which `boot` would leave for the
-   * active bot's newest chat.
-   */
-  const refreshProfiles = useCallback(async (): Promise<void> => {
-    try {
-      const listed = await window.marimo.call('profiles.list', {});
-      setAgents(listed.profiles);
-    } catch (failure) {
-      reportError(describe(failure));
-    }
-  }, []);
-
-  /**
-   * Switches bots, then reloads everything that is scoped to the active one.
-   *
-   * Deliberately does not abort a running turn. A turn belongs to the
-   * conversation it is in, not to the window looking at it, and a switch that
-   * killed an answer somebody asked for would make the rail's most ordinary
-   * control destructive.
-   */
-  const selectProfile = useCallback(
-    async (profileId: string): Promise<void> => {
-      if (profile?.id === profileId) {
-        return;
-      }
-      try {
-        await window.marimo.call('profiles.select', {profileId});
-        /*
-         * The live turn belongs to the conversation of the bot being left.
-         * Clearing before the reload matters because `boot` only reads the
-         * stored transcript; without this, a delta or an outbox from the old
-         * conversation would be drawn in the new one for as long as the read
-         * takes.
-         */
-        setLive(null);
-        setDelegations({});
-        helperAtWork.current = null;
-        setOutbox(null);
-        setStoredPending([]);
-        setMessages([]);
-        setSessionId(null);
-        await boot();
-      } catch (failure) {
-        reportError(describe(failure));
-      }
-    },
-    [profile, boot],
-  );
-
-  /**
-   * Opens a conversation that belongs to a named bot.
-   *
-   * The switch is written here rather than by calling `selectProfile` and then
-   * `open`: `selectProfile` lands on that bot's newest chat, which is the right
-   * answer for clicking a bot and the wrong one for opening a particular job.
-   * The state it clears is the same state `open` clears, so a delta from the
-   * conversation being left cannot land in the new one while the transcript is
-   * being read.
+   * Settings' Jobs card is the caller, which is why this answers a refusal
+   * instead of throwing: a job can name a conversation that has since been
+   * deleted, and the card has a sentence to show for it. The state it clears is
+   * the same state `open` clears, so a delta from the conversation being left
+   * cannot land in the new one while the transcript is being read.
    */
   const openConversation = useCallback(
-    async (
-      profileId: string,
-      targetSessionId: string,
-    ): Promise<{ok: boolean; problem?: string}> => {
+    async (targetSessionId: string): Promise<{ok: boolean; problem?: string}> => {
+      const active = profileRef.current;
+      if (active === undefined) {
+        return {ok: false, problem: 'There is no assistant to open it with.'};
+      }
       try {
-        if (profile?.id !== profileId) {
-          await window.marimo.call('profiles.select', {profileId});
-          const listed = await window.marimo.call('profiles.list', {});
-          const next = listed.profiles.find((entry) => entry.id === profileId);
-          if (next === undefined) {
-            throw new Error(`Unknown bot: ${profileId}`);
-          }
-          setProfile(next);
-          setAgents(listed.profiles);
-          applyWorkspaceState(await window.marimo.call('workspaces.list', {}));
-          const {sessions: existing} = await window.marimo.call(
-            'sessions.list',
-            {profileId},
-          );
-          setSessions(existing);
-        }
         openSession.current = targetSessionId;
         setSessionId(targetSessionId);
         setLive(null);
-        setDelegations({});
-        helperAtWork.current = null;
         setStoredPending([]);
         setMessages([]);
         setOutbox(null);
-        await loadTranscript(profileId, targetSessionId);
+        await loadTranscript(active.id, targetSessionId);
         return {ok: true};
       } catch (failure) {
         const problem = describe(failure);
@@ -770,7 +553,7 @@ export function useAgent(
         return {ok: false, problem};
       }
     },
-    [profile, applyWorkspaceState, loadTranscript],
+    [loadTranscript],
   );
 
   /* The stream. Registered once; everything it needs is read from refs. */
@@ -846,35 +629,6 @@ export function useAgent(
 
         case 'tool.started':
           if (forUs) {
-            /*
-             * A call that starts while a helper holds the turn is the helper's,
-             * not the lead's: the lead is suspended inside `ask_agent` and cannot
-             * be calling anything. Filed under the thread so it is drawn inside
-             * it, where the work it belongs to is.
-             */
-            if (helperAtWork.current !== null) {
-              const helper = helperAtWork.current;
-              setDelegations((current) => {
-                const work = current[helper];
-                return work === undefined
-                  ? current
-                  : {
-                      ...current,
-                      [helper]: {
-                        ...work,
-                        toolCalls: [
-                          ...work.toolCalls,
-                          {
-                            callId: event.callId,
-                            tool: event.tool,
-                            args: event.args,
-                          },
-                        ],
-                      },
-                    };
-              });
-              return;
-            }
             setLive((turn) =>
               turn === null
                 ? turn
@@ -895,33 +649,6 @@ export function useAgent(
 
         case 'tool.finished':
           if (forUs) {
-            if (helperAtWork.current !== null) {
-              const helper = helperAtWork.current;
-              setDelegations((current) => {
-                const work = current[helper];
-                return work === undefined
-                  ? current
-                  : {
-                      ...current,
-                      [helper]: {
-                        ...work,
-                        toolCalls: work.toolCalls.map((call) =>
-                          call.callId === event.callId
-                            ? {
-                                ...call,
-                                ok: event.ok,
-                                result: event.result,
-                                ...(event.screenshot === undefined
-                                  ? {}
-                                  : {screenshot: event.screenshot}),
-                              }
-                            : call,
-                        ),
-                      },
-                    };
-              });
-              return;
-            }
             setLive((turn) =>
               turn === null
                 ? turn
@@ -941,68 +668,6 @@ export function useAgent(
                     ),
                   },
             );
-          }
-          return;
-
-        case 'delegate.started':
-          if (forUs) {
-            helperAtWork.current = event.callId;
-            setDelegations((current) => ({
-              ...current,
-              [event.callId]: {
-                agentId: event.agentId,
-                name: event.name,
-                task: event.task,
-                text: '',
-                startedAt: Date.now(),
-                toolCalls: [],
-              },
-            }));
-          }
-          return;
-
-        case 'delegate.event':
-          if (forUs) {
-            setDelegations((current) => {
-              const work = current[event.callId];
-              /*
-               * Dropped when there is no thread to put it in. That is not a
-               * hypothetical: a delta can land after the turn ended and the map
-               * was emptied, and a thread conjured from a delta alone would have
-               * no agent and no task — a header naming nobody.
-               */
-              return work === undefined
-                ? current
-                : {
-                    ...current,
-                    [event.callId]: {...work, text: work.text + event.text},
-                  };
-            });
-          }
-          return;
-
-        case 'delegate.finished':
-          if (forUs) {
-            if (helperAtWork.current === event.callId) {
-              helperAtWork.current = null;
-            }
-            setDelegations((current) => {
-              const work = current[event.callId];
-              return work === undefined
-                ? current
-                : {
-                    ...current,
-                    [event.callId]: {
-                      ...work,
-                      done: true,
-                      ok: event.ok,
-                      ms: event.ms,
-                      ...(event.error === undefined
-                        ? {}
-                        : {error: event.error}),
-                    },
-                  };
-            });
           }
           return;
 
@@ -1043,16 +708,7 @@ export function useAgent(
           const epoch = turnEpoch.current;
           liveText.current = '';
           if (forUs) {
-            /*
-             * The helpers go with the turn, whatever ended it. A thread is only
-             * ever a claim that work is happening; after an abort or a failure
-             * nothing is, and a group left open would be the window insisting
-             * otherwise for as long as it stays on screen. The calls survive in
-             * the stored transcript, which is read again below.
-             */
             setLive(null);
-            setDelegations({});
-            helperAtWork.current = null;
             if (id !== null && active !== undefined) {
               void loadCheckpoints(active.id, id);
             }
@@ -1090,9 +746,6 @@ export function useAgent(
                     ...(event.origin === undefined
                       ? {}
                       : {origin: event.origin}),
-                    ...(answer?.agentId === undefined
-                      ? {}
-                      : {agentId: answer.agentId}),
                   });
                 })
                 .catch(() => undefined);
@@ -1108,12 +761,8 @@ export function useAgent(
         }
 
         case 'session.changed': {
-          const active = profileRef.current;
-          if (active === undefined) {
-            return;
-          }
           void window.marimo
-            .call('sessions.list', {profileId: active.id})
+            .call('sessions.list', {})
             .then(({sessions: next}) => {
               setSessions(next);
             })
@@ -1186,7 +835,6 @@ export function useAgent(
     async (
       text: string,
       origin: 'window' | 'pet' | 'voice' = surface,
-      agentId?: string,
       attachments?: readonly PickedFile[],
     ): Promise<boolean> => {
       if (profile === undefined || sessionId === null) {
@@ -1210,9 +858,6 @@ export function useAgent(
            * caller cannot end up looking like another by omission.
            */
           origin,
-          // Absent rather than `undefined`: the schema has the field optional,
-          // and the lead is what answers when nobody was named.
-          ...(agentId === undefined ? {} : {agentId}),
           ...(attachments === undefined || attachments.length === 0
             ? {}
             : {
@@ -1312,8 +957,6 @@ export function useAgent(
         setMessages([]);
         setStoredPending([]);
         setLive(null);
-        setDelegations({});
-        helperAtWork.current = null;
         setOutbox(null);
       } catch (failure) {
         reportError(describe(failure));
@@ -1321,44 +964,6 @@ export function useAgent(
     },
     [profile, activeWorkspaceId, selectWorkspace],
   );
-
-  /**
-   * Opens the bot-builder conversation.
-   *
-   * The same state swap `newSession` makes, because it is the same kind of
-   * conversation; the difference is the stored purpose, which the runtime writes
-   * and every later turn reads. Nothing is sent here — the opening question is a
-   * card the transcript draws from the purpose.
-   */
-  const startBotBuilder = useCallback(async (): Promise<{
-    ok: boolean;
-    problem?: string;
-  }> => {
-    if (profile === undefined) {
-      return {
-        ok: false,
-        problem: 'There is no bot to start this conversation.',
-      };
-    }
-    try {
-      const {session} = await window.marimo.call('sessions.startBuilder', {
-        profileId: profile.id,
-      });
-      setSessions((current) => [session, ...current]);
-      setSessionId(session.id);
-      setMessages([]);
-      setStoredPending([]);
-      setLive(null);
-      setDelegations({});
-      helperAtWork.current = null;
-      setOutbox(null);
-      return {ok: true};
-    } catch (failure) {
-      const problem = describe(failure);
-      reportError(problem);
-      return {ok: false, problem};
-    }
-  }, [profile]);
 
   /*
    * Filing and naming replace the one entry rather than reloading the list.
@@ -1396,35 +1001,6 @@ export function useAgent(
           profileId: profile.id,
           sessionId,
           title,
-        });
-        setSessions((current) =>
-          current.map((entry) => (entry.id === session.id ? session : entry)),
-        );
-      } catch (failure) {
-        reportError(describe(failure));
-      }
-    },
-    [profile],
-  );
-
-  /**
-   * Names the agents in a conversation, lead first.
-   *
-   * The answer is the stored entry, like every other session write here: who is
-   * in a conversation is the file's fact, and the window's list is redrawn from
-   * what came back rather than from the ids it asked for — the store may keep
-   * them in the order it was given, or refuse one.
-   */
-  const setParticipants = useCallback(
-    async (sessionId: string, agentIds: string[]): Promise<void> => {
-      if (profile === undefined) {
-        return;
-      }
-      try {
-        const {session} = await window.marimo.call('sessions.setParticipants', {
-          profileId: profile.id,
-          sessionId,
-          agentIds,
         });
         setSessions((current) =>
           current.map((entry) => (entry.id === session.id ? session : entry)),
@@ -1547,8 +1123,6 @@ export function useAgent(
         setMessages([]);
         setStoredPending([]);
         setLive(null);
-        setDelegations({});
-        helperAtWork.current = null;
         setOutbox(null);
         if (next === undefined) {
           await newSession();
@@ -1584,19 +1158,11 @@ export function useAgent(
   const busy = live?.running === true || outbox !== null;
 
   /*
-   * Derived from the stored summary rather than held as a flag: a window that
-   * reloads must draw the builder's opening card from the conversation it
-   * opened, not from a piece of state that belonged to the previous render.
-   */
-  const sessionPurpose = sessions.find(
-    (entry) => entry.id === sessionId,
-  )?.purpose;
-
-  /*
-   * The open conversation's approval mode, derived like the purpose above: a
-   * reloaded window draws the badge from the index rather than from a piece of
-   * state that belonged to the previous render. Absent is the default, which
-   * the badge spells out rather than leaving blank.
+   * The open conversation's approval mode, derived from the stored summary
+   * rather than held as a flag: a reloaded window draws the badge from the
+   * index rather than from a piece of state that belonged to the previous
+   * render. Absent is the default, which the badge spells out rather than
+   * leaving blank.
    */
   const sessionPermission = sessions.find(
     (entry) => entry.id === sessionId,
@@ -1606,14 +1172,12 @@ export function useAgent(
     ready,
     error,
     profile,
-    agents,
     sessions,
     sessionId,
     messages,
     pending,
     live,
     lastTurn,
-    delegations,
     outbox,
     busy,
     send,
@@ -1625,12 +1189,8 @@ export function useAgent(
     openSettings,
     themeMode,
     reload: boot,
-    refreshProfiles,
     newSession,
-    startBotBuilder,
-    sessionPurpose,
     sessionPermission,
-    selectProfile,
     openConversation,
     dismissError: () => {
       setError(null);
@@ -1647,7 +1207,6 @@ export function useAgent(
     openWorkspace,
     moveSession,
     renameSession,
-    setParticipants,
     setPermission,
     checkpoints,
     undoCheckpoints,

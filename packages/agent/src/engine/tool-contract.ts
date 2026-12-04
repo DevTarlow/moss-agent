@@ -52,16 +52,6 @@ export interface SkillToolService {
   save(input: SkillSaveInput): Promise<{name: string; updated: boolean}>;
 }
 
-export interface DelegationRequest {
-  agent: string;
-  task: string;
-}
-
-export interface DelegationResult {
-  ok: boolean;
-  result: string;
-}
-
 /** What one file tool is about to do, so a copy can be taken first. */
 export interface CheckpointRequest {
   action: CheckpointAction;
@@ -116,10 +106,6 @@ export interface ToolContext {
   memory?: MemoryLike;
   /** Present only when this profile may load and save skills. */
   skills?: SkillToolService;
-  /** Present only when this runtime can reach another bot. */
-  delegate?: (request: DelegationRequest) => Promise<DelegationResult>;
-  /** Present only when this runtime can start a task in its own chat. */
-  delegateTask?: (request: DelegationRequest) => Promise<DelegationResult>;
   /** Present only when recall is switched on and has a corpus. */
   recall?: RecallLookup;
   /** Present only when this runtime can schedule jobs. */
@@ -154,10 +140,6 @@ export interface ToolDefinition<Args = unknown> {
   requiresMemory?: boolean;
   /** A tool that needs skills is absent when the profile has no library. */
   requiresSkills?: boolean;
-  /** A tool that needs another bot is absent when delegation is unavailable. */
-  requiresDelegate?: boolean;
-  /** A tool that needs a task conversation is absent when tasks are unavailable. */
-  requiresTask?: boolean;
   /** A tool that needs recall is absent when the index is not available. */
   requiresRecall?: boolean;
   /** A tool that needs scheduling is absent when no job service is present. */

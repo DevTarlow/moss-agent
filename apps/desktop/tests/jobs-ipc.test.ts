@@ -117,24 +117,14 @@ describe('the jobs.* calls', () => {
     await writeFile(
       paths.profiles,
       `${JSON.stringify({
-        version: 1,
-        activeProfileId: 'marimo',
-        profiles: [
-          {
-            id: 'marimo',
-            name: 'Marimo Bot',
-            identity: '',
-            enabledTools: [],
-            enabledSkills: [],
-          },
-          {
-            id: 'writer',
-            name: 'Writer',
-            identity: '',
-            enabledTools: [],
-            enabledSkills: [],
-          },
-        ],
+        version: 2,
+        profile: {
+          id: 'marimo',
+          name: 'Marimo Bot',
+          identity: '',
+          enabledTools: [],
+          enabledSkills: [],
+        },
       })}\n`,
       'utf8',
     );
@@ -225,7 +215,7 @@ describe('the jobs.* calls', () => {
     expect(captured.channel).toBe(IPC_CALL_CHANNEL);
   });
 
-  it('lists every bot’s jobs, joined to the owner and the chat title', async () => {
+  it('lists the jobs, joined to the owner and the chat title', async () => {
     const listed = await call('jobs.list', {});
 
     expect(listed.problem).toBeUndefined();
@@ -241,7 +231,7 @@ describe('the jobs.* calls', () => {
     expect(digest.sessionTitle).toBe('Inbox digest');
 
     const draft = summary(listed, 'job-2');
-    expect(draft.profileName).toBe('Writer');
+    expect(draft.profileName).toBe('Marimo Bot');
     expect(draft.sessionTitle).toBe('Blog draft');
   });
 

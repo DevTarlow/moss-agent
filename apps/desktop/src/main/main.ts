@@ -522,11 +522,10 @@ async function bootstrap(): Promise<void> {
   installSessionPermissions();
 
   /*
-   * The handler for the pictures the window shows: uploaded bot icons, and the
-   * images a conversation attached. It has to exist before the window loads,
-   * because the first read of a profile with a custom icon asks for one — and a
-   * scheme with no handler answers every request with a failure rather than
-   * waiting for one to appear.
+   * The handler for the pictures the window shows: the images a conversation
+   * attached, and the screenshots a turn took. It has to exist before the window
+   * loads, because a scheme with no handler answers every request with a failure
+   * rather than waiting for one to appear.
    *
    * The conversation lookup is a closure over the agent, which starts below:
    * resolving a chat to its Space is the runtime's rule, and by the time a
@@ -534,7 +533,6 @@ async function bootstrap(): Promise<void> {
    * with a 404 like every other one that cannot be served.
    */
   installAssetHandler({
-    avatarsDir: paths.avatars,
     computerRoot: paths.computer,
     conversationRoot: async (profileId, sessionId) =>
       await agent?.conversationFolder(profileId, sessionId),
@@ -1084,9 +1082,9 @@ if (!hasLock) {
 
   /*
    * The app's own image scheme, for the same reason and in the same place. It
-   * serves only the icons under `userData/avatars/`; the handler itself is
-   * installed after the app is ready, because Electron does not build the
-   * request job factory before then.
+   * serves a conversation's attached pictures and the screenshots a turn took;
+   * the handler itself is installed after the app is ready, because Electron
+   * does not build the request job factory before then.
    */
   registerAssetScheme();
 

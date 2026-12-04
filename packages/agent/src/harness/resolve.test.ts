@@ -192,26 +192,6 @@ describe('resolveHarness', () => {
     });
   });
 
-  it('treats an absent connector grant as every connector and an empty one as none', () => {
-    const all = resolveHarness({
-      profile: profile(),
-      app,
-      version: 1,
-      hasConnectors: true,
-    });
-    expect(all.tools.mcpServerIds).toBe('all');
-    expect(all.tools.guidance).toContain('connectors');
-
-    const none = resolveHarness({
-      profile: profile({mcpServerIds: []}),
-      app,
-      version: 1,
-      hasConnectors: true,
-    });
-    expect(none.tools.mcpServerIds).toEqual([]);
-    expect(none.tools.guidance).not.toContain('connectors');
-  });
-
   it('applies a conversation memory policy without touching the tool grant', () => {
     const spec = resolveHarness({
       profile: profile(),

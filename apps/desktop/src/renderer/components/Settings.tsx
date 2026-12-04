@@ -7,13 +7,14 @@
  *
  * There is one screen now. It used to come in two sizes, with a switch between
  * them; that switch made "the everyday settings" a mode somebody had to leave to
- * change their bot's identity, and it made the app look like two products. Every
+ * change the assistant's identity, and it made the app look like two products.
+ * Every
  * capability is still a switch, and every switch is here.
  *
  * **Four areas, and the plumbing under one fold.** Screening twenty-two cards
  * in a row is still a list nobody can scan, so the screen opens on what somebody
  * configures in a week — Model server, Capabilities & computer use, Companion,
- * voice & recall, and Bots & memory — and the harness cards (Harness, Usage,
+ * voice & recall, and Assistant & memory — and the harness cards (Harness, Usage,
  * Learning, Custom routing, Connectors and Commands)
  * fold under **Advanced / Harness** at the bottom. That is layout, not a mode:
  * every control is still on this one screen, and the fold is one click away.
@@ -31,31 +32,27 @@
  * checkboxes with no distinction between reading a file and running a shell
  * command is a list nobody can make a decision from — so the ones that merely
  * look are separated from the ones that can change something, and the second
- * group says what is at stake. The setup flow still offers three capability
- * cards when a bot is made, because that is the moment the choice is made.
+ * group says what is at stake. The setup flow asks the same question on its
+ * access step, because that is the moment the choice is made.
  *
  * Above the switches, the same two control choices the first run asks about are
- * offered for the bot already on screen. They are a shortcut over the one grant,
+ * offered for the assistant. They are a shortcut over the one grant,
  * not a mode: picking one writes `enabledTools`, every switch below stays
  * visible, and a switch turned afterwards simply makes the grant custom.
  *
- * **A bot is what the screen calls an agent.** The word on screen changed; the
- * code did not, because `agent` is a package name, an IPC namespace and a field
- * on disk, and renaming those means migrating data rather than changing copy. So
- * `profiles.*`, the `AgentProfile` type and `agentIds` all still say agent while
- * every sentence a user reads says bot. The split is deliberate rather than
- * half-finished, so that the next reader does not "fix" one side of it — the
- * same note `WorkspaceRail` carries for spaces.
+ * **One assistant, one profile.** There is no roster to switch between, so the
+ * screen edits the single `AgentProfile` that `settings.profile` names. The IPC
+ * namespace still says `profiles` because renaming it means migrating the
+ * document rather than changing copy.
  *
  * Saving is immediate per switch rather than behind a Save button. Each toggle
  * is one independent fact, and a form that can be abandoned leaves the screen
  * disagreeing with the file.
  */
-import {useEffect, useRef, useState} from 'react';
+import {useEffect, useState} from 'react';
 
 import type {
   AgentProfile,
-  CatalogConnector,
   CatalogTool,
   CompanionAnswerLength,
   McpStatus,
@@ -69,11 +66,9 @@ import type {
 } from '@marimo/protocol';
 
 import {
-  BOT_AVATAR_PRESETS,
   COMMAND_IDS,
   COMMANDS,
   COMPANION_ANSWER_LENGTHS,
-  defaultBotAvatarFor,
   SKILL_DESCRIPTION_MAX,
   SKILL_INSTRUCTIONS_MAX,
   THEME_MODES,
@@ -82,9 +77,6 @@ import {
 import {ANSWER_LENGTH_LABELS} from '../answer-length.js';
 import {chosenPreset} from '../capabilities.js';
 import {describe} from '../describe.js';
-import {BotAvatar} from './BotAvatar.js';
-import {BotIconGrid} from './BotIconGrid.js';
-import {BotMenu} from './BotMenu.js';
 import {Connectors} from './Connectors.js';
 import {ControlChoice} from './ControlChoice.js';
 import {Computer} from './Computer.js';
@@ -92,9 +84,7 @@ import {Jobs} from './Jobs.js';
 import {Memory} from './Memory.js';
 import {Capabilities} from './Capabilities.js';
 import {ModelServerSection} from './ModelServerSection.js';
-import type {PopoverAnchor} from './Popover.js';
 import {Recall} from './Recall.js';
-import {NewBotDialog} from './NewBotDialog.js';
 import {ResetMarimo} from './ResetMarimo.js';
 import {SettingsArea, SettingsFoldArea} from './SettingsGroup.js';
 import {SettingsSection} from './SettingsSection.js';
@@ -117,35 +107,21 @@ interface Loaded {
   statuses: Record<string, McpStatus>;
   /** Whether the floating companion is on screen. */
   companionVisible: boolean;
-  /**
-   * Which space "wherever the rail is" currently means, when it means one.
-   *
-   * A fact about the rail rather than about the catalogue, which is why it comes
-   * from `workspaces.list`: `profiles.catalog` lists the spaces, and the active
-   * one is where somebody left the rail rather than something a space is.
-   */
-  activeSpaceName: string | undefined;
 }
 
 export function Settings({
   onClose,
   openSection,
   userDataFolder,
-  onStartBotBuilder,
   onOpenJobConversation,
 }: {
   onClose: () => void;
   /**
-   * Hands the window to the bot-builder conversation. The App closes Settings on
-   * success; a refusal comes back here as a sentence under the dialog.
-   */
-  onStartBotBuilder?: () => Promise<{ok: boolean; problem?: string}>;
-  /**
    * Opens a job's conversation and leaves Settings for it.
    *
-   * A job can belong to another bot, so the App is the only layer that can move
-   * the rail and the transcript together. Absent in a window that cannot
-   * navigate; the card then leaves the button off.
+   * The App owns the transcript and the card, so it is the layer that can leave
+   * Settings for the conversation. Absent in a window that cannot navigate; the
+   * card then leaves the button off.
    */
   onOpenJobConversation?: (
     entry: JobSummary,
@@ -193,61 +169,21 @@ export function Settings({
    */
   const [openSections, setOpenSections] = useState<string[] | null>(null);
   /**
-   * Which bot's name is being edited in the list, and the value so far.
-   *
-   * The list is where a bot is picked, so the list is where it is named. The
-   * Name field further down edits whichever bot is *active*, which is no help
-   * for the one somebody is looking at but has not selected.
-   */
-  const [renaming, setRenaming] = useState<{id: string; value: string} | null>(
-    null,
-  );
-  /**
    * Whether the Persona field is asking before replacing the person's words.
    *
    * The Role's Reset is a button anybody can press without fear: it restores
    * text the app wrote. The Persona's template text is different — pressing it
-   * would replace something only the person wrote — so it asks first, in place,
-   * the same way removing a bot does.
+   * would replace something only the person wrote — so it asks first, in place.
    */
   const [confirmingPersona, setConfirmingPersona] = useState(false);
-  /** Whether the new-bot panel is open under the roster. */
-  const [newBotOpen, setNewBotOpen] = useState(false);
-  /*
-   * Escape has to beat the blur that follows it. Unmounting the input fires a
-   * blur whose handler still closes over the old draft, so a cancelled edit
-   * would otherwise be committed on the way out. Set before the state change,
-   * consumed by whichever handler runs first, and cleared when the next edit
-   * begins — the same trick the rail uses, for the same reason.
-   */
-  const cancelled = useRef(false);
-  /**
-   * Which bot's menu is open, and where its `…` was when it opened.
-   *
-   * One at a time, held here rather than in the row, because the menu is drawn
-   * outside the list: a popover inside a scrolling card is clipped at its edge,
-   * which is the same reason the rail holds one open menu rather than each row
-   * holding its own.
-   */
-  const [menu, setMenu] = useState<{id: string; anchor: PopoverAnchor} | null>(
-    null,
-  );
-
   const load = async (): Promise<void> => {
     try {
       const {settings} = await window.marimo.call('settings.get', {});
-      const {profiles} = await window.marimo.call('profiles.list', {});
-      const profile = profiles.find(
-        (entry) => entry.id === settings.activeProfileId,
-      );
+      const profile = settings.profile;
       const catalog = await window.marimo.call('profiles.catalog', {});
       const {skills} = await window.marimo.call('skills.list', {});
       const statuses = await window.marimo.call('mcp.statuses', {});
       const companion = await window.marimo.call('companion.status', {});
-      const {workspaces, activeWorkspaceId} = await window.marimo.call(
-        'workspaces.list',
-        {},
-      );
       setLoaded({
         settings,
         catalog,
@@ -255,9 +191,6 @@ export function Settings({
         skills,
         statuses,
         companionVisible: companion.visible,
-        activeSpaceName: workspaces.find(
-          (entry) => entry.id === activeWorkspaceId,
-        )?.name,
       });
       setDraft(
         profile === undefined
@@ -289,15 +222,6 @@ export function Settings({
   useEffect(() => {
     void load();
   }, []);
-
-  /*
-   * A confirmation about one bot's Persona is not a confirmation about
-   * another's. Moving to a different bot cancels it rather than leaving a
-   * Replace button pointed at words the person has not read.
-   */
-  useEffect(() => {
-    setConfirmingPersona(false);
-  }, [loaded?.profile?.id]);
 
   /**
    * Runs a change, and says so when it fails rather than pretending.
@@ -332,47 +256,6 @@ export function Settings({
     setLoaded((current) =>
       current === null ? current : {...current, settings: next},
     );
-  };
-
-  /** Where a menu is drawn from: the trigger's place right now. */
-  const anchorOf = (element: HTMLElement): PopoverAnchor => {
-    const rect = element.getBoundingClientRect();
-    return {top: rect.top, bottom: rect.bottom, left: rect.left};
-  };
-
-  const beginRename = (id: string, value: string): void => {
-    cancelled.current = false;
-    setRenaming({id, value});
-  };
-
-  /**
-   * Commits the name in the list, or puts it back.
-   *
-   * A blank name is a refusal rather than a write: a bot nobody can pick out of
-   * a list is one the list cannot offer, and the field is the only place that
-   * says so. An unchanged name writes nothing, so a click away from a field
-   * somebody never typed in is not a round trip.
-   */
-  const commitRename = (): void => {
-    const edit = renaming;
-    if (edit === null || cancelled.current) {
-      cancelled.current = false;
-      return;
-    }
-    setRenaming(null);
-    const value = edit.value.trim();
-    const current = loaded?.settings.profiles.find(
-      (entry) => entry.id === edit.id,
-    );
-    if (current === undefined || value.length === 0 || value === current.name) {
-      return;
-    }
-    void change(async () => {
-      await window.marimo.call('profiles.update', {
-        profileId: edit.id,
-        patch: {name: value},
-      });
-    });
   };
 
   /**
@@ -417,21 +300,18 @@ export function Settings({
     } else {
       enabled.delete(tool.name);
     }
-    writeTools(profile.id, [...enabled]);
+    writeTools([...enabled]);
   };
 
   /** Writes a grant, whoever asked for it — a switch or one of the cards. */
-  const writeTools = (profileId: string, enabledTools: string[]): void => {
+  const writeTools = (enabledTools: string[]): void => {
     void change(async () => {
-      await window.marimo.call('profiles.update', {
-        profileId,
-        patch: {enabledTools},
-      });
+      await window.marimo.call('profiles.update', {patch: {enabledTools}});
     });
   };
 
   /**
-   * Switches one skill on or off for the active bot.
+   * Switches one skill on or off for the assistant.
    *
    * The grant is the skill's name, so the switch and the prompt are the same
    * fact: a skill that is off is neither advertised nor loadable.
@@ -449,7 +329,6 @@ export function Settings({
     }
     void change(async () => {
       await window.marimo.call('profiles.update', {
-        profileId: profile.id,
         patch: {enabledSkills: [...enabled]},
       });
     });
@@ -477,37 +356,12 @@ export function Settings({
   const granted = new Set(loaded.profile?.enabledTools ?? []);
   const opened = new Set(openSections ?? []);
   /*
-   * The bot an open menu belongs to, looked up rather than held in the state: a
-   * menu left open while another window removed that bot would otherwise offer
-   * actions for a profile this list no longer has.
+   * The two seeds, read from the catalogue rather than imported: the catalogue
+   * answers them for the one assistant this install has, so Reset restores
+   * exactly what a fresh install was seeded with.
    */
-  const menuBot =
-    menu === null
-      ? undefined
-      : loaded.settings.profiles.find((entry) => entry.id === menu.id);
-  /*
-   * The two seeds, read from the catalogue rather than imported: the lead's are
-   * the app constants, a starter bot's come from its template, and a custom
-   * bot's are built from its own name — so one import could only ever be right
-   * for one kind. The empty id is the no-profile case, where neither field is
-   * drawn.
-   */
-  const resetRole = loaded.catalog.roleSeeds[loaded.profile?.id ?? ''];
-  const resetPersona = loaded.catalog.personaSeeds[loaded.profile?.id ?? ''];
-  /*
-   * What "the default icon" means for this bot is its place in the roster, not
-   * Marimo's mark: the first bot is the lead, and every one after it starts on
-   * the next preset. Reading the same rule here keeps the clear button from
-   * offering a no-op.
-   */
-  const defaultAvatarId = defaultBotAvatarFor(
-    Math.max(
-      0,
-      loaded.settings.profiles.findIndex(
-        (entry) => entry.id === loaded.profile?.id,
-      ),
-    ),
-  ).id;
+  const resetRole = loaded.catalog.roleSeed;
+  const resetPersona = loaded.catalog.personaSeed;
   /*
    * Reset would be a no-op only when the box already shows that text *and* that
    * is what is stored. A box showing the default it has not saved yet is a
@@ -527,8 +381,8 @@ export function Settings({
   const offByDefault = loaded.catalog.tools.filter((tool) => !tool.byDefault);
   /*
    * The high-level choice, derived from the same grant the switches below read.
-   * It is never stored: a profile granted exactly one of these lists is that
-   * card, and a profile with one switch changed is neither, which is the honest
+   * It is never stored: an assistant granted exactly one of these lists is that
+   * card, and one with a switch changed is neither, which is the honest
    * answer rather than a second place for the choice to disagree with the grant.
    */
   const controlPresets = loaded.catalog.controlPresets;
@@ -536,40 +390,6 @@ export function Settings({
     controlPresets,
     loaded.profile?.enabledTools ?? [],
   );
-  const connectors = loaded.catalog.connectors;
-  const connectorGrant = grantedConnectors(connectors, loaded.profile);
-  /*
-   * Whether the agent's grant has ever been narrowed. `mcpServerIds` absent is
-   * the wide answer — every connector the install switched on — so the switches
-   * come up ticked and the line above them has to say why, or a wall of ticks
-   * reads as a choice nobody made.
-   */
-  const connectorsUnchosen = loaded.profile?.mcpServerIds === undefined;
-
-  const toggleConnector = (connector: CatalogConnector, on: boolean): void => {
-    const profile = loaded.profile;
-    if (profile === undefined) {
-      return;
-    }
-    const next = new Set(connectorGrant);
-    if (on) {
-      next.add(connector.id);
-    } else {
-      next.delete(connector.id);
-    }
-    void change(async () => {
-      await window.marimo.call('profiles.update', {
-        profileId: profile.id,
-        /*
-         * The whole list rather than the one id that moved: the field is what
-         * the agent may reach, and a list holding only the change would say it
-         * may reach nothing else.
-         */
-        patch: {mcpServerIds: [...next]},
-      });
-    });
-  };
-
   return (
     <div className="settings">
       <div className="settings-inner">
@@ -810,19 +630,6 @@ export function Settings({
                 await window.marimo.call('settings.set', {patch});
               })
             }
-            {...(loaded.profile === undefined ? {} : {profile: loaded.profile})}
-            onProfilePatch={async (patch) => {
-              const profile = loaded.profile;
-              if (profile === undefined) {
-                return false;
-              }
-              return await change(async () => {
-                await window.marimo.call('profiles.update', {
-                  profileId: profile.id,
-                  patch,
-                });
-              });
-            }}
           />
 
           <VoiceInput
@@ -838,16 +645,16 @@ export function Settings({
           />
 
           {/*
-            Recall sits with the surfaces rather than with the bot because it is
-            a way of finding things across the app — the folder, memory, the
-            conversations — and not a fact about one bot. Memory, which it
-            indexes, is in Bots & memory below.
+            Recall sits with the surfaces because it is a way of finding things
+            across the app — the folder, memory, the conversations — and not a
+            fact about the assistant. Memory, which it indexes, is in Assistant
+            & memory below.
           */}
           <Recall opened={opened} onToggle={fold} />
 
           {/*
             The window's own colours, beside the companion because both are facts
-            about the app rather than about a bot: the theme reaches every window,
+            about the app rather than about the assistant: the theme reaches every window,
             including the moss, and it is the same preference whichever chat is
             open. It used to sit in the header, where it read as part of this
             conversation.
@@ -887,195 +694,14 @@ export function Settings({
         </SettingsArea>
 
         <SettingsArea
-          title="Bots & memory"
+          title="Assistant & memory"
           blurb={
-            'The bot talking to you: its roster, Role and Persona, its tools and ' +
+            'The assistant talking to you: its Role and Persona, its tools and ' +
             'skills, its scheduled work, and what it remembers.'
           }
         >
-          <SettingsSection title="Your bots" opened={opened} onToggle={fold}>
-            <p className="settings-muted">
-              Each bot has its own identity, its own abilities and its own
-              conversations. The model server is chosen for the app in the Model
-              server card, so every bot answers from the same server. Making a
-              second bot is how you keep two jobs from sharing one memory.
-            </p>
-            {/*
-              Once for the list rather than once per agent: with no spaces there is
-              nothing for any row to choose, and the same sentence repeated under
-              four agents is four times the noise for one fact.
-            */}
-            {loaded.catalog.spaces.length === 0 && (
-              <p className="settings-muted">
-                No spaces yet, so there is nothing here to choose. &ldquo;Load a
-                space…&rdquo; in the rail is where one is added, and it appears
-                here as soon as it is.
-              </p>
-            )}
-            <div className="settings-agents">
-              {loaded.settings.profiles.map((entry) => (
-                <div className="settings-agent-row" key={entry.id}>
-                  {renaming?.id === entry.id ? (
-                    /*
-                     * The name gives way to a field in the same row rather than
-                     * opening a dialog: what is being renamed is one pill among
-                     * several, and a modal for it would hide the list it belongs
-                     * to.
-                     */
-                    <input
-                      className="settings-agent-input"
-                      value={renaming.value}
-                      aria-label={`Name for ${entry.name}`}
-                      autoFocus
-                      spellCheck={false}
-                      disabled={saving}
-                      onChange={(event) => {
-                        setRenaming({...renaming, value: event.target.value});
-                      }}
-                      onBlur={commitRename}
-                      onKeyDown={(event) => {
-                        if (event.key === 'Enter') {
-                          event.preventDefault();
-                          commitRename();
-                        } else if (event.key === 'Escape') {
-                          event.preventDefault();
-                          cancelled.current = true;
-                          setRenaming(null);
-                        }
-                      }}
-                    />
-                  ) : (
-                    <>
-                      <button
-                        type="button"
-                        className="settings-agent"
-                        aria-current={
-                          entry.id === loaded.settings.activeProfileId
-                            ? 'true'
-                            : undefined
-                        }
-                        disabled={saving}
-                        onClick={() => {
-                          void change(async () => {
-                            await window.marimo.call('profiles.select', {
-                              profileId: entry.id,
-                            });
-                          });
-                        }}
-                      >
-                        <BotAvatar profile={entry} size="sm" />
-                        {entry.name}
-                      </button>
-                      <button
-                        type="button"
-                        className="settings-agent-menu"
-                        aria-haspopup="menu"
-                        aria-expanded={menu?.id === entry.id}
-                        aria-label={`Actions for ${entry.name}`}
-                        disabled={saving}
-                        onClick={(event) => {
-                          setMenu({
-                            id: entry.id,
-                            anchor: anchorOf(event.currentTarget),
-                          });
-                        }}
-                      >
-                        ⋯
-                      </button>
-                    </>
-                  )}
-                  {/*
-                    Where this agent starts its chats, in the same row as its name:
-                    it is a fact about that agent, and one list of agents is enough
-                    to carry both.
-                  */}
-                  <AgentSpaceChoice
-                    profile={entry}
-                    spaces={loaded.catalog.spaces}
-                    activeSpaceName={loaded.activeSpaceName}
-                    disabled={saving}
-                    onChoose={(profileId, spaceId) => {
-                      void change(async () => {
-                        await window.marimo.call('profiles.update', {
-                          profileId,
-                          patch: {spaceId},
-                        });
-                      });
-                    }}
-                  />
-                </div>
-              ))}
-              <button
-                type="button"
-                className="settings-agent settings-agent-new"
-                disabled={saving}
-                onClick={() => {
-                  setProblem(null);
-                  setNewBotOpen(true);
-                }}
-              >
-                + New bot
-              </button>
-            </div>
-
-            {newBotOpen && (
-              <NewBotDialog
-                templates={loaded.catalog.botTemplates}
-                {...(loaded.catalog.delegationTool === undefined
-                  ? {}
-                  : {delegationTool: loaded.catalog.delegationTool})}
-                {...(loaded.catalog.builderTool === undefined
-                  ? {}
-                  : {builderTool: loaded.catalog.builderTool})}
-                lead={loaded.settings.profiles[0]}
-                onCreated={async () => {
-                  setNewBotOpen(false);
-                  await load();
-                }}
-                onStartBuilder={
-                  onStartBotBuilder ??
-                  (async () => ({
-                    ok: false,
-                    problem: 'The builder is not available from this window.',
-                  }))
-                }
-                onClose={() => {
-                  setNewBotOpen(false);
-                }}
-              />
-            )}
-            {/*
-              One menu, drawn outside the list and anchored to the trigger that
-              opened it. Outside because a popover inside this card would be
-              clipped at its edge, and one because two open menus is a state with
-              no meaning.
-            */}
-            {menuBot !== undefined && menu !== null && (
-              <BotMenu
-                bot={menuBot}
-                last={loaded.settings.profiles.length <= 1}
-                anchor={menu.anchor}
-                onClose={() => {
-                  setMenu(null);
-                }}
-                onRename={() => {
-                  setMenu(null);
-                  beginRename(menuBot.id, menuBot.name);
-                }}
-                onRemove={() => {
-                  setMenu(null);
-                  void change(async () => {
-                    await window.marimo.call('profiles.remove', {
-                      profileId: menuBot.id,
-                    });
-                  });
-                }}
-              />
-            )}
-          </SettingsSection>
-
           {draft !== null && loaded.profile !== undefined && (
-            <SettingsSection title="What it is" opened={opened} onToggle={fold}>
+            <SettingsSection title="Assistant" opened={opened} onToggle={fold}>
               <label className="settings-field">
                 <span>Name</span>
                 <input
@@ -1096,42 +722,13 @@ export function Settings({
                     }
                     void change(async () => {
                       await window.marimo.call('profiles.update', {
-                        profileId: loaded.profile?.id ?? '',
                         patch: {name},
                       });
                     });
                   }}
                 />
               </label>
-              <BotIconChoices
-                profile={loaded.profile}
-                defaultPresetId={defaultAvatarId}
-                disabled={saving}
-                onPreset={(presetId) => {
-                  void change(async () => {
-                    await window.marimo.call('profiles.update', {
-                      profileId: loaded.profile?.id ?? '',
-                      patch: {avatar: {kind: 'preset', id: presetId}},
-                    });
-                  });
-                }}
-                onUpload={() => {
-                  void change(async () => {
-                    await window.marimo.call('profiles.uploadAvatar', {
-                      profileId: loaded.profile?.id ?? '',
-                    });
-                  });
-                }}
-                onClear={() => {
-                  void change(async () => {
-                    await window.marimo.call('profiles.update', {
-                      profileId: loaded.profile?.id ?? '',
-                      patch: {avatar: null},
-                    });
-                  });
-                }}
-              />
-              {/*
+{/*
                * Persona first, because it is the field the person is here for.
                * The Role below is the app's brief: real, editable, and reset in
                * one press, but not something most people need to touch.
@@ -1144,7 +741,7 @@ export function Settings({
               <div className="settings-field">
                 <span>Persona</span>
                 <em className="settings-why">
-                  Who this bot is, what it is for, and how you want to be spoken
+                  Who this assistant is, what it is for, and how you want to be spoken
                   to. This is your text; the app seeds it once and never resets it
                   on its own.
                 </em>
@@ -1166,7 +763,6 @@ export function Settings({
                     const persona = draft.persona;
                     void change(async () => {
                       await window.marimo.call('profiles.update', {
-                        profileId: loaded.profile?.id ?? '',
                         patch: {persona},
                       });
                     });
@@ -1206,7 +802,6 @@ export function Settings({
                               setDraft({...draft, persona: resetPersona});
                               void change(async () => {
                                 await window.marimo.call('profiles.update', {
-                                  profileId: loaded.profile?.id ?? '',
                                   patch: {persona: resetPersona},
                                 });
                               });
@@ -1233,9 +828,9 @@ export function Settings({
               <div className="settings-field">
                 <span>Role</span>
                 <em className="settings-why">
-                  The app&rsquo;s brief for this bot: what it is for, what it may
-                  claim, and how it works. You can change it, but most bots do not
-                  need it touched.
+                  The app&rsquo;s brief for the assistant: what it is for, what it
+                  may claim, and how it works. You can change it, but most people
+                  do not need it touched.
                 </em>
                 <textarea
                   className="settings-input settings-identity"
@@ -1253,7 +848,6 @@ export function Settings({
                     const identity = draft.identity;
                     void change(async () => {
                       await window.marimo.call('profiles.update', {
-                        profileId: loaded.profile?.id ?? '',
                         patch: {identity},
                       });
                     });
@@ -1274,7 +868,6 @@ export function Settings({
                       setDraft({...draft, identity: resetRole});
                       void change(async () => {
                         await window.marimo.call('profiles.update', {
-                          profileId: loaded.profile?.id ?? '',
                           patch: {identity: resetRole},
                         });
                       });
@@ -1294,7 +887,7 @@ export function Settings({
             `enabledTools`, so the profile remains the one truth.
           */}
           <SettingsSection
-            title={`What ${loaded.profile?.name ?? 'this bot'} can do`}
+            title={`What ${loaded.profile?.name ?? 'the assistant'} can do`}
             opened={opened}
             onToggle={fold}
           >
@@ -1310,16 +903,16 @@ export function Settings({
                 ) {
                   return;
                 }
-                writeTools(loaded.profile.id, [...preset.tools]);
+                writeTools([...preset.tools]);
               }}
             />
             <p className="settings-why">
               This sets every switch below at once. Change any of them afterwards
-              and the bot keeps your own mix.
+              and it keeps your own mix.
             </p>
             {chosenControl === undefined && (
               <p className="settings-muted">
-                This bot has its own mix of tools. Picking a card above replaces
+                It has its own mix of tools. Picking a card above replaces
                 it.
               </p>
             )}
@@ -1351,41 +944,10 @@ export function Settings({
               />
             ))}
 
-            {/*
-              The third group, and the only one that can be empty — a heading
-              over nothing reads as a feature this build lacks rather than as a
-              step not taken yet, so an install with no connectors gets one line
-              instead.
-            */}
-            {connectors.length === 0 ? (
-              <p className="settings-muted">
-                No connectors are set up on this machine, so there is nothing here
-                to give a bot. The Connectors card under Advanced / Harness below
-                is where one is added, and it appears here as soon as it is saved.
-              </p>
-            ) : (
-              <>
-                <h4 className="settings-group">Connectors</h4>
-                <p className="settings-why">
-                  {connectorsUnchosen
-                    ? 'This bot has never had connectors chosen for it, so it may use every connector that is switched on. Unchecking one is what narrows it.'
-                    : 'The connectors this bot may use. One that is not ticked is not offered to the model at all.'}
-                </p>
-                {connectors.map((connector) => (
-                  <ConnectorRow
-                    key={connector.id}
-                    connector={connector}
-                    on={connectorGrant.has(connector.id)}
-                    disabled={saving}
-                    onChange={toggleConnector}
-                  />
-                ))}
-              </>
-            )}
           </SettingsSection>
 
           {/*
-            The procedures this bot can load.
+            The procedures the assistant can load.
 
             Separate from the tool list because a skill is not a tool: it is prompt
             text the model reads when a task matches, and the grant is per name.
@@ -1433,18 +995,16 @@ export function Settings({
           </SettingsSection>
 
           {/*
-            Every bot's scheduled work, in one place.
+            The assistant's scheduled work, in one place.
 
-            It lives with the bot because a job is something that bot does, and
-            after Skills because it is the other thing a bot does on its own.
-            The card reads across bots by design: a job belongs to the bot that
-            was asked to make it, and the person should not have to remember
-            which conversation that was.
+            It lives beside Skills because a job is something the assistant
+            does on its own. The card is a reader first: a job belongs to the
+            conversation that made it, and the person should not have to
+            remember which one that was.
           */}
           <Jobs
             opened={opened}
             onToggle={fold}
-            profiles={loaded.settings.profiles}
             {...(onOpenJobConversation === undefined
               ? {}
               : {onOpenConversation: onOpenJobConversation})}
@@ -1549,70 +1109,6 @@ export function Settings({
   );
 }
 
-function AgentSpaceChoice({
-  profile,
-  spaces,
-  activeSpaceName,
-  disabled,
-  onChoose,
-}: {
-  profile: AgentProfile;
-  spaces: ProfileCatalog['spaces'];
-  /** Which space the rail is on, when it is on one. */
-  activeSpaceName: string | undefined;
-  disabled: boolean;
-  /** `null` puts the agent back on wherever the rail is. */
-  onChoose: (profileId: string, spaceId: string | null) => void;
-}): React.JSX.Element | null {
-  if (spaces.length === 0) {
-    /*
-     * Nothing to choose. The section says why above the list, so a picker with
-     * no options — or the same explanation under every agent — would be noise.
-     */
-    return null;
-  }
-
-  const stored = profile.spaceId;
-  /*
-   * A space the rail no longer lists is treated as no choice at all, because
-   * that is what it is: the runtime skips a name it cannot resolve and files the
-   * chat where the rail is, so showing the stale id would describe something
-   * that does not happen.
-   */
-  const chosen =
-    stored !== undefined && spaces.some((space) => space.id === stored)
-      ? stored
-      : undefined;
-
-  return (
-    <>
-      <span className="settings-why">Works in</span>
-      <select
-        className="settings-input"
-        aria-label={`Works in for ${profile.name}`}
-        value={chosen ?? ''}
-        disabled={disabled}
-        onChange={(event) => {
-          onChoose(
-            profile.id,
-            event.target.value === '' ? null : event.target.value,
-          );
-        }}
-      >
-        <option value="">Wherever I am</option>
-        {spaces.map((space) => (
-          <option key={space.id} value={space.id}>
-            {space.name}
-          </option>
-        ))}
-      </select>
-      {chosen === undefined && activeSpaceName !== undefined && (
-        <em className="settings-why">Right now: {activeSpaceName}</em>
-      )}
-    </>
-  );
-}
-
 function SkillsCard({
   skills,
   granted,
@@ -1687,14 +1183,14 @@ function SkillsCard({
   return (
     <div className="skills-card">
       <p className="settings-muted">
-        A skill is instructions this bot loads when a task matches one. It sees
+        A skill is instructions the assistant loads when a task matches one. It sees
         each skill&rsquo;s name and one-line description in every conversation,
         and reads the procedure only when it needs it.
       </p>
       <p className="settings-why">
         {canWrite
-          ? 'This bot may also write a skill itself: ask it to remember a way of working, or run /learn after a conversation.'
-          : 'This bot cannot write a skill itself. Switch on “save_skill” above if you want it to, or write one here.'}
+          ? 'It may also write a skill itself: ask it to remember a way of working, or run /learn after a conversation.'
+          : 'It cannot write a skill itself. Switch on “save_skill” above if you want it to, or write one here.'}
       </p>
 
       {editing === null ? (
@@ -1728,7 +1224,7 @@ function SkillsCard({
             />
             <em className="settings-why">
               Short and kebab-case. It becomes the folder name and the name the
-              bot loads.
+              assistant loads.
             </em>
           </label>
 
@@ -1748,7 +1244,7 @@ function SkillsCard({
               }}
             />
             <em className="settings-why">
-              One line saying when to use it. This is what the bot sees on every
+              One line saying when to use it. This is what it sees on every
               turn, so keep it to the trigger.
             </em>
           </label>
@@ -1809,7 +1305,7 @@ function SkillsCard({
 
       {skills.length === 0 ? (
         <p className="settings-muted">
-          No skills yet. Write one above, or ask the bot to remember a way of
+          No skills yet. Write one above, or ask it to remember a way of
           working after a conversation.
         </p>
       ) : (
@@ -1998,164 +1494,6 @@ function ToolRow({
         <em className="settings-why">{tool.blurb}</em>
       </span>
     </label>
-  );
-}
-
-/**
- * Which connectors an agent may use, as the switches are drawn.
- *
- * No list at all means every connector the install has switched on. That is the
- * schema's own meaning rather than a convenience: the field narrows a grant, so
- * its absence has to be the wide answer — read as "none", every agent written
- * before the field existed would come back able to reach nothing.
- *
- * A connector named by the agent's own list stays in this set even when it is
- * switched off at the install level, because the grant is not the connection:
- * unplugging a server for a while must not quietly cost the agents that were
- * allowed it, and the switch drawn beside it is disabled rather than absent so
- * that fact is visible.
- */
-function grantedConnectors(
-  connectors: readonly CatalogConnector[],
-  profile: AgentProfile | undefined,
-): Set<string> {
-  const chosen = profile?.mcpServerIds;
-  return new Set(
-    connectors
-      .filter((connector) =>
-        chosen === undefined
-          ? connector.enabled
-          : chosen.includes(connector.id),
-      )
-      .map((connector) => connector.id),
-  );
-}
-
-/**
- * One connector, as this agent's grant reaches it.
- *
- * Drawn like a tool, because it is the same decision: a connector that is not
- * ticked is not offered to the model. The one that differs is switched off at
- * the install level, and that one is an unavailable switch rather than a working
- * one — the app will not dial it, so a control that could be ticked would be a
- * promise nothing keeps. What it shows is the grant, which survives the server
- * being unplugged, and the line under it says so.
- */
-function ConnectorRow({
-  connector,
-  on,
-  disabled,
-  onChange,
-}: {
-  connector: CatalogConnector;
-  on: boolean;
-  disabled: boolean;
-  onChange: (connector: CatalogConnector, on: boolean) => void;
-}): React.JSX.Element {
-  return (
-    <label className="settings-check">
-      <input
-        type="checkbox"
-        checked={on}
-        disabled={disabled || !connector.enabled}
-        onChange={(event) => {
-          onChange(connector, event.target.checked);
-        }}
-      />
-      <span>
-        <code className="settings-tool">{connector.name}</code>
-        <em className="settings-why">
-          {connector.enabled
-            ? connector.blurb
-            : `${connector.blurb} ${
-                on
-                  ? 'Switched off in the Connectors card, so it is not connected — this bot keeps its grant for when it is switched back on.'
-                  : 'Switched off in the Connectors card, so no bot can use it. Turn it on there and it can be given to this one.'
-              }`}
-        </em>
-      </span>
-    </label>
-  );
-}
-
-/**
- * Which icon this bot wears.
- *
- * Five shipped presets and one upload, in that order of reversibility. A preset
- * is a profile write with no file behind it; an upload is a picker in the main
- * process and one PNG in the user's data directory. Clearing goes back to the
- * default for this bot's place in the roster, which is what "no choice" means.
- *
- * The preview is the same component the rail draws, so what the user is choosing
- * is literally the picture that will appear beside the conversations.
- */
-function BotIconChoices({
-  profile,
-  defaultPresetId,
-  disabled,
-  onPreset,
-  onUpload,
-  onClear,
-}: {
-  profile: AgentProfile;
-  /** The preset this bot's place in the roster starts on. */
-  defaultPresetId: string;
-  disabled: boolean;
-  onPreset: (presetId: string) => void;
-  onUpload: () => void;
-  onClear: () => void;
-}): React.JSX.Element {
-  const custom = profile.avatar?.kind === 'custom';
-  const presetId =
-    profile.avatar?.kind === 'preset' ? profile.avatar.id : undefined;
-  const atDefault =
-    profile.avatar === undefined || presetId === defaultPresetId;
-  const presetLabel =
-    BOT_AVATAR_PRESETS.find((preset) => preset.id === presetId)?.label ??
-    'default';
-
-  return (
-    <div className="settings-field">
-      <span>Icon</span>
-      <em className="settings-why">
-        What this bot looks like in the sidebar. Upload a PNG or JPEG, or choose
-        one of the icons this app ships.
-      </em>
-      <div className="settings-avatar-current">
-        <BotAvatar profile={profile} size="md" />
-        <span className="settings-why">
-          {custom
-            ? 'Using the image you uploaded.'
-            : `Using the ${presetLabel} icon.`}
-        </span>
-      </div>
-      <BotIconGrid
-        profile={profile}
-        selectedId={presetId}
-        disabled={disabled}
-        onSelect={onPreset}
-      />
-      <div className="settings-row">
-        <button
-          type="button"
-          className="button button-quiet"
-          disabled={disabled}
-          onClick={onUpload}
-        >
-          {custom ? 'Upload a different image…' : 'Upload an image…'}
-        </button>
-        {!atDefault && (
-          <button
-            type="button"
-            className="button button-quiet"
-            disabled={disabled}
-            onClick={onClear}
-          >
-            Use the default icon
-          </button>
-        )}
-      </div>
-    </div>
   );
 }
 

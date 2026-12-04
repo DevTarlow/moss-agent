@@ -2,9 +2,9 @@
  * The half of a skill that is a profile grant.
  *
  * A file saved but not switched on is invisible, and the agent's save is
- * supposed to leave nothing invisible. A rename has to carry every bot that had
- * the old name, and a removal has to take the grant with it — a grant for a name
- * no file holds reads as on over nothing.
+ * supposed to leave nothing invisible. A rename has to carry the grant with it,
+ * and a removal has to take the grant with it — a grant for a name no file
+ * holds reads as on over nothing.
  */
 import {mkdtemp, rm} from 'node:fs/promises';
 import {join} from 'node:path';
@@ -52,17 +52,16 @@ describe('RuntimeSkillService', () => {
     instructions: '1. Read the unread mail.',
   };
 
-  async function lead() {
-    return await profiles.activeProfile();
+  async function assistant() {
+    return await profiles.profile();
   }
 
-  it('writes the file and switches it on for the bot that asked', async () => {
-    const profile = await lead();
+  it('writes the file and switches it on for the assistant that asked', async () => {
+    const profile = await assistant();
     const saved = await service.saveFromAgent(draft, profile.id);
 
     expect(saved).toEqual({name: 'weekly-inbox-triage', updated: false});
-    const after = await lead();
-    expect(after.enabledSkills).toEqual(['weekly-inbox-triage']);
+    expect((await assistant()).enabledSkills).toEqual(['weekly-inbox-triage']);
     expect((await service.list()).map((skill) => skill.name)).toEqual([
       'weekly-inbox-triage',
     ]);
@@ -70,21 +69,13 @@ describe('RuntimeSkillService', () => {
 
   it('does not grant a skill saved by the editor', async () => {
     await service.saveFromEditor(draft);
-    expect((await lead()).enabledSkills).toEqual([]);
+    expect((await assistant()).enabledSkills).toEqual([]);
     expect(await service.list()).toHaveLength(1);
   });
 
-  it('carries a rename through every bot that had the old name', async () => {
-    const first = await lead();
-    await service.saveFromAgent(draft, first.id);
-    const second = await profiles.create({
-      name: 'Writer',
-      role: (called) => `You are ${called}.`,
-      persona: 'A test persona.',
-    });
-    await profiles.update(second.id, {
-      enabledSkills: ['weekly-inbox-triage'],
-    });
+  it('carries a rename through the grant that named the old name', async () => {
+    const profile = await assistant();
+    await service.saveFromAgent(draft, profile.id);
 
     const saved = await service.saveFromEditor(
       {...draft, name: 'Tuesday Triage'},
@@ -92,41 +83,29 @@ describe('RuntimeSkillService', () => {
     );
     expect(saved.saved.name).toBe('tuesday-triage');
 
-    const stored = await profiles.profiles();
-    for (const profile of stored) {
-      expect(profile.enabledSkills).toContain('tuesday-triage');
-      expect(profile.enabledSkills).not.toContain('weekly-inbox-triage');
-    }
+    const stored = await assistant();
+    expect(stored.enabledSkills).toContain('tuesday-triage');
+    expect(stored.enabledSkills).not.toContain('weekly-inbox-triage');
   });
 
-  it('drops the grant from every bot when a skill is removed', async () => {
-    const first = await lead();
-    await service.saveFromAgent(draft, first.id);
-    const second = await profiles.create({
-      name: 'Writer',
-      role: (called) => `You are ${called}.`,
-      persona: 'A test persona.',
-    });
-    await profiles.update(second.id, {
-      enabledSkills: ['weekly-inbox-triage'],
-    });
+  it('drops the grant when a skill is removed', async () => {
+    const profile = await assistant();
+    await service.saveFromAgent(draft, profile.id);
 
     await service.remove('weekly-inbox-triage');
 
-    for (const profile of await profiles.profiles()) {
-      expect(profile.enabledSkills).toEqual([]);
-    }
+    expect((await assistant()).enabledSkills).toEqual([]);
     expect(await service.list()).toEqual([]);
   });
 
   it('loads only what the profile was granted, and lists the rest', async () => {
-    const profile = await lead();
+    const profile = await assistant();
     await service.saveFromEditor(draft);
     await service.saveFromEditor({
       ...draft,
       name: 'standup-notes',
     });
-    await profiles.update(profile.id, {
+    await profiles.update({
       enabledSkills: ['standup-notes'],
     });
 

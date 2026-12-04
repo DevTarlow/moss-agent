@@ -168,31 +168,6 @@ describe('memory and skill tools', () => {
     expect(saved).toMatchObject({ok: true});
   });
 
-  it('asks another bot only when delegation is available', async () => {
-    const spec = resolveHarness({
-      profile: {...profile(), enabledTools: ['ask_agent']},
-      app,
-      version: 1,
-    });
-    expect(toolsFor(spec, {delegate: false})).toEqual([]);
-    expect(toolsFor(spec, {delegate: true}).map((entry) => entry.name)).toEqual(
-      ['ask_agent'],
-    );
-    const result = await tool('ask_agent').execute(
-      {agent: 'Reader', task: 'What do you think?'},
-      {
-        workspaceRoot: '/tmp',
-        signal: new AbortController().signal,
-        delegate: async ({agent, task}) => ({
-          ok: true,
-          result: `${agent}: ${task}`,
-        }),
-      },
-    );
-    expect(result).toMatchObject({ok: true});
-    expect(String(result.result)).toContain('Reader: What do you think?');
-  });
-
   it('searches recall only when an index is available', async () => {
     const spec = resolveHarness({
       profile: {...profile(), enabledTools: ['recall']},
@@ -290,56 +265,6 @@ describe('memory and skill tools', () => {
       profileId: 'writer',
       sessionId: 's1',
     });
-  });
-
-  it('drafts a bot for review without creating one', async () => {
-    const spec = resolveHarness({
-      profile: {...profile(), enabledTools: ['draft_bot']},
-      app,
-      version: 1,
-    });
-    expect(toolsFor(spec).map((entry) => entry.name)).toContain('draft_bot');
-    const context = {
-      workspaceRoot: '/tmp',
-      signal: new AbortController().signal,
-    };
-    const draft = await tool('draft_bot').execute(
-      {name: 'Writer', persona: 'You write for this person.'},
-      context,
-    );
-    expect(draft).toMatchObject({ok: true});
-    expect(String(draft.result)).toContain('Draft shown to the person: Writer');
-    const bad = await tool('draft_bot').execute(
-      {name: 'Writer', templateId: 'not-a-role'},
-      context,
-    );
-    expect(bad.ok).toBe(false);
-    expect(String(bad.result)).toContain('starter role');
-  });
-
-  it('starts a task only when a task conversation is available', async () => {
-    const spec = resolveHarness({
-      profile: {...profile(), enabledTools: ['start_task']},
-      app,
-      version: 1,
-    });
-    expect(toolsFor(spec, {task: false})).toEqual([]);
-    expect(toolsFor(spec, {task: true}).map((entry) => entry.name)).toEqual([
-      'start_task',
-    ]);
-    const result = await tool('start_task').execute(
-      {agent: 'Reader', task: 'Check the folder.'},
-      {
-        workspaceRoot: '/tmp',
-        signal: new AbortController().signal,
-        delegateTask: async ({agent, task}) => ({
-          ok: true,
-          result: `${agent}: ${task}`,
-        }),
-      },
-    );
-    expect(result).toMatchObject({ok: true});
-    expect(String(result.result)).toContain('Reader: Check the folder.');
   });
 
   it('puts memory and the skill index in the prompt, not the skill body', () => {

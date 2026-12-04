@@ -69,10 +69,8 @@ export class RuntimeSkillService {
 
   /** The same answer from a profile id, for a tool that was built without one. */
   async grantedForProfile(profileId: string): Promise<StoredSkill[]> {
-    const profile = (await this.options.profiles.profiles()).find(
-      (entry) => entry.id === profileId,
-    );
-    return profile === undefined ? [] : await this.granted(profile);
+    const profile = await this.options.profiles.profile();
+    return profile.id === profileId ? await this.granted(profile) : [];
   }
 
   /**
@@ -178,13 +176,11 @@ export class RuntimeSkillService {
   }
 
   private async grant(profileId: string, name: string): Promise<void> {
-    const profile = (await this.options.profiles.profiles()).find(
-      (entry) => entry.id === profileId,
-    );
-    if (profile === undefined || profile.enabledSkills.includes(name)) {
+    const profile = await this.options.profiles.profile();
+    if (profile.id !== profileId || profile.enabledSkills.includes(name)) {
       return;
     }
-    await this.options.profiles.update(profileId, {
+    await this.options.profiles.update({
       enabledSkills: [...profile.enabledSkills, name],
     });
   }
@@ -206,12 +202,10 @@ export class RuntimeSkillService {
   private async updateGrants(
     next: (profile: AgentProfile) => string[] | undefined,
   ): Promise<void> {
-    for (const profile of await this.options.profiles.profiles()) {
-      const enabledSkills = next(profile);
-      if (enabledSkills === undefined) {
-        continue;
-      }
-      await this.options.profiles.update(profile.id, {enabledSkills});
+    const profile = await this.options.profiles.profile();
+    const enabledSkills = next(profile);
+    if (enabledSkills !== undefined) {
+      await this.options.profiles.update({enabledSkills});
     }
   }
 }

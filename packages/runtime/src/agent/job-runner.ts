@@ -48,7 +48,7 @@ export function createJobRunner(options: JobRunnerOptions): JobRunner {
     isBusy: () => runtime.isBusy(),
     run: async ({jobId, profileId, sessionId, onSession, prompt, title}) => {
       let id = sessionId;
-      if (id !== null && !(await hasSession(runtime, profileId, id))) {
+      if (id !== null && !(await hasSession(runtime, id))) {
         id = null;
       }
       if (id === null) {
@@ -64,7 +64,7 @@ export function createJobRunner(options: JobRunnerOptions): JobRunner {
       }
 
       if (options.harness !== undefined) {
-        const sessions = await runtime.listSessions(profileId);
+        const sessions = await runtime.listSessions();
         const summary = sessions.find((session) => session.id === id);
         /*
          * A session the job just created is new work and starts on v2. A v1
@@ -79,8 +79,6 @@ export function createJobRunner(options: JobRunnerOptions): JobRunner {
                 profileId,
                 id,
                 prompt,
-                undefined,
-                undefined,
                 undefined,
                 {unattended: true},
               ),
@@ -103,8 +101,6 @@ export function createJobRunner(options: JobRunnerOptions): JobRunner {
                 profileId,
                 id,
                 prompt,
-                undefined,
-                undefined,
                 undefined,
                 {unattended: true},
               ),
@@ -136,10 +132,9 @@ async function* failed(
 /** Whether a conversation still exists for this agent. */
 async function hasSession(
   runtime: AgentRuntime,
-  profileId: string,
   sessionId: string,
 ): Promise<boolean> {
-  const sessions = await runtime.listSessions(profileId);
+  const sessions = await runtime.listSessions();
   return sessions.some((session) => session.id === sessionId);
 }
 

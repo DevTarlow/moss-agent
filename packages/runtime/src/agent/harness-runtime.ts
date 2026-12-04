@@ -38,8 +38,6 @@ import {
   SKILLS,
   TurnBusyError,
   TurnEngine,
-  composeHarnessInstruction,
-  participantsIn,
   pendingGatesFromLog,
   resolveHarness,
   rememberPersonalDetails,
@@ -82,66 +80,6 @@ import {
   projectTurn,
   transcriptFromEvents,
 } from './harness-projection.js';
-
-/**
- * A bot's name as a person says it, folded for comparison.
- *
- * A 2B model asked to "ask the Fern bot" wrote `agent: "Fern bot"` and the
- * delegation failed, and a person would have said the same thing. Leading "the",
- * a trailing "bot" or "agent", case and spacing are all how a name is spoken
- * rather than which bot is meant, so they are folded away before matching. A name
- * that folds to something two bots share stays ambiguous and is refused below —
- * guessing between two bots is how work lands with the wrong one.
- */
-function foldAgentName(value: string): string {
-  return value
-    .trim()
-    .toLocaleLowerCase()
-    .replace(/\s+/g, ' ')
-    .replace(/^the\s+/, '')
-    .replace(/\s+(bot|agent)$/, '');
-}
-
-/**
- * The bot a spoken name means, or a sentence naming the roster.
- *
- * Exact id and exact name win before the folded comparison, so a bot genuinely
- * called "Fern Bot" is still reachable.
- */
-function resolveAgent<T extends {id: string; name: string}>(
-  profiles: readonly T[],
-  spoken: string,
-): {target?: T; problem?: string} {
-  const trimmed = spoken.trim();
-  const exact = profiles.find(
-    (profile) =>
-      profile.id === trimmed ||
-      profile.name.trim().toLocaleLowerCase() === trimmed.toLocaleLowerCase(),
-  );
-  if (exact !== undefined) {
-    return {target: exact};
-  }
-  const wanted = foldAgentName(spoken);
-  const folded =
-    wanted.length === 0
-      ? []
-      : profiles.filter((profile) => foldAgentName(profile.name) === wanted);
-  if (folded.length === 1) {
-    return {target: folded[0]};
-  }
-  if (folded.length > 1) {
-    return {
-      problem:
-        `"${trimmed}" could be ${folded.map((profile) => profile.name).join(' or ')}. ` +
-        'Use the full name.',
-    };
-  }
-  return {
-    problem:
-      `There is no bot called "${trimmed}". The bots on this computer are: ` +
-      `${profiles.map((profile) => profile.name).join(', ')}. Use one of those names.`,
-  };
-}
 
 export class HarnessRuntimeError extends Error {
   constructor(message: string) {
@@ -372,9 +310,6 @@ export class HarnessRuntime {
    */
   private readonly unattendedSessions = new Set<string>();
   /** ADK sessions left parked on a helper gate, keyed by parent session. */
-  private readonly helperSessions = new Map<string, unknown>();
-  /** Task conversations opened by start_task; they may not start another. */
-  private readonly taskSessions = new Set<string>();
 
   constructor(options: HarnessRuntimeOptions) {
     this.options = options;
@@ -403,24 +338,14 @@ export class HarnessRuntime {
     profileId: string,
     sessionId: string,
     text: string,
-    addressedProfileId?: string,
     instruction?: string,
-    purpose?: 'bot-builder',
     turn: TurnRunOptions = {},
   ): AsyncGenerator<AgentUiEvent> {
     if (turn.unattended === true) {
       this.unattendedSessions.add(sessionId);
     }
     try {
-      yield* this.runTurn(
-        profileId,
-        sessionId,
-        text,
-        addressedProfileId,
-        instruction,
-        purpose,
-        turn,
-      );
+      yield* this.runTurn(profileId, sessionId, text, instruction, turn);
     } finally {
       this.unattendedSessions.delete(sessionId);
     }
@@ -430,29 +355,12 @@ export class HarnessRuntime {
     profileId: string,
     sessionId: string,
     text: string,
-    addressedProfileId?: string,
     instruction?: string,
-    purpose?: 'bot-builder',
     turn: TurnRunOptions = {},
   ): AsyncGenerator<AgentUiEvent> {
-    this.helperSessions.delete(sessionId);
     let prepared: Prepared;
     try {
-      await this.assertOwner(sessionId, profileId);
-      const events = await this.store.read(sessionId);
-      const answering =
-        addressedProfileId !== undefined && addressedProfileId !== profileId
-          ? addressedProfileId
-          : profileId;
-      if (
-        answering !== profileId &&
-        !participantsIn(events).includes(answering)
-      ) {
-        throw new HarnessRuntimeError(
-          `"${answering}" is not in this conversation.`,
-        );
-      }
-      prepared = await this.prepare(answering, sessionId, {
+      prepared = await this.prepare(profileId, sessionId, {
         attachments: turn.attachments?.length ?? 0,
       });
     } catch (error) {
@@ -500,7 +408,6 @@ export class HarnessRuntime {
             ...(prepared.spaceId === undefined
               ? {}
               : {spaceId: prepared.spaceId}),
-            ...(purpose === undefined ? {} : {purpose}),
           },
         }),
         sessionId,
@@ -546,7 +453,6 @@ export class HarnessRuntime {
     let prepared: Prepared;
     let gate: ReturnType<typeof pendingGatesFromLog>[number] | undefined;
     try {
-      await this.assertOwner(params.sessionId, profileId);
       const events = await this.store.read(params.sessionId);
       gate = pendingGatesFromLog(events).find(
         (candidate) => candidate.callId === params.callId,
@@ -559,7 +465,7 @@ export class HarnessRuntime {
        * endpoint now, not a value frozen with the card: a person who changed the
        * address while the card was up meant the next request to go there.
        */
-      prepared = await this.prepare(gate.agentId ?? profileId, params.sessionId);
+      prepared = await this.prepare(profileId, params.sessionId);
     } catch (error) {
       yield failed(params.sessionId, error);
       return;
@@ -580,8 +486,6 @@ export class HarnessRuntime {
       );
     } catch (error) {
       yield failed(params.sessionId, busyOr(error));
-    } finally {
-      this.helperSessions.delete(params.sessionId);
     }
   }
 
@@ -604,8 +508,6 @@ export class HarnessRuntime {
     info: {
       title: string;
       spaceId?: string;
-      purpose?: 'bot-builder';
-      agentIds?: readonly string[];
       gates?: readonly import('@marimo/protocol').PendingGate[];
       author: string;
     },
@@ -631,19 +533,8 @@ export class HarnessRuntime {
         profileId,
         title: info.title,
         ...(info.spaceId === undefined ? {} : {spaceId: info.spaceId}),
-        ...(info.purpose === undefined ? {} : {purpose: info.purpose}),
       },
     ];
-    if (info.agentIds !== undefined && info.agentIds.length > 1) {
-      events.push({
-        id: randomUUID(),
-        sessionId,
-        at: first?.createdAt ?? gates[0]?.askedAt ?? new Date().toISOString(),
-        type: 'participants.changed',
-        agentIds: [...info.agentIds],
-        by: profileId,
-      });
-    }
     let lastTurnId = 'legacy-0';
     visible.forEach((message, index) => {
       const turnId = `legacy-${String(Math.floor(index / 2))}`;
@@ -713,7 +604,7 @@ export class HarnessRuntime {
 
   /** One v2 conversation's turns and the usage its completed turns reported. */
   async sessionUsage(
-    profileId: string,
+    _profileId: string,
     sessionId: string,
   ): Promise<{
     turns: number;
@@ -723,7 +614,6 @@ export class HarnessRuntime {
       totalTokens: number;
     };
   }> {
-    await this.assertOwner(sessionId, profileId);
     const events = await this.store.read(sessionId);
     let turns = 0;
     let promptTokens = 0;
@@ -753,7 +643,6 @@ export class HarnessRuntime {
     profileId: string,
     sessionId: string,
   ): Promise<CompactResult> {
-    await this.assertOwner(sessionId, profileId);
     const events = await this.store.read(sessionId);
     if (pendingGatesFromLog(events).length > 0) {
       return {
@@ -761,7 +650,7 @@ export class HarnessRuntime {
         reason: 'Answer the waiting card first; the turn is still in progress.',
       };
     }
-    const messages = await this.transcript(sessionId, profileId);
+    const messages = await this.transcript(sessionId);
     const visible = messages.filter(
       (message) => message.text.trim().length > 0,
     );
@@ -813,15 +702,12 @@ export class HarnessRuntime {
    * One conversation in the shape the recall indexer reads.
    *
    * The indexer wants the title and a flat list of visible user/assistant
-   * events. It gets the transcript, so a task's posted result and an addressed
-   * participant's reply are indexed as the words they are, and it gets the same
-   * event count the indexer will slice against — not the sidebar's user-message
-   * count, which would make the watermark skip assistant-only stretches.
+   * events. It gets the transcript, so every visible message is indexed as the
+   * words it is, and it gets the same event count the indexer will slice
+   * against — not the sidebar's user-message count, which would make the
+   * watermark skip assistant-only stretches.
    */
-  async conversationFor(
-    profileId: string,
-    sessionId: string,
-  ): Promise<{
+  async conversationFor(sessionId: string): Promise<{
     title: string;
     events: Array<{
       author?: string;
@@ -829,16 +715,15 @@ export class HarnessRuntime {
     }>;
   }> {
     const info = await this.sessionInfo(sessionId);
-    const messages = await this.transcript(sessionId, profileId);
-    const profiles = await this.options.profiles.profiles();
+    const messages = await this.transcript(sessionId);
+    const profile = await this.options.profiles.profile();
     const events = messages
       .filter((message) => message.text.trim().length > 0)
       .map((message) => {
         const author =
           message.role === 'user'
             ? 'user'
-            : (profiles.find((profile) => profile.id === message.agentId)
-                ?.name ?? 'assistant');
+            : profile.name;
         return {
           author,
           content: {parts: [{text: message.text}]},
@@ -847,22 +732,12 @@ export class HarnessRuntime {
     return {title: info.title ?? '', events};
   }
 
-  async participants(profileId: string, sessionId: string): Promise<string[]> {
-    await this.assertOwner(sessionId, profileId);
-    return participantsIn(await this.store.read(sessionId));
-  }
-
-  /**
-   * Sets who is in a v2 conversation. The owner is implicit; the list is the
-   * other agents, or the whole membership the window passed.
-   */
   /** Renames a v2 conversation; the window's own title is what the log keeps. */
   async renameSession(
     profileId: string,
     sessionId: string,
     title: string,
   ): Promise<void> {
-    await this.assertOwner(sessionId, profileId);
     const trimmed = title.trim();
     if (trimmed.length === 0) {
       throw new HarnessRuntimeError('A conversation needs a title.');
@@ -879,8 +754,7 @@ export class HarnessRuntime {
   }
 
   /** Deletes a v2 conversation's log and its waiting proposals. */
-  async deleteSession(profileId: string, sessionId: string): Promise<void> {
-    await this.assertOwner(sessionId, profileId);
+  async deleteSession(_profileId: string, sessionId: string): Promise<void> {
     this.states.get(sessionId)?.engine.abort(sessionId);
     this.states.delete(sessionId);
     await this.proposals.forget(sessionId);
@@ -895,7 +769,6 @@ export class HarnessRuntime {
     sessionId: string,
     workspaceId: string | null,
   ): Promise<void> {
-    await this.assertOwner(sessionId, profileId);
     const event: import('@marimo/agent').SessionEvent = {
       id: randomUUID(),
       sessionId,
@@ -905,25 +778,6 @@ export class HarnessRuntime {
       by: profileId,
     };
     await this.store.append(sessionId, [event]);
-  }
-
-  async setParticipants(
-    profileId: string,
-    sessionId: string,
-    agentIds: readonly string[],
-  ): Promise<string[]> {
-    await this.assertOwner(sessionId, profileId);
-    const unique = [...new Set(agentIds)];
-    const event: import('@marimo/agent').SessionEvent = {
-      id: randomUUID(),
-      sessionId,
-      at: new Date().toISOString(),
-      type: 'participants.changed',
-      agentIds: unique,
-      by: profileId,
-    };
-    await this.store.append(sessionId, [event]);
-    return participantsIn([...(await this.store.read(sessionId))]);
   }
 
   abort(sessionId: string): boolean {
@@ -954,8 +808,6 @@ export class HarnessRuntime {
   async sessionInfo(sessionId: string): Promise<{
     title?: string;
     messageCount: number;
-    agentIds: string[];
-    purpose?: 'bot-builder';
   }> {
     const events = await this.store.read(sessionId);
     const title = events
@@ -967,24 +819,13 @@ export class HarnessRuntime {
     const messageCount = events.filter(
       (event) => event.type === 'user.message',
     ).length;
-    const created = events.find((event) => event.type === 'session.created');
     return {
       ...(title === undefined ? {} : {title}),
       messageCount,
-      agentIds: participantsIn(events),
-      ...(created?.type === 'session.created' && created.purpose !== undefined
-        ? {purpose: created.purpose}
-        : {}),
     };
   }
 
-  async transcript(
-    sessionId: string,
-    profileId?: string,
-  ): Promise<TranscriptMessage[]> {
-    if (profileId !== undefined) {
-      await this.assertOwner(sessionId, profileId);
-    }
+  async transcript(sessionId: string): Promise<TranscriptMessage[]> {
     return transcriptFromEvents(await this.store.read(sessionId), sessionId);
   }
 
@@ -1181,12 +1022,8 @@ export class HarnessRuntime {
   private async memoryStoreForId(
     profileId: string,
   ): Promise<MemoryLike | undefined> {
-    const profile = (await this.options.profiles.profiles()).find(
-      (candidate) => candidate.id === profileId,
-    );
-    return profile === undefined
-      ? undefined
-      : await this.memoryStoreFor(profile);
+    const profile = await this.options.profiles.profile();
+    return profile.id === profileId ? await this.memoryStoreFor(profile) : undefined;
   }
 
   /**
@@ -1281,8 +1118,7 @@ export class HarnessRuntime {
   /** The memory store for one profile, without building a model or a host. */
   private async memoryStoreFor(profile: AgentProfile): Promise<MemoryLike> {
     const workspaces = await this.options.workspaces.load();
-    const spaceId =
-      profile.spaceId ?? workspaces.activeWorkspaceId ?? undefined;
+    const spaceId = workspaces.activeWorkspaceId ?? undefined;
     const workspaceRoot =
       workspaceRootFor(workspaces, spaceId) ??
       this.options.paths.defaultWorkspace;
@@ -1301,32 +1137,15 @@ export class HarnessRuntime {
     this.states.clear();
   }
 
-  private async assertOwner(
-    sessionId: string,
-    profileId: string,
-  ): Promise<void> {
-    const events = await this.store.read(sessionId);
-    const owner =
-      events.find((event) => event.type === 'session.created')?.profileId ??
-      events.find((event) => event.type === 'turn.started')?.profileId;
-    if (owner !== undefined && owner !== profileId) {
-      throw new HarnessRuntimeError(
-        'This conversation belongs to another bot.',
-      );
-    }
-  }
-
   private async prepare(
     profileId: string,
     sessionId?: string,
     turn: PrepareTurn = {},
   ): Promise<Prepared> {
     const settings = await this.options.settings.load();
-    const profile = (await this.options.profiles.profiles()).find(
-      (candidate) => candidate.id === profileId,
-    );
-    if (profile === undefined) {
-      throw new HarnessRuntimeError(`There is no bot called "${profileId}".`);
+    const profile = await this.options.profiles.profile();
+    if (profile.id !== profileId) {
+      throw new HarnessRuntimeError('There is no assistant by that id.');
     }
 
     const workspaces = await this.options.workspaces.load();
@@ -1337,8 +1156,7 @@ export class HarnessRuntime {
       (sessionId === undefined
         ? undefined
         : await this.options.sessionSpace?.(sessionId));
-    const spaceId =
-      filed ?? profile.spaceId ?? workspaces.activeWorkspaceId ?? undefined;
+    const spaceId = filed ?? workspaces.activeWorkspaceId ?? undefined;
     const workspaceRoot = workspaceRootFor(workspaces, spaceId);
     if (workspaceRoot === undefined) {
       throw new HarnessRuntimeError(
@@ -1414,9 +1232,6 @@ export class HarnessRuntime {
         ...(profile.persona === undefined ? {} : {persona: profile.persona}),
         enabledTools: profile.enabledTools,
         enabledSkills: profile.enabledSkills,
-        ...(profile.mcpServerIds === undefined
-          ? {}
-          : {mcpServerIds: profile.mcpServerIds}),
       },
       conversation: {permission},
       app: {
@@ -1481,12 +1296,6 @@ export class HarnessRuntime {
       resolveModel: () => this.llmFor(prepared.config),
       computerRoot: this.options.paths.computer,
       mcpTools: (harness) => this.mcpToolsFor(harness),
-      resolveHelper: async (agent, signal) =>
-        await this.helperFor(agent, sessionId, signal),
-      resumeSessions: (id) => this.helperSessions.get(id),
-      rememberSessions: (id, sessions) => {
-        this.helperSessions.set(id, sessions);
-      },
       promptContext: async () => ({
         memory: await prepared.memory.readForPrompt(),
         skills: (await this.skillService.grantedForProfile(profileId)).map(
@@ -1519,14 +1328,6 @@ export class HarnessRuntime {
         allowPrivateNetworkFetch:
           prepared.harness.tools.policy.network === 'private',
         ...turnToolPorts(this.options),
-        ...(this.taskSessions.has(sessionId)
-          ? {}
-          : {
-              delegate: async ({agent, task}) =>
-                await this.askAgent(profileId, agent, task),
-              delegateTask: async ({agent, task}) =>
-                await this.startTask(profileId, agent, task, sessionId),
-            }),
       }),
     });
   }
@@ -1591,285 +1392,6 @@ export class HarnessRuntime {
       save: async (input) =>
         await this.skillService.saveFromAgent(input, profileId),
     };
-  }
-
-  /**
-   * A helper another bot asked for, built for the parent's session.
-   *
-   * Same session id, same ADK session service as the parent's turn: that is what
-   * makes the delegation a tool call in one conversation rather than a second
-   * live host. The helper gets the target's full tool set (less `ask_agent`,
-   * which the driver omits) and its own memory and Space.
-   */
-  private async helperFor(
-    agent: string,
-    sessionId: string,
-    signal: AbortSignal,
-  ): Promise<
-    | {
-        harness: HarnessSpec;
-        model: ReturnType<HarnessRuntime['llmFor']>;
-        promptContext: {
-          memory: string;
-          skills: Array<{name: string; description: string}>;
-        };
-        toolContext: ToolContext;
-        name: string;
-      }
-    | {problem: string}
-  > {
-    const profiles = await this.options.profiles.profiles();
-    const resolved = resolveAgent(profiles, agent);
-    if (resolved.target === undefined) {
-      return {
-        problem:
-          resolved.problem ?? `There is no bot called "${agent.trim()}".`,
-      };
-    }
-    const target = resolved.target;
-    try {
-      const prepared = await this.prepare(target.id, sessionId);
-      const skills = this.skillToolsFor(target.id);
-      return {
-        harness: prepared.harness,
-        model: this.llmFor(prepared.config),
-        name: target.name,
-        promptContext: {
-          memory: await prepared.memory.readForPrompt(),
-          skills: (await this.skillService.grantedForProfile(target.id)).map(
-            (skill: StoredSkill) => ({
-              name: skill.name,
-              description: skill.description,
-            }),
-          ),
-        },
-        toolContext: {
-          workspaceRoot: prepared.workspaceRoot,
-          signal,
-          memory: prepared.memory,
-          skills,
-          ...(prepared.recall === undefined ? {} : {recall: prepared.recall}),
-          ...(prepared.jobs === undefined ? {} : {jobs: prepared.jobs}),
-          sessionId,
-          profileId: target.id,
-          allowPrivateNetworkFetch:
-            prepared.harness.tools.policy.network === 'private',
-          ...turnToolPorts(this.options),
-        },
-      };
-    } catch (error) {
-      return {
-        problem: error instanceof Error ? error.message : String(error),
-      };
-    }
-  }
-
-  /**
-   * A second bot's answer, with its own instructions and memory and no tools.
-   *
-   * Deliberately not a turn: it has no session, no log, no approval card and no
-   * ability to act. That keeps a bot-to-bot question from becoming a second
-   * writer in the conversation, and it is honest about what the answer is — an
-   * opinion, not work done.
-   */
-  /**
-   * Starts a task in its own conversation and returns before it finishes.
-   *
-   * The child is a normal v2 turn in a new session: its tools are the target
-   * bot's, its approvals wait in that conversation, and the parent's tool result
-   * is only a pointer. The background loop consumes the events so the turn is
-   * driven to completion; the task's own log is where the result lives.
-   */
-  async startTask(
-    ownerProfileId: string,
-    agent: string,
-    task: string,
-    parentSessionId?: string,
-  ): Promise<{ok: boolean; result: string}> {
-    if (this.options.createSession === undefined) {
-      return {ok: false, result: 'Tasks are not available in this turn.'};
-    }
-    try {
-      const profiles = await this.options.profiles.profiles();
-      const others = profiles.filter(
-        (profile) => profile.id !== ownerProfileId,
-      );
-      const resolved = resolveAgent(others, agent);
-      const target = resolved.target;
-      if (target === undefined) {
-        return {
-          ok: false,
-          result:
-            resolved.problem ??
-            `There is no bot called "${agent}". The roster has: ${others
-              .map((profile) => profile.name)
-              .join(', ')}.`,
-        };
-      }
-      const permission =
-        parentSessionId === undefined
-          ? undefined
-          : await this.options.sessionPermission?.(parentSessionId);
-      const created = await this.options.createSession(
-        target.id,
-        task,
-        permission,
-      );
-      if (created === undefined) {
-        return {
-          ok: false,
-          result: `Could not open a task conversation for "${target.name}".`,
-        };
-      }
-      this.taskSessions.add(created.id);
-      void this.drainTask(
-        ownerProfileId,
-        parentSessionId,
-        target,
-        created.id,
-        task,
-      ).catch(() => undefined);
-      const title = created.title ?? task;
-      return {
-        ok: true,
-        result:
-          `Started "${title}" for ${target.name} in its own conversation. ` +
-          'It will post the result here when it finishes; open that conversation to answer an approval.',
-      };
-    } catch (error) {
-      return {
-        ok: false,
-        result: error instanceof Error ? error.message : String(error),
-      };
-    }
-  }
-
-  private async drainTask(
-    ownerProfileId: string,
-    parentSessionId: string | undefined,
-    target: AgentProfile,
-    taskSessionId: string,
-    task: string,
-  ): Promise<void> {
-    let failure: string | undefined;
-    try {
-      for await (const event of this.run(target.id, taskSessionId, task)) {
-        if (event.type === 'turn.failed') {
-          failure = event.message;
-        }
-      }
-    } catch (error) {
-      failure = error instanceof Error ? error.message : String(error);
-    }
-    if (parentSessionId === undefined || parentSessionId === taskSessionId) {
-      return;
-    }
-
-    let ok = failure === undefined;
-    let text = failure ?? '';
-    if (ok) {
-      const gates = await this.pendingGates(taskSessionId);
-      if (gates.length > 0) {
-        ok = false;
-        text =
-          'The task stopped for approval in its own conversation. Open it to continue; this result is the stopping point.';
-      } else {
-        const transcript = await this.transcript(taskSessionId, target.id);
-        text =
-          [...transcript]
-            .reverse()
-            .find(
-              (message) =>
-                message.role === 'assistant' && message.text.length > 0,
-            )?.text ?? '';
-        if (text.length === 0) {
-          ok = false;
-          text = 'The task finished without an answer.';
-        }
-      }
-    }
-    const clipped =
-      text.length > 4_000
-        ? `${text.slice(0, 4_000)}
-
-[the posted result was truncated at 4,000 characters; the task conversation has the rest]`
-        : text;
-    const parent = await this.store.read(parentSessionId).catch(() => []);
-    const created = parent.find((event) => event.type === 'session.created');
-    if (
-      created?.type !== 'session.created' ||
-      created.profileId !== ownerProfileId
-    ) {
-      return;
-    }
-    const event: import('@marimo/agent').SessionEvent = {
-      id: randomUUID(),
-      sessionId: parentSessionId,
-      at: new Date().toISOString(),
-      type: 'task.result',
-      taskSessionId,
-      agentId: target.id,
-      agentName: target.name,
-      ok,
-      text: clipped,
-    };
-    await this.store.append(parentSessionId, [event]).catch(() => undefined);
-  }
-
-  async askAgent(
-    ownerProfileId: string,
-    agent: string,
-    task: string,
-  ): Promise<{ok: boolean; result: string}> {
-    try {
-      const profiles = await this.options.profiles.profiles();
-      const wanted = agent.trim().toLowerCase();
-      const target = profiles.find(
-        (profile) =>
-          profile.id !== ownerProfileId &&
-          (profile.id === agent ||
-            profile.name.trim().toLowerCase() === wanted),
-      );
-      if (target === undefined) {
-        return {
-          ok: false,
-          result: `There is no bot called "${agent}". The roster has: ${profiles
-            .filter((profile) => profile.id !== ownerProfileId)
-            .map((profile) => profile.name)
-            .join(', ')}.`,
-        };
-      }
-      const owner = profiles.find((profile) => profile.id === ownerProfileId);
-      const prepared = await this.prepare(target.id);
-      /*
-       * No skill index here. The bot being asked has no tools, so advertising a
-       * skill it cannot load would be the prompt claiming a capability the turn
-       * does not have. Memory and identity are enough for an opinion.
-       */
-      const instruction = composeHarnessInstruction(prepared.harness, {
-        memory: await prepared.memory.readForPrompt(),
-      });
-      const prompt = [
-        instruction,
-        '',
-        `${owner?.name ?? 'Another bot'} is asking you, in the same workspace:`,
-        task,
-        '',
-        'Answer for the person. You cannot use tools in this exchange, so say what you know and what you would need.',
-      ].join('\n');
-      const answer = (
-        await (this.options.answerer?.(prompt) ??
-          this.askOnce(prepared, prompt))
-      ).trim();
-      return answer.length === 0
-        ? {ok: false, result: `"${target.name}" did not answer.`}
-        : {ok: true, result: answer};
-    } catch (error) {
-      return {
-        ok: false,
-        result: error instanceof Error ? error.message : String(error),
-      };
-    }
   }
 
   /**

@@ -14,11 +14,6 @@ import {toolsFor} from '../engine/core-tools.js';
 import {resolveHarness} from '../harness/resolve.js';
 import {MemoryStore} from '../memory/index.js';
 
-/*
- * `start_task` is built by the v2 engine rather than by this builder, so the
- * comparisons below count it separately.
- */
-const ENGINE_TOOL_NAMES = ['start_task'];
 import type {RecallLookup} from './recall-tools.js';
 
 /**
@@ -38,7 +33,6 @@ function recallStub(): RecallLookup {
 import {toOpenAiTools} from '../models/openai-mapping.js';
 import {COMPUTER_TOOLS} from '../engine/computer-tools.js';
 import {
-  CAPABILITY_PRESETS,
   controlPresets,
   createTools,
   describeTools,
@@ -104,7 +98,6 @@ describe('createTools', () => {
       'prune_memory',
       'http_fetch',
       'run_shell',
-      'draft_bot',
     ]);
   });
 
@@ -156,7 +149,6 @@ describe('createTools', () => {
       'create_job',
       'update_job',
       'delete_job',
-      'draft_bot',
     ]);
   });
 
@@ -406,9 +398,7 @@ describe('the safe defaults', () => {
         // when the app has an index to answer from.
         recallService: recallStub(),
       },
-    )
-      .map((tool) => tool.name)
-      .concat(ENGINE_TOOL_NAMES);
+    ).map((tool) => tool.name);
   }
 
   it('names only tools that exist', () => {
@@ -483,10 +473,6 @@ describe('the tool catalogue', () => {
       jobService: {} as never,
       skillService: {} as never,
       recallService: recallStub(),
-      delegate: {
-        start: async () => ({problem: 'nothing is resolved here'}),
-        pendingGates: async () => [],
-      },
     };
   }
 
@@ -497,9 +483,7 @@ describe('the tool catalogue', () => {
       model: 'deepseek-chat',
       webSearch: {search: async () => []},
       ...services(),
-    })
-      .map((tool) => tool.name)
-      .concat(ENGINE_TOOL_NAMES);
+    }).map((tool) => tool.name);
   }
 
   /*
@@ -513,10 +497,6 @@ describe('the tool catalogue', () => {
         workspaceRoot: workDir,
         model: 'deepseek-chat',
         webSearch: {search: async () => []},
-        delegate: true,
-        // The engine builds `start_task`, and the runtime passes `task: true`;
-        // a catalogue comparison that left it out would call it unreachable.
-        task: true,
         jobs: true,
         skills: true,
         recall: true,
@@ -541,8 +521,6 @@ describe('the tool catalogue', () => {
       model: 'deepseek-chat',
       webSearch: {search: async () => []},
       a11y: true,
-      delegate: true,
-      task: true,
       jobs: true,
       skills: true,
       recall: true,
@@ -567,8 +545,6 @@ describe('the tool catalogue', () => {
       toolsFor(spec, {
         memory: true,
         skills: true,
-        delegate: true,
-        task: true,
         jobs: true,
         recall: true,
         webSearch: true,
@@ -603,8 +579,6 @@ describe('the tool catalogue', () => {
       workspaceRoot: workDir,
       model: 'deepseek-chat',
       webSearch: {search: async () => []},
-      delegate: true,
-      task: true,
       jobs: true,
       skills: true,
       recall: true,
@@ -664,15 +638,12 @@ describe('the tool catalogue', () => {
 });
 
 /*
- * The three choices the setup flow offers.
- *
- * The failure this guards against is the one every hand-written list of names
- * eventually has: a tool renamed in the catalogue and not here grants nothing,
- * silently, while the card on screen goes on promising it. So the names are
- * checked against the tools that are actually built — the same comparison the
- * catalogue test above makes, for the same reason.
+ * The two answers the first run asks for, and the shortcut Settings offers over
+ * the same switches. The second card is *every* tool this install has, computed
+ * rather than listed, so a tool added to the catalogue appears on it without
+ * anybody remembering to update a second list.
  */
-describe('the capability presets', () => {
+describe('the control choices', () => {
   let workDir: string;
 
   beforeEach(async () => {
@@ -708,129 +679,51 @@ describe('the capability presets', () => {
           jobService: {} as never,
           skillService: {} as never,
           recallService: recallStub(),
-          delegate: {
-            start: async () => ({problem: 'nothing is resolved here'}),
-            pendingGates: async () => [],
-          },
         },
-      )
-        .map((tool) => tool.name)
-        .concat(ENGINE_TOOL_NAMES),
+      ).map((tool) => tool.name),
     );
   }
 
-  it('names only tools that exist', () => {
+  it('offers the safe default and every tool this install has', () => {
     const built = everything();
-    const missing = CAPABILITY_PRESETS.flatMap((preset) =>
-      preset.tools
-        .filter((name) => !built.has(name))
-        .map((name) => `${preset.id}: ${name}`),
-    );
-    expect(missing).toEqual([]);
+    const [standard, full] = controlPresets(built);
+
+    expect(new Set(standard!.tools)).toEqual(new Set(SAFE_DEFAULT_TOOLS));
+    expect(new Set(full!.tools)).toEqual(built);
+    expect(standard!.recommended).toBe(true);
+    expect(full!.recommended).toBe(false);
+
+    /*
+     * The full tier is the one preset that grants the shell, because the person
+     * is answering a question about control. The gate that asks before each
+     * command is not part of the grant and is unchanged.
+     */
+    expect(standard!.tools).not.toContain('run_shell');
+    expect(full!.tools).toContain('run_shell');
+    expect(full!.tools).toContain('write_file');
+    expect(full!.tools).toContain('create_job');
   });
 
-  /*
-   * The whole reason the presets are allowed to exist. If the recommended card
-   * and what a brand-new agent is granted were two lists, the first person to
-   * add a tool to one of them would make the card a lie — and the lie would look
-   * like a switch that does nothing.
-   */
-  it('recommends exactly what a brand-new agent is granted', () => {
-    const recommended = CAPABILITY_PRESETS.filter(
-      (preset) => preset.recommended,
-    );
-    expect(recommended).toHaveLength(1);
-    expect(new Set(recommended[0]!.tools)).toEqual(new Set(SAFE_DEFAULT_TOOLS));
-  });
-
-  /*
-   * The tiers are reach, and the line is that none of them runs a command on
-   * somebody's computer. That is the one capability this app does not hand out
-   * as a preset — it lives in Settings beside the switch that explains
-   * it.
-   */
-  it('never grants a shell, and grows by reach', () => {
-    for (const preset of CAPABILITY_PRESETS) {
-      expect(preset.tools).not.toContain('run_shell');
-    }
-
-    const [chat, assistant, capable] = CAPABILITY_PRESETS;
-    const contains = (outer: string[], inner: string[]): boolean =>
-      inner.every((name) => outer.includes(name));
-    expect(contains(assistant!.tools, chat!.tools)).toBe(true);
-    expect(contains(capable!.tools, assistant!.tools)).toBe(true);
-
-    // And the growth is real: the simplest card is not the whole catalogue.
-    expect(chat!.tools.length).toBeLessThan(capable!.tools.length);
-  });
-
-  /*
-   * Read as a sentence, like a tool's blurb and for the same reason: this is
-   * what somebody deciding has to go on, and "Enable file system access" beside
-   * a button is not a decision anybody can make.
-   */
   it('describes each choice in words for a person', () => {
-    for (const preset of CAPABILITY_PRESETS) {
+    for (const preset of controlPresets(everything())) {
       expect(preset.id.length).toBeGreaterThan(0);
       expect(preset.label.trim()).toBe(preset.label);
       expect(preset.blurb.trim()).toBe(preset.blurb);
       expect(preset.blurb.endsWith('.')).toBe(true);
       expect(preset.label).not.toBe(preset.blurb);
     }
-    expect(new Set(CAPABILITY_PRESETS.map((preset) => preset.id)).size).toBe(
-      CAPABILITY_PRESETS.length,
-    );
+    expect(
+      new Set(controlPresets(everything()).map((preset) => preset.id)).size,
+    ).toBe(2);
   });
 
-  /*
-   * The two answers the first run asks for, and the shortcut Settings offers
-   * over the same switches. The second card is *every* tool this install has,
-   * computed rather than listed, so a tool added to the catalogue appears on it
-   * without anybody remembering to update a second list.
-   */
-  describe('the control choices', () => {
-    it('offers the safe default and every tool this install has', () => {
-      const built = everything();
-      const [standard, power] = controlPresets(built);
-
-      expect(new Set(standard!.tools)).toEqual(new Set(SAFE_DEFAULT_TOOLS));
-      expect(new Set(power!.tools)).toEqual(built);
-      expect(standard!.recommended).toBe(true);
-      expect(power!.recommended).toBe(false);
-
-      /*
-       * The deliberate difference from the three bot-creation cards: power is
-       * the one preset that grants the shell, because the person is answering a
-       * question about control. The gate that asks before each command is not
-       * part of the grant and is unchanged.
-       */
-      expect(standard!.tools).not.toContain('run_shell');
-      expect(power!.tools).toContain('run_shell');
-      expect(power!.tools).toContain('write_file');
-      expect(power!.tools).toContain('create_job');
-    });
-
-    it('describes each choice in words for a person', () => {
-      for (const preset of controlPresets(everything())) {
-        expect(preset.id.length).toBeGreaterThan(0);
-        expect(preset.label.trim()).toBe(preset.label);
-        expect(preset.blurb.trim()).toBe(preset.blurb);
-        expect(preset.blurb.endsWith('.')).toBe(true);
-        expect(preset.label).not.toBe(preset.blurb);
-      }
-      expect(
-        new Set(controlPresets(everything()).map((preset) => preset.id)).size,
-      ).toBe(2);
-    });
-
-    it('never puts desktop control in a preset', () => {
-      const built = [
-        ...everything(),
-        ...COMPUTER_TOOLS.map((tool) => tool.name),
-      ];
-      const power = controlPresets(built).find((preset) => preset.id === 'power');
-      expect(power?.tools).not.toContain('look_at_screen');
-      expect(power?.tools).not.toContain('control_computer');
-    });
+  it('never puts desktop control in a preset', () => {
+    const built = [
+      ...everything(),
+      ...COMPUTER_TOOLS.map((tool) => tool.name),
+    ];
+    const full = controlPresets(built).find((preset) => preset.id === 'full');
+    expect(full?.tools).not.toContain('look_at_screen');
+    expect(full?.tools).not.toContain('control_computer');
   });
 });

@@ -243,8 +243,8 @@ export async function runDue(options: {
      * scheduled job too, and the alternative is a search that quietly answers
      * about the folder while the question was about something the user said.
      */
-    listConversations: async (profileId) =>
-      (await agent.listSessions(profileId)).map((session) => ({
+    listConversations: async () =>
+      (await agent.listSessions()).map((session) => ({
         sessionId: session.id,
         title: session.title,
         eventCount: session.messageCount,

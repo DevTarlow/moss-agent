@@ -22,11 +22,9 @@
  */
 import {randomUUID} from 'node:crypto';
 import {rm} from 'node:fs/promises';
-import {dirname, join} from 'node:path';
+import {join} from 'node:path';
 
 import {
-  ASK_AGENT_TOOL,
-  capabilityPresets,
   controlPresets,
   describeTools,
   MAX_MEMORY_BYTES,
@@ -34,7 +32,6 @@ import {
   MemoryStore,
   pendingGatesIn as adkPendingGatesIn,
   projectTranscript,
-  resolvePersonMemoryFile,
   SAFE_DEFAULT_TOOLS,
   SKILLS,
 } from '@marimo/agent';
@@ -51,23 +48,15 @@ import type {
   A11yPort,
 } from '@marimo/agent';
 import {
-  availableBotTemplates,
-  botPersonaFor,
-  botRoleFor,
-  botTemplateById,
-  BOT_AVATAR_PRESETS,
   DEFAULT_AGENT_PERSONA,
   DEFAULT_AGENT_ROLE,
-  DRAFT_BOT_TOOL,
   activeModelEndpoint,
   MAIN_AGENT_NAME,
 } from '@marimo/protocol';
 import type {
-  BotDraft,
   CheckpointTurn,
   CheckpointUndo,
   PermissionMode,
-  SessionPurpose,
 } from '@marimo/protocol';
 import type {
   AgentProfile,
@@ -97,10 +86,8 @@ import type {
 import {reviewDelay} from '@marimo/agent';
 
 import type {AppPaths} from '../paths.js';
-import {avatarFile} from '../paths.js';
 import {DocumentService} from '../documents.js';
 import {ProfileStore} from '../profiles.js';
-import type {ProfileFile} from '../profiles.js';
 import {FeedbackStore} from '../feedback.js';
 import {MemoryProposalStore} from '../memory-proposals.js';
 import {SettingsStore} from '../settings.js';
@@ -370,24 +357,6 @@ export class AgentRuntime {
     const workspaceRoot =
       workspaceRootFor(workspaces) ?? this.options.paths.defaultWorkspace;
     const settings = await this.settingsStore.load();
-    /*
-     * Read for the Reset seeds below, and allowed to fail.
-     *
-     * `ProfileStore.load()` refuses a document from a newer build rather than
-     * emptying it, which is right, and it means this read can throw. Nothing else
-     * here is about the profiles — the tools, the Spaces, the connectors and the
-     * presets come from other documents — so the seeds are the one thing that
-     * should go missing. A Settings page that lost all five cards because the
-     * bots file was unreadable would be a worse answer than five cards with their
-     * Reset buttons disabled and the profile card saying what is wrong.
-     *
-     * On a *first* read the folders adoption reaches the same file and throws
-     * before this line (see `adoptLegacy`), which is older behaviour and not this
-     * call's business: by then the workspace document exists, and this is the
-     * only remaining way the profiles are read at all.
-     */
-    const profiles = await this.profileStore.profiles().catch(() => []);
-
     /* The model name is what the endpoint reports, for the card's own copy. */
     const endpoint = activeModelEndpoint(settings.modelServer);
     const tools = describeTools({
@@ -401,22 +370,6 @@ export class AgentRuntime {
        * build grants nothing when it is ticked.
        */
       ...(settings.recall.enabled ? {recall: true} : {}),
-      /*
-       * And the helper tool, which this install always has: `ensureHost` hands
-       * every host the delegation seam, because whether it can resolve a name is a
-       * fact about the profile store rather than about a setting. A catalogue that
-       * omitted it would be a capability with no switch — granted by the preset
-       * and unswitchable in Settings, which is the failure the comment below is
-       * about, in the direction that hides it.
-       */
-      delegate: true,
-      /*
-       * And the task seam, which is the same fact one step further: a bot can
-       * hand a job to another bot in its own conversation. It is built by the
-       * engine rather than by `tools/`, so the catalogue has to be told it
-       * exists or the switch for it would not.
-       */
-      task: true,
       /*
        * And every service this app wires, named explicitly. A tool the host
        * builds but the catalogue omits can never be granted — the switch for
@@ -446,20 +399,9 @@ export class AgentRuntime {
       tools,
       skills: await this.skillCatalog(),
       /*
-       * The spaces the install has, for the "works in" picker beside an agent.
-       * Read from the document the rail reads rather than from a copy, so a
-       * space the user just added is offerable without anything having to be
-       * told about it.
-       */
-      spaces: workspaces.workspaces,
-      /*
        * Every connector the install has, switched on or not, drawn from the
-       * settings document rather than from the manager's connections. That is the
-       * rule the recall switch follows and the reason is the same: a grant screen
-       * has to exist *before* the server is reachable, or a connector that cannot
-       * be dialled yet — a wrong command, a secret the runner cannot read — is
-       * one nobody can decide about. A manager consulted here would answer "no
-       * connectors" on the very install that needs the switches most.
+       * settings document rather than from the manager's connections: a switch
+       * has to exist *before* the server is reachable.
        */
       connectors: settings.mcpServers.map((server) => ({
         id: server.id,
@@ -468,66 +410,17 @@ export class AgentRuntime {
         enabled: server.enabled,
       })),
       /*
-       * The same tools in three sizes, narrowed to the ones this install has.
-       * The narrowing happens here rather than in the window so that whichever
-       * screen offers a preset can write the list it was handed, and a name no
-       * tool answers to never reaches a profile.
-       */
-      presets: capabilityPresets(tools.map((tool) => tool.name)),
-      /*
-       * The two answers to how much the bot may do, on the same list of names.
-       * The power tier is every tool this install can offer, so it is derived
-       * here rather than listed anywhere: a tool added to the catalogue appears
-       * on the card without a second list to keep in step.
+       * The two access choices, narrowed to the tools this install has so the
+       * window can write exactly the list it was handed.
        */
       controlPresets: controlPresets(tools.map((tool) => tool.name)),
       /*
-       * The starter roles, narrowed the same way. A card that offered a tool
-       * this build does not carry would be a choice that grants nothing.
+       * What Role's Reset and Persona's "use the template text" put back. There
+       * is one assistant, so these are the app's own seeds rather than a map by
+       * profile id.
        */
-      botTemplates: availableBotTemplates(tools.map((tool) => tool.name)),
-      /*
-       * And the two tools the setup flow grants by name, carried the same way
-       * the presets are: the names belong to the agent package, and a window
-       * with its own copy of a string would grant a name nothing answers to.
-       * Named here only when the narrowed tool list actually holds them.
-       */
-      ...(tools.some((tool) => tool.name === ASK_AGENT_TOOL)
-        ? {delegationTool: ASK_AGENT_TOOL}
-        : {}),
-      ...(tools.some((tool) => tool.name === DRAFT_BOT_TOOL)
-        ? {builderTool: DRAFT_BOT_TOOL}
-        : {}),
-      /*
-       * What the two Reset buttons put back, per profile. The lead is the *first
-       * profile in the document* — the one `freshFile` created at install — and
-       * it is the only one `DEFAULT_AGENT_ROLE` / `DEFAULT_AGENT_PERSONA` were
-       * written for; every other profile is a bot, seeded from its starter role
-       * or from its own name. Delete the lead and the next first profile becomes
-       * the lead, which is exactly what the seeding rule already does for it, so
-       * this stays a fact about position rather than about an id that could go
-       * stale.
-       *
-       * The two maps are separate because the buttons are: Role's Reset is safe
-       * to press, and Persona's "use the template text" is the one that replaces
-       * words the person wrote.
-       */
-      roleSeeds: Object.fromEntries(
-        profiles.map((profile, index) => [
-          profile.id,
-          index === 0
-            ? DEFAULT_AGENT_ROLE
-            : botRoleFor(profile.name, botTemplateById(profile.templateId)),
-        ]),
-      ),
-      personaSeeds: Object.fromEntries(
-        profiles.map((profile, index) => [
-          profile.id,
-          index === 0
-            ? DEFAULT_AGENT_PERSONA
-            : botPersonaFor(botTemplateById(profile.templateId)),
-        ]),
-      ),
+      roleSeed: DEFAULT_AGENT_ROLE,
+      personaSeed: DEFAULT_AGENT_PERSONA,
     };
   }
 
@@ -555,131 +448,16 @@ export class AgentRuntime {
     return await this.settingsStore.patch(patch);
   }
 
-  async updateProfile(
-    profileId: string,
-    patch: ProfilePatch,
-  ): Promise<AgentProfile> {
+  async updateProfile(patch: ProfilePatch): Promise<AgentProfile> {
     /*
      * A profile whose tools changed has a host holding the old tool set, so the
      * host is dropped rather than updated. It is rebuilt with the new grant on
      * the next turn, which is the same path a first turn takes — a cheaper and
      * better-tested route than pushing a new tool list into a live agent.
      */
-    const updated = await this.profileStore.update(profileId, patch);
-    return updated;
+    return await this.profileStore.update(patch);
   }
 
-  /**
-   * Makes a bot from the draft the person reviewed, and nothing else.
-   *
-   * The draft is allowed to be empty: that is the blank bot Settings has always
-   * made. Everything the card did not decide is filled here from the starter
-   * role or from the defaults, and the tools are filtered against what this
-   * install actually has — a draft naming a tool this build does not carry must
-   * grant nothing rather than store a name the host will silently drop.
-   *
-   * The Role is handed to the store as a function of the name because the store
-   * is what makes a duplicate unique; see `NewProfileSeed`.
-   */
-  async createProfile(
-    draft: BotDraft = {},
-    sourceCallId?: string,
-  ): Promise<AgentProfile> {
-    const template = botTemplateById(draft.templateId);
-    const catalog = await this.catalog();
-    const available = new Set(catalog.tools.map((tool) => tool.name));
-    const requested = draft.tools ?? template?.tools ?? [...SAFE_DEFAULT_TOOLS];
-    const tools = [...new Set(requested)].filter((name) => available.has(name));
-    const avatarId = draft.avatar ?? template?.avatar;
-    const avatar = BOT_AVATAR_PRESETS.some((preset) => preset.id === avatarId)
-      ? {kind: 'preset' as const, id: avatarId as string}
-      : undefined;
-    /*
-     * Absent and empty are different answers here. Absent is a caller that
-     * decided nothing — the step-by-step and starter forms — so the seed
-     * applies. An empty string is somebody who cleared the box in the review
-     * card, and storing the seed over that would be the app overruling them.
-     */
-    const persona = draft.persona;
-    const name = draft.name ?? template?.suggestedName;
-    return await this.profileStore.create({
-      ...(name === undefined ? {} : {name}),
-      role: (resolved) => botRoleFor(resolved, template),
-      ...(persona === undefined
-        ? {persona: botPersonaFor(template)}
-        : {persona}),
-      tools,
-      ...(avatar === undefined ? {} : {avatar}),
-      ...(template === undefined ? {} : {templateId: template.id}),
-      ...(sourceCallId === undefined ? {} : {createdFromCall: sourceCallId}),
-    });
-  }
-
-  async selectProfile(profileId: string): Promise<AgentProfile> {
-    return await this.profileStore.select(profileId);
-  }
-
-  /**
-   * Removes a bot, and everything the app kept for it.
-   *
-   * The order is the point of this method, and it is the reverse of the obvious
-   * one. **The refusal comes first**, because a bot that turns out to be the last
-   * one must be refused before anything of its is destroyed — and the profile
-   * write can also refuse for a file from a newer build. Everything after it is
-   * cleanup of things already doomed:
-   *
-   * - the conversations, through the host, which rewrites the index once for all
-   *   of them and drops each from the recall index on the way out;
-   * - their discovery trees, which must not outlive the user's ability to see the
-   *   conversations they are about;
-   * - the proposals, refusals, corrections and the person's half of memory — all
-   *   keyed by a profile id that nothing will name again, so leaving them is
-   *   keeping records about the user that no screen can show them;
-   * - and the profile itself.
-   *
-   * What is deliberately *not* here: the memory files a bot kept inside a Space.
-   * Those live in the user's own folder (`.marimo/<profile>/`), which this app
-   * only visits, and removing a bot from the roster is not a request to delete
-   * work inside somebody's project. The confirmation in Settings says so.
-   */
-  async removeProfile(profileId: string): Promise<ProfileFile> {
-    await this.profileStore.assertRemovable(profileId);
-
-    const file = await this.profileStore.remove(profileId);
-
-    /*
-     * After the profile write, so a refusal above leaves the bot whole. The index
-     * answers the ids; deleting a conversation has never needed a profile to
-     * exist.
-     */
-    const conversations =
-      await this.sessionIndex.deleteSessionsForProfile(profileId);
-    for (const sessionId of conversations) {
-      await this.proposals.forget(sessionId);
-    }
-    await this.proposals.forgetProfile(profileId);
-    await this.feedbackStore.forgetProfile(profileId);
-
-    /*
-     * The person's half of memory, by directory: it is exactly this profile's
-     * own folder under `memory/`, so nothing another bot remembers is in reach of
-     * the removal.
-     */
-    const memoryDir = dirname(
-      resolvePersonMemoryFile(this.options.paths.personMemoryDir, profileId),
-    );
-    await rm(memoryDir, {recursive: true, force: true});
-
-    /*
-     * And the picture. It is the one file that exists only for this bot and is
-     * not in a store keyed by it, so nothing else would remove it; a missing
-     * file is the ordinary case for a bot that never had one, and is not worth
-     * failing a removal that has already happened.
-     */
-    await rm(avatarFile(this.options.paths, profileId), {force: true});
-
-    return file;
-  }
   /** The facts still waiting for this agent, which is normally none. */
   async memoryProposals(profileId?: string): Promise<MemoryProposal[]> {
     return await this.harness().memoryProposals(profileId);
@@ -710,7 +488,7 @@ export class AgentRuntime {
 
   async memoryUsage(profileId?: string): Promise<MemoryUsage> {
     const settings = await this.settingsStore.load();
-    const id = profileId ?? (await this.profileStore.activeProfile()).id;
+    const id = profileId ?? (await this.profileStore.profile()).id;
     /*
      * The current folder, not the open conversation's: this answers a question
      * about the *agent* — how full its memory is — and Settings has no idea
@@ -736,7 +514,7 @@ export class AgentRuntime {
    * about a file would dial every MCP server and start the model to draw a list.
    */
   async memoryProvenance(profileId?: string): Promise<MemoryProvenanceEntry[]> {
-    const id = profileId ?? (await this.profileStore.activeProfile()).id;
+    const id = profileId ?? (await this.profileStore.profile()).id;
     const workspace =
       workspaceRootFor(await this.workspaceStore.load()) ??
       this.options.paths.defaultWorkspace;
@@ -756,7 +534,7 @@ export class AgentRuntime {
     fact: MemoryForgetRequest,
     profileId?: string,
   ): Promise<{entries: MemoryProvenanceEntry[]; removed: boolean}> {
-    const id = profileId ?? (await this.profileStore.activeProfile()).id;
+    const id = profileId ?? (await this.profileStore.profile()).id;
     const workspace =
       workspaceRootFor(await this.workspaceStore.load()) ??
       this.options.paths.defaultWorkspace;
@@ -810,7 +588,7 @@ export class AgentRuntime {
     excerpt: string;
     correction?: string;
   }): Promise<FeedbackEntry> {
-    const profile = await this.profileStore.activeProfile();
+    const profile = await this.profileStore.profile();
     const file = await this.feedbackStore.record({
       profileId: profile.id,
       sessionId: params.sessionId,
@@ -892,12 +670,9 @@ export class AgentRuntime {
       : delays.idleMs;
   }
 
-  async profiles(): Promise<AgentProfile[]> {
-    return await this.profileStore.profiles();
-  }
 
-  async activeProfile(): Promise<AgentProfile> {
-    return await this.profileStore.activeProfile();
+  async profile(): Promise<AgentProfile> {
+    return await this.profileStore.profile();
   }
 
   /**
@@ -1086,7 +861,7 @@ export class AgentRuntime {
     const documents = await this.documentsFor(spaceId);
     const profile = await this.profileFor(profileId);
     if (profile === undefined) {
-      throw new Error(`There is no bot called "${profileId}".`);
+      throw new Error('There is no assistant by that id.');
     }
     /*
      * The index rather than `conversationFor`, which would read every event of
@@ -1094,28 +869,18 @@ export class AgentRuntime {
      * holds. A conversation the index does not have is a stale id, and a
      * document made from it would be a stub in somebody's folder.
      */
-    const summary = (await this.listSessions(profileId)).find(
+    const summary = (await this.listSessions()).find(
       (entry) => entry.id === sessionId,
     );
     if (summary === undefined) {
       throw new Error(`There is no conversation called "${sessionId}".`);
     }
     const {messages} = await this.transcript(profileId, sessionId);
-    const names = new Map(
-      (await this.profiles()).map((entry) => [entry.id, entry.name]),
-    );
-    /*
-     * The lead first: the conversation's own choice of who answers a message
-     * nobody addressed, which is the agent that owns it unless a group chat
-     * named somebody else first.
-     */
-    const leadId = summary.agentIds?.[0] ?? profileId;
-
     return await documents.saveChat(path, {
       title: summary.title,
       savedAt: new Date(),
       messages: messages.map((message) => ({
-        author: authorOf(message, names.get(leadId) ?? profile.name, names),
+        author: message.role === 'user' ? 'You' : profile.name,
         text: message.text,
       })),
     });
@@ -1137,40 +902,6 @@ export class AgentRuntime {
     const entry = await this.sessionIndex.setSessionWorkspace(
       sessionId,
       workspaceId ?? undefined,
-    );
-    return summaryOf(requireEntry(entry, sessionId));
-  }
-
-  /**
-   * Who is in a conversation: the agents the user put in it, lead first.
-   *
-   * `undefined` is a chat with one agent — the one that owns it — which is every
-   * conversation that existed before this field and most of them after it.
-   */
-  async sessionParticipants(
-    profileId: string,
-    sessionId: string,
-  ): Promise<string[] | undefined> {
-    const entry = await this.assertIndexOwned(sessionId, profileId);
-    return entry.agentIds;
-  }
-
-  /**
-   * Sets who is in a conversation. An empty list is "just the agent that owns it".
-   *
-   * This writes metadata about a chat, so it must work on an install whose model
-   * server is not answering: adding somebody to a conversation is a decision
-   * about the next question, not a reason to refuse the write.
-   */
-  async setParticipants(
-    profileId: string,
-    sessionId: string,
-    agentIds: string[],
-  ): Promise<SessionSummary> {
-    await this.assertIndexOwned(sessionId, profileId);
-    const entry = await this.sessionIndex.setSessionParticipants(
-      sessionId,
-      agentIds,
     );
     return summaryOf(requireEntry(entry, sessionId));
   }
@@ -1280,21 +1011,15 @@ export class AgentRuntime {
     return await this.checkpoints.undo(sessionId, turnId, root);
   }
 
-  /** Every conversation, or one agent's. */
-  /** The stored purpose of one conversation, without listing the rail. */
-  async sessionPurpose(
-    profileId: string,
-    sessionId: string,
-  ): Promise<SessionPurpose | undefined> {
-    await this.assertIndexOwned(sessionId, profileId);
-    return (await this.sessionIndex.getIndexEntry(sessionId))?.purpose;
-  }
-
-  async listSessions(profileId?: string): Promise<SessionSummary[]> {
-    const profile = profileId ?? (await this.profileStore.activeProfile()).id;
+  /**
+   * Every conversation, newest first.
+   *
+   * A conversation's `profileId` is history: it says which assistant answered it,
+   * and there is only one, so the list is not filtered by it.
+   */
+  async listSessions(): Promise<SessionSummary[]> {
     const entries = await this.sessionIndex.getIndex();
     return entries
-      .filter((entry) => entry.profileId === profile)
       .map(summaryOf)
       .sort(
         (left, right) =>
@@ -1329,40 +1054,8 @@ export class AgentRuntime {
     return await this.createIndexedSession(
       profileId,
       title,
-      await this.spaceFor(profile, spaceId),
-      undefined,
+      await this.spaceFor(spaceId),
       permission,
-    );
-  }
-
-  /**
-   * Starts the conversation that makes a bot.
-   *
-   * The tool is checked here rather than left to the instruction: the builder
-   * conversation is a prompt, and a prompt that tells Marimo to call something
-   * it was not granted is exactly the invariant about absent capabilities. The
-   * window grants the tool before asking, so this is the code-level backstop.
-   *
-   * Nothing is created here. The purpose is written onto the session so every
-   * turn carries the builder instruction, and the window draws the opening
-   * question from the same constant the instruction quotes.
-   */
-  async startBuilderSession(profileId: string): Promise<SessionSummary> {
-    const profile = await this.profileFor(profileId);
-    if (!profile) {
-      throw new Error(`Unknown bot: ${profileId}`);
-    }
-    if (!profile.enabledTools.includes(DRAFT_BOT_TOOL)) {
-      throw new Error(
-        'Marimo Bot cannot help make a bot because the draft-bot tool is ' +
-          'switched off for it. Turn it on in Settings and try again.',
-      );
-    }
-    return await this.createIndexedSession(
-      profileId,
-      'Making a bot',
-      await this.spaceFor(profile),
-      'bot-builder',
     );
   }
 
@@ -1381,12 +1074,9 @@ export class AgentRuntime {
    * user has to go looking in. Naming a space that has since been removed is a
    * stale window asking, not a request to file a chat where nobody can see it.
    */
-  private async spaceFor(
-    profile: AgentProfile,
-    named?: string,
-  ): Promise<string | undefined> {
+  private async spaceFor(named?: string): Promise<string | undefined> {
     const file = await this.workspaceStore.load();
-    for (const candidate of [named, profile.spaceId]) {
+    for (const candidate of [named]) {
       if (
         candidate !== undefined &&
         file.workspaces.some((entry) => entry.id === candidate)
@@ -1421,7 +1111,7 @@ export class AgentRuntime {
      * anyway.
      */
     if (await this.harness().hasLog(sessionId)) {
-      const messages = await this.harness().transcript(sessionId, profileId);
+      const messages = await this.harness().transcript(sessionId);
       const pending = await this.harness().pendingGates(sessionId);
       return {
         messages: await this.markFeedback(messages, sessionId),
@@ -1522,8 +1212,6 @@ export class AgentRuntime {
         ...(entry.workspaceId === undefined
           ? {}
           : {spaceId: entry.workspaceId}),
-        ...(entry.purpose === undefined ? {} : {purpose: entry.purpose}),
-        ...(entry.agentIds === undefined ? {} : {agentIds: entry.agentIds}),
         ...(gates.length === 0 ? {} : {gates}),
         author: profile.name,
       },
@@ -1554,10 +1242,7 @@ export class AgentRuntime {
      * lets a rebuilt chat be found by meaning alongside an old one.
      */
     if (await this.harness().hasLog(sessionId)) {
-      const conversation = await this.harness().conversationFor(
-        profileId,
-        sessionId,
-      );
+      const conversation = await this.harness().conversationFor(sessionId);
       return conversation;
     }
     const entry = await this.assertIndexOwned(sessionId, profileId);
@@ -1669,16 +1354,14 @@ export class AgentRuntime {
   private async profileFor(
     profileId: string,
   ): Promise<AgentProfile | undefined> {
-    return (await this.profileStore.profiles()).find(
-      (profile) => profile.id === profileId,
-    );
+    const profile = await this.profileStore.profile();
+    return profile.id === profileId ? profile : undefined;
   }
 
   private async createIndexedSession(
     profileId: string,
     title: string | undefined,
     workspaceId: string | undefined,
-    purpose?: SessionPurpose,
     permission?: PermissionMode,
   ): Promise<SessionSummary> {
     const state: Record<string, unknown> = {profileId};
@@ -1687,9 +1370,6 @@ export class AgentRuntime {
     }
     if (workspaceId !== undefined) {
       state['workspaceId'] = workspaceId;
-    }
-    if (purpose !== undefined) {
-      state['purpose'] = purpose;
     }
     const session = await this.sessionIndex.createSession({
       appName: MAIN_AGENT_NAME,
@@ -1718,33 +1398,9 @@ export class AgentRuntime {
       updatedAt: now,
       messageCount: 0,
       ...(workspaceId === undefined ? {} : {workspaceId}),
-      ...(purpose === undefined ? {} : {purpose}),
       ...(permission === undefined ? {} : {permission}),
     };
   }
-}
-
-/**
- * Who a message is written under in a saved document.
- *
- * A helper's words are tagged with the agent that wrote them and the lead's
- * carry no tag at all, so the tag wins where there is one and the lead answers
- * otherwise. An id no profile answers to is written as the id: a document that
- * says `a_9f3` is still true, where putting those words under the lead's name
- * would be a quotation from somebody who never said them.
- */
-function authorOf(
-  message: TranscriptMessage,
-  lead: string,
-  names: ReadonlyMap<string, string>,
-): string {
-  if (message.role === 'user') {
-    return 'You';
-  }
-  if (message.agentId === undefined) {
-    return lead;
-  }
-  return names.get(message.agentId) ?? message.agentId;
 }
 
 /**
@@ -1786,10 +1442,6 @@ function summaryOf(entry: SessionIndexEntry): SessionSummary {
     ...(entry.workspaceId === undefined
       ? {}
       : {workspaceId: entry.workspaceId}),
-    ...(entry.purpose === undefined ? {} : {purpose: entry.purpose}),
-    ...(entry.agentIds !== undefined && entry.agentIds.length > 1
-      ? {agentIds: entry.agentIds}
-      : {}),
     ...(entry.permission === undefined
       ? {}
       : {permission: entry.permission}),

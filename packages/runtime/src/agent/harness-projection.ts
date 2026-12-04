@@ -208,7 +208,6 @@ export function transcriptFromEvents(
         current = {
           id: event.id,
           role: 'assistant',
-          ...(event.agentId === undefined ? {} : {agentId: event.agentId}),
           text: event.text,
           ...(event.reasoning === undefined
             ? {}
@@ -225,7 +224,6 @@ export function transcriptFromEvents(
         current = {
           id: event.id,
           role: 'assistant',
-          agentId: event.agentId,
           text: event.text,
           createdAt: event.at,
         };

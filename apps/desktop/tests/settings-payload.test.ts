@@ -82,8 +82,13 @@ describe('a settings payload', () => {
       encryptionAvailable: true,
       modelKey: {state: 'absent'},
       modelServer: modelServer(),
-      profiles: [],
-      activeProfileId: 'p1',
+      profile: {
+        id: 'p1',
+        name: 'Marimo Bot',
+        identity: '',
+        enabledTools: [],
+        enabledSkills: [],
+      },
     });
   }
 
@@ -105,8 +110,13 @@ describe('a settings payload', () => {
       encryptionAvailable: true,
       modelKey: {state: 'unreadable', reason: 'The key cannot be decrypted.'},
       modelServer: modelServer(),
-      profiles: [],
-      activeProfileId: 'p1',
+      profile: {
+        id: 'p1',
+        name: 'Marimo Bot',
+        identity: '',
+        enabledTools: [],
+        enabledSkills: [],
+      },
     });
     expect(settings.modelKeyState).toBe('unreadable');
     expect(settings.modelKeyReason).toBe('The key cannot be decrypted.');

@@ -58,8 +58,6 @@ export const sessionCreatedSchema = z.object({
   profileId: z.string().min(1),
   title: z.string().min(1),
   spaceId: z.string().min(1).optional(),
-  /** Why the conversation exists, when it is not an ordinary chat. */
-  purpose: z.enum(['bot-builder']).optional(),
 });
 
 export const userMessageSchema = z.object({
@@ -95,8 +93,6 @@ export const assistantMessageSchema = z.object({
   type: z.literal('assistant.message'),
   /** The agent name the reply is attributed to. */
   author: z.string().min(1),
-  /** The profile that answered, when it is not the conversation's owner. */
-  agentId: z.string().min(1).optional(),
   text: z.string().min(1),
   /** Persisted because the next request has to replay it. */
   reasoning: z.string().min(1).optional(),
@@ -118,7 +114,6 @@ export const toolCallSchema = z.object({
   tool: z.string().min(1),
   args: z.record(z.string(), z.unknown()),
   author: z.string().min(1),
-  agentId: z.string().min(1).optional(),
 });
 
 export const toolResultSchema = z.object({
@@ -128,7 +123,6 @@ export const toolResultSchema = z.object({
   tool: z.string().min(1),
   ok: z.boolean(),
   result: z.unknown(),
-  agentId: z.string().min(1).optional(),
   /**
    * True when the engine wrote the result to close a call nobody answered — an
    * aborted turn, a gate the user walked away from. The model has to see an
@@ -163,7 +157,6 @@ export const approvalRequestedSchema = z.object({
    */
   usage: tokenUsageSchema.optional(),
   author: z.string().min(1),
-  agentId: z.string().min(1).optional(),
 });
 
 export const approvalDecidedSchema = z.object({
@@ -259,6 +252,12 @@ export const sessionMovedSchema = z.object({
   by: z.string().min(1),
 });
 
+/*
+ * The next two event types are **historical, read-only**. Nothing in this build
+ * writes either, but a conversation from before the single-assistant collapse
+ * carries them, and removing a member of the union would make that whole log
+ * unreadable. Keep the shapes so an upgrade never costs somebody a conversation.
+ */
 export const participantsChangedSchema = z.object({
   ...base,
   type: z.literal('participants.changed'),
@@ -372,24 +371,6 @@ export function newestTurnId(
 }
 
 /**
- * Everyone in the conversation: the owner plus the agents the latest
- * participants event names. An empty list means just the owner.
- */
-export function participantsIn(events: readonly SessionEvent[]): string[] {
-  const owner =
-    events.find((event) => event.type === 'session.created')?.profileId ??
-    events.find((event) => event.type === 'turn.started')?.profileId;
-  let listed: string[] = [];
-  for (const event of events) {
-    if (event.type === 'participants.changed') {
-      listed = event.agentIds;
-    }
-  }
-  const all = owner === undefined ? [...listed] : [owner, ...listed];
-  return [...new Set(all)];
-}
-
-/**
  * The gates the newest turn is waiting on.
  *
  * A gate is requested and not yet decided. A decided gate that has not resumed
@@ -406,7 +387,6 @@ export function pendingGatesIn(events: readonly SessionEvent[]): Array<{
   args: Record<string, unknown>;
   hint?: string;
   author: string;
-  agentId?: string;
   askedAt: string;
 }> {
   const turn = newestTurnEvents(events);
@@ -441,7 +421,6 @@ export function pendingGatesIn(events: readonly SessionEvent[]): Array<{
       args: event.args,
       ...(event.hint === undefined ? {} : {hint: event.hint}),
       author: event.author,
-      ...(event.agentId === undefined ? {} : {agentId: event.agentId}),
       askedAt: event.at,
     }));
 }

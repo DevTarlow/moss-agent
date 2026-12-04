@@ -365,7 +365,7 @@ export function Pet(): React.JSX.Element {
                     if (spoken.speakingId === key) {
                       spoken.stop();
                     } else {
-                      void spoken.speak(message.text, key, message.agentId);
+                      void spoken.speak(message.text, key);
                     }
                   }}
                 >

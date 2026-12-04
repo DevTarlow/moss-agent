@@ -73,15 +73,6 @@ interface AdkToolContext {
   abortSignal?: AbortSignal;
 }
 
-/** A bot another bot may ask, and the context its own turn runs with. */
-export interface HelperTarget {
-  harness: HarnessSpec;
-  model: BaseLlm;
-  promptContext: HarnessPromptContext;
-  toolContext: ToolContext;
-  name: string;
-}
-
 export interface AdkDriverOptions {
   /** Builds the model client for a harness. May throw if a key is missing. */
   resolveModel: (harness: HarnessSpec) => BaseLlm;
@@ -107,8 +98,6 @@ export interface AdkDriverOptions {
     signal: AbortSignal,
     turnId?: string,
   ) => ToolContext | Promise<ToolContext>;
-  /** The ADK session a parked helper left behind, when one exists. */
-  resumeSessions?: (sessionId: string) => unknown;
   /**
    * Where the app keeps `look_at_screen`'s pictures, when this process has one.
    *
@@ -117,13 +106,6 @@ export interface AdkDriverOptions {
    * resolved and checked under this root before a byte is read.
    */
   computerRoot?: string;
-  /** Remembers the ADK session of a parked helper for the approval resume. */
-  rememberSessions?: (sessionId: string, sessions: unknown) => void;
-  /** Resolves a helper by the name the parent used. */
-  resolveHelper?: (
-    agent: string,
-    signal: AbortSignal,
-  ) => Promise<HelperTarget | {problem: string}>;
   appName?: string;
   userId?: string;
 }
@@ -180,11 +162,11 @@ export class AdkDriver implements TurnDriver {
     const history = input.history.filter(
       (event) => turnIdOf(event) !== input.turnId,
     );
-    const cached = this.options.resumeSessions?.(input.sessionId);
-    const sessions =
-      cached === undefined
-        ? await this.sessionsFrom(input.sessionId, history, input.harness)
-        : (cached as InMemorySessionService);
+    const sessions = await this.sessionsFrom(
+      input.sessionId,
+      history,
+      input.harness,
+    );
     const context = await this.toolContextFor(
       input.harness,
       input.signal,
@@ -197,7 +179,6 @@ export class AdkDriver implements TurnDriver {
       context,
       definitions,
       input.instruction,
-      input.sessionId,
       undefined,
       this.turnModel(input.harness, input.sessionId),
     );
@@ -256,11 +237,11 @@ export class AdkDriver implements TurnDriver {
       };
       return;
     }
-    const cached = this.options.resumeSessions?.(input.sessionId);
-    const sessions =
-      cached === undefined
-        ? await this.sessionsFrom(input.sessionId, history, input.harness)
-        : (cached as InMemorySessionService);
+    const sessions = await this.sessionsFrom(
+      input.sessionId,
+      history,
+      input.harness,
+    );
     const context = await this.toolContextFor(
       input.harness,
       input.signal,
@@ -272,7 +253,6 @@ export class AdkDriver implements TurnDriver {
       context,
       this.offeredDefinitions(input.harness, context),
       input.instruction,
-      input.sessionId,
       undefined,
       this.turnModel(input.harness, input.sessionId),
     );
@@ -597,27 +577,6 @@ export class AdkDriver implements TurnDriver {
             ],
           },
         });
-      case 'task.result': {
-        /*
-         * A task's posted result is part of the conversation's history. It is a
-         * model message from the other bot, prefixed so the parent can tell it
-         * from its own words; without it a later question about the task has no
-         * answer in the window's context.
-         */
-        const prefix = event.ok ? '' : 'The task is waiting or failed: ';
-        return createEvent({
-          ...base,
-          author: event.agentName,
-          content: {
-            role: 'model',
-            parts: [
-              {
-                text: `[Task result from ${event.agentName}]\n${prefix}${event.text}`,
-              },
-            ],
-          },
-        });
-      }
       case 'assistant.message': {
         const correction = fileDenialCorrection(harness, event.text);
         /*
@@ -777,7 +736,6 @@ export class AdkDriver implements TurnDriver {
     context: ToolContext,
     definitions: readonly AnyToolDefinition[],
     instruction: string | undefined,
-    sessionId: string,
     promptContext?: HarnessPromptContext,
     model?: BaseLlm,
   ): Runner {
@@ -808,13 +766,7 @@ export class AdkDriver implements TurnDriver {
           ...(instruction === undefined ? {} : {instruction}),
         });
       },
-      tools: this.buildTools(
-        harness,
-        definitions,
-        context,
-        sessions,
-        sessionId,
-      ),
+      tools: this.buildTools(harness, definitions, context),
     });
     return new Runner({
       appName: this.appName,
@@ -837,214 +789,6 @@ export class AdkDriver implements TurnDriver {
   }
 
   /**
-   * Runs one helper inside the parent's ADK session.
-   *
-   * The helper is a real ADK agent with its own tools, so a gate it hits ends its
-   * invocation. This tool then raises a parent card and, on approval, wakes the
-   * helper with the confirmation response for the exact call it stopped on — the
-   * same handoff the old host did, now without a second session service.
-   */
-  private async runHelper(
-    args: Record<string, unknown>,
-    adk: AdkToolContext,
-    sessions: InMemorySessionService,
-    sessionId: string,
-    signal: AbortSignal,
-  ): Promise<ToolOutcome> {
-    const agent = String(args.agent ?? '').trim();
-    const task = String(args.task ?? '').trim();
-    if (agent.length === 0 || task.length === 0) {
-      return {ok: false, result: 'ask_agent needs a bot name and a task.'};
-    }
-    if (this.options.resolveHelper === undefined) {
-      return {ok: false, result: 'There is no other bot to ask in this turn.'};
-    }
-
-    let target: HelperTarget;
-    try {
-      const resolved = await this.options.resolveHelper(agent, signal);
-      if ('problem' in resolved) {
-        return {ok: false, result: resolved.problem};
-      }
-      target = resolved;
-    } catch (error) {
-      return {ok: false, result: describeToolError(error)};
-    }
-
-    const callId = adk.functionCallId ?? 'ask_agent';
-    const decision = adk.toolConfirmation;
-    const gate =
-      decision === undefined
-        ? undefined
-        : (
-            await this.helperGates(
-              sessions,
-              sessionId,
-              adkAgentName(target.harness.id),
-              callId,
-            )
-          )[0];
-    const parts: Part[] = [];
-    if (gate !== undefined && decision !== undefined) {
-      parts.push({
-        functionResponse: {
-          id: gate.id,
-          name: REQUEST_CONFIRMATION_FUNCTION_CALL_NAME,
-          response: {
-            confirmed: decision.confirmed,
-            ...(decision.payload === undefined
-              ? {}
-              : {payload: decision.payload}),
-          },
-        },
-      });
-    } else if (decision !== undefined) {
-      /*
-       * A store that cannot name the gate is still worth waking: the task is
-       * repeated so the helper has not lost what it was approved to do.
-       */
-      const news = decision.confirmed
-        ? 'The user approved this. Carry on and finish the task, then report the result.'
-        : 'The user declined this. Stop and say what you had done so far.';
-      parts.push({
-        text: `${news}
-
-Your task:
-${task}`,
-      });
-    } else {
-      parts.push({text: task});
-    }
-
-    const runner = this.runnerFor(
-      target.harness,
-      sessions,
-      target.toolContext,
-      this.offeredDefinitions(
-        target.harness,
-        target.toolContext,
-        new Set(['ask_agent']),
-      ),
-      undefined,
-      sessionId,
-      target.promptContext,
-      this.wrapModel(target.model, sessionId),
-    );
-
-    let answer = '';
-    let streamed = false;
-    try {
-      for await (const event of runner.runAsync({
-        userId: this.userId,
-        sessionId,
-        newMessage: {role: 'user', parts},
-        runConfig: {streamingMode: StreamingMode.SSE},
-        abortSignal: signal,
-      })) {
-        if (signal.aborted) {
-          return {ok: false, result: 'The turn was stopped.'};
-        }
-        const eventParts = event.content?.parts ?? [];
-        const text = eventParts
-          .map((part) => part.text ?? '')
-          .filter((part) => part.length > 0)
-          .join('');
-        if (
-          text.length > 0 &&
-          event.author === adkAgentName(target.harness.id)
-        ) {
-          if (event.partial === true) {
-            streamed = true;
-            answer += text;
-          } else {
-            if (!streamed) {
-              answer = text;
-            }
-            streamed = false;
-          }
-        }
-      }
-    } catch (error) {
-      return {
-        ok: false,
-        result: `The helper "${target.name}" did not finish: ${describeToolError(error)}`,
-      };
-    }
-
-    const waiting = await this.helperGates(
-      sessions,
-      sessionId,
-      adkAgentName(target.harness.id),
-      callId,
-    );
-    if (waiting.length > 0) {
-      this.options.rememberSessions?.(sessionId, sessions);
-      adk.requestConfirmation?.({
-        hint: `${target.name} wants to continue. Approving lets it carry on where it stopped.`,
-      });
-      return {
-        ok: false,
-        result: `Waiting for your approval before "${target.name}" continues.`,
-      };
-    }
-    if (answer.trim().length === 0) {
-      return {
-        ok: false,
-        result: `The helper "${target.name}" finished without producing an answer.`,
-      };
-    }
-    return {ok: true, result: answer.trim()};
-  }
-
-  /** The unanswered helper gates raised after one parent ask_agent call. */
-  private async helperGates(
-    sessions: InMemorySessionService,
-    sessionId: string,
-    author: string,
-    afterCallId: string,
-  ): Promise<Array<{id: string; hint?: string}>> {
-    const session = await sessions.getSession({
-      appName: this.appName,
-      userId: this.userId,
-      sessionId,
-    });
-    const events = session?.events ?? [];
-    const start = events.findIndex((event) =>
-      (event.content?.parts ?? []).some(
-        (part) => part.functionCall?.id === afterCallId,
-      ),
-    );
-    if (start < 0) {
-      return [];
-    }
-    const asked = new Map<string, {id: string; hint?: string}>();
-    const answered = new Set<string>();
-    for (const event of events.slice(start)) {
-      for (const part of event.content?.parts ?? []) {
-        const call = part.functionCall;
-        if (
-          event.author === author &&
-          call?.name === REQUEST_CONFIRMATION_FUNCTION_CALL_NAME &&
-          call.id !== undefined
-        ) {
-          const args = call.args as
-            {toolConfirmation?: {hint?: string}} | undefined;
-          asked.set(call.id, {
-            id: call.id,
-            ...(args?.toolConfirmation?.hint === undefined
-              ? {}
-              : {hint: args.toolConfirmation.hint}),
-          });
-        }
-        if (part.functionResponse?.id !== undefined) {
-          answered.add(part.functionResponse.id);
-        }
-      }
-    }
-    return [...asked.values()].filter((entry) => !answered.has(entry.id));
-  }
-
-  /**
    * The definitions this turn may actually call, before ADK wraps them.
    *
    * The grant is not the offer: a workspace tool without a Space, a memory tool
@@ -1062,8 +806,6 @@ ${task}`,
         toolsFor(harness, {
           memory: context.memory !== undefined,
           skills: context.skills !== undefined,
-          delegate: context.delegate !== undefined,
-          task: context.delegateTask !== undefined,
           jobs: context.jobs !== undefined,
           webSearch: context.webSearch !== undefined,
           computer: context.computer !== undefined,
@@ -1077,8 +819,6 @@ ${task}`,
     harness: HarnessSpec,
     definitions: readonly AnyToolDefinition[],
     context: ToolContext,
-    sessions: InMemorySessionService,
-    sessionId: string,
   ): FunctionTool<never>[] {
     return definitions.map((definition) => {
       /*
@@ -1128,18 +868,6 @@ ${task}`,
                 ok: false,
                 result: 'The person did not approve this call.',
               };
-            }
-            if (
-              definition.name === 'ask_agent' &&
-              this.options.resolveHelper !== undefined
-            ) {
-              return await this.runHelper(
-                args,
-                adk,
-                sessions,
-                sessionId,
-                context.signal,
-              );
             }
             return await definition.execute(args, context);
           } catch (error) {

@@ -9,8 +9,6 @@
  */
 import {z} from 'zod';
 
-import {botDraftSchema} from './bots.js';
-import type {BotTemplate} from './bots.js';
 import {parseCron} from './cron.js';
 import {mcpServerSchema, mcpServersAreDistinct} from './mcp.js';
 import {attachmentSchema, MAX_ATTACHMENTS} from './attachments.js';
@@ -33,7 +31,6 @@ import {capabilitiesSchema, capabilitiesPatchSchema} from './capabilities.js';
 import type {CheckpointTurn, CheckpointUndo} from './checkpoints.js';
 import {secretStorageSchema} from './mcp.js';
 import {
-  speechOverrideSchema,
   speechSettingsPatchSchema,
   speechSettingsSchema,
 } from './speech.js';
@@ -131,20 +128,6 @@ export type {
   ListenSurface,
   ListenTranscription,
 } from './listen.js';
-
-export {
-  availableBotTemplates,
-  BOT_BUILDER_OPENING,
-  BOT_DRAFT_PERSONA_MAX,
-  BOT_TEMPLATES,
-  botDraftSchema,
-  botPersonaFor,
-  botRoleFor,
-  botTemplateById,
-  DEFAULT_BOT_PERSONA,
-  DRAFT_BOT_TOOL,
-} from './bots.js';
-export type {BotDraft, BotTemplate} from './bots.js';
 
 export {describeCron, nextCronRun, nextRunAfter, parseCron} from './cron.js';
 export type {CronSpec} from './cron.js';
@@ -504,18 +487,6 @@ export function defaultAppearance(): Appearance {
  * Both sides build the URL, so the literal lives here rather than in either one.
  */
 export const ASSET_SCHEME = 'marimo-asset';
-
-/**
- * `marimo-asset://bot/<profile id>.png?v=<version>`.
- *
- * The version is what makes a replacement show up: the URL a browser cached is
- * now a different URL, so no cache-busting header or reload dance is needed. The
- * profile id is percent-encoded because it is the path, and the query is ignored
- * by the handler — it exists only to make the URL distinct.
- */
-export function botAvatarUrl(profileId: string, version: string): string {
-  return `${ASSET_SCHEME}://bot/${encodeURIComponent(profileId)}.png?v=${encodeURIComponent(version)}`;
-}
 
 /**
  * `marimo-asset://space/<profile id>/<session id>?path=<relative path>`.
@@ -1306,65 +1277,6 @@ export const DEFAULT_AGENT_PERSONA = [
  */
 
 /**
- * The icons a bot can wear without the user supplying a picture.
- *
- * Five, because a pick-list of one is not a choice and a wall of abstract shapes
- * is worse than a name. The ids are stable and are what a profile stores; the
- * labels are what Settings draws. `marimo` is first because it is the default
- * and the lead's own mark.
- */
-export const BOT_AVATAR_PRESETS = [
-  {id: 'marimo', label: 'Marimo'},
-  {id: 'sprout', label: 'Sprout'},
-  {id: 'pebble', label: 'Pebble'},
-  {id: 'wave', label: 'Wave'},
-  {id: 'spark', label: 'Spark'},
-] as const;
-
-export const DEFAULT_BOT_AVATAR_ID = 'marimo';
-
-/**
- * One bot's icon, as the profile stores it.
- *
- * `kind: 'custom'` means an image the user uploaded; `id` is then the version
- * that makes a replacement's URL different from the one the browser cached.
- * `kind: 'preset'` means one of the shipped icons and `id` names it.
- *
- * Deliberately permissive about `id`: a profile written by a newer build may
- * name an icon this build does not ship, and the renderer can fall back to the
- * initial. `ProfileStore.parseFile` skips a profile the schema refuses, so
- * strictness here would cost a real bot rather than its picture.
- */
-export const botAvatarSchema = z.object({
-  kind: z.enum(['preset', 'custom']),
-  id: z.string().min(1),
-});
-
-export type BotAvatar = z.infer<typeof botAvatarSchema>;
-
-export const DEFAULT_BOT_AVATAR: BotAvatar = {
-  kind: 'preset',
-  id: DEFAULT_BOT_AVATAR_ID,
-};
-
-/**
- * The icon a profile starts with, by its position in the roster.
- *
- * The lead gets Marimo; every bot after it gets the next preset, so two bots
- * made one after the other are distinguishable in the rail without either one
- * being edited. A wrap is deliberate: the sixth bot starting at Marimo again is
- * better than a bot with no icon.
- */
-export function defaultBotAvatarFor(index: number): BotAvatar {
-  const preset =
-    BOT_AVATAR_PRESETS[
-      ((index % BOT_AVATAR_PRESETS.length) + BOT_AVATAR_PRESETS.length) %
-        BOT_AVATAR_PRESETS.length
-    ] ?? BOT_AVATAR_PRESETS[0];
-  return {kind: 'preset', id: preset.id};
-}
-
-/**
  * An agent: its Role (the stored system prompt), its Persona, and the tools and
  * skills it is allowed to use. Switching profile is what makes the app feel like
  * a different agent, so each one also owns its conversations.
@@ -1383,113 +1295,34 @@ export function defaultBotAvatarFor(index: number): BotAvatar {
 export const agentProfileSchema = z.object({
   id: z.string().min(1),
   name: z.string().trim().min(1),
-  /** The system prompt, presented to the user as the agent's Role. */
+  /** The system prompt, presented to the user as the assistant's Role. */
   identity: z.string(),
   /**
    * The person's own text: the character, the job in their words, and how they
    * want to be spoken to.
    *
    * Separate from `identity` because the two have different owners. The Role is
-   * the app's text: a new profile is seeded with it and Settings can restore it.
-   * This is the person's, and neither the app nor the agent ever writes it — so
-   * resetting the Role cannot cost them their own words, and their own words do
-   * not freeze the app's text at whichever release they first edited it.
+   * the app's text: a new install is seeded with it and Settings can restore
+   * it. This is the person's, and neither the app nor the assistant ever writes
+   * it.
    *
-   * Optional, and that is load-bearing rather than tidy. `ProfileStore.parseFile`
-   * skips a profile that fails this schema, and a file whose every profile was
-   * skipped is treated as unreadable: renamed aside and replaced with a fresh
-   * agent. A *required* field here would quarantine every existing agent on
-   * upgrade, which is why this one can never become required.
+   * Optional, and that is load-bearing: a required field here would fail this
+   * schema for an existing profile, and a profile this build cannot parse is
+   * quarantined.
    */
   persona: z.string().optional(),
   /**
-   * The starter role this bot was made from, when it was made from one.
-   *
-   * Kept only so Reset can restore the Role and Persona seeds that belong to
-   * *this* bot: a Writer reset to Marimo Bot's text is the defect the two seeds
-   * exist to prevent. Absent means a custom bot — its generic Role and its
-   * Persona are still reseeded from the defaults, and its job lives in the
-   * Persona where a Role reset cannot erase it.
-   *
-   * Optional for the reason `persona` above is optional.
-   */
-  templateId: z.string().min(1).optional(),
-  /**
-   * The draft card that created this bot, when one did.
-   *
-   * The transcript keeps a tool call forever, so a card revisited months later
-   * would otherwise offer to create the same bot again. The card checks this
-   * marker against the roster and draws its "Created" state instead. Internal:
-   * nothing in the window shows it and no patch can change it.
-   */
-  createdFromCall: z.string().min(1).optional(),
-  /**
    * The old "How to talk to me" field, read only.
    *
-   * It is kept on the schema so a file written before Persona parses, and
-   * `ProfileStore.parseFile` moves its text into `persona` on the way in. This
-   * build never writes it, and the next profile write drops it. Removing it from
-   * the schema instead would make every existing profile unparseable, which is
-   * how a whole roster gets quarantined for a rename.
+   * Kept on the schema so a file written before Persona still parses, and
+   * `ProfileStore` moves its text into `persona` on the way in. This build never
+   * writes it, and the next profile write drops it.
    */
   preferences: z.string().optional(),
-  /**
-   * The icon this bot is drawn with, when it has one of its own.
-   *
-   * Optional, and malformed values fall back to the default icon rather than
-   * failing the profile. `ProfileStore.parseFile` skips a profile the schema
-   * refuses, so a newer build's icon id, or a hand-edited one, must cost the
-   * picture rather than the bot.
-   */
-  avatar: botAvatarSchema.optional().catch(undefined),
-  /** Tool names this profile may use, from `profiles.catalog`. */
+  /** Tool names this assistant may use, from `profiles.catalog`. */
   enabledTools: z.array(z.string()),
-  /** Skill names this profile carries, from `profiles.catalog`. */
+  /** Skill names this assistant carries, from `profiles.catalog`. */
   enabledSkills: z.array(z.string()),
-  /**
-   * Which connectors this agent may use.
-   *
-   * Absent means *every* connector the install has, which is what every profile
-   * written before this field existed carries — an upgrade must not take a
-   * user's connectors away from the agent that was using them. An empty array
-   * means none, so absent and empty are two different answers rather than the
-   * same one, exactly as they are for `enabledTools` above.
-   *
-   * The ids are the servers' own rather than their names: a connector can be
-   * renamed without losing its grant, and a name freed by a delete cannot be
-   * inherited by a new server the agent was never given.
-   *
-   * Optional for the reason `persona` above is optional: a required field
-   * would fail this schema for every agent that already exists, and
-   * `ProfileStore.parseFile` skips a profile it cannot parse — a file whose
-   * profiles were all skipped is renamed aside and replaced with a fresh agent.
-   */
-  mcpServerIds: z.array(z.string().min(1)).optional(),
-  /**
-   * The space this agent starts new chats in.
-   *
-   * Absent means "wherever the rail is", which is what every agent written
-   * before this field existed gets — and it stays the right answer for the agent
-   * most people use: one space, followed as they move between them. It is what
-   * makes "my Writer drafts into the website repo" need no sentence in a prompt:
-   * the person says it once in Settings and every new chat is filed there.
-   *
-   * Optional for the reason `persona` above is optional, and it is not
-   * tidiness: a required field here would fail this schema for every agent that
-   * already exists, and `ProfileStore.parseFile` skips a profile it cannot parse
-   * — a file whose profiles were all skipped is renamed aside and replaced with
-   * a fresh agent.
-   */
-  spaceId: z.string().min(1).optional(),
-  /**
-   * This bot's own voice and speed, when it has them.
-   *
-   * Optional and nullable inside the block so the global Settings values remain
-   * the fallback: a bot with no block, or a field set to null, is spoken with
-   * the global choice. The block is a preference about one bot rather than a
-   * capability, so it does not need a grant.
-   */
-  speech: speechOverrideSchema.optional(),
 });
 
 export const profilePatchSchema = z.object({
@@ -1497,45 +1330,8 @@ export const profilePatchSchema = z.object({
   identity: z.string().optional(),
   /** An empty string clears it; absent leaves whatever is stored alone. */
   persona: z.string().optional(),
-  /**
-   * The icon, or `null` to go back to the default for this bot's place in the
-   * roster. Absent leaves whatever is stored alone — the same three answers
-   * `mcpServerIds`, `model` and `spaceId` carry below.
-   */
-  avatar: botAvatarSchema.nullable().optional(),
   enabledTools: z.array(z.string()).optional(),
   enabledSkills: z.array(z.string()).optional(),
-  /**
-   * This agent's connectors, or `null` for every one of them.
-   *
-   * Three answers in one field, and all three are needed: absent leaves the
-   * grant alone, `null` clears it so the agent is offered every connector —
-   * including one added afterwards — and an array names exactly the ones it may
-   * use, where an empty array means none.
-   *
-   * The empty array is why clearing is a `null` rather than `[]`, which is the
-   * same reason `mcpServerIds` above needs one: "this agent uses none of them"
-   * is a real answer a user can give, and overloading `[]` to mean "back to all"
-   * would make it impossible to express *and* impossible to store.
-   */
-  mcpServerIds: z.array(z.string().min(1)).nullable().optional(),
-  /**
-   * The agent's own space, or `null` to go back to wherever the rail is.
-   *
-   * The third field here that has to be able to *unset*, and for the same
-   * reason: "this agent works in the website repo" is a real answer a person
-   * gives, and so is taking it back. Without the null the picker could only ever
-   * move an agent onto a space, never off one, and the state every other agent
-   * is in would be unreachable for one that had ever been pointed somewhere.
-   */
-  spaceId: z.string().min(1).nullable().optional(),
-  /**
-   * This bot's voice and speed, or `null` for both global values.
-   *
-   * The whole block is sent by the card rather than one field, so changing the
-   * voice cannot silently drop a stored speed.
-   */
-  speech: speechOverrideSchema.nullable().optional(),
 });
 
 /** One entry in the pick-lists Settings renders, reported by the agent. */
@@ -1720,8 +1516,8 @@ export type PublicSettings = Settings & {
    * write.
    */
   modelServerStatus: ModelServerStatus;
-  profiles: AgentProfile[];
-  activeProfileId: string;
+  /** The one assistant this install has. */
+  profile: AgentProfile;
 };
 
 /** Whether the active endpoint's key is absent, present, or unreadable here. */
@@ -1730,18 +1526,6 @@ export type ModelKeyState = 'absent' | 'set' | 'unreadable';
 /* -------------------------------------------------------------------------- */
 /* Sessions and transcripts                                                    */
 /* -------------------------------------------------------------------------- */
-
-/**
- * What a conversation is *for*, when it is not an ordinary chat.
- *
- * A purpose is not a second title and not a source: the setup flow starts a
- * conversation to make a bot, and every turn of it has to carry the builder's
- * own instruction or a small model drifts back into being a general assistant.
- * The stored purpose is what makes that a fact about the conversation rather
- * than a flag a reloaded window has to remember. `bot-builder` is the only value
- * today.
- */
-export type SessionPurpose = 'bot-builder';
 
 export interface SessionSummary {
   /**
@@ -1767,28 +1551,6 @@ export interface SessionSummary {
    * folder — and its next turn falls back to the active workspace.
    */
   workspaceId?: string;
-  /**
-   * What this conversation is for, when it is not an ordinary chat.
-   *
-   * The window reads it to draw the builder's opening card and the runtime reads
-   * it to append the builder instruction on every turn. Absent is every
-   * conversation a person started to talk to a bot.
-   */
-  purpose?: SessionPurpose;
-  /**
-   * The agents in this conversation, the lead first.
-   *
-   * Absent is a chat with one agent — the one that owns it — which is every
-   * conversation that existed before this field and most of them after it. A
-   * group chat names its members here, and the first is the lead: the one that
-   * answers a message nobody addressed, and the one whose model and identity the
-   * conversation's own bubbles are written with.
-   *
-   * A list of ids rather than full agents, because an agent is a document that
-   * can change between turns and a conversation should describe who is in it,
-   * not who they were when it was created.
-   */
-  agentIds?: string[];
   /**
    * How this conversation asks before a tool changes something.
    *
@@ -1881,20 +1643,6 @@ export const MAIN_AGENT_NAME = 'marimo';
 export interface TranscriptMessage {
   id: string;
   role: TranscriptRole;
-  /**
-   * The agent that wrote this, when it was not the conversation's own.
-   *
-   * A turn is not always one voice: the agent a chat was started with can hand a
-   * piece of work to another one, and that one's words land in the same
-   * transcript — they have to, because a delegated call's approval card is
-   * answered here. Without this the two sets of words merge into one bubble and
-   * read as a single answer from one mind, which is the failure this field exists
-   * to prevent.
-   *
-   * Absent means the conversation's own agent, which is every message in a chat
-   * with one participant and most messages in one with several.
-   */
-  agentId?: string;
   text: string;
   reasoning?: string;
   /**
@@ -2620,43 +2368,6 @@ export type AgentUiEvent =
    */
   | {type: 'skills.changed'}
   /*
-   * A helper agent, while it works.
-   *
-   * Three events rather than a nested `AgentUiEvent`, deliberately. The child's
-   * work is a *tool call* from the parent's point of view — the parent's turn is
-   * suspended inside it — and the window draws it as one thing: a labelled group
-   * that opens, streams what the helper is saying, and closes with how it went.
-   * Nesting a whole event union inside another would mean every future variant
-   * being legal in two places, and the window having to be right about both.
-   */
-  | {
-      type: 'delegate.started';
-      sessionId: string;
-      /** The parent's tool call, so the window can group the stream under it. */
-      callId: string;
-      agentId: string;
-      name: string;
-      task: string;
-    }
-  | {
-      type: 'delegate.event';
-      sessionId: string;
-      callId: string;
-      agentId: string;
-      name: string;
-      text: string;
-    }
-  | {
-      type: 'delegate.finished';
-      sessionId: string;
-      callId: string;
-      agentId: string;
-      name: string;
-      ok: boolean;
-      ms: number;
-      error?: string;
-    }
-  /*
    * The recall model's own four, shaped like a download's and separate from
    * everything else on purpose: the card that draws them has different words to
    * say, and a shared progress event carrying an embedding download would make
@@ -2939,9 +2650,6 @@ export const agentCallSchemas = {
    */
   'app.reset': z.object({}),
 
-  /* The agents this install has. */
-  'profiles.list': z.object({}),
-
   /*
    * The folders this install works in.
    *
@@ -3006,15 +2714,6 @@ export const agentCallSchemas = {
     profileId: z.string().min(1),
     spaceId: z.string().min(1).optional(),
   }),
-  /*
-   * Starts the conversation that builds a bot.
-   *
-   * A call of its own rather than `sessions.create` with a flag, because the
-   * purpose has to be written where the runtime reads it and the lead has to be
-   * checked for the tool before a session exists. The window opens what comes
-   * back and draws the opening card; nothing is created here.
-   */
-  'sessions.startBuilder': z.object({profileId: z.string().min(1)}),
   'sessions.get': z.object({
     profileId: z.string().min(1),
     sessionId: z.string().min(1),
@@ -3086,16 +2785,6 @@ export const agentCallSchemas = {
      * one it is talking to if the caller says. Absent means the window.
      */
     origin: z.enum(['window', 'pet', 'voice']).optional(),
-    /**
-     * The agent the user addressed, when they named one.
-     *
-     * A group chat has a lead that answers by default, and `@` is how somebody
-     * asks a particular member instead. It has to be a *participant*: addressing
-     * an agent this conversation does not hold is refused rather than silently
-     * answered by the lead, because a message that looks delivered and is not is
-     * worse than a refusal.
-     */
-    agentId: z.string().min(1).optional(),
     /**
      * Images handed to the model with this message.
      *
@@ -3226,7 +2915,6 @@ export const agentCallSchemas = {
   'speech.speak': z.object({
     text: z.string().min(1).max(20_000),
     utteranceId: z.string().min(1).max(100).optional(),
-    agentId: z.string().min(1).optional(),
   }),
   'speech.stop': z.object({utteranceId: z.string().min(1).max(100)}),
   /* Deletes the cached voice model; refused while spoken replies are on. */
@@ -3491,12 +3179,6 @@ export const agentCallSchemas = {
     spaceId: z.string().min(1),
     path: z.string().min(1),
   }),
-  'sessions.setParticipants': z.object({
-    profileId: z.string().min(1),
-    sessionId: z.string().min(1),
-    /* The lead first. An empty list means "just the agent that owns it". */
-    agentIds: z.array(z.string().min(1)),
-  }),
   /*
    * Sets how one conversation asks for approval.
    *
@@ -3543,10 +3225,7 @@ export const agentCallSchemas = {
 
   /* What this agent is allowed to do, and what it is. */
   'profiles.catalog': z.object({}),
-  'profiles.update': z.object({
-    profileId: z.string().min(1),
-    patch: profilePatchSchema,
-  }),
+  'profiles.update': z.object({patch: profilePatchSchema}),
 
   /*
    * The user's skills, as `skills/<name>/SKILL.md` files.
@@ -3572,39 +3251,6 @@ export const agentCallSchemas = {
     id: z.string().min(1),
     entryId: z.string().min(1),
   }),
-  /*
-   * Makes a bot, from a draft the person has seen.
-   *
-   * The draft is the same shape the review card and the `draft_bot` tool use, so
-   * there is one description of "a bot to be" rather than a form-shaped copy
-   * here and a prompt-shaped one there. Every field is optional: a blank bot is
-   * an empty draft, and the runtime fills the rest from the starter role or the
-   * defaults.
-   *
-   * `sourceCallId` is the transcript's tool call id when the draft card asked.
-   * It is written onto the profile so a card revisited later can tell it already
-   * made this bot instead of offering to make it again.
-   */
-  'profiles.create': z.object({
-    draft: botDraftSchema.optional(),
-    sourceCallId: z.string().min(1).optional(),
-  }),
-  'profiles.select': z.object({profileId: z.string().min(1)}),
-  /*
-   * An upload is its own call because the file picker, the image decoder and the
-   * one file the app writes all live in the main process. It answers with the
-   * whole profile state, like every other profile write, and `changed: false`
-   * for a picker the user closed — an answer rather than an error.
-   */
-  'profiles.uploadAvatar': z.object({profileId: z.string().min(1)}),
-  /*
-   * Removal takes the bot's conversations, jobs and memory with it, which is why
-   * it is one call rather than a delete of the profile plus a second call per
-   * thing it owned: a client that did the first and not the rest would leave
-   * conversations nothing can answer for.
-   */
-  'profiles.remove': z.object({profileId: z.string().min(1)}),
-
   /* Preferences, including the two that decide whether hidden jobs can run. */
   'settings.get': z.object({}),
   'settings.set': z.object({patch: settingsPatchSchema}),
@@ -3623,10 +3269,8 @@ export interface AgentCallResults {
    * the window that asked is usually gone before this reply is read.
    */
   'app.reset': {resetting: boolean};
-  'profiles.list': {profiles: AgentProfile[]; activeProfileId: string};
   'sessions.list': {sessions: SessionSummary[]};
   'sessions.create': {session: SessionSummary};
-  'sessions.startBuilder': {session: SessionSummary};
   'sessions.get': {
     messages: TranscriptMessage[];
     pending: PendingGate[];
@@ -3729,7 +3373,6 @@ export interface AgentCallResults {
   'modelServer.setKey': {settings: PublicSettings};
   'modelServer.removeLeftOver': ModelServerStatus;
   'hardware.detect': HardwareAdvisorReport;
-  'sessions.setParticipants': {session: SessionSummary};
   'sessions.setPermission': {session: SessionSummary};
   /*
    * The files, the folders the walk entered, and what the listing could not
@@ -3755,24 +3398,8 @@ export interface AgentCallResults {
   'recall.forget': {forgotten: boolean};
   'recall.query': RecallQueryResult;
   'profiles.catalog': ProfileCatalog;
-  'profiles.update': {profiles: AgentProfile[]; activeProfileId: string};
-  'profiles.create': {
-    profiles: AgentProfile[];
-    activeProfileId: string;
-    /**
-     * The bot that was just made, so the caller does not have to guess it from
-     * whichever profile is active — the handler selects the lead back before it
-     * answers in every flow that made a bot.
-     */
-    created: AgentProfile;
-  };
-  'profiles.select': {profiles: AgentProfile[]; activeProfileId: string};
-  'profiles.uploadAvatar': {
-    profiles: AgentProfile[];
-    activeProfileId: string;
-    changed: boolean;
-  };
-  'profiles.remove': {profiles: AgentProfile[]; activeProfileId: string};
+  'profiles.update': {profile: AgentProfile};
+
   /*
    * The whole list after a write, so the window never merges one entry into a
    * copy of its own. A rename also moves the profile grants; the Settings reload
@@ -3795,100 +3422,32 @@ export interface ProfileCatalog {
   tools: CatalogTool[];
   skills: CatalogEntry[];
   /**
-   * The spaces this install has, for the per-agent "works in" picker.
-   *
-   * The workspace document's own entries, so the picker can only ever offer a
-   * space that exists — and a space added from the rail is offerable without
-   * anything having to be told about it. The *active* one is deliberately not
-   * here: which space the rail is on is the rail's business, and the window
-   * already reads it from `workspaces.list`.
-   */
-  spaces: Workspace[];
-  /**
-   * The connectors this install has, for the switches that grant them.
+   * The connectors this install has, for the switches that turn them on.
    *
    * Drawn from the settings document rather than from live connections, because
    * the switch has to exist before the server connects: a card that filled in
-   * after the first successful dial would be one nobody could grant a connector
-   * that is not up yet — which is the same rule the recall switch follows.
+   * after the first successful dial would be one nobody could switch on for a
+   * server that is not up yet.
    */
   connectors: CatalogConnector[];
   /**
-   * The same tools, grouped into the three choices the setup flow offers when a
-   * bot is made.
+   * The two answers to "how much should this assistant be able to do": the
+   * first run and the shortcut at the top of the tool switches in Settings.
    *
-   * Here rather than in the renderer because the names are the agent package's:
-   * a list written in the window would be a second copy of the tool names, and
-   * the one thing that must not drift is which names a choice actually grants.
-   */
-  presets: CapabilityPreset[];
-  /**
-   * The two answers to "how much should this bot be able to do", for the first
-   * run and for the shortcut at the top of the tool switches in Settings.
-   *
-   * Separate from `presets` because the question is different: those three are
-   * how much a *new bot* starts with, while these are the explicit control
-   * choice for the bot the person already talks to. Both write `enabledTools`,
-   * so this is a label on a state the profile already holds rather than a mode
-   * that decides which settings exist. The `power` entry is every tool this
-   * install can offer, which is why it is computed by the agent package rather
-   * than spelled out here.
+   * Both write `enabledTools`, so this is a label on a state the profile already
+   * holds rather than a mode that decides which settings exist.
    */
   controlPresets: CapabilityPreset[];
+  /** The Role text Reset would put back. */
+  roleSeed: string;
   /**
-   * The starter roles this install can offer, with their tools narrowed to what
-   * it actually has.
+   * The Persona text "use the template text" would put back.
    *
-   * Here rather than in the window for the reason `presets` is: the tool names
-   * are the agent package's, and a card that offered a name nothing answers to
-   * would be a choice that grants nothing.
+   * Separate from `roleSeed` because the two have different owners: the Role has
+   * a Reset that is safe to press, and the Persona has a button that asks first
+   * because it replaces words the person wrote.
    */
-  botTemplates: BotTemplate[];
-  /**
-   * The Role text Reset would put back, keyed by profile id.
-   *
-   * One text per profile rather than one for the install, because the kinds of
-   * profile are seeded differently: the lead — the first profile in the
-   * document, the one created at install — was given `DEFAULT_AGENT_ROLE`, a
-   * starter bot was given its template's text, and a custom bot was given the
-   * generic bot contract. The window holds none of them, because it is text the
-   * app shipped and a copy in the renderer is a copy that can drift; a Writer
-   * reset to Marimo Bot's Role is the defect this exists to stop.
-   */
-  roleSeeds: Record<string, string>;
-  /**
-   * The Persona text "Use the template text" would put back, keyed by profile
-   * id.
-   *
-   * Separate from `roleSeeds` because the two have different owners and
-   * different buttons: the Role has a Reset that is safe to press, and the
-   * Persona has a "use the template text" that asks first because it replaces
-   * words the person wrote.
-   */
-  personaSeeds: Record<string, string>;
-  /**
-   * The tool that hands work from one agent to another, when this install has it.
-   *
-   * Carried as data for the reason `presets` above is: the name belongs to the
-   * agent package, and a window with its own copy of the string would grant a
-   * name nothing answers to. That failure is silent rather than loud — a
-   * profile's grant naming no tool is filtered away at the host, not refused —
-   * so the screen that offers it would tick a box and change nothing.
-   *
-   * Absent on an install whose tool set has no such tool, which is what stops a
-   * setup flow from promising a capability this build cannot carry out.
-   */
-  delegationTool?: string;
-  /**
-   * The tool that drafts a bot for the person to review, when this install has
-   * it.
-   *
-   * Carried the same way as `delegationTool`, and for the same reason: the setup
-   * flow grants it to the lead before starting a builder conversation, and a
-   * second spelling of the name would grant nothing. Absent means the guided
-   * creation path is not offered.
-   */
-  builderTool?: string;
+  personaSeed: string;
 }
 
 /**

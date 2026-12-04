@@ -30,12 +30,8 @@
  * while waiting, and taking the words away — or losing them on send — is how a
  * conversation gets interrupted by its own tooling.
  *
- * `@` is the other thing this box does, and only when there is somebody to
- * address: it opens the participants of the conversation, and the name picked
- * goes into the text. The name stays there when the message is sent, and
- * `addressedAgent` reads the address back out of it, so the words on screen are
- * the words in the conversation and neither can be right while the other is
- * wrong.
+ * There is one assistant, so the box has no addressee picker: every message is
+ * for it, and an `@` typed in the box is just a character.
  */
 import {useEffect, useRef, useState} from 'react';
 
@@ -50,7 +46,6 @@ import type {
 import {composeMessage, describeSkipped} from '../attachments.js';
 import {describe} from '../describe.js';
 import type {VoiceInput} from '../hooks/useVoiceInput.js';
-import {addressedAgent, mentionAt} from '../mentions.js';
 import {
   needsRiskConfirmation,
   PERMISSION_DESCRIPTIONS,
@@ -62,22 +57,8 @@ import {
 import {appendTranscript} from '../voice-insert.js';
 import {MicButton} from './MicButton.js';
 import {TOOLS_OFF_BADGE} from '../model-copy.js';
-import type {Participant} from '../participants.js';
 import {Popover, PopoverItem} from './Popover.js';
 import type {PopoverAnchor} from './Popover.js';
-
-/** The `@` picker, while it is open. */
-interface MentionState {
-  /** Index of the `@` in the text. */
-  start: number;
-  /** Where the caret was, which is the end of what has been typed of the name. */
-  caret: number;
-  /** What has been typed after the `@`, possibly nothing. */
-  query: string;
-  /** The item the arrow keys are on. */
-  active: number;
-  anchor: PopoverAnchor;
-}
 
 export function Composer({
   onSend,
@@ -98,7 +79,6 @@ export function Composer({
   onPickFiles,
   commands,
   onRunCommand,
-  participants,
 }: {
   /**
    * Resolves `true` when the turn was accepted.
@@ -108,14 +88,9 @@ export function Composer({
    * arrives as `accepted: false`, and clearing the box on the press instead
    * would throw the user's words away for a message that was never stored.
    *
-   * The second argument is the agent the message addressed, when it addressed
-   * one. It is a parameter rather than something the send path works out for
-   * itself because the picker and the text are both here, and two places
-   * deciding who a message is for is one place too many.
    */
   onSend: (
     text: string,
-    agentId?: string,
     attachments?: readonly PickedFile[],
   ) => Promise<boolean>;
   onStop: () => void;
@@ -200,15 +175,6 @@ export function Composer({
    * and is drawn in the failure colour; a resolved note is news.
    */
   onRunCommand: (id: CommandId) => Promise<string | null>;
-  /**
-   * The agents a message can be addressed to.
-   *
-   * One or none is a conversation with nothing to choose between: the agent that
-   * is there answers whether or not it is named, so the picker is not drawn and
-   * no address is read out of the text. Deleted agents are not here either — an
-   * `@` that could only be refused is not an offer.
-   */
-  participants: readonly Participant[];
 }): React.JSX.Element {
   const [text, setText] = useState('');
   const [attached, setAttached] = useState<PickedFile[]>([]);
@@ -230,21 +196,6 @@ export function Composer({
   const permissionButton = useRef<HTMLButtonElement>(null);
   /** The risk question itself, for keeping Tab inside it. */
   const permissionDialog = useRef<HTMLDivElement>(null);
-  const [mention, setMention] = useState<MentionState | null>(null);
-  /**
-   * Where the caret goes once a picked name is in the box.
-   *
-   * A ref rather than state: it is applied by the effect below and never drawn,
-   * and a second render to move a caret is a render the user can see.
-   */
-  const caretAfterPick = useRef<number | null>(null);
-  /*
-   * Read by `syncMention`, which needs the state as it is *now*: the picker keeps
-   * the rectangle it was measured at and the highlight it has, and both are read
-   * during an event rather than during a render.
-   */
-  const mentionRef = useRef<MentionState | null>(null);
-  mentionRef.current = mention;
   const box = useRef<HTMLTextAreaElement>(null);
   const add = useRef<HTMLButtonElement>(null);
 
@@ -271,95 +222,6 @@ export function Composer({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [insert?.id]);
 
-  const mentionable = participants.length > 1;
-
-  /** Where the picker hangs from: the box it is completing into. */
-  const measureBox = (): PopoverAnchor | null => {
-    const rect = box.current?.getBoundingClientRect();
-    return rect === undefined
-      ? null
-      : {top: rect.top, bottom: rect.bottom, left: rect.left};
-  };
-
-  /**
-   * Keeps the picker in step with the box.
-   *
-   * Called on every edit and every caret move, so whether it is open is a fact
-   * about the text rather than a second copy of the text that can fall out of
-   * step: deleting the `@` closes it, typing more of a name filters it, and
-   * addressing the same message twice is not a state it can reach.
-   */
-  const syncMention = (value: string, caret: number): void => {
-    if (!mentionable) {
-      return;
-    }
-    const found = mentionAt(value, caret);
-    if (found === null) {
-      setMention(null);
-      return;
-    }
-    // The `+` menu hangs from the same corner of the window, and one popover
-    // over another is one the user cannot read.
-    setMenu(null);
-    const current = mentionRef.current;
-    /*
-     * Measured when it opens and kept afterwards: the popover closes on a scroll
-     * of what it is anchored to, so the rectangle cannot go stale while it is up,
-     * and re-measuring on every keystroke would be work with nothing to show for
-     * it.
-     */
-    const anchor = current?.anchor ?? measureBox();
-    if (anchor === null) {
-      setMention(null);
-      return;
-    }
-    setMention({
-      start: found.start,
-      caret,
-      query: found.query,
-      // A different query is a different list, so the highlight starts at the
-      // top of it.
-      active:
-        current !== null && current.query === found.query ? current.active : 0,
-      anchor,
-    });
-  };
-
-  const matches =
-    mention === null
-      ? []
-      : participants.filter((participant) =>
-          participant.name
-            .toLowerCase()
-            .startsWith(mention.query.toLowerCase()),
-        );
-  const activeIndex =
-    mention === null || matches.length === 0
-      ? -1
-      : Math.min(mention.active, matches.length - 1);
-
-  /**
-   * Puts a name into the box in place of what was typed of it.
-   *
-   * The mention stays in the text. Keeping it is the honest half of the choice:
-   * a stored user message carries no addressee of its own — only the answer
-   * carries an author — so a mention stripped on the way out would leave a
-   * transcript in which nobody can see who the question was put to, and would
-   * send words that differ from the words on screen. `addressedAgent` reads it
-   * back at send time, so the address is derived from the same text rather than
-   * held beside it, where deleting the mention could not take it back.
-   */
-  const pickMention = (participant: Participant): void => {
-    if (mention === null) {
-      return;
-    }
-    caretAfterPick.current = mention.start + participant.name.length + 2;
-    setText(
-      `${text.slice(0, mention.start)}@${participant.name} ${text.slice(mention.caret)}`,
-    );
-    setMention(null);
-  };
-
   /* Grow with the content, then stop. */
   useEffect(() => {
     const element = box.current;
@@ -370,40 +232,6 @@ export function Composer({
     element.style.height = `${Math.min(element.scrollHeight, 220)}px`;
   }, [text]);
 
-  /*
-   * The picker never takes the keyboard.
-   *
-   * `Popover` moves focus into itself when it mounts, which is right for a menu
-   * somebody pressed a button to open and wrong for one that appears because a
-   * character was typed: the next keystroke would land on a menu item instead of
-   * in the box, and the name being typed could never be finished. Focus goes back
-   * with the caret where it was. A child's effects run before its parent's, so
-   * this is the later word on where the keyboard is.
-   */
-  useEffect(() => {
-    const element = box.current;
-    if (mention === null || element === null) {
-      return;
-    }
-    element.focus();
-    element.setSelectionRange(mention.caret, mention.caret);
-    // On opening only: every keystroke while it is open changes `mention`, and
-    // moving the caret on each of those would fight the person typing.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [mention !== null]);
-
-  /* The caret, once the name a click or Enter chose is actually in the box. */
-  useEffect(() => {
-    const element = box.current;
-    const caret = caretAfterPick.current;
-    if (element === null || caret === null) {
-      return;
-    }
-    caretAfterPick.current = null;
-    element.focus();
-    element.setSelectionRange(caret, caret);
-  }, [text]);
-
   const ready =
     (text.trim().length > 0 || attached.length > 0) && !busy && !disabled;
 
@@ -412,21 +240,14 @@ export function Composer({
       return;
     }
     /*
-     * Who the message is for, read out of the text rather than remembered beside
-     * it. Only a conversation with a choice to make is read at all: with one
-     * participant the id would name the agent that answers anyway.
-     */
-    const addressed = mentionable ? addressedAgent(text, participants) : null;
-    /*
      * Cleared only once the turn was accepted, and cleared as a pair: the words
      * and the files are one message, so a refusal must not leave the box empty
      * with two chips the user now has to remove by hand.
      */
-    if (await onSend(composeMessage(text, attached), addressed?.id, attached)) {
+    if (await onSend(composeMessage(text, attached), attached)) {
       setText('');
       setAttached([]);
       setNote(null);
-      setMention(null);
     }
   };
 
@@ -575,65 +396,15 @@ export function Composer({
             value={text}
             placeholder={
               disabled
-                ? 'Add a bot to start chatting.'
-                : mentionable
-                  ? 'Ask Marimo Bot anything… type @ to address a bot'
-                  : 'Ask Marimo Bot anything…'
+                ? 'There is no assistant to talk to.'
+                : 'Ask Marimo Bot anything…'
             }
             disabled={disabled}
             aria-label="Message"
             onChange={(event) => {
               setText(event.target.value);
-              syncMention(
-                event.target.value,
-                event.target.selectionStart ?? event.target.value.length,
-              );
-            }}
-            // Fires on a caret move as well as on a selection, which is what keeps
-            // the picker's idea of "the word the caret is in" true when the caret
-            // is moved without the text changing.
-            onSelect={(event) => {
-              syncMention(
-                event.currentTarget.value,
-                event.currentTarget.selectionStart ??
-                  event.currentTarget.value.length,
-              );
             }}
             onKeyDown={(event) => {
-              /*
-               * The picker's keys come first: while it is open Enter picks the
-               * highlighted name instead of sending, and the arrows move the
-               * highlight. Both are read here rather than in the menu because the
-               * keyboard is here — see the effect above.
-               */
-              if (mention !== null && matches.length > 0) {
-                if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
-                  event.preventDefault();
-                  const step =
-                    event.key === 'ArrowDown' ? 1 : matches.length - 1;
-                  setMention((current) =>
-                    current === null
-                      ? current
-                      : {
-                          ...current,
-                          active: (activeIndex + step) % matches.length,
-                        },
-                  );
-                  return;
-                }
-                if (event.key === 'Enter' || event.key === 'Tab') {
-                  event.preventDefault();
-                  const chosen = matches[activeIndex];
-                  if (chosen !== undefined) {
-                    pickMention(chosen);
-                  }
-                  return;
-                }
-              }
-              if (event.key === 'Escape' && mention !== null) {
-                setMention(null);
-                return;
-              }
               // Enter sends; Shift+Enter is the browser's newline. The other way
               // round is the convention everywhere else and gets it wrong here.
               if (event.key === 'Enter' && !event.shiftKey) {
@@ -832,29 +603,6 @@ export function Composer({
               ))}
             </>
           )}
-        </Popover>
-      )}
-
-      {mention !== null && matches.length > 0 && (
-        <Popover
-          anchor={mention.anchor}
-          label="Address a bot"
-          onClose={() => {
-            setMention(null);
-          }}
-        >
-          <span className="popover-label">To</span>
-          {matches.map((participant, index) => (
-            <PopoverItem
-              key={participant.id}
-              active={index === activeIndex}
-              onSelect={() => {
-                pickMention(participant);
-              }}
-            >
-              {participant.name}
-            </PopoverItem>
-          ))}
         </Popover>
       )}
 

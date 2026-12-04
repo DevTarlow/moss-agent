@@ -107,14 +107,12 @@ export function Recall({
 
   const enabled = settings?.recall.enabled ?? false;
   /*
-   * Whether this profile may use it, read from the grant rather than assumed: the
-   * tool is a capability like every other, and a card that said "on" while the
-   * agent had not been allowed to look would be the switch that did nothing.
+   * Whether the assistant may use it, read from the grant rather than assumed:
+   * the tool is a capability like every other, and a card that said "on" while
+   * the assistant had not been allowed to look would be the switch that did
+   * nothing.
    */
-  const granted =
-    settings?.profiles
-      .find((profile) => profile.id === settings.activeProfileId)
-      ?.enabledTools.includes('recall') ?? false;
+  const granted = settings?.profile.enabledTools.includes('recall') ?? false;
   const installed = status?.textPresent ?? false;
   const projectorPresent = status?.projectorPresent ?? false;
   const installing = status?.installing;
@@ -330,9 +328,9 @@ export function Recall({
           </p>
           {!granted && (
             <p className="settings-muted">
-              The bot also has to be allowed to use it. Tick recall under
-              “What this bot can do”; a tool it has not been granted is not
-              offered to it.
+              The assistant also has to be allowed to use it. Tick recall under
+              its tool switches; a tool it has not been granted is not offered
+              to it.
             </p>
           )}
         </>

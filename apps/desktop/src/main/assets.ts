@@ -18,7 +18,7 @@
  * a different URL and no cache has to be told to forget the old one.
  */
 import {readFile, stat} from 'node:fs/promises';
-import {join, resolve, sep} from 'node:path';
+import {resolve, sep} from 'node:path';
 
 import {protocol, session} from 'electron';
 
@@ -29,7 +29,6 @@ import {
   isImagePath,
   MAX_ATTACHMENT_BYTES,
 } from '@marimo/protocol';
-import {avatarFileName} from '@marimo/runtime';
 
 /**
  * Registers the scheme, and **must be called before Electron's `app` is ready**.
@@ -48,45 +47,6 @@ export function registerAssetScheme(): void {
       },
     },
   ]);
-}
-
-/**
- * The profile id a `marimo-asset://bot/...` URL names, or undefined.
- *
- * The decoded id may not contain a path separator. The app's own ids are UUIDs
- * and never do; a hand-edited URL that tries to reach another file is refused
- * here rather than relied on to be sanitised one step later.
- */
-export function botAvatarProfileIdFromUrl(url: string): string | undefined {
-  // Refused before the URL parser normalises a `..` away: the answer would be a
-  // different name that happens to resolve inside the directory, not the one
-  // that was asked for.
-  if (url.includes('..')) {
-    return undefined;
-  }
-  let parsed: URL;
-  try {
-    parsed = new URL(url);
-  } catch {
-    return undefined;
-  }
-  if (parsed.protocol !== `${ASSET_SCHEME}:` || parsed.hostname !== 'bot') {
-    return undefined;
-  }
-  const encoded = parsed.pathname.replace(/^\//u, '');
-  if (!encoded.endsWith('.png')) {
-    return undefined;
-  }
-  let id: string;
-  try {
-    id = decodeURIComponent(encoded.slice(0, -'.png'.length));
-  } catch {
-    return undefined;
-  }
-  if (id.length === 0 || id.includes('/') || id.includes('\\')) {
-    return undefined;
-  }
-  return id;
 }
 
 /** A conversation's image, as its URL names it. */
@@ -292,8 +252,6 @@ export async function readComputerImage(
 
 /** What the handler needs to answer a URL. */
 export interface AssetSources {
-  /** Where the one PNG for each custom bot icon lives. */
-  avatarsDir: string;
   /**
    * The folder a conversation works in, or undefined when there is none.
    *
@@ -323,8 +281,6 @@ export function installAssetHandler(sources: AssetSources): void {
     return;
   }
   installed = true;
-  const root = resolve(sources.avatarsDir);
-
   session.defaultSession.protocol.handle(ASSET_SCHEME, async (request) => {
     const computer = computerImageFromUrl(request.url);
     if (computer !== undefined) {
@@ -336,35 +292,7 @@ export function installAssetHandler(sources: AssetSources): void {
       return await serveSpaceImage(space, sources.conversationRoot);
     }
 
-    const profileId = botAvatarProfileIdFromUrl(request.url);
-    if (profileId === undefined) {
-      return refuse(404, 'That is not an image this app serves.');
-    }
-    const file = resolve(join(root, avatarFileName(profileId)));
-    /*
-     * The second check, against the resolved path. `avatarFileName` is already
-     * one segment, and this asserts the boundary rather than trusting that the
-     * helper is still one segment after a later change.
-     */
-    if (!file.startsWith(`${root}${sep}`)) {
-      return refuse(403, 'That image is not one this app keeps.');
-    }
-
-    let bytes: Buffer;
-    try {
-      bytes = await readFile(file);
-    } catch {
-      return refuse(404, 'That image is not there.');
-    }
-    return new Response(new Uint8Array(bytes), {
-      status: 200,
-      headers: {
-        'content-type': 'image/png',
-        // The URL carries the version, so a replacement is a new request.
-        'cache-control': 'private, max-age=31536000, immutable',
-        'x-content-type-options': 'nosniff',
-      },
-    });
+    return refuse(404, 'That is not an image this app serves.');
   });
 }
 

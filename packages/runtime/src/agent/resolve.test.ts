@@ -97,7 +97,6 @@ describe('resolveAgentConfig', () => {
         persona: 'Be brief.',
         enabledTools: ['read_file', 'write_file'],
         enabledSkills: ['release-notes'],
-        mcpServerIds: ['mcp:notes'],
       }),
     });
     expect(result.ok).toBe(true);
@@ -108,7 +107,6 @@ describe('resolveAgentConfig', () => {
     expect(result.config.persona).toBe('Be brief.');
     expect(result.config.enabledTools).toEqual(['read_file', 'write_file']);
     expect(result.config.enabledSkills).toEqual(['release-notes']);
-    expect(result.config.mcpServerIds).toEqual(['mcp:notes']);
     expect(result.config.workspaceRoot).toBe('/home/me/proj');
   });
 

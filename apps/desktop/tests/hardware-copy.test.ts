@@ -53,8 +53,13 @@ function settingsWith(
     encryptionAvailable: true,
     modelKey: {state: 'absent'},
     modelServer: liveStatus(),
-    profiles: [],
-    activeProfileId: 'p1',
+    profile: {
+      id: 'p1',
+      name: 'Marimo Bot',
+      identity: '',
+      enabledTools: [],
+      enabledSkills: [],
+    },
   });
 }
 

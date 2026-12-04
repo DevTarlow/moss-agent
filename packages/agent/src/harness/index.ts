@@ -5,7 +5,6 @@ export {canonicalJson, harnessHash} from './version.js';
 export {
   budgetSchema,
   CAPABILITY_GUIDANCE,
-  collaboratorsSchema,
   contextSchema,
   gateRuleSchema,
   guidanceForTools,
@@ -19,7 +18,6 @@ export {
 export type {
   Budgets,
   CapabilityGuidanceId,
-  Collaborators,
   GateRule,
   HarnessAppDefaults,
   HarnessBuiltin,

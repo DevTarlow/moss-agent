@@ -28,10 +28,6 @@ import {LOCAL_PROVIDER_ID} from '@marimo/protocol';
 import type {AgentConfig} from '../config.js';
 import {MemoryStore} from '../memory/index.js';
 import {COMPUTER_TOOLS} from '../engine/computer-tools.js';
-import {startTaskTool} from '../engine/task-tools.js';
-import {ASK_AGENT_TOOL, createAskAgentTool} from './ask-agent-tool.js';
-import type {AgentDelegation} from './ask-agent-tool.js';
-import {createDraftBotTool} from './bot-tools.js';
 import {
   createCurrentTimeTool,
   createDeleteFileTool,
@@ -96,111 +92,19 @@ export const SAFE_DEFAULT_TOOLS = [
 ] as const;
 
 /**
- * The same grants, in the three sizes a person who has never seen a tool list
- * can choose between.
+ * The two answers to the first run's access question: how much should the
+ * assistant be able to do?
  *
- * The tiers are *reach*, not harmlessness, and the third stops short of
- * `run_shell` on purpose: every preset here is something somebody could hand to
- * a friend without a paragraph of warning, and running commands on their
- * computer is not. It is one switch away in Settings, beside the tool
- * list that explains what it does.
+ * The full tier does hand out `run_shell`, because this is an explicit question
+ * about access rather than a default for an assistant nobody has configured. Its
+ * approval gate is unchanged — a grant is not a standing permission.
  *
- * The middle tier is `SAFE_DEFAULT_TOOLS` itself rather than a copy of it, so
- * the recommended choice and what a brand-new agent is granted cannot drift —
- * and a tool added there appears in the card without anybody remembering to.
- */
-export const CAPABILITY_PRESETS: readonly CapabilityPreset[] = [
-  {
-    id: 'chat',
-    label: 'Just chat',
-    blurb:
-      'It answers questions and remembers what you tell it. It cannot open ' +
-      'your files.',
-    tools: ['current_time', 'read_memory', 'update_memory', 'prune_memory'],
-    recommended: false,
-  },
-  {
-    id: 'assistant',
-    label: 'Help around my computer',
-    blurb:
-      'It can read files in the space you load, search the web, and note ' +
-      'things down for next time. Nothing on this list changes anything.',
-    tools: [...SAFE_DEFAULT_TOOLS],
-    recommended: true,
-  },
-  {
-    id: 'capable',
-    label: 'Do things for me',
-    blurb:
-      'Everything above, plus writing and renaming files, moving them between ' +
-      'folders, fetching a page you name, keeping lists and setting up jobs that ' +
-      'run on a schedule. A new file is written straight away; replacing one ' +
-      'that is already there asks you first, and so does running a command. It ' +
-      'cannot delete a file.',
-    tools: [
-      ...SAFE_DEFAULT_TOOLS,
-      'write_file',
-      'move_file',
-      'rename_file',
-      'http_fetch',
-      'start_task',
-      /*
-       * The constant rather than the string: the window offers this one tool by
-       * name in the setup flow, and one spelling of it in the package that owns
-       * the tool is what keeps the two grants the same grant.
-       */
-      ASK_AGENT_TOOL,
-
-      'list_jobs',
-      'create_job',
-      'update_job',
-      'delete_job',
-      'save_skill',
-    ],
-    recommended: false,
-  },
-];
-
-/**
- * The presets, narrowed to the tools this install actually has.
- *
- * A card that promised a tool this build does not carry would be the same
- * failure as a switch for a tool that does not exist: something the user chose
- * that grants nothing. Intersecting here means the window can write exactly the
- * list it was handed, and there is no second place where the rule about missing
- * tools lives.
- */
-export function capabilityPresets(
-  available: Iterable<string>,
-): CapabilityPreset[] {
-  const names = new Set(available);
-  return CAPABILITY_PRESETS.map((preset) => ({
-    ...preset,
-    tools: preset.tools.filter((name) => names.has(name)),
-  }));
-}
-
-/**
- * The two answers to the question the first run asks before anything else: how
- * much should the bot be able to do?
- *
- * These are deliberately *not* part of `CAPABILITY_PRESETS`. Those three are how
- * much a new bot starts with, and none of them hands out `run_shell` because
- * running commands on somebody's computer is not a thing to give a friend in a
- * card. This is the one place a preset does, and the difference is that this is
- * an explicit question about control rather than a default for a bot somebody
- * has not made yet. The shell's approval gate is unchanged — a grant is not a
- * standing permission.
- *
- * The power tier is every name the catalogue offers rather than a list written
+ * The full tier is every name the catalogue offers rather than a list written
  * out here, so a tool added to the catalogue is on it without a second list to
- * forget. The standard tier is `SAFE_DEFAULT_TOOLS` filtered the same way, so it
- * cannot drift from what a brand-new agent is granted.
+ * forget. The standard tier is `SAFE_DEFAULT_TOOLS` filtered the same way.
  *
  * Both tiers are grants and nothing else: choosing one writes `enabledTools`,
- * exactly as ticking the switches does. That is why the lit card is worked out
- * by comparing the profile's grant against these lists, and why a switch turned
- * afterwards makes the grant custom rather than turning a mode back on.
+ * exactly as ticking the switches does.
  */
 export function controlPresets(
   available: Iterable<string>,
@@ -225,13 +129,13 @@ export function controlPresets(
       recommended: true,
     },
     {
-      id: 'power',
-      label: 'Power user',
+      id: 'full',
+      label: 'Full assistant',
       blurb:
         'It gains every tool this app has: writing, moving and deleting ' +
-        'files, running commands, scheduling jobs, and handing work to your ' +
-        'other bots. It still asks before replacing a file, deleting one, or ' +
-        'running a command.',
+        'files, running commands, scheduling jobs, and controlling the ' +
+        'computer once you switch that on. It still asks before replacing a ' +
+        'file, deleting one, or running a command.',
       tools: names.filter((name) => !computer.has(name)),
       recommended: false,
     },
@@ -258,14 +162,6 @@ export function describeTools(options: {
   /** Whether this machine has an accessibility tree to read. */
   a11y?: boolean;
   /**
-   * Whether this install has another agent to hand work to.
-   *
-   * A boolean where `createTools` takes the seam itself: the catalogue only has
-   * to know whether the tool exists, and building a description executes
-   * nothing — the stand-in below is never called.
-   */
-  delegate?: boolean;
-  /**
    * Which of the app's services are wired.
    *
    * These have to be named, because the tools they bring are only built when the
@@ -284,14 +180,6 @@ export function describeTools(options: {
    * this list was written about.
    */
   recall?: boolean;
-  /**
-   * Whether this install can start a task in another conversation.
-   *
-   * `start_task` is built by the v2 engine rather than by `createTools`, so it
-   * has to be named here for the same reason as the request tools: a tool the
-   * host offers and the catalogue omits is a switch that does not exist.
-   */
-  task?: boolean;
   /**
    * Whether this install's computer-use switch is on.
    *
@@ -325,14 +213,6 @@ export function describeTools(options: {
        * Stand-ins. Nothing here is executed — a description is a property of the
        * tool — so the services only need to exist, not to work.
        */
-      ...(options.delegate === true
-        ? {
-            delegate: {
-              start: async () => ({problem: 'nothing is resolved here'}),
-              pendingGates: async () => [],
-            },
-          }
-        : {}),
       ...(options.jobs === true ? {jobService: {} as never} : {}),
       ...(options.skills === true ? {skillService: {} as never} : {}),
       /* A stand-in that claims both corpora, so the tool is built and listed. */
@@ -349,14 +229,13 @@ export function describeTools(options: {
 
   const granted = new Set<string>(SAFE_DEFAULT_TOOLS);
   /*
-   * These are built by the v2 engine rather than by this builder: `start_task`
-   * needs the task seam, and the desktop tools need a port. They still belong on
-   * this screen, because a capability the person cannot see is one they cannot
-   * grant. The descriptions are the v2 definitions themselves, so the switch and
-   * the tool cannot describe themselves differently.
+   * These are built by the v2 engine rather than by this builder: the desktop
+   * tools need a port. They still belong on this screen, because a capability
+   * the person cannot see is one they cannot grant. The descriptions are the v2
+   * definitions themselves, so the switch and the tool cannot describe
+   * themselves differently.
    */
   const engineOnly = [
-    ...(options.task === true ? [startTaskTool] : []),
     ...(options.computer === true ? COMPUTER_TOOLS : []),
     ...(options.a11y === true ? [desktopTreeTool] : []),
   ].map((tool) => ({
@@ -435,15 +314,6 @@ const TOOL_BLURBS: Record<string, string> = {
     'address can be anywhere — including inside your own network — so it is off ' +
     'until you ask for it.',
   web_search: 'Search the web and read the results. No account or key needed.',
-  ask_agent:
-    'Hand a piece of work to one of your other bots by name, and get its ' +
-    'answer back. It cannot see this chat, so the task has to stand alone.',
-  start_task:
-    'Give one of your other bots a job in its own conversation and carry on ' +
-    'here. The work continues there, and any approval it needs waits there too.',
-  draft_bot:
-    'Draft a new bot for you to review. It never creates one on its own: you ' +
-    'see the name, character and abilities in a card and decide.',
   recall:
     'Search your space and its own notes by what you mean, not by the exact words.',
   read_memory: 'Read its own notes about you and this space.',
@@ -507,14 +377,6 @@ export interface ToolDependencies {
    * retry. This function only decides what the model is offered.
    */
   mcpServers?: readonly McpToolsetSource[];
-  /**
-   * How a helper agent is built, when this install has more than one.
-   *
-   * Absent means the tool is absent — not "present and discouraged". A model
-   * that could be talked into calling `ask_agent` on an install with one agent
-   * would spend a turn discovering there is nobody to ask.
-   */
-  delegate?: AgentDelegation;
 }
 
 /** One connected MCP server and what it said it can do. */
@@ -606,26 +468,6 @@ function baseTools(config: AgentConfig, deps: ToolDependencies): BaseTool[] {
   }
 
   /*
-   * The helper tool, with the rest and therefore *before* the profile's
-   * selection — a profile that may hand work to another agent lists it, and one
-   * that may not is never offered it. Depth is one by construction: a helper is
-   * built from the same pieces as this list, minus this dependency, so it has no
-   * way to ask for a helper of its own.
-   */
-  if (deps.delegate) {
-    tools.push(createAskAgentTool(deps.delegate, deps.delegate));
-  }
-
-  /*
-   * The bot drafter, before the profile's selection for the same reason: it is
-   * a capability like any other, granted by the lead's profile rather than by
-   * the setup flow. The setup flow adds it when somebody chooses the guided
-   * path; a profile without it is never offered it, which is what keeps the
-   * builder instruction from asking for a call that cannot happen.
-   */
-  tools.push(createDraftBotTool());
-
-  /*
    * The skill writer, before the profile's selection like the rest: writing a
    * skill is a capability the person grants, not a command that arrives with the
    * install. A bot whose profile never listed it cannot save one, which is what
@@ -714,16 +556,3 @@ function filterTools(
 }
 
 export {resolveInsideWorkspace, PathOutsideWorkspaceError} from './paths.js';
-export {
-  ASK_AGENT_TOOL,
-  createAskAgentTool,
-  DEFAULT_AGENT_LIMITS,
-} from './ask-agent-tool.js';
-export type {
-  AgentDelegation,
-  AgentEvent,
-  AgentGate,
-  AgentLimits,
-  AgentTools,
-  AskAgentTool,
-} from './ask-agent-tool.js';

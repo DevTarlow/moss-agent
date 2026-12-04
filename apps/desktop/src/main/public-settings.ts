@@ -40,8 +40,8 @@ export interface SettingsFacts {
   modelKey: {state: ModelKeyState; reason?: string};
   /** The live model endpoint, as the probe found it. */
   modelServer: ModelServerStatus;
-  profiles: AgentProfile[];
-  activeProfileId: string;
+  /** The one assistant this install has. */
+  profile: AgentProfile;
 }
 
 export function settingsForWindow(facts: SettingsFacts): PublicSettings {
@@ -62,7 +62,6 @@ export function settingsForWindow(facts: SettingsFacts): PublicSettings {
       ? {}
       : {modelKeyReason: facts.modelKey.reason}),
     modelServerStatus: facts.modelServer,
-    profiles: facts.profiles,
-    activeProfileId: facts.activeProfileId,
+    profile: facts.profile,
   };
 }

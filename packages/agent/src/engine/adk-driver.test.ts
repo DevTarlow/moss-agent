@@ -18,7 +18,6 @@ import {systemInstructionToText} from '../models/openai-mapping.js';
 import {
   AdkDriver,
   decorateWithScreenshot,
-  type HelperTarget,
 } from './adk-driver.js';
 import type {DriverEvent} from './driver.js';
 import type {SessionEvent} from './events.js';
@@ -378,7 +377,6 @@ describe('AdkDriver', () => {
     );
     expect(system).not.toContain('- web_search');
     expect(system).not.toContain('- load_skill');
-    expect(system).not.toContain('- ask_agent');
 
     /*
      * A clean turn carries no reminder. The old note listed every tool on every
@@ -522,7 +520,6 @@ describe('AdkDriver', () => {
       turnId: 't0',
       type: 'assistant.message',
       author: 'Writer',
-      agentId: 'writer',
       text: "I don't have a tool to edit files directly.",
     };
     await collect(
@@ -589,7 +586,6 @@ describe('AdkDriver', () => {
       turnId: 't0',
       type: 'assistant.message',
       author: 'Writer',
-      agentId: 'writer',
       text:
         "I don't have a tool to edit files directly. I can only read files " +
         'using `read_file`.',
@@ -638,7 +634,6 @@ describe('AdkDriver', () => {
       turnId: 't0',
       type: 'assistant.message',
       author: 'Writer',
-      agentId: 'writer',
       text: "I don't have a tool to edit files directly.",
     };
     await collect(
@@ -1050,174 +1045,6 @@ describe('AdkDriver', () => {
     );
   });
 
-  it('runs a helper with tools in the parent session', async () => {
-    const dir = await workDir();
-    await writeFile(join(dir, 'existing.md'), 'old', 'utf8');
-    const parent = new ScriptedLlm([
-      [
-        call(
-          'ask_agent',
-          {agent: 'Reader', task: 'What is in existing.md?'},
-          'a1',
-        ),
-      ],
-      [text('The helper answered.')],
-    ]);
-    const helper = new ScriptedLlm([
-      [call('read_file', {path: 'existing.md'}, 'h1')],
-      [text('It says old.')],
-    ]);
-    const helperHarness = resolveHarness({
-      profile: {
-        id: 'reader',
-        name: 'Reader',
-        role: 'Read files.',
-        enabledTools: ['read_file'],
-        enabledSkills: [],
-      },
-      app,
-      version: 1,
-      workspaceRoot: dir,
-    });
-    const target: HelperTarget = {
-      harness: helperHarness,
-      model: helper,
-      name: 'Reader',
-      promptContext: {memory: '', skills: []},
-      toolContext: {workspaceRoot: dir, signal: new AbortController().signal},
-    };
-    const driver = new AdkDriver({
-      resolveModel: () => parent,
-      resolveHelper: async () => target,
-      promptContext: () => ({memory: '', skills: []}),
-      toolContext: (_harness, signal) => ({
-        workspaceRoot: dir,
-        signal,
-        delegate: async () => ({ok: false, result: 'no'}),
-      }),
-    });
-    const eventList = await collect(
-      driver.run({
-        sessionId: 's1',
-        turnId: 't1',
-        profileId: 'writer',
-        text: 'Ask the reader.',
-        harness: harness(dir, ['ask_agent']),
-        history: [],
-        signal: new AbortController().signal,
-      }),
-    );
-    expect(
-      eventList.find((event) => event.type === 'tool.result'),
-    ).toMatchObject({ok: true, result: 'It says old.'});
-    expect(eventList.find((event) => event.type === 'message')).toMatchObject({
-      text: 'The helper answered.',
-    });
-    /*
-     * The helper is a real agent with tools, except the one that asked for it.
-     * Both halves of the offer come from the same filtered definitions, so its
-     * prompt must not advertise `ask_agent` back at it.
-     */
-    const helperSystem = systemInstructionToText(
-      helper.requests[0]?.config?.systemInstruction,
-    );
-    expect(helperSystem).toContain('- read_file —');
-    expect(helperSystem).not.toContain('- ask_agent');
-  });
-
-  it('raises a parent card for a helper gate, then wakes the helper', async () => {
-    const dir = await workDir();
-    await writeFile(join(dir, 'existing.md'), 'old', 'utf8');
-    const cached = new Map<string, unknown>();
-    const parent = new ScriptedLlm([
-      [call('ask_agent', {agent: 'Reader', task: 'Replace existing.md'}, 'a1')],
-      [text('The helper replaced it.')],
-    ]);
-    const helper = new ScriptedLlm([
-      [call('write_file', {path: 'existing.md', content: 'new'}, 'h1')],
-      [text('Replaced.')],
-    ]);
-    const helperHarness = resolveHarness({
-      profile: {
-        id: 'reader',
-        name: 'Reader',
-        role: 'Read files.',
-        enabledTools: ['write_file'],
-        enabledSkills: [],
-      },
-      app,
-      version: 1,
-      workspaceRoot: dir,
-    });
-    const target: HelperTarget = {
-      harness: helperHarness,
-      model: helper,
-      name: 'Reader',
-      promptContext: {memory: '', skills: []},
-      toolContext: {workspaceRoot: dir, signal: new AbortController().signal},
-    };
-    const driver = new AdkDriver({
-      resolveModel: (harness) => (harness.id === 'reader' ? helper : parent),
-      resolveHelper: async () => target,
-      promptContext: () => ({memory: '', skills: []}),
-      toolContext: (_harness, signal) => ({
-        workspaceRoot: dir,
-        signal,
-        delegate: async () => ({ok: false, result: 'no'}),
-      }),
-      resumeSessions: (id) => cached.get(id),
-      rememberSessions: (id, sessions) => cached.set(id, sessions),
-    });
-    const first = await collect(
-      driver.run({
-        sessionId: 's1',
-        turnId: 't1',
-        profileId: 'writer',
-        text: 'Ask the reader.',
-        harness: harness(dir, ['ask_agent']),
-        history: [],
-        signal: new AbortController().signal,
-      }),
-    );
-    const approval = first.find(
-      (event): event is Extract<DriverEvent, {type: 'approval.request'}> =>
-        event.type === 'approval.request',
-    );
-    expect(approval).toMatchObject({tool: 'ask_agent', callId: 'a1'});
-
-    const prior = history(
-      userMessage('t1', 'Ask the reader.'),
-      toolCall('t1', 'a1', 'ask_agent', {
-        agent: 'Reader',
-        task: 'Replace existing.md',
-      }),
-      gate('t1', 'a1', approval?.confirmationId ?? '', 'ask_agent', {
-        agent: 'Reader',
-        task: 'Replace existing.md',
-      }),
-      decision('t1', 'a1', approval?.confirmationId ?? ''),
-    );
-    const resumed = await collect(
-      driver.resume({
-        sessionId: 's1',
-        turnId: 't1',
-        profileId: 'writer',
-        harness: harness(dir, ['ask_agent']),
-        history: prior,
-        decisions: [{callId: 'a1', confirmed: true}],
-        signal: new AbortController().signal,
-      }),
-    );
-    expect(resumed.find((event) => event.type === 'message')).toMatchObject({
-      text: 'The helper replaced it.',
-    });
-    expect(
-      await import('node:fs/promises').then((fs) =>
-        fs.readFile(join(dir, 'existing.md'), 'utf8'),
-      ),
-    ).toBe('new');
-  });
-
   it('resumes an approved call and records the tool result', async () => {
     const dir = await workDir();
     await writeFile(join(dir, 'existing.md'), 'old', 'utf8');
@@ -1448,44 +1275,6 @@ describe('AdkDriver', () => {
     expect(texts).toContain('The newer question.');
     expect(texts).not.toContain('The old question.');
     expect(texts).not.toContain('The old answer.');
-  });
-
-  it('replays a task result as the other bot’s message', async () => {
-    const model = new ScriptedLlm([[text('Noted.')]]);
-    const driver = new AdkDriver({resolveModel: () => model});
-    const prior = history(
-      userMessage('t0', 'Check the folder.'),
-      {
-        id: 'task-1',
-        sessionId: 's1',
-        at: '2026-01-01T00:00:00.000Z',
-        type: 'task.result',
-        taskSessionId: 'task-session',
-        agentId: 'reader',
-        agentName: 'Reader',
-        ok: true,
-        text: 'The folder has three notes.',
-      },
-      userMessage('t1', 'And now?'),
-    );
-    await collect(
-      driver.run({
-        sessionId: 's1',
-        turnId: 't2',
-        profileId: 'writer',
-        text: 'Now.',
-        harness: harness(),
-        history: prior,
-        signal: new AbortController().signal,
-      }),
-    );
-    const texts = (model.requests[0]?.contents ?? [])
-      .flatMap((content) => content.parts ?? [])
-      .map((part) => part.text ?? '');
-    expect(
-      texts.some((value) => value.includes('Task result from Reader')),
-    ).toBe(true);
-    expect(texts.some((value) => value.includes('three notes'))).toBe(true);
   });
 
   it('rebuilds prior tool history without duplicating the current message', async () => {

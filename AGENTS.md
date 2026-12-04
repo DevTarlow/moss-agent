@@ -17,11 +17,10 @@ and sends each turn there. Settings → Model server can instead point a turn at
 **hosted provider** with an API key, and then that provider receives the
 conversation; the local setup remains the default and the one with no account.
 The folder it works in is what the user calls a **Space**. Marimo Bot is the
-agent the person talks to; they also make **bots**, each with its own name,
-instructions, tools and permissions. A chat can hold more than one of them,
-and Marimo Bot can hand work to one. Recall downloads its own small embedding
-model, spoken replies download a small voice model, and voice input downloads
-a small speech-to-text model; nothing else does.
+assistant the person talks to — there is one of it, with a name, a Role, a
+Persona and a grant of tools and skills on one profile. Recall downloads its own
+small embedding model, spoken replies download a small voice model, and voice
+input downloads a small speech-to-text model; nothing else does.
 
 ## Layout
 
@@ -32,12 +31,12 @@ packages/protocol   The typed contract: zod schemas for every IPC call, the
                     seeds. No Electron, no Node, no React.
 packages/agent      Everything ADK: the OpenAI-compatible client, tool set,
                     skills that compose the system instruction, the file-backed
-                    memory and session stores, AgentHost, and the
-                    document-version machinery. No Electron.
+                    memory and session stores, the transcript and gate modules,
+                    and the document-version machinery. No Electron.
 packages/runtime    The Electron-free half of the app proper: where files live,
                     secrets with the cipher injected, the jobs/profiles/
-                    workspaces/settings/skills/proposals stores, the documents
-                    service, the model-server probe, the recall supervisor,
+                    workspaces/settings/skills/memory-proposal stores, the
+                    documents service, the model-server probe, the recall supervisor,
                     installer and pins, the voice model's pins, installer,
                     front end and WAV engine, and voice input's pins, installer,
                     tokenizer and five-graph engine, and the hardware advisor's
@@ -117,36 +116,31 @@ Each of these is silent when it breaks. That is the whole reason they are listed
     settings schema validates and takes no key; a hosted provider's key is one
     file under `secrets/`, and its value never crosses to the renderer.
 17. **A model is a pair, and the live endpoint settles it.**
-    `{provider, model}` is what a turn records and what a harness version
-    freezes; the provider is `local` or one of the hosted catalogue's ids. A local
-    turn probes the address in settings per turn and gets the model and window
-    back. A hosted turn reads its address and model from settings and its key
-    from the secret store, because the address is stable and a `GET /models`
-    before every answer is traffic nobody asked for; it probes only when the
-    model name is blank. A stored pair
-    is history; a resume resolves again rather than replaying an address that may
-    be dead. A picture is still an `image_url` part on the same request; whether
-    the endpoint can see it depends on the local projector, or on the provider's
-    model.
-18. **A delegation is a tool call in the same conversation.** `ask_agent` builds
-    the helper over the parent's session service and session id — never
-    `this.host(childProfileId)`. Depth is one by construction. A helper's gate is
-    answered from the parent's card, and the parent's tool sends ADK the
-    confirmation for the child's call rather than telling the child the news and
-    asking it to redo the work. The name is matched the way it is spoken — case,
-    a leading "the", a trailing "bot" or "agent" — because a model asked for "the
-    Fern bot" was refused, while an exact name still wins and a name two bots
-    share is refused with the roster.
-19. **ADK ends the invocation at a gate, so a tool cannot wait inside one.** The
-    helper parking on an approval ends _its_ invocation, and a parent tool that
-    sat waiting would leave the model's own call unanswered. `ask_agent` raises a
-    card of its own with `requestConfirmation`, and the click resumes _it_.
-20. **An editor write is refused against a stale revision, and the draft is
+    `{provider, model}` is what a turn records; the provider is `local` or one of
+    the hosted catalogue's ids. A local turn probes the address in settings per
+    turn and gets the model and window back. A hosted turn reads its address and
+    model from settings and its key from the secret store, because the address is
+    stable and a `GET /models` before every answer is traffic nobody asked for;
+    it probes only when the model name is blank. A stored pair is history; a
+    resume resolves again rather than replaying an address that may be dead. A
+    picture is still an `image_url` part on the same request; whether the endpoint
+    can see it depends on the local projector, or on the provider's model.
+18. **Who reads a picture is the one capability row.** `settings.capabilities.vision`
+    names an endpoint and a model for a turn carrying an attached picture; absent
+    means the model answering the turn. `resolveVision` proves the row with the
+    same pre-turn probe the endpoint uses and resolves a refusing row to nothing
+    rather than to a broken endpoint, because falling back to the model already
+    answering is better than a turn that cannot send its picture. The row borrows
+    its address and key from the provider config, so there is one place an address
+    lives and one place **Test connection** proves it. A screenshot a turn takes
+    with `look_at_screen` is a tool result rather than an attachment, so it goes
+    to the model answering the turn.
+19. **An editor write is refused against a stale revision, and the draft is
     kept.** A write carries the revision it was based on — size and modification
     time — and a mismatch writes _nothing_ and answers with what is on disk now.
     A missing parent folder is never created, and a write over the read cap is
     refused.
-21. **A Space's documents are the folder's files, not a second copy.** The
+20. **A Space's documents are the folder's files, not a second copy.** The
     library lists every regular file, hidden ones included, and every folder its
     walk entered — an empty folder is what makes **New folder** a visible
     result. The editor opens the UTF-8 text ones. A picture is opened in the
@@ -158,14 +152,14 @@ Each of these is silent when it breaks. That is the whole reason they are listed
     path names included, because that is what the person asked for; a file write
     still never invents one. The caps (500 files, eight levels, one megabyte) say
     when they stopped rather than answering as if the folder ended there.
-22. **A prompt must not advertise a capability the profile does not have.** The
+21. **A prompt must not advertise a capability the profile does not have.** The
     tool list and the prompt agree, or the model narrates a capability it was
     never given. The `# Tools you have` block is built from the definitions the
     driver actually wraps, not from `tools.grants`, so a grant with no Space or
     service behind it is absent from both. `DEFAULT_AGENT_ROLE` /
-    `DEFAULT_AGENT_PERSONA` are the agent the person talks to; `botRoleFor(name, template)` / `botPersonaFor(template)` are a bot. The starter roles name no
+    `DEFAULT_AGENT_PERSONA` are the assistant's seed, and the Role names no
     tool; the capability skills follow the grant.
-23. **A skill is advertised, not carried, and its grant is the switch.**
+22. **A skill is advertised, not carried, and its grant is the switch.**
     `userData/skills/<name>/SKILL.md` prints its name and one line in the prompt;
     `load_skill` reads the body when a task matches. `enabledSkills` is the one
     grant and three things read it — the prompt, the library behind `load_skill`,
@@ -173,43 +167,42 @@ Each of these is silent when it breaks. That is the whole reason they are listed
     exists, not when the profile lists `load_skill`: there is no such switch, and
     requiring one made the reader unreachable while the prompt kept advertising
     the skill. A grant change is not a reason to drop a host.
-24. **The app starts no chat model.** The local server is the person's process,
+23. **The app starts no chat model.** The local server is the person's process,
     and a hosted provider is somebody else's. `ModelServer` in
     `packages/runtime/src/model-server.ts` probes the chosen endpoint and answers
     where a turn goes; nothing downloads weights, picks a port, spawns an engine,
     sleeps it or writes a pid file. The model-shaped child process is recall's
     own engine under `LocalModelService`; computer use starts the input
     backend it probed — `xdotool`, `ydotool` or `dotool` — for an approved
-    action, and a plugin's declared command will run only when that
-    plugin is enabled (invariant 34). A probe is a read: `resolve()` for a local
-    turn or one with routing off, `resolvePair()` for a routed candidate,
+    action. A probe is a read: `resolve()` for the endpoint in settings,
+    `resolvePair()` for the vision row's endpoint,
     `status()` cached for the badge, and a watcher that emits only when
     something the person can see changed. `poll()` refreshes a local server and
     returns the cached answer for a hosted one, so the app does not call a
     provider every twenty seconds for a status nobody requested. Speech is not a
     chat model: the voice and voice-input models are downloaded, verified and run
     inside the main process, and no turn is ever sent to either.
-25. **A download is verified before it is used, and a marker is not a hint.**
+24. **A download is verified before it is used, and a marker is not a hint.**
     Recall's installer, the voice model's installer and the voice-input model's
     installer check every file against a pinned SHA-256 and write their marker
     only when all of them are in place; `installLocalModel` is gone with the
     chat model. The engine carries its own
     `.pinned` marker, so a build that moves to a new llama.cpp tag replaces the
     binary instead of running the old one. A half-written file is never loaded.
-26. **Tool calls depend on the server's chat template, and the app cannot patch
+25. **Tool calls depend on the server's chat template, and the app cannot patch
     one it did not start.** `--jinja` or a model whose own template renders
     `tool_calls` is the person's setup. The probe reads `/props.chat_template_caps`
     first and the template text only as a fallback, and reports `tools: false` as
     a warning rather than a refusal: on the Model server card, at the first run
     (where the button reads **Continue without tools**) and on the composer
-    badge, because a green dot over a bot that cannot touch a file is the failure
+    badge, because a green dot over an assistant that cannot touch a file is the failure
     this warning exists to prevent. The app's old template asset and
     `localModelArgs` are gone with the engine they configured. The warning is
     local-only: `/props` is llama.cpp's endpoint, and a hosted provider's tool
     support is the provider's and the model's. A turn that gets prose where a
     call was wanted is a model choice to fix, not a prompt bug: use a model whose
     template renders tools.
-27. **A false file-tool denial is corrected in the prompt, never in the log.** A
+26. **A false file-tool denial is corrected in the prompt, never in the log.** A
     replayed assistant message that says it cannot edit files is replaced with a
     user-role correction when the turn actually offers `write_file`; the stored
     message stays what the person saw. When that denial is the last thing said,
@@ -218,7 +211,7 @@ Each of these is silent when it breaks. That is the whole reason they are listed
     person's voice to break the pattern. The note names only `write_file` and
     never the whole tool list: sent on every turn, the list was read back to the
     person as "the tools available in this turn are…".
-28. **A spoken reply is made locally, and only the surface that asked hears it.**
+27. **A spoken reply is made locally, and only the surface that asked hears it.**
     The voice model is a 92 MB opt-in download under `model/tts/`: the ONNX graph,
     the English voice pack, the vocabulary, the catalogue and the CMU fallback.
     One ORT session in the main process serves both windows, serialised and
@@ -227,7 +220,7 @@ Each of these is silent when it breaks. That is the whole reason they are listed
     next is synthesised; a stop cancels the utterance at the host and the
     renderer stops every scheduled source, and a decode in flight cannot leak a
     chunk afterwards. `turn.completed` carries the origin (`window`, `pet` or `voice`) so
-    exactly that surface speaks; a job or a Discord turn has no origin and stays
+    exactly that surface speaks; a job has no origin and stays
     silent. A `voice` turn is the one surface allowed a preamble: its instruction
     asks for one short clause naming the action before the first tool call, and
     the renderer speaks that clause when the call starts (`speech-plan.ts`) and
@@ -236,25 +229,26 @@ Each of these is silent when it breaks. That is the whole reason they are listed
     and tables and shortens paths; the front end expands camel/snake/kebab/path
     identifiers, spells short acronyms, and falls back to a rule-based English G2P
     rather than dropping an unknown word. `speech.answerLength` defaults to
-    `brief`, `speech.speed` is the model's speed tensor (0.5–2.0), and a bot may
-    override voice and speed. `speech.speak` is one utterance; a message's Speak
+    `brief` and `speech.speed` is the model's speed tensor (0.5–2.0). There is
+    one voice and one speed for the install, because both windows speak with the
+    same model. `speech.speak` is one utterance; a message's Speak
     button works with auto-read off, and **Remove voice model…** deletes the
     files only while speech is off. The text front end is the pure-TypeScript
     misaki port plus CMU and the rule fallback — **not espeak-ng**, which is
     GPLv3. This build speaks English (11 of the model's 118 voices); another
-    language is a frontend, not a label. Settings is version 15: version 6 added
+    language is a frontend, not a label. Settings is version 16: version 6 added
     `speed`, version 7 added the `listen` block for voice input, version 8 added
-    hosted providers and one config per endpoint, version 9 added model
-    routing and the price list, both off by default, version 10 added the
-    routing rules and the long-context threshold, version 11 added the
-    computer-use switch, off, version 12 added the plugin switches and the
-    memory-provider choice, both off/empty, and version 13 added the
-    always-listening session, off, with its wake phrase and follow-up window,
-    version 14 added the spoken-approval choice, defaulted to the recoverable
-    tools only, and version 15 added the capability rows — both absent — and the
-    `voice` routing rule, set to Standard so it does not fire.
+    hosted providers and one config per endpoint, version 11 added the
+    computer-use switch, off, version 13 added the always-listening session, off,
+    with its wake phrase and follow-up window, version 14 added the
+    spoken-approval choice, defaulted to the recoverable tools only, and version
+    15 added the capability block. Version 16 deletes the routing tiers and
+    rules, the price list, the plugin switches, the memory-provider choice, the
+    Discord fields and `capabilities.image`, so a file from any of those
+    versions arrives with `vision` as the block's only row and every deleted
+    field gone rather than defaulted.
 
-29. **Voice input is CPU-only, one surface owns the microphone, and the model is
+28. **Voice input is CPU-only, one surface owns the microphone, and the model is
     a verified download.** The five pinned graphs live under
     `model/listen/small/`; `listen-host.ts` is the only place ORT loads them and
     the runner never imports it. A renderer claims the microphone through
@@ -299,38 +293,7 @@ Each of these is silent when it breaks. That is the whole reason they are listed
     drops the phrase-less remainder — "Thank you." is the commonest — before it
     can arm the follow-up window that produced it.
 
-30. **A routed turn's frozen pair is the pair that answered, and failover
-    happens before the turn starts.** The router resolves a candidate with a
-    pre-turn check — a local probe, or a hosted `/models` list — and only then
-    does the engine write `turn.started`; a candidate that refused is skipped
-    and named in the sentence when every one did. There is no mid-turn swap: the
-    pair is in the harness hash, a reasoning model's replayed content is not
-    portable to another provider, and a resume resolves the pair the pending
-    turn froze rather than choosing again. A chat's pin lives on the session
-    index, not in the profile, and Auto is a deterministic rule rather than a
-    second model's judgement. The rules choose a *tier* — picture, planning,
-    long context, short question, background — and the tiers are still the only
-    place a model is named. A rule set to Standard does not fire; a long-context
-    decision uses the four-characters-per-token estimate of the replayed
-    conversation, not the provider's token count, and the reason says so. The
-    background rule is what lets a Deep turn hand work to a Quick helper. **A
-    capability is the same kind of rule**, in `settings.capabilities`: `vision`
-    absent means the model answering the turn and `image` absent means no tool at
-    all, `resolveCapability` proves a row before the turn with the same probe, and
-    a row that refuses resolves to nothing rather than to a broken endpoint. A
-    capability borrows its address and key from the provider config, so there is
-    one place an address lives and one place **Test connection** proves it.
-
-31. **A turn's price is frozen with it, and its cost is the sum of its
-    requests.** `turn.started` records the price and `turn.completed` the cost in
-    integer micro-dollars; usage is added across every model request in the turn
-    rather than replaced by the last one, and a failed or stopped turn keeps the
-    tokens it managed to report. A resumed turn uses the price its opening froze,
-    so editing the price list changes the next turn and never rewrites history.
-    The Usage card scans the logs and counts "no tokens reported" and "no price"
-    as two different unknowns; neither is zero.
-
-32. **A checkpoint is a copy taken before the tool, and undo refuses a file that
+29. **A checkpoint is a copy taken before the tool, and undo refuses a file that
     changed since.** The four file tools ask the store for a copy before they
     mutate; `run_shell` only records that a command ran. Each entry keeps the
     hash the tool left — or "absent" for a delete — so undo restores in reverse
@@ -338,10 +301,9 @@ Each of these is silent when it breaks. That is the whole reason they are listed
     under `userData/checkpoints/<session>/<turn>/`, are kept for the last 20
     turns and a session byte cap, and go with the conversation and with Reset. A
     store failure never fails a tool: no Undo row is a smaller loss than
-    refusing a write the person approved. A helper's writes belong to the parent
-    turn.
+    refusing a write the person approved.
 
-33. **Computer use is a switch, a grant and a card, and the picture is the
+30. **Computer use is a switch, a grant and a card, and the picture is the
     coordinate system.** `settings.computer.enabled` makes the two tools exist;
     the profile's grant makes them offerable; `look_at_screen` and
     `control_computer` both carry `gate: 'always'`, so the card is the
@@ -372,71 +334,22 @@ Each of these is silent when it breaks. That is the whole reason they are listed
     role, no name and no children is dropped as a layout box, the depth is
     capped, and what was cut is printed as cut. A machine without `pyatspi` is a
     sentence telling the person what to install, not a vanished tool. **The
-    ports have to reach the turn, not just the facade:** `browser`, `a11y` and
-    `image` travel from `AgentRuntime` through `HarnessRuntimeOptions` into
+    ports have to reach the turn, not just the facade:** `a11y`, `computer` and
+    `webSearch` travel from `AgentRuntime` through `HarnessRuntimeOptions` into
     `turnToolPorts`, and a service the constructor does not declare is silently
-    dropped by object spread. That is how this build shipped with the switch
+    dropped by object spread. That is how this build once shipped with the switch
     visible and the tool absent; the catalogue/turn parity test in
     `packages/agent/src/tools/index.test.ts` is the guard.
 
-34. **The browser is the app's own window, and every action is a card.** `browser`
-    is a core definition beside the computer tools, `requiresBrowser`, and it is
-    offered only where a `BrowserPort` exists — the window, never the runner,
-    which has no page to drive and nobody watching it. Its partition is
-    `persist:marimo-browser` under the app's data folder, so a login survives a
-    restart and nothing is shared with the person's own browser. `open` is http
-    and https only: a `file://` URL would let a turn read the disk
-    the app can read, which is not what the tool is for. Every action carries
-    `gate: 'always'`, including a read, because reading a page is reaching the
-    internet on the person's behalf. One action at a time through a queue: two
-    turns driving one page interleave clicks nobody asked for. **`close` is an
-    action, not shutdown:** it destroys the window and leaves the service able
-    to open another, because a person who closed it once still expects the next
-    request to work. `type` finds a field by its label, placeholder or name and
-    only then by selector, because `read` shows page text rather than markup.
-
-35. **A plugin is a folder the app reads, never code it imports.** The manifest
-    lives at `userData/plugins/<name>/plugin.json`, and the folder name and the
-    manifest name have to agree. `PluginStore` lists malformed and future
-    manifests with their problem instead of skipping them; `PluginHost` answers
-    only for the names in `settings.plugins.enabled`. Its four contributions
-    reuse existing paths: a connector preset is added through the Connectors
-    card (trust and secret stay the connector's), a skill is read-only from the
-    plugin's `skills/` and merged after the person's own, hooks are commands,
-    and one memory provider is a command. Every command runs with no shell, the
-    plugin folder as its working directory, a bounded timeout, and the person's
-    permissions. A plugin cannot grant a tool, write a profile, answer an
-    approval or remove a gate.
-
-36. **A hook may make a turn more careful, never less.** `UserPromptSubmit` may
-    allow or block; `PreToolUse` may allow, deny or ask; `PostToolUse` only
-    observes. A tool hook is skipped on a resume because the person already
-    answered the card this call waited on, and its `ask` is suppressed in a
-    Full Access chat while its `deny` still applies. A prompt hook that cannot
-    answer is logged and the turn continues; a tool hook that cannot answer
-    denies the call; a post hook that cannot answer is ignored. A hook never
-    changes a tool's arguments or adds context to a prompt.
-
-37. **A memory provider is a deliberate replacement, and the files stay.**
-    `settings.memoryProvider` names one enabled plugin with a memory command;
-    `MemoryLike` is the narrow surface the turn, its tools and the review use.
-    The provider answers `read`, `update`, `prune`, `forget` and optionally
-    `provenance` over JSON, and the app does not parse its document. While it is
-    selected the built-in `memory.md` files are not read or written; switching
-    back, or switching the plugin off, restores them exactly. A provider that
-    cannot answer is a sentence in the tool or the card, not a reason to rewrite
-    memory.
-
-38. **A personal workflow is an extension, not a capability.** The app is
+31. **A personal workflow is an extension, not a capability.** The app is
     universal, so a dashboard, a task board or a tracker somebody runs on their
-    own machine is a tool server they connect through MCP — optionally prefilled
-    by a plugin's connector preset and taught by a skill — and never a store, a
-    schema or a card in this repository. The core grows switches, not
-    integrations; the desk this build once carried was dead code advertised in
-    the settings schema and in the guide, and that is the failure this rule
-    exists to prevent.
+    own machine is a tool server they connect through MCP and teach with a skill,
+    and never a store, a schema or a card in this repository. The core grows
+    switches, not integrations; the desk this build once carried was dead code
+    advertised in the settings schema and in the guide, and that is the failure
+    this rule exists to prevent.
 
-39. **A spoken yes answers only for a tool whose effect the turn kept a copy of.**
+32. **A spoken yes answers only for a tool whose effect the turn kept a copy of.**
     `speech.approval` is the switch (`safe` by default, `never` for somebody who
     wants a word to approve nothing), and `VOICE_APPROVAL_TOOLS` — `write_file`
     over an existing file and `move_file` onto a taken name — is the list. It is
@@ -450,7 +363,7 @@ Each of these is silent when it breaks. That is the whole reason they are listed
     a sentence is not a permission. A scheduled job has no voice origin, and Full
     Access asks nothing anywhere.
 
-40. **A hardware recommendation never spends the last gigabyte.** The Model
+33. **A hardware recommendation never spends the last gigabyte.** The Model
     server card cannot choose the weights a person runs, so it reads the machine
     instead: `nvidia-smi` on Linux and Windows, `rocm-smi` or the sysfs VRAM file
     after it, and `sysctl` plus `system_profiler` on macOS, where 70% of unified
@@ -495,7 +408,7 @@ to that list.
 way.** A document in a Space is the user's own file that the app only visits, so
 it carries no version and is never migrated — what the write path carries instead
 is the revision it read, and a mismatch is a refusal rather than a repair
-(invariant 20). `documents.ts` owns no second path checker: every path arrives
+(invariant 19). `documents.ts` owns no second path checker: every path arrives
 through `resolveInsideWorkspace`, the guard the agent's own file tools use.
 
 **Memory is the one document that is not versioned, and there are two of them.**
@@ -505,46 +418,46 @@ user data) and the folder's half is by _layer_, and which layer goes where is
 `scopeForSection` in `sections.ts`. A store built without `personMemoryRoot` is
 exactly the old one-file store.
 
-**A bot's uploaded icon is an app-owned file that is not a document.** It is one
-PNG under `userData/avatars/`, served to the sandboxed renderer through the
-`marimo-asset` scheme. A malformed icon costs the picture, not the bot.
-
 **There is one settings screen, and it is not a mode.** Do not add a setting that
 decides which settings exist; if a control is worth having, put it on the one
 screen. The screen is grouped into four areas — Model server; Capabilities &
-computer use; Companion, voice & recall; Bots & memory — with the harness cards
-(Harness, Usage, Learning, Custom routing, Connectors, Plugins, Memory provider,
-Commands) under one **Advanced / Harness** fold. That fold is layout, not the
-removed simple/power switch: every control is still on the one screen, the fold's
-open state is stored in `expandedSections` like a card's, and a new card belongs
-in one of the four areas unless it is genuinely power-user plumbing, in which
-case it goes under the fold.
+computer use; Companion, voice & recall; Assistant & memory — with the
+power-user cards (Connectors and Commands) under one **Advanced / Harness** fold.
+That fold is layout, not the removed simple/power switch: every control is still
+on the one screen, the fold's open state is stored in `expandedSections` like a
+card's, and a new card belongs in one of the four areas unless it is genuinely
+power-user plumbing, in which case it goes under the fold.
+
+**There is one assistant, and it is edited in place.** The **Assistant** card
+holds its name, its Persona and its Role; **What it can do** holds the two access
+cards and every tool switch; the Skills, Jobs and Memory cards sit beside them.
+There is no roster, no create flow and no icon: an install has one profile, and a
+roster from an older build migrates to the one that was active.
 
 **Jobs are set in a conversation and read in Settings.** The **Jobs** card lists
-every bot's jobs, cross-bot on purpose: a job belongs to the bot that was asked
-to make it, and the person should not have to remember which chat that was. The
-main process joins the stored job to the bot's name and the conversation's
-title, because the window has no honest answer for an id that no longer
-resolves. Pause, resume and delete go through the same `JobStore` patch rules as
-`update_job` and `delete_job`, and every write calls `scheduler.sync()` and emits
-`job.changed`. A draft — the placeholder a "New job" leaves before a
+every job the assistant has, and the conversation it came from, because a job
+belongs to the conversation that asked for it and the person should not have to
+remember which one that was. The main process joins the stored job to the
+conversation's title, because the window has no honest answer for an id that no
+longer resolves. Pause, resume and delete go through the same `JobStore` patch
+rules as `update_job` and `delete_job`, and every write calls `scheduler.sync()`
+and emits `job.changed`. A draft — the placeholder a "New job" leaves before a
 conversation names it — is not listed: there is no instruction and no chosen
 schedule to show.
 
-**The two control choices are not that switch back.** Standard and Power user are
-pre-built `enabledTools` grants: the first run asks the question as **Regular** or
-**Power setup**, Settings repeats it as Standard and Power user, choosing one
-writes the same grant the switches show, and every switch stays on the one
-screen. Power is the one preset that grants `run_shell` and `delete_file`,
-because the person is explicitly choosing full control there; the gates that ask
-before a command and before a delete are unchanged, and `request_tool` still
-refuses both.
+**The two control choices are not that switch back.** **Standard** and **Full
+assistant** are pre-built `enabledTools` grants: the first run asks the question
+with those two cards, Settings repeats it, choosing one writes the same grant the
+switches show, and every switch stays on the one screen. Full assistant is the
+one preset that grants `run_shell` and `delete_file`, because the person is
+explicitly choosing full control there; the gates that ask before a command and
+before a delete are unchanged.
 
 **The approval mode is a ceiling for one chat, and it is not a third grant.** The
 chooser beside the composer writes `permission` on the session index — `read-only`,
 `workspace-write` (stored as absence, the default) or `full-access`. `read-only`
-keeps the profile's grant whole in the spec — a harness restore must not take a
-bot's write tools away — and removes `write_file`, `move_file`, `rename_file`,
+keeps the profile's grant whole in the spec — the ceiling may take a tool away
+from a turn, never from the profile — and removes `write_file`, `move_file`, `rename_file`,
 `delete_file` and `run_shell` from what the turn offers; the prompt's guidance is
 built from that offered list, while memory, jobs, skills and connectors are
 untouched. `full-access` removes every approval card, including a tool
@@ -552,14 +465,14 @@ definition's own gate, but only for tools the profile already grants. A
 scheduled job passes `unattended`, and
 `prepare` refuses `full-access` there while keeping a narrower mode: invariant 11
 outranks the setting. The mode is in the frozen spec, so a turn's hash answers
-what it ran under; it is optional in the stored schema so older harness records
-keep their hashes. A mode change waits while a turn or a card is live, because
+what it ran under; it is optional in the stored schema so a turn recorded before
+the field keeps its hash. A mode change waits while a turn or a card is live, because
 that turn already resolved its tools.
 
 **Deleting is one file, and the turn's copy is the undo.** `delete_file` takes
 no folder and no recursive flag, and `unlink` is the whole implementation — the
 file system has no bin, so what makes a delete recoverable is the copy the turn
-took before the call (invariant 32). `move_file` is the rename for the same
+took before the call (invariant 29). `move_file` is the rename for the same
 reason: without it a model asked to rename writes a copy and leaves the
 original. A move asks only when a file is already at the target, since that is
 the case it replaces.
@@ -569,19 +482,12 @@ the case it replaces.
 name that is taken rather than replacing what is there. That refusal is why it
 carries no gate: it has nothing to warn about, and a card on it would only train
 the person to click through the one on `delete_file`. It is off by default, so it
-sits in the Settings group that says so; `capable` grants it beside `move_file`,
-and Standard grants neither, so a person who wants tidying without granting a
-replacement has a switch that is exactly that. The prompt names whichever of the
-two the turn has, never both on the assumption of the other — a rename rule
-naming a tool the turn was not given is a call the model cannot make.
-
-**The goals after the direction are a plan, not a grant.** They are held in the
-renderer and never written; they choose which steps appear (a bot step, the
-pictures row, the jobs step), the suggested starter role, and nothing about
-tools. Writing and coding are available on Regular because the
-Writer or Coder bot carries `write_file` on its own profile; only scheduling is
-Power-only, and a disabled goal is drawn with a switch to Power rather than
-silently changing the grant.
+sits in the Settings group that says so; **Full assistant** grants it beside
+`move_file`, and **Standard** grants neither, so a person who wants tidying
+without granting a replacement has a switch that is exactly that. The prompt
+names whichever of the two the turn has, never both on the assumption of the
+other — a rename rule naming a tool the turn was not given is a call the model
+cannot make.
 
 ## Models
 
@@ -706,10 +612,11 @@ stateful 80-sample frontend, a binary tokenizer decoded in TypeScript, and a
 cross-attention cache, then keeps the decoder until five quiet minutes pass. It
 is English-only and always on the CPU.
 
-## Learning
+## Memory
 
-A fact the bot decides to remember is written; a change to what it can do waits
-for a person.
+A fact the assistant decides to remember is written; there is no queue for a
+change to what it can do. A tool, a skill or a connector is the person's switch,
+and a model cannot ask for one.
 
 - **Memory** is written by the review after its quote is verified, and the person
   searches and edits it in the Memory card afterwards.
@@ -720,15 +627,12 @@ for a person.
   needed it already has it. A changed value replaces the old bullet. The review
   still handles everything that has to be inferred, and a profile without
   `update_memory` captures nothing.
-- **Everything else** is `learning/proposals.json`: a grant, a policy or
-  maintenance. That is the queue that needs an answer.
-- **A proposal carries evidence.** A memory fact carries a quote verified against
-  the transcript; a grant or policy carries the turn it came from.
-- **`resolveLearningProposal` is the only write for a change.** The tool that
-  asks cannot grant, and `run_shell` and `delete_file` are refused by the tool,
-  the catalogue and the write.
-- **A refusal is a lesson.** It is keyed by subject, current for six months, and
-  listed in the inbox with a way to clear it.
+- **A memory proposal carries evidence.** A fact the review cannot write is a
+  quote verified against the transcript; `memory-proposals.json` keeps the
+  watermark and the refusals, and its `proposals` array is normally empty
+  because the review writes its facts straight into the Memory card.
+- **A refusal is a lesson.** The Memory card's Forget records the exact text, so
+  the reviewer cannot re-add a line the person removed.
 - **A review never runs beside a turn.** The look is a second request to the same
   model server, and that server commonly has one generation slot, so a review
   that keeps generating while somebody types turns their answer into a wait
@@ -736,8 +640,8 @@ for a person.
   already in flight is cancelled when a message arrives; `reviewMemory` refuses a
   session that is mid-turn and writes nothing when it is cancelled, because a
   watermark that moved without a look loses the exchange for good.
-- **A turn records its outcome** on `turn.completed`/`failed`/`aborted`; the
-  report adds the user's corrections.
+- **A turn records its outcome** on `turn.completed`/`failed`/`aborted`, in the
+  conversation log.
 
 ## The README
 
@@ -755,27 +659,28 @@ What counts, and where it goes:
   requires and what the app does not download — lives in _Model server_,
   _Getting started_, _Questions_ and _Requirements_. Recall's download,
   its size and its licence stay in the same four places.
-- **A capability, tool, permission or shortcut** gets a line in the short list
-  and a place under _What it can do_, plus a bullet under _Privacy and control_
-  when it reaches the network. Removing one removes it from all of them, and from
-  _What is not finished_ if it was listed there.
+- **A capability, tool, permission or shortcut** gets a place under _What it
+  does_, plus a bullet under _Privacy and control_ when it reaches the network.
+  Removing one removes it from all of them, and from _Current limitations_ if it
+  was listed there.
 - **A first-run step, a Settings card or a button** is quoted by name in the
-  README (`Regular`, `Power setup`, `Standard`, `Power user`, `Keep jobs running when the app is closed`), so renaming one is a README change.
+  README (`Standard`, `Full assistant`, `Choose a folder…`, `Start chatting`,
+  `Keep jobs running when the app is closed`), so renaming one is a README
+  change.
 - **Where data lives, or what leaves the machine** goes in _Privacy and control_
   and in the _Does it send my work anywhere?_ answer. A new destination is a new
   bullet even when the tool is off by default.
 - **Packaging, platforms or a gap** is claimed by _Getting started_,
-  _Requirements_ and _What is not finished_ at once, so those move together.
+  _Requirements_ and _Current limitations_ at once, so those move together.
 
 **A rename is not done until the old name has been searched for**, in the README
 as well as in the code. A quote is how a label change leaves a false sentence
 behind, and a claim the build cannot back is deleted rather than softened.
 
-`pnpm check:readme` is the guard behind that rule. It reads the Learning card's
-title, the Harness card's title, the drawer's **Keep this chat** and the Learn
-command's label from the code that draws them, and compares the Harness card's
-restore sentence with the guide as two sets of fields. A rename that leaves
-README.md behind fails CI before the build runs.
+`pnpm check:readme` is the guard behind that rule. It reads the drawer's **Keep
+this chat**, the Learn command's label and the three approval-mode labels from
+the code that draws them, and checks that the guide quotes each one. A rename
+that leaves README.md behind fails CI before the build runs.
 
 **Credits are named in the guide.** _Where the ideas came from_ lists the
 projects whose designs shaped this one — once each, with a link and what it
@@ -884,7 +789,7 @@ pnpm build            # tsc -b for every project — but NOT the renderer bundle
 pnpm build:web        # the renderer bundle
 pnpm typecheck        # including test projects
 pnpm test             # vitest, everywhere
-pnpm check:readme     # the guide's quoted labels and restore sentence
+pnpm check:readme     # the guide's quoted labels
 pnpm --filter @marimo/desktop dev     # tsc -b, then Vite + Electron
 pnpm --filter @marimo/desktop smoke   # boot a real window and prove it works
 pnpm --filter @marimo/desktop jobs-check   # prove a due job runs in the app

@@ -15,8 +15,6 @@
 
 /* Where everything lives. */
 export {
-  avatarFile,
-  avatarFileName,
   defaultUserDataDir,
   modelSecretFile,
   resolveAppPaths,
@@ -346,7 +344,6 @@ export type {JobRunnerOptions} from './agent/job-runner.js';
  * keep true.
  */
 export {turnInstruction} from './agent/pet-turn.js';
-export {BOT_BUILDER_INSTRUCTION} from './agent/bot-builder.js';
 export type {
   ResolvedAgent,
   ResolveAgentOptions,
@@ -390,16 +387,12 @@ export {
 } from '@marimo/protocol';
 export type {JobTone} from '@marimo/protocol';
 
-/* Agents. */
-export {
-  LastProfileError,
-  ProfileStore,
-  UnknownProfileError,
-} from './profiles.js';
+/* The assistant. */
+export {ProfileStore} from './profiles.js';
 export type {
+  LegacyWorkspaces as LegacyProfileWorkspaces,
   ProfileFile,
   ProfileSeed,
-  ProfileSnapshot,
   ProfileStoreOptions,
 } from './profiles.js';
 

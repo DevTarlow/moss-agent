@@ -69,23 +69,22 @@ pnpm build:web   # the renderer bundle — `build` alone leaves it stale
 | Done        | Vision: an image attached to a message becomes an `image_url` part for the server, not a path the file tools would refuse, and the chat draws it as a thumbnail that opens larger. A picture reaches the model only when the server was started with an image projector                                                                                                                                                                                                                                                      |
 | Done        | The app downloads no chat model. The first run connects an endpoint — a local server or a hosted provider — tests it and names the model; Settings → Model server owns that connection and lists any Qwen, engine or LFM3 files an older install left behind for removal                                                                                                                                                                                                                                                    |
 | Done        | The chat: streamed answers rendered as markdown, tool calls that fold away, copy buttons, a rail of Spaces with the conversations filed under the one they work in, light and dark following the OS or chosen                                                                                                                                                                                                                                                                                                                |
-| Done        | Spaces: a folder that holds its own chats, its agents and its documents — the files in it, listed in a library and editable in the window when they are UTF-8 text, with a revision on every write so a stale tab cannot clobber what an agent wrote                                                                                                                                                                                                                                                                         |
-| Done        | A chat with more than one agent: the lead answers and `@` addresses a member on the v2 engine; `ask_agent` asks another bot a tool-less question in the same thread, and `start_task` gives another bot a real turn in its own conversation and posts the result back. The old same-conversation helper with its own gate still serves v1 conversations                                                                                                                                                                      |
-| Done        | One settings screen, and bots at the top of the sidebar with their own icons — five shipped presets and an uploaded image, changed in Settings                                                                                                                                                                                                                                                                                                                                                                               |
-| Done        | The agent core: every conversation runs on the v2 harness — a canonical append-only JSONL log, a frozen versioned spec, one ADK adapter behind a boundary test, and a tool set whose availability follows the grant. The session index is a runtime-owned `FileSessionService`, so create/list/rename/move/delete and the transcript need no turn engine. The old `AgentHost` is deleted; `ask_agent` runs its helper in the parent's session and answers the helper's gate from the parent's card. See `docs/harness-v2.md` |
+| Done        | Spaces: a folder that holds its own chats and its documents — the files in it, listed in a library and editable in the window when they are UTF-8 text, with a revision on every write so a stale tab cannot clobber what an agent wrote                                                                                                                                                                                                                                                                                    |
+| Done        | One assistant: a name, a Role, a Persona, and a grant of tools and skills on a single profile. Profiles are a version 2 document — one `profile` rather than a roster — and an older list migrates by keeping the one that was active                                                                                                                                                                                                                                                                                        |
+| Done        | One settings screen: the everyday cards grouped by question, the one assistant under **Assistant & memory**, and Connectors and Commands under one fold                                                                                                                                                                                                                                                                                                                                                                      |
+| Done        | The agent core: every conversation runs on the v2 harness — a canonical append-only JSONL log, a frozen spec whose hash a turn records, one ADK adapter behind a boundary test, and a tool set whose availability follows the grant. The session index is a runtime-owned `FileSessionService`, so create/list/rename/move/delete and the transcript need no turn engine. The old `AgentHost` is deleted. See `docs/harness-v2.md` |
 | Done        | Approvals that survive a restart, because a pending call is derived from the stored conversation rather than held in memory                                                                                                                                                                                                                                                                                                                                                                                                  |
-| Done        | MCP connectors: add one from either settings screen, test it from the same form, and choose whether to trust it — untrusted servers ask before every call. An agent uses the ones it was granted, and a scheduled job dials them too                                                                                                                                                                                                                                                                                         |
-| Done        | Per-agent capabilities: every tool is a switch, and a tool that is off is not offered to the model at all                                                                                                                                                                                                                                                                                                                                                                                                                    |
+| Done        | MCP connectors: add one in Settings, test it from the same form, and choose whether to trust it — untrusted servers ask before every call. The assistant uses the ones that are switched on, and a scheduled job dials them too                                                                                                                                                                                                                                                                                               |
+| Done        | Per-assistant capabilities: every tool is a switch, and a tool that is off is not offered to the model at all                                                                                                                                                                                                                                                                                                                                                                                                                |
 | Done        | The stores: jobs, profiles, settings, skills, memory proposals — with format versioning that refuses to overwrite a document it cannot read                                                                                                                                                                                                                                                                                                                                                                                  |
 | Done        | Secrets: one file per connector secret and per hosted provider key, encrypted in the OS keychain, stored readable only when the user asks for that one to be readable by the background runner, and a machine with no keychain told so rather than written to in the clear. The local endpoint needs no key                                                                                                                                                                                                                  |
 | Done        | Scheduled jobs while the app is open, and a headless runner plus an OS service that keeps them going while it is closed                                                                                                                                                                                                                                                                                                                                                                                                      |
 | Done        | The desktop companion: a frameless, transparent, click-through moss ball that answers in bubbles above itself, with its own chat bar underneath and its own settings for how long it answers, how much it shows, and whether it floats                                                                                                                                                                                                                                                                                       |
-| Done        | A first run as a step graph: choose Regular or Power setup, say what you want to do, then only the steps that need it — the model server, a Space, a bot when a goal calls for one, its Persona, the jobs service for Power with scheduling, and a review. Continue on the server step waits for a test that answers, and one flag makes it a first run rather than a screen that comes back                                                                                                                                 |
+| Done        | A first run in three questions: a model server that answers, a Space, and how much access — **Standard** or **Full assistant**. Continue on the server step waits for a test that answers, and one flag makes it a first run rather than a screen that comes back                                                                                                                                                                                                                                                            |
 | Done        | A memory review: after a conversation goes quiet the agent writes down what is worth remembering, checking each fact against a quote from the conversation — reading a long session in stretches rather than only once it ends, and keeping the facts you removed or turned down from coming back                                                                                                                                                                                                                            |
 | Done        | Memory in two halves: who the user is, which follows them between projects, and what this folder is, which does not — with a correction able to replace an old fact rather than sit beside it, and every bullet dated                                                                                                                                                                                                                                                                                                        |
 | Done        | A way to say an answer was wrong. It is recorded, never written straight into memory, and the next review reads it                                                                                                                                                                                                                                                                                                                                                                                                           |
 | Done        | Recall: find things by what they mean rather than by the words they use, across the folder you loaded, memory, your own conversations and — with one more download — images, audio and video, from a search box or the agent's own tool                                                                                                                                                                                                                                                                                      |
-| Done        | Learning: turn outcomes, capability and policy proposals, a refusal that expires, and one inbox where the person decides — while a fact the bot remembers is written straight into the Memory card, searchable and forgettable                                                                                                                                                                                                                                                                                               |
 | In progress | Windows and macOS installers (the config is written and both package; the installers are unbuilt — see [Building a release](#building-a-release))                                                                                                                                                                                                                                                                                                                                                                            |
 
 ## Why it is built this way
@@ -189,18 +188,18 @@ source won, so the card can say "from the server" rather than presenting the
 fallback as a fact.
 
 **A turn resolves the endpoint; a badge caches it.** `resolveModel` is the seam
-between the turn path and the probe, and `ModelRouter` is what calls it: with
-routing off it asks the probe exactly as this build always did, and with routing
-on it resolves a candidate pair through `resolvePair`. Either way it is called
-in `HarnessRuntime.prepare`, per turn and per resume. A local turn probes every
-time, because a cached success
+between the turn path and the probe, and `HarnessRuntime.prepare` calls it per
+turn and per resume. A local turn probes every time, because a cached success
 would send a request to a server the person has since stopped. A hosted turn
 reads its address and model from settings and its key from the secret store —
 the address does not move, and a `GET /models` before every answer is traffic
 nobody asked for — and probes only when the model name is blank. The key is read
-every turn, so a rotated key applies without a restart. `status()` is the other half: an eight-second cache
-for the card and the composer, refreshed by a twenty-second watcher via `poll()`,
-which refreshes a local server and returns the cached status for a provider.
+every turn, so a rotated key applies without a restart. `resolvePair` is the
+same probe over a pair a settings row named rather than the endpoint itself, and
+the capability row below is its one caller. `status()` is the other half: an
+eight-second cache for the card and the composer, refreshed by a twenty-second
+watcher via `poll()`, which refreshes a local server and returns the cached
+status for a provider.
 
 **A refused key is an instruction, not a `401`.** The probe already answers a
 `401` from `/models` with the setting that fixes it, but a hosted turn with a
@@ -220,59 +219,29 @@ only surface when the window is closed.
 Neither half starts a process.
 
 **A model is still a pair, and the live endpoint settles it.** `{provider, model}`
-is what a turn records and what a harness version freezes; the provider is
-`local` or one of the hosted catalogue's ids. A resume resolves again rather than
-replaying the stored pair: the turn is answered by the endpoint the person has
-configured now, and the stored pair is history. That is the opposite of the old
-rule, and the old rule existed because the app was the one starting a specific
-model; when the endpoint is the authority, freezing yesterday's address would be
-a request to a process that may not exist.
+is what a turn records; the provider is `local` or one of the hosted catalogue's
+ids. A resume resolves again rather than replaying the stored pair: the turn is
+answered by the endpoint the person has configured now, and the stored pair is
+history. That is the opposite of the old rule, and the old rule existed because
+the app was the one starting a specific model; when the endpoint is the
+authority, freezing yesterday's address would be a request to a process that may
+not exist.
 
-**A turn's model is a route, resolved before the turn is written.**
-`settings.routing` names up to three pairs — Quick, Standard and Deep — and a
-chat may pin one on the session index. With the switch off, the active endpoint
-is resolved exactly as before and no route is recorded. With it on,
-`ModelRouter` in `packages/runtime/src/agent/router.ts` either takes the chat's
-pin or applies the ordered rules the person chose — a picture, a code fence or
-the work words, a long conversation, a short question in a Read Only chat — then
-orders the candidates: the tier, Standard, and the endpoint the app was on
-before routing.
-Each candidate is resolved with a pre-turn check (a local probe, or a hosted
-`/models` list that must contain the named model) and the first that answers
-becomes the pair in `turn.started`; the decision is recorded beside it as
-`route: {tier, reason, auto}`. Nothing is chosen by price. There is no mid-turn
-swap: the pair is in the harness hash, a reasoning model's replayed content is
-not portable, and a resume resolves the frozen pair rather than choosing again,
-because re-choosing would trip the engine's hash refusal. A refused credential
-or an empty account is remembered in the process for ten minutes so the next
-route tries that endpoint last; the memo is a hint rather than a wall, and the
-skipped candidates are still tried when every healthy one fails. A call that is
-not a turn — a summary, a review, a helper — follows the Background rule
-without verification and records no route: its prompt is not the person's
-message, and that rule is what lets a Deep planning turn hand work to a Quick
-helper.
-
-**A rule names a tier; the tier names the model.** `settings.routing.rules` is
-five tiers — `picture`, `planning`, `longContext`, `shortQuestion`,
-`background` — defaulted so a version 9 route is unchanged: pictures and
-planning are Deep, a short Read Only question is Quick, a background call is
-Standard, and `longContext` is Standard, which means the rule does not fire. A
-rule set to Standard is not a decision; the classifier falls through to the next
-rule rather than claiming a tier the person did not choose. The conditions are
-the ones the old classifier had (a picture, a code fence, the work words, more
-than 400 characters, a Read Only message under 200 characters) plus the
-long-context condition: `estimatePromptTokens` in
-`packages/runtime/src/agent/prompt-size.ts` sums the replayed text, reasoning,
-tool calls and results at four characters per token, adds the new message and a
-2,000-token instruction allowance, and compares it with
-`longContextTokens` (default 12,000). It is deliberately an estimate and it errs
-high: firing a turn early is cheaper than firing after a provider has refused
-the request. A rule that names a tier with no model falls back to Standard and
-the recorded reason says so.
+**Who reads a picture is the one capability row.** `settings.capabilities.vision`
+names an endpoint and a model for a turn carrying an attached picture; absent
+means the model answering the turn, which is every install that never set it.
+`resolveVision` in `packages/runtime/src/capabilities.ts` proves the row with the
+same pre-turn probe the endpoint uses and resolves a refusing row to nothing
+rather than to a broken endpoint, because a quiet fall back to the model already
+answering is better than a turn that cannot send its picture. The row borrows
+its address and key from the provider config, so there is one place an address
+lives and one place **Test connection** proves it. A screenshot a turn takes
+with `look_at_screen` is a tool result rather than an attachment, so it goes to
+the model answering the turn.
 
 **Computer use is a switch, a grant and a card, and the driver lives in the
 window.** `settings.computer.enabled` decides whether the two tools exist at
-all; the profile's `enabledTools` decides whether a bot may use them; and both
+all; the profile's `enabledTools` decides whether the assistant may use them; and both
 tools carry `gate: 'always'`, so the card is the third permission. The switch
 being off removes them from the catalogue and from every turn — a grant kept in
 the profile is filtered by `toolsFor`, the same rule an MCP grant follows. A
@@ -322,68 +291,7 @@ backend is a sentence from
 `inputAvailability`, not a prompt, and the Settings card draws it before a
 model tries. The sentence is per platform and per session, so a Wayland user is
 never told to install an X11 tool; macOS and Windows are named as not
-implemented, with the app's own browser as the reach path there.
-
-**A plugin is a folder the app reads, never code it imports.** The manifest at
-`userData/plugins/<name>/plugin.json` is validated by
-`packages/protocol/src/plugin.ts`; `PluginStore` in
-`packages/runtime/src/plugins/store.ts` lists every folder, including the
-malformed ones, and a folder whose name and manifest disagree or whose manifest
-is from a newer app is shown with that problem and cannot be enabled.
-`PluginHost` answers the four contributions for the enabled names in
-`settings.plugins.enabled`, reading the settings at call time so a switch is a
-next-turn fact rather than a restart.
-
-The four contributions reuse paths the app already trusts:
-
-- **Connectors.** A manifest preset is not a connection. **Add** in the
-  Connectors card calls `plugins.addConnector`, which fills the four fields the
-  manifest may not (`id` from the name, enabled, untrusted, keychain) and writes
-  it through the ordinary connector path, so its trust switch and secret store
-  are the connector's own.
-- **Skills.** `SkillStore` gains a `pluginRoots` supplier; a plugin skill is
-  merged after the person's own, marked `origin`/`readOnly`, and a save over its
-  name is refused. The profile's `enabledSkills` grant is unchanged.
-- **Hooks.** `PluginHooks` runs the manifest's commands with one JSON object on
-  stdin and one on stdout. `UserPromptSubmit` may block; `PreToolUse` may deny
-  or ask (the driver calls `requestConfirmation` only when the tool was not
-  already gated, and skips the hook on a resume); `PostToolUse` is observed and
-  its failure is logged. Failures are fail-open for the prompt, fail-closed for
-  a tool, and ignored after one, because a broken plugin must not brick every
-  conversation while a tool refusal the person can see is safe.
-- **Memory.** `MemoryLike` is the narrow surface the turn, its tools and the
-  review use. `PluginMemoryStore` implements it over the manifest's command with
-  `protocol: 1` and `read`, `update`, `prune`, `forget`, `provenance`. The
-  built-in files are untouched while a provider is chosen; a provider that is
-  switched off or disappears falls back to them.
-
-Every command runs with the plugin's folder as its working directory, no shell,
-a bounded timeout and a capped stdout/stderr. Nothing is sandboxed: enabling a
-plugin is the consent to run code as the person, and the card shows the exact
-commands. A plugin cannot grant a tool, write a profile, answer an approval or
-remove a gate.
-
-**A turn's price is frozen on its opening, and its cost is integer
-micro-dollars.** `turn.started` carries the price — the person's list first, then
-the endpoint's listing — and `turn.completed` carries `costMicroUsd`, computed as
-prompt tokens times the input price plus completion tokens times the output
-price. That product is already micro-dollars, because a price is quoted per
-million. Usage is the sum of every model request in the turn, not the last one:
-a tool round-trip is a second request and each is billed its own prompt, and
-keeping only the final counts described a three-step turn as a third of what it
-used. A failed or stopped turn keeps the tokens it reported, so the dashboard
-describes the whole bill rather than the successful half. A resumed turn reads
-the price from its opening, so editing the price list while a card sat on screen
-changes the next turn and not the one already started.
-
-**The Usage card is a scan of the logs, not a second counter.** `buildUsageReport`
-in `packages/runtime/src/usage.ts` reads the bot's canonical logs once and groups
-the terminal events by period, model and conversation. It counts two unknowns
-apart: a provider that reported no tokens is `unmeasured`, and a model with no
-price is `unpriced`. The periods are elapsed time — today is the local day, and
-seven and thirty days are rolling windows rather than calendar ones — and the
-card names an unpriced figure instead of drawing a zero. A local endpoint has no
-bill, so its turns are counted in tokens and never priced.
+implemented.
 
 **The key is a file, not a setting.** The catalogue in
 `packages/protocol/src/providers.ts` carries `requiresApiKey` and `streamUsage`,
@@ -422,42 +330,39 @@ runs its own pinned llama.cpp build under `model/recall/`, supervised by
 never-leave-an-engine-behind rule all apply there. It stays on the processor
 because its model card warns that the activations overflow float16.
 
-### A connector belongs to the install; a grant belongs to an agent
+### A connector belongs to the install
 
 **A connector is software the user did not write, offering tools that can do
 anything its process can**, which is why `trusted` is off by default and an
 untrusted server's every call takes the same approval path as `write_file` — one
-gate, not a second kind. The layer above that is which agent may use it at all.
+gate, not a second kind. There is one assistant, so there is no second question
+about which agent may use it: a server that is switched on is offered, and one
+that is off is not.
 
-**The connection is the install's and the grant is the profile's.** `mcpServers`
-in the settings document says how to reach a server once — a command, an address,
-where its secret goes — and `mcpServerIds` on a profile says which of them that
-agent may use. Absent means every connector, and that is what every profile
-written before the field means: an upgrade must not take a user's connectors away
-from the agent that was using them. An array names exactly those, and an empty
-one means none, which is a real answer a person can give — so clearing the grant
-is a `null` rather than `[]`, the same distinction `model` needs. The ids are the
-servers' own rather than their names, because a rename must not lose a grant and a
-name freed by a delete must not be inherited by a new server the agent was never
-given.
+**The connection and the switch are the install's.** `mcpServers` in the settings
+document says how to reach a server once — a command, an address, where its
+secret goes — and each server's own `enabled` switch is the grant. The harness
+spec records `mcpServerIds: 'all'` as the literal that says there is no narrower
+grant to apply, and the ids matter only because a rename must not lose a server
+and a name freed by a delete must not be inherited by a new one.
 
-**The filter sits where the tool list is built, so an ungranted server is absent
-rather than refused.** `grantedMcpSources` narrows the live toolsets as a turn's
-harness is resolved, `buildMcpToolDefinitions` turns each granted server's tools
-into the same kind of definition the built-ins use, and the driver appends them.
-A model that never sees a tool cannot propose it — invariant 9 one layer down. It
-is read per turn rather than when the servers were handed over, because both
-halves move: a server can connect after the profile was written, and the profile
-can be edited while the app runs. A trusted server's tools are ungated; an
-untrusted one's carry `always`, which the driver merges with the profile's own
-rules rather than replacing them.
+**The filter sits where the tool list is built, so a switched-off server is
+absent rather than refused.** `grantedMcpSources` narrows the live toolsets as a
+turn's harness is resolved, `buildMcpToolDefinitions` turns each offered server's
+tools into the same kind of definition the built-ins use, and the driver appends
+them. A model that never sees a tool cannot propose it — invariant 9 one layer
+down. It is read per turn rather than when the servers were handed over, because
+both halves move: a server can connect after the setting was written, and the
+setting can change while the app runs. A trusted server's tools are ungated; an
+untrusted one's carry `always`, which the driver merges with the chat's own
+approval rules rather than replacing them.
 
-**The switch is drawn from the settings document, not from live connections.** A
-grant screen has to exist _before_ the server is reachable, or a connector that
-cannot be dialled yet — a wrong command, a secret this process cannot read — is
-one nobody can decide about. Adding, testing and trusting a server is on the one
-settings screen, because that is a capability the user has; the grant itself is
-one switch per connector per agent, beside the tool switches.
+**The switch is drawn from the settings document, not from live connections.** It
+has to exist _before_ the server is reachable, or a connector that cannot be
+dialled yet — a wrong command, a secret this process cannot read — is one nobody
+can decide about. Adding, testing and trusting a server is on the one settings
+screen, because that is a capability the user has; the switch itself is on the
+server's own row.
 
 **A connector's secret carries a consent, and the consent has to travel with
 the write.** `secretStorage` is per connector and
@@ -473,7 +378,7 @@ directions of the disagreement.
 **And a scheduled job dials them.** `run-due` builds the window's own
 `McpManager` over the same settings document and hands its toolsets to the
 runtime, with a `FileSecretStore` that has no cipher. Before that it dialled nothing and said nothing, so a job's
-agent was the agent the window runs minus every tool a connector offers. One quiet
+turn was the turn the window runs minus every tool a connector offers. One quiet
 failure was found in the same place: a connector secret that could not be read was
 silently skipped, so the server was dialled without its credential and answered a
 401 that reads as a wrong token. The reader now raises the store's own sentence,
@@ -525,8 +430,8 @@ longer runs a chat model at all — and the choice stands on its own. This model
 card warns that its activations exceed float16's range and return NaN in it, while
 the CPU backend accumulates in f32; an embedding is a single pass over at most 8K
 tokens, which is the other half of why a GPU buys less here than it did for a
-conversation. The index sits in `<folder>/.marimo/<agent>/recall/` beside memory,
-so a project that moves takes its index with it; an agent with no folder loaded
+conversation. The index sits in `<folder>/.marimo/<profile>/recall/` beside memory,
+so a project that moves takes its index with it; a profile with no folder loaded
 gets one under user data instead.
 
 **Two ways in, one service behind them.** The window has a search box on `Ctrl+K`
@@ -637,99 +542,52 @@ of stating what is true. It is deliberately not the same as a refusal: a refusal
 says "do not remember that", a correction says "this is right".
 
 **The note carries the turn, and that is what makes it a fact rather than a
-comment.** A message is named by its first event's id, which the discovery log has
-never seen; a turn is named by its invocation, which both records have. So the
-entry stores the invocation too, the transcript puts it on the message, and every
-read joins the two. Two things follow. Reopening a conversation shows **Noted**
+comment.** A message is named by its first event's id; a turn is named by its
+invocation. So the entry stores the invocation too, the transcript puts it on the
+message, and every read joins the two. Reopening a conversation shows **Noted**
 where it used to offer to note the same answer again — the old mark lived in one
-component's state and died with it. And the offline replay can count how many of
-the turns it is scoring the person judged wrong, which is the first outcome the
-replay has ever had. It is counted, not scored: an answer is usually wrong about
-what it said rather than about which tool ran, so the mark splits the sample and
-explains nothing on its own. Entries written before the field existed are still
-matched by message id, because an upgrade is not an objection to the person's own
-note.
+component's state and died with it. Entries written before the field existed are
+still matched by message id, because an upgrade is not an objection to the
+person's own note.
 
-The store holds the user's words verbatim and bounded, and it is scoped to the
-profile, because one agent being told it was wrong about a deployment is not a
-fact about the other one. It reads leniently so a corrupt file still opens the
-window, and it moves that file aside before writing rather than over it.
+The store holds the user's words verbatim and bounded, and each entry names the
+profile, the conversation, the message and the turn it is about. It reads
+leniently so a corrupt file still opens the window, and it moves that file aside
+before writing rather than over it.
 
-### Learning: the bot remembers, the person edits, and a change asks first
+### Memory has one writer, and no queue for a capability
 
-Self-improvement here is not a model editing itself. It is a small set of
-channels: facts the bot writes down, changes it must ask for, and a record of
-whether either moved anything. The line between them is what the change can do,
-not how confident the model sounded. A remembered fact is knowledge the person
-can read, search and delete afterwards. A capability, a policy or a deletion is a
-change to the bot's reach, and those wait for a click.
+A remembered fact is written by the review, and the person edits it afterwards in
+the Memory card. There is nothing else for the assistant to ask for: a tool, a
+skill or a connector is the person's switch, and a model cannot ask for one.
 
 **A turn records its outcome.** `turn.completed`, `turn.failed` and
 `turn.aborted` carry steps, tool calls, failed tool calls, approval cards and
 the invocation's wall time. The fields are optional because a log written before
-they existed has none. The Settings report adds the user's corrections, which is
-the only outcome the person states directly.
+they existed has none.
 
-**There are two queues, and memory is not normally one of them.**
-`memory-proposals.json` keeps the review watermark and the exact-text refusals.
-Grants, policy changes and maintenance live in `learning/proposals.json`. The
-window asks `learning.proposals` and merges both, so there is one inbox even
-though the shapes are different — but a memory entry is only there when a write
-failed or an older build left it behind.
-
-- **Memory.** The idle review writes each fact it can support with a quote
-  checked against the transcript, with `review` provenance. A fact nobody said is
-  dropped before the write, which is the deterministic half of "do not infer".
-  The Memory card is the control: every bullet is listed, searchable, and has a
-  Forget button that also records a refusal so the reviewer cannot re-add it.
-- **Grants.** `request_tool` and `request_connector` name a capability from the
-  catalogue with a reason and the turn it came from. `run_shell` and
-  `delete_file` are not in the catalogue the prompt shows, are refused by the
-  tool, and are refused again at the write. A grant is applied only by
-  `resolveLearningProposal`, never by the turn that asked.
-- **Policy.** `propose_policy` can change memory recall, compaction room and the
-  tool-call budget. The schema has no field for Role, Persona, the contract or a
-  gate — that is the boundary, expressed as a type rather than a paragraph. The
-  profile carries the safe subset and the resolver maps it into the next turn's
-  harness, which means the change gets a new version hash in the ledger.
-- **Maintenance.** Opening the inbox asks the library two questions: is memory
-  over the limit it was given, and is a granted skill never loaded? Both produce
-  a proposal, never a deletion. A memory prune removes one named bullet, and a
-  skill is switched off rather than removed.
-
-**A refusal is a lesson, and it expires.** A declined grant is keyed by subject
-(`tool:read_file`) rather than by the model's wording, so a rephrased request
-does not get through. A lesson is current for six months; after that the bot may
-ask again, because a bot that asked a year ago was a different bot. The window
-shows only current lessons and can clear them.
-
-**A change is answered; a fact is written.** `resolveLearningProposal` is the
-only method that changes a profile from a proposal, and it runs only after the
-click. Memory is deliberately the exception: `reviewMemory` is its writer, the
-quote check is its guard, and forgetting a line is the person's own edit through
-`memory.forget`. The harness ledger is the audit for the rest: a change that
-alters the resolved spec produces a new version with the old one as its parent,
-and restoring a version restores the policy too.
+**The memory document keeps the review's own bookkeeping.** `memory-proposals.json`
+holds the review watermark and the exact-text refusals, so a fact the person
+turned down does not come back and a review can resume where it stopped. Its
+`proposals` array is normally empty: the review writes its facts, and an entry
+there means a write failed or an older build left one behind. The Memory card is
+the control: every bullet is listed, searchable, and has a Forget button that
+also records a refusal so the reviewer cannot re-add it.
 
 ### One settings screen, and one grant behind it
 
 Everything the app can do is a switch somebody turns on, and there is one screen
 to turn it on from. It used to come in two sizes with a switch between them; that
-switch made the bot's identity and the individual tool switches reachable only by
-leaving "the everyday settings", which made the same app look like two products
-and hid the controls from the people most likely to need them. The setup flow
-still offers three capability cards at the moment a bot is made, because that is
-where a person is choosing what it is _for_. Settings offers every tool as its own
-switch, and above those switches it offers the same two grants the first run
-writes — Standard and Power user — which set the whole grant at once. The first
-run frames that question as Regular or Power setup, but it writes the same
-`enabledTools`; the goals that follow are a plan for which steps appear, not a
-preference and not a second grant. They are a shortcut over the one grant rather
-than the removed two-size mode: every
-switch stays visible, and a switch turned afterwards simply makes the grant
-custom. All of them write `enabledTools`, the card that is lit is worked out by
-comparing that grant against the lists, and the profile remains the one source of
-truth for what an agent may do.
+switch made the assistant's identity and the individual tool switches reachable
+only by leaving "the everyday settings", which made the same app look like two
+products and hid the controls from the people most likely to need them. Settings
+offers every tool as its own switch, and above those switches it offers the same
+two grants the first run writes — **Standard** and **Full assistant** — which set
+the whole grant at once. They are a shortcut over the one grant rather than the
+removed two-size mode: every switch stays visible, and a switch turned afterwards
+simply makes the grant custom. Both write `enabledTools`, the card that is lit is
+worked out by comparing that grant against the lists, and the profile remains the
+one source of truth for what the assistant may do.
 
 The Model server card is not tuning: a fresh install cannot answer until the
 endpoint answers, and the card is where the source, the address, the key, the
@@ -737,32 +595,24 @@ model name, the fallback window and the live status are visible. Older installs 
 engine or LFM3 files; the card lists those leftovers for removal rather than
 offering them as a task choice. The connector list is on the same screen
 for the reason from the other end — a capability nobody can see is one nobody
-turns on. The per-bot connector grant lives with the bot, above.
+turns on, and its own switch is the grant.
 
-**The screen is four areas and one fold.** Twenty-two cards in a column is a
-shape nobody can scan, so the everyday ones are grouped — Model server;
-Capabilities & computer use; Companion, voice & recall; Bots & memory — and the
-harness cards (Harness, Usage, Learning, Custom routing, Connectors, Plugins,
-Memory provider and Commands) fold under **Advanced / Harness** at the bottom.
+**The screen is four areas and one fold.** A column of cards is a shape nobody
+can scan, so the everyday ones are grouped — Model server; Capabilities &
+computer use; Companion, voice & recall; Assistant & memory — and the power-user
+cards (Connectors and Commands) fold under **Advanced / Harness** at the bottom.
 That is layout, not the removed two-size switch: every control is still on the
 one screen, and the fold is one click away. Its open state lives in
 `expandedSections` under its own title, the same list a card's fold uses, so a
 restart puts somebody back where they were looking, and the smoke check asserts a
-fresh install opens with it shut. The routing tiers moved out of the Model server
-card into their own power-user card for the same reason: a card about *where* the
-endpoint answers had grown a page of tier pickers under it. Memory's provider
-choice moved too — what a bot remembers is an everyday question, and asking a
-plugin to keep it is not.
+fresh install opens with it shut.
 
-**An icon is a profile field and a file, and the field can never cost the bot.**
-`avatar` is optional on the profile: a preset names one of five shipped SVGs, and
-a custom icon names a version while the bytes live under `userData/avatars/`,
-served to the sandboxed renderer through the app's `marimo-asset` scheme. A
-malformed icon falls back to the default or the name's initial, which is the same
-rule the profile schema follows everywhere: an optional field that a newer build
-wrote must not make `ProfileStore.parseFile` skip the profile.
+**Assistant & memory is where the one assistant lives.** The **Assistant** card
+holds its name, its Persona and its Role; **What it can do** holds the two access
+cards and every tool switch; the Skills, Jobs and Memory cards sit beside them.
+There is no roster and no icon: one profile, edited in place.
 
-**The same scheme draws an attached picture, and it names a conversation rather
+**The `marimo-asset` scheme draws an attached picture, and it names a conversation rather
 than a folder.** A message's text spells the files it carries, relative to the
 Space, so the window has a path and no file: `marimo-asset://space/<ids>?path=…`
 is resolved by the main process through `conversationFolder` — the same rule a
@@ -795,14 +645,14 @@ a context window. The cap on instructions exists for the loaded request, and the
 much smaller cap on the description exists because that one _is_ carried every
 turn.
 
-The grant is per bot and it is the switch: `enabledSkills` names the skills the
-profile may use, the prompt is built from that list, and the library `load_skill`
-reads refuses every name outside it — one fact, three readers. `save_skill` is an
-ordinary tool grant now, gated by a confirmation per call, and the Settings editor
-writes the same store through the same service. The agent's save writes the file
-and then grants the name; the editor does not grant, because a list of switches is
-where the person makes that decision. A rename carries every bot that had the old
-name, and a removal drops the grant with the file.
+The grant is the switch: `enabledSkills` names the skills the profile may use,
+the prompt is built from that list, and the library `load_skill` reads refuses
+every name outside it — one fact, three readers. `save_skill` is an ordinary tool
+grant, gated by a confirmation per call, and the Settings editor writes the same
+store through the same service. The assistant's save writes the file and then
+grants the name; the editor does not grant, because a list of switches is where
+the person makes that decision. A rename carries the grant with it, and a removal
+drops the grant with the file.
 
 An older build kept skills in `skills.json`. It is imported into folders once and
 renamed to `skills.json.imported`, not deleted: the file is still the user's, and
@@ -848,108 +698,46 @@ returns the reason too, but the turn continues with the full history rather than
 failing, because the question the person just asked is not the summary's hostage.
 A pending approval is never compacted in either path.
 
-**The first run is a step graph, and one flag decides whether it is offered.** A
-fresh install has several things missing at once — a model that answers, a folder
-to work in, and perhaps a bot, pictures or a job timer — and the
-flow asks two questions before it decides which of them are worth asking about.
-The first is the setup style: **Regular** writes the Standard grant and **Power**
-writes the Power user grant through `profiles.update`, the same `enabledTools`
-Settings shows, and the lit card is derived by comparing the grant rather than
-stored. Power is still the one preset that includes `run_shell`, because this is
-the moment the person is explicitly choosing control; the shell's approval gate
-is unchanged. The direction also decides how much of the flow exists, but it is
-not a mode: there is no settings field for it, and every switch stays on the one
-Settings screen.
+**The first run asks three questions, and one flag decides whether it is offered.**
+A fresh install is missing the things the app cannot invent — a model that
+answers, a folder to work in, and how much the assistant may do — so the flow
+asks exactly those and closes. `Setup` in
+`apps/desktop/src/renderer/components/Setup.tsx` is the whole of it: the server
+step reuses Settings' own form, the Space step keeps the starter folder or loads
+another, the access step draws the **Standard** and **Full assistant** cards, and
+a review reads the settings and the live probe back.
 
-The second question is **what the person wants to do**: use files, research the
-web, write and edit, work on code, build a team of bots, look at pictures, talk
-out loud, or run jobs on a schedule. The goals are a plan for this run, not a
-preference: they are held in the renderer, never written, and they grant no tool.
-They choose the starter role the bot step suggests, the review's rows, and
-whether the bot and jobs steps exist at all. Writing and coding stay
-available on Regular because a Writer or Coder bot has `write_file` on its own
-profile grant; a goal that needs the lead's Power tools — scheduling — is drawn
-disabled with a switch to the Power direction rather than silently changing the
-grant. The goal copy names the bot rather than claiming Marimo Bot itself can do
-the work.
-
-`setupSteps` in `apps/desktop/src/renderer/setup-nav.ts` is the one answer to
-which steps exist:
-
-```
-direction → goals → server → space → [bot → (persona → more)?] → [jobs] → finish
-```
-
-The bot step exists only when a goal needs a bot, Persona
-and more-bots only after one was made, and Jobs only for Power plus automation.
-The progress bar draws that list and `previousStage` is the step before it, so a
-step cannot be on screen without being on the path, and Persona backs to the bot
-list rather than to the form that would make a second bot. The flow is still
-_sticky_ once it is up: its own server test is what turns `modelReady` true, and a
-screen recomputed from settings alone would vanish between the test and the
-sentence saying it worked.
+The access step writes `enabledTools` through `profiles.update`, exactly as the
+switches under **What it can do** do, and the lit card is derived by comparing
+the grant rather than stored. **Standard** is `SAFE_DEFAULT_TOOLS` — everything
+that can look and nothing that can change the machine — and **Full assistant** is
+every tool the catalogue offers except the two computer tools, because desktop
+control is the one grant a preset may not hand out. The choice is a grant and not
+a mode: every switch stays on the one Settings screen, and changing one
+afterwards makes the grant a custom mix that neither card is lit for.
 
 The server connection is the only required step: until the address answers and
 names a model, Continue stays disabled. The app does not start that server, so
-there is no load to wait for and nothing it can cancel; "Set this up later" leaves
-the flow and the chat opens with a notice. The old Qwen, engine and LFM3 files are
-not offered; an older install can remove them from Settings → Model server. The
-jobs step reuses
-`KeepRunning`, so there is one service switch and one set of failure messages,
-and it says plainly that an unattended
-approval stays unapproved and that an encrypted connector secret is one the
-background runner cannot read.
+there is no load to wait for and nothing it can cancel; **Set this up later**
+leaves the flow and the chat opens with a notice. The old Qwen, engine and LFM3
+files are not offered; an older install can remove them from Settings → Model
+server. A server that answers but cannot call tools is not refused, because the
+person may want exactly that: the button reads **Continue without tools** and the
+warning sits beside it.
 
 It writes as it goes, exactly as Settings does, so quitting in the middle loses
-only answers that were not yet applied. The review at the end reads the settings
-and the live probe rather than the goals, so a server that is not answering is
-reported as such rather than ticked because a goal was once chosen. Each step
-reads what already exists rather than creating a second copy of it.
+only an answer that was not yet applied. The review at the end reads the settings
+and the live probe rather than the answers, so a server that is not answering is
+reported as such. Each step reads what already exists rather than creating a
+second copy of it.
 
 **Finishing the flow lands in the Space the person chose, with a new chat.** The
 conversation the window opened on was created by the app before the flow ran, in
 the folder the app started them in; leaving them in it after they picked another
-Space is the unfinished half of asking. `landingSpaceAfterSetup` is the rule (only
-a Space picked in the flow counts), the window creates that chat first and reloads
-after it because `boot` opens the newest conversation, and the starter chat is
-empty and unlisted in the rail. An install that kept the starting folder opens no
-second chat, because the one it is already in is the right one.
-
-**A bot can be made three ways, and they share one draft.** A starter role gives a
-name, a Role, a first Persona, a grant and an icon in one click; the step-by-step
-form asks for a role, a name and abilities; and the guided path hands the rest of
-the conversation to Marimo. All three end in `profiles.create` with the same
-`BotDraft`, so the store cannot tell which door somebody came through and the
-Persona is never a second, quieter way of describing a bot. The starter roles are
-protocol data, narrowed against the tools this install actually has before a card
-is drawn — a card that granted a tool this build does not carry would be a choice
-that does nothing.
-
-**The step after a bot is made owns its Persona**, the field that replaced "How to
-talk to me". It is the one thing about a bot that is the person's own text rather
-than the app's: what it is for, how it should sound, and how they want to be spoken
-to. It is sent after the Role so it wins where the two disagree, and a field nobody
-opens a settings screen to find stays empty — so it is asked for at the moment
-somebody is thinking about the bot at all. The bot exists by then: the step edits a
-profile on the roster rather than a draft in a form, which is why going back from
-it returns to the list of bots and never to the form that would make a second one.
-Adding another bot goes through the same path, so a Persona is offered for every
-bot rather than for the first one only.
-
-**The guided path is a conversation with a stored purpose.** `sessions.startBuilder`
-creates an ordinary session titled "Making a bot" with `purpose: 'bot-builder'`,
-after checking in code that the lead actually has the `draft_bot` tool. Every turn
-of that session carries `BOT_BUILDER_INSTRUCTION` after the ordinary turn context:
-ask one question at a time, and when there is enough, call `draft_bot`. The opening
-question is a card the window draws from the purpose and the same constant the
-instruction quotes, not a seeded model message — an assistant-first history is
-accepted by the engine on one machine and not on another, and a small model can lose an
-instruction it was never given. The tool never creates anything. The window draws
-its arguments as a review card, the person edits the name, Persona and template,
-and only their Create press reaches `profiles.create`. `createdFromCall` on the
-profile is what stops a card revisited after a reload making the same bot twice:
-the store answers a create that names a call id it already holds with the profile
-the first press made, so a double click cannot leave two Writers behind.
+Space is the unfinished half of asking. `closeSetup` in `App.tsx` takes the Space
+the flow chose, creates a chat there and reloads after it because `boot` opens the
+newest conversation. An install that kept the starting folder opens no second
+chat, because the one it is already in is the right one.
 
 Which screen a launch gets is `firstRunScreen` in
 `apps/desktop/src/renderer/first-run.ts` — three answers (`waiting`, `setup`,
@@ -967,14 +755,6 @@ server connected, or "set this up later" — and an install that still cannot
 answer afterwards opens the chat with a notice that names the address and opens
 Settings. The flag is not a claim about readiness; `modelReady` is that claim, and
 it is the main process's, derived from the probe.
-
-The one grant the flow writes on the user's behalf is `ask_agent` on the lead,
-offered as a checkbox in plain words: Marimo Bot is told by its own identity to hand
-work to the bots the person makes, and without that tool it cannot. The tool's name
-travels to the window through `ProfileCatalog.delegationTool` rather than being
-spelled out in the renderer, for the reason the capability presets do — a grant
-naming a tool that does not exist is filtered away at the host rather than refused,
-so a second copy of the string would tick a box and change nothing.
 
 ### The window and the service must agree about where data lives
 
@@ -1020,7 +800,7 @@ rather than a repair.
 **What a person reads says Space; what a reader of `workspaces.json` sees says
 `workspace`, and that split is deliberate.** A Space is more than the path it
 points at: it is what its chats are filed under, what its documents are, and what
-an agent can be pointed at to work in. That is what made a name worth having. What
+the assistant can be pointed at to work in. That is what made a name worth having. What
 did not follow is the vocabulary of the file: `workspaces.json`, `Workspace` and
 `workspaceId` are what the document, every session index entry and every migration
 already name, so renaming them would mean a data migration to reach a word the
@@ -1029,9 +809,9 @@ about its id — the label moves, the id stays — and the schema carries a comm
 saying so, because a split like that reads as an oversight otherwise.
 
 **A Space is a place on the machine rather than a fact about who is talking**, so
-it belongs to the install: two agents asked about the same project work in the
-same folder, under the same confinement, with the same
-`<folder>/.marimo/<agent>/` memory.
+it belongs to the install: a chat, a scheduled job and the rail all resolve to
+the same folder, under the same confinement, with the same
+`<folder>/.marimo/<profile>/` memory.
 
 **The file tools are six, and the ones that destroy something ask every time.**
 `read_file`, `list_dir` and `write_file` cover the ordinary work; `write_file` asks
@@ -1051,11 +831,11 @@ from, so the turn takes a copy before the call and its answer offers the undo
 (see "A turn can be undone"). Both refusals are made after
 resolution like every other path (`..`, outside the Space, a symlink that leaves
 it), and both refuse a directory rather than emptying one. `delete_file` is
-Power-only, and `request_tool` refuses it by name, in the catalogue and again at
-the proposal write, for the same reason as `run_shell`: a bot that can ask for it
-could talk its way past the switch the person never turned on. `rename_file` is
-not in that refused pair: it can neither overwrite nor leave the folder, so it is
-a capability a bot may _ask_ for, and the person's click is still the grant.
+off in **Standard** and on in **Full assistant**, like `run_shell`, and there is
+no request tool that could talk its way past the switch: only the person turns
+either on. `rename_file` is its own switch for the reason above — it can neither
+overwrite nor leave the folder — so a person can grant tidying without granting
+a delete.
 
 ### A turn can be undone
 
@@ -1066,8 +846,7 @@ before the rename, `delete_file` before the `unlink`. `run_shell` cannot be
 seen, so it only records that a command ran, and the turn's row says so. The
 store is `CheckpointStore` in `packages/runtime/src/checkpoints.ts`, and it is
 injected into the tools' context by `HarnessRuntime.driverFor` with the session,
-the turn and the Space already known — a helper's writes belong to the parent
-turn for the same reason its gate does.
+the turn and the Space already known.
 
 **The manifest remembers the state undo must find.** For each entry it keeps the
 copy, the hash the tool left (or "absent" for a delete), and for a write whether
@@ -1091,22 +870,21 @@ draws the row under the turn's last message, reads the same store through
 `checkpoints.list`, and undoes through `checkpoints.undo`, which is refused while
 that conversation has a turn in flight.
 
-**A conversation can lower or raise the approval bar without changing the bot.**
+**A conversation can lower or raise the approval bar without changing the grant.**
 The chooser beside the composer writes `permission` on the session index, where
 absent is `workspace-write` — the behaviour every conversation had before the
 field. The mode is not a grant: `read-only` keeps `SPACE_MUTATING_TOOLS`
 (`write_file`, `move_file`, `rename_file`, `delete_file`, `run_shell`) in the
-recorded grant — restoring a harness version must give the bot back every tool
-its profile had — and removes them from what the turn is offered. `guidanceForTools`
+recorded grant and removes them from what the turn is offered. `guidanceForTools`
 reads the offered list rather than the grant, so the prompt and the tool list
 agree, while memory, jobs and skills stay as the profile left them. A
-connector's grant stays too, but the tools offered from it are narrowed to the
+connector's tools stay too, but the ones offered are narrowed to the
 ones its server annotated read-only — an absent or false `readOnlyHint` is
 excluded, because a trusted connector's call is otherwise ungated.
 `full-access` leaves the grant alone too; the driver turns every rule to
 `never`, including a definition's own gate, which is what makes it "no cards"
 rather than "fewer cards". The mode is part of the spec and therefore part of
-the hash, but it is optional in the schema so a harness record written before
+the hash, but it is optional in the schema so a turn recorded before
 the field keeps the hash it was stored under. The prompt carries a short
 `# Approvals` block for the two non-default modes: a full-access turn is told
 not to ask for a card that will not come, and a read-only turn is told what it
@@ -1116,10 +894,8 @@ what they ask.
 
 The mode belongs to one chat rather than to the profile because the question it
 answers is about the work in front of the person, and because two chats with the
-same bot may reasonably want different answers. A helper inherits it: `ask_agent`
-resolves through the parent's session. A task started by `start_task` is its own
-conversation and follows that conversation's mode, which is the same fact as a
-person switching chats. A scheduled job does not get `full-access`, however the
+same assistant may reasonably want different answers. A scheduled job does not
+get `full-access`, however the
 conversation is set: `job-runner` passes `unattended`, and `prepare` falls back
 to `workspace-write` only for that mode — a `read-only` chat stays read-only,
 because the ceiling may move down but never up. That is invariant 11, not a
@@ -1147,22 +923,17 @@ their only Space would be moved away from it again. The upgrade also applies to 
 `profiles.json` that predates `workspaces.json`, because adoption is the same
 moment for that install.
 
-**Which Space a new conversation lands in has three answers and one function.**
+**Which Space a new conversation lands in has two answers and one function.**
 `AgentRuntime.spaceFor` takes the space the _caller_ named — the rail's "new chat
-in this space" — else the agent's own, else wherever the rail is. The middle one
-is what makes "my Writer drafts into the website repo" need no sentence in a
-prompt: it is `spaceId` on the profile, said once in Settings, with `null` as the
-way back to following the rail. It has to be optional, and that is not tidiness:
-`ProfileStore.parseFile` skips a profile that fails its schema, so a required
-field would quarantine every existing agent on upgrade. And a candidate naming a
-space the document no longer holds is _skipped_ rather than stamped on, because
-that id files the chat under "Other chats" — the rule a conversation whose folder
-was removed already follows, and the reason it falls back rather than vanishing.
+in this space" — else wherever the rail is. A candidate naming a space the
+document no longer holds is _skipped_ rather than stamped on, because that id
+files the chat under "Other chats" — the rule a conversation whose folder was
+removed already follows, and the reason it falls back rather than vanishing.
 
 ### A conversation is filed under the folder it works in
 
-The folder is what an agent's file tools and shell are confined to, and
-`memory.md` travels with it in `<folder>/.marimo/<agent>/`, so a project carries
+The folder is what the file tools and shell are confined to, and
+`memory.md` travels with it in `<folder>/.marimo/<profile>/`, so a project carries
 its own remembered facts. What the rail does with the list — load one, rename it,
 open it in your file manager, forget it — is the Space section above.
 
@@ -1176,103 +947,29 @@ conversation whose folder has been forgotten.
 
 Forgetting a folder only forgets it. The directory, everything in it and every
 conversation file are untouched, and the chats filed under it stay reachable
-under "Other chats" until they are moved somewhere else. Conversations the app
-started rather than the user — a Discord mention, once that connector is wired —
-are listed under "Social" instead of inside a folder that had nothing to do with
-them.
+under "Other chats" until they are moved somewhere else. A conversation keeps the
+`profileId` it was made under as history; the list is not filtered by it, because
+there is one assistant and a chat filed under any profile is still a chat.
 
 **The rail draws five conversations per group, and never hides the open one.**
 A space with a year of chats turned the rail into a scroll where the next space
 was never on screen, so `sliceSessions` in `workspace-groups.ts` shows the five
-newest and holds the rest behind **Show more**. The rule that stops it from
+newest and holds the rest behind one button that says how many. The rule that stops it from
 lying is the second half: the conversation on screen is pinned after the five
 when it is older than them, because a rail that hid the chat being read would
-look like the app had lost it. The flat "Social" and "Other chats" groups use
-the same function, so the two places cannot disagree about what is visible.
-
-### A chat can hold several agents, and a delegation is a tool call
-
-**A group chat is one conversation with more than one agent in it, and the lead is
-first.** `agentIds` on the session index names them — declared in the schema
-rather than left to `.passthrough()`, because a value nothing declares is dropped
-on the next write — and the first is the lead: the one that answers a message
-nobody addressed, and the one whose model and identity the conversation's own
-bubbles are written with. A conversation with no such field is a chat with one
-agent, which is every conversation that existed before it and most of them after.
-
-**`@` addresses somebody, and the mention is kept.** A stored user message carries
-no addressee, so stripping `@Writer` would leave a transcript in which nobody can
-see whom the question was for; the renderer keeps the text and routes the turn
-with an `agentId` of its own. An id that is not a participant is refused in a
-sentence rather than answered by the lead, because a message that looks delivered
-and is not is worse than a refusal. The addressed agent answers with its own
-identity, tools and model, and its words are attributed to it: `MAIN_AGENT_NAME`
-is the conversation's own agent, every other author is a profile id encoded into
-something ADK accepts as an identifier, and the projection decodes it back into
-`TranscriptMessage.agentId`. A change of author closes the bubble, which is what
-stops one turn reading as one voice.
-
-**`ask_agent` is the lead handing work to a named agent.** It resolves a name the
-install has — an unknown name, an unknown Space and a blank task are all refusals
-in words, never a throw, because a throw ends the parent's turn and turns "no such
-helper" into "your request failed" — and the host builds the helper from that
-profile, so it runs with its own identity, tools, skills, model and Space. The
-name is compared as a person says it as well as as the document spells it: case,
-spacing, a leading "the" and a trailing "bot" or "agent" are folded away before
-matching, because "ask the Fern bot" is how both a person and a small model name
-a bot called Fern, and a refusal for the word "bot" is a refusal nobody can act
-on. An exact id or name still wins, and a name that folds to two bots is refused
-with the roster rather than guessed — the one failure mode that would be worse
-than the refusal is handing the work to the other bot. Depth
-is one by construction rather than by a number compared at runtime: the host
-builds the helper _without_ this tool, so recursion is not something a model can
-talk its way into. The bounds are 60 model turns, five minutes, 8,000 characters
-with the cut stated, and three helpers per turn, because a helper is the one part
-of a turn the user cannot watch closely, which makes it the part that most needs a
-ceiling. Its steps reach the window as the ordinary `tool.started` and
-`tool.finished` events, so its thread has work in it rather than a blank stretch
-and then a paragraph, and its words arrive out of band — the parent's turn is
-blocked inside the tool call, so its own generator cannot carry them.
-
-**A helper's approval is the tool's own gate, and that is the discovery this
-change is built on.** The obvious design, where the tool waits while the helper's
-card is answered, cannot work. ADK ends the invocation at a gate, so the helper's
-runner stops _inside_ the parent's tool call and the parent's call would sit there
-with no result — an assistant message with an unanswered call, which every
-engine refuses on the next request and not only that turn (invariant 3). So
-`ask_agent` raises a card of its own through `requestConfirmation`, and the click
-resumes _this_ tool. That is the one place the two sides can be joined: the card
-the user answered belongs to this call, and the work that has to carry on belongs
-to the helper.
-
-The click then answers the helper's own gate rather than telling it the news. The
-host reads the helper's unanswered gate out of the session — `gatesAskedBy`, which
-is deliberately not the newest-invocation rule in `pendingGatesIn` — and sends ADK
-the confirmation response for _that_ call; ADK binds it to the original call and
-executes it. That is what makes the approved `write_file` actually run. A sentence
-carrying only "the user approved" left the helper with no task and no pending
-call, so it re-planned, re-proposed the write and the loop never converged; the
-sentence now survives only as the fallback for a caller with no session to read,
-and it carries the task with it.
-
-The child's own gate stays in the log because it is the call the click resumes,
-but it is not a second question. Once the parent's invocation is the newest,
-`pendingGatesIn` reports only the parent's card. Treating an invocation id seen
-before as the parent "resuming" and keeping its gates was the duplicate-card bug:
-ADK gives a resume a new id, so what that kept was the child's dead card beside
-the parent's live one.
+look like the app had lost it. The flat "Other chats" group uses the same
+function, so the two places cannot disagree about what is visible.
 
 ### A Role is seeded, and a Persona is the person's
 
 **The stored field is still `identity`, and the window calls it Role.** Renaming it
 would be a document migration for a word the person never reads, and every existing
 file already uses this one — the same decision `workspace`/Space makes. The Role is
-the app's brief: what the bot is for, what it may claim, and the contract every bot
-in this app has. `composeInstruction` puts it first. Blank is not a neutral default
-and was never the answer: an agent with nothing said about whom it is for narrates
+the app's brief: what the assistant is for, what it may claim, and the contract
+every turn carries. `composeInstruction` puts it first. Blank is not a neutral default
+and was never the answer: an assistant with nothing said about whom it is for narrates
 itself from whatever is left, and the person has no text to edit back to. So
-`ProfileStore` seeds a new profile, and Settings' Role Reset is that same seed put
-back.
+`ProfileStore` seeds a new profile, and the Role's reset is that same seed put back.
 
 **The Persona follows the Role, and it is the one piece of the prompt the person
 owns.** It is `persona` on the profile: character, the job in their own words, and
@@ -1286,39 +983,27 @@ one layout decision in this section that is a _move_ rather than a rename: the t
 fields had different owners, and one user-authored text is the simpler model the
 person asked for.
 
-**There are two seeds because there are two kinds of profile, and they are not
-interchangeable.** `DEFAULT_AGENT_ROLE` / `DEFAULT_AGENT_PERSONA` are Marimo Bot, the
-agent the person talks to; `botRoleFor(name, template)` / `botPersonaFor(template)`
-are a bot they made. The difference matters because a prompt is a claim about what
-the profile can do. A bot seeded with Marimo Bot's text would introduce itself as
-Marimo Bot — the one confusion bots exist to avoid — and would be told to hand work
-to other bots, which is an instruction it has no `ask_agent` to follow. What that
-produces is silence in the tool log and a sentence in the transcript: a model
-narrating a delegation it never made. So the bot's Role names the bot, says this
-person made it and Marimo Bot hands it work, and asks it to write for the person —
-what it did, what it could not, what it would need — and to name a permission it
-lacks rather than work around it.
+**There is one seed pair, and it keeps the two owners apart.**
+`DEFAULT_AGENT_ROLE` is Marimo Bot's brief: what it is for, what it may claim,
+and the contract every turn carries. `DEFAULT_AGENT_PERSONA` is the character it
+starts with, and it belongs to the person from the first save. Both stay
+capability-neutral: a Role that said "you can search the web" would be a prompt
+claiming a capability the profile may not have, while the prompt's `Tools you
+have` list already tells the model what it has and follows the offer rather than
+the grant. The seeds are protocol data rather than renderer strings, so a window
+cannot reset a Role to a version the app never shipped.
 
-**The starter roles are data, and neither half names a tool.** `BOT_TEMPLATES` in
-`packages/protocol/src/bots.ts` carries the Role, the first Persona, the grant and
-the icon for Writer, Marketer, Researcher, Coder, Analyst and Personal assistant.
-A Role that said "you can search the web" would be a prompt claiming a capability
-the profile may not have; the prompt's `Tools you have` list already tells the
-model what its tools are, and it follows the offer rather than the grant. The
-runtime narrows each template's tools
-against the install before the window sees it, and filters again on create.
-
-**`ProfileCatalog.roleSeeds` and `personaSeeds` carry the texts to the window.** The
-two maps are separate because the buttons are: Role's Reset is safe to press, and
-Persona's "use the starter text" replaces words only the person wrote. The renderer
-holds neither: a window with its own copy could reset a bot to Marimo Bot, or to a
-version the app never shipped, and look like the button working.
+**`ProfileCatalog.roleSeed` and `personaSeed` carry the texts to the window.** They
+are separate because the buttons are: the Role's reset is safe to press, and the
+Persona's starter text replaces words only the person wrote. The renderer holds
+neither: a window with its own copy could reset the Role to something the app
+never shipped, and look like the button working.
 
 ### A Space's documents are the files in it
 
 **There is no second store, and that is the feature.** `DocumentService` is built
 over a root — the space's own folder, resolved from an id by the runtime — and its
-library is every regular file under it, hidden ones included, so an agent's
+library is every regular file under it, hidden ones included, so a `write_file`
 `write_file` appears the moment the listing is re-read and what a person types in
 the editor is what the agent reads next. Every call names a _space_ rather than a
 path, so a window can only reach inside the folders the user loaded. What stays
@@ -1394,8 +1079,8 @@ invariant 7 in a place where the alternative is a library that quietly lies abou
 what a Space holds.
 
 **Saving a conversation writes a document too.** The chat is rendered as markdown
-with each message under its author's name — a helper's words under the helper's —
-and the destination stays a markdown name, because the rendering is markdown. It
+with each message under its author's name, and the destination stays a markdown
+name, because the rendering is markdown. It
 refuses a name that is already taken, because saving a chat makes a document, the
 alternative is quietly replacing one the user wrote, and a conversation saved
 twice should be two files rather than one file with the first version gone. The
@@ -1475,7 +1160,7 @@ and bundling it would change what this Apache-2.0 application can be. The
 
 **Only the surface that asked hears it.** `turn.completed` carries the origin, so
 a turn asked in the window is silent in the pet and a gate answered in the pet
-speaks there. A job or a Discord mention has no origin and stays silent. The
+speaks there. A job has no origin and stays silent. The
 renderer's `toSpeech` strips markdown and summarises what cannot be heard —
 code, JSON, stack traces, tables — and shortens paths to their base names. A
 manual **Speak** on any stored answer starts the same utterance stream with
@@ -1484,58 +1169,37 @@ auto-read off, and **Stop** ends it.
 **The spoken length and speed are preferences.** `speech.answerLength` defaults
 to `brief`; when speech is on it is the length block for either surface, and the
 companion's own length still governs its text when speech is off. `speech.speed`
-is the model's own speed tensor (0.5–2.0, default 1.0). A bot may carry a
-`speech` override (`voice`, `speed`, both nullable) that the host resolves from
-the answering message's `agentId`, or the active profile for the lead; the global
-values are the fallback. The Settings card offers a global speed slider, a
-per-bot voice and speed, and **Remove voice model…** when speech is off.
+is the model's own speed tensor (0.5–2.0, default 1.0). There is one voice and
+one speed for the install, chosen for the assistant rather than per conversation
+because both windows speak with the same model. The Settings card offers the
+voice, a speed slider and **Remove voice model…** when speech is off.
 
 **English is the first language, not the last.** The model carries 16 languages
 and 118 voices; this build ships the 11 English voices and the English front end.
 Another language is a per-language G2P and a voice pack, not a line in the
 picker; the card names the 11 it can actually speak.
 
-**Settings move to version 8.** The model block is `{active, configs}`, one
-config per endpoint; `7 -> 8` moves the old flat address into the `local`
-config and leaves every provider at its catalogue default, so an existing
-install still opens on its own server. The rest of the block is merged endpoint
-by endpoint. The spoken-replies block is
-`{enabled, voice, answerLength, speed}`; it is filled block by block like the
-companion's, merged field by field on a patch, and `4 -> 5` adds it off, on the
-first English voice, with the brief length, while `5 -> 6` adds speed 1.0. The
-voice-input block is `{enabled, deviceId, deviceLabel, autoSend,
-autoStopOnSilence}`; `6 -> 7` adds it off, on the system microphone, inserting
-rather than sending. `speech.changed` carries the spoken block to the pet, which
-is a separate window and would otherwise keep speaking after the switch was
-turned off in Settings; `listen.changed` does the same for the microphone.
+**Settings are version 16.** The model block is `{active, configs}`, one config
+per endpoint; `7 -> 8` moved the old flat address into the `local` config and
+left every provider at its catalogue default, so an existing install still opens
+on its own server, and the rest of the block is merged endpoint by endpoint. The
+spoken-replies block is `{enabled, voice, answerLength, speed}`, filled block by
+block like the companion's and merged field by field on a patch. The voice-input
+block is `{enabled, deviceId, deviceLabel, autoSend, autoStopOnSilence}`.
+`speech.changed` carries the spoken block to the pet, which is a separate window
+and would otherwise keep speaking after the switch was turned off in Settings;
+`listen.changed` does the same for the microphone.
 
-**Version 9 adds routing and a price list, and changes no turn by itself.**
-`routing` is `{enabled, tiers}` with three optional pairs — `quick`, `standard`,
-`deep` — and `standard` absent means the active endpoint while Quick and Deep
-absent mean Standard; `pricing` is a map from `provider/model` to dollars per
-million tokens, empty on upgrade. Both are filled block by block and merged one
-tier or one pair at a time, so a hand-edited tier costs that tier rather than the
-file. With the switch off and no tier assigned, a version 8 install answers from
-exactly the endpoint it answered from before.
-
-**Version 10 adds the routing rules, and still changes no turn by itself.**
-`routing` gains `rules` and `longContextTokens`, filled from the same defaults
-the classifier uses: `picture` and `planning` Deep, `shortQuestion` Quick,
-`background` Standard, `longContext` Standard (no rule), threshold 12,000. A
-version 9 file upgrades to exactly the routes it had; a rule is merged key by
-key and the threshold on its own, so two windows editing different rules cannot
-erase each other.
-
-**Version 11 adds the computer-use switch, off.** `computer` is `{enabled}`.
-Off is the whole migration: an install that never turns it on has no computer
-tools in the catalogue, no grant to make and no card to answer, so every turn
-is exactly the turn version 10 ran.
-
-**Version 12 adds the plugin switches and the memory-provider choice.**
-`plugins` is `{enabled}`, empty on upgrade; `memoryProvider` is `''`, meaning the
-app's own files. A version 11 install therefore has no plugin commands, no
-plugin skills and no provider, exactly as before; the plugin folder may already
-exist and is simply disabled until the person enables it.
+Version 11 added the computer-use switch, off; version 13 added the
+always-listening session, off, with its wake phrase and follow-up window; version
+14 added the spoken-approval choice, defaulted to the recoverable tools only; and
+version 15 added the capability block. **Version 16 deletes the fields this build
+no longer reads** — the routing tiers and rules, the price list, the plugin
+switches, the memory-provider choice, the Discord fields and the picture maker —
+so a file from any of those versions arrives with `vision` as the capability
+block's only row and every deleted field gone rather than defaulted. Deleting is
+the point: a field left behind would let a hand-edited file carry a setting
+nothing reads.
 
 ### Voice input is a second small model, on the CPU
 
@@ -1618,62 +1282,43 @@ apps/desktop
   src/preload       The sandboxed bridge — the window's entire reach
   src/runner        The headless job runner
   src/renderer      The React UI, including the search panel, the documents
-                    drawer and the group chat
+                    drawer and the settings screen
   src/shared        Facts both entry points need, such as the product name
   scripts/smoke.mjs Boots a real window and proves the bridge and the UI work
 ```
 
-## Capabilities
+## Pictures
 
-A turn's model is chosen by the router; a *capability* is chosen by
-`settings.capabilities`, and the two are different questions. `vision` is who
-looks at a picture and `image` is who draws one; absent means "the model answering
-the turn" for the first and "no tool at all" for the second, which is why the two
-absences are not one sentinel. `resolveCapability` in
-`packages/runtime/src/capabilities.ts` proves a row with the same pre-turn probe
-the router uses and answers nothing when it refuses — the default, never a broken
-endpoint.
+A turn's model is the endpoint in settings; who reads a picture is
+`settings.capabilities.vision`, and it is the only capability row this build has.
+Absent means the model answering the turn, which is what every install did before
+the block existed. `resolveVision` in `packages/runtime/src/capabilities.ts` proves
+the row with the same pre-turn probe the endpoint uses and answers nothing when it
+refuses — the default, never a broken endpoint. The row borrows its address and
+key from the provider config, because an address lives in one place and **Test
+connection** proves it there.
 
-The port is `ImageGenerationProvider` in `packages/agent/src/tools/image-tool.ts`,
-and the adapter is `apps/desktop/src/main/image.ts`: one OpenAI-compatible
-`images/generations` call, using the address and key the row's provider already
-has, because an address lives in one place and **Test connection** proves it
-there. The tool writes `images/<name>.png` into the Space and never replaces a
-file, so the turn's copy has nothing to restore; the picture is not attached to
-the conversation, so the model does not claim to have looked at it.
+There is no picture tool. The app cannot draw an image, so nothing offers one.
 
-## The browser
+## The accessibility tree
 
-`browser` is a core tool definition (`packages/agent/src/engine/browser-tool.ts`)
-whose seam is `BrowserPort` in `tool-contract.ts`, so it is offered only where the
-main process built one — never in the runner. The adapter is
-`apps/desktop/src/main/browser.ts`: one `BrowserWindow` with
-`persist:marimo-browser`, shown when it opens an address, one action at a time
-through a promise queue. Reading and clicking use `executeJavaScript`; a key uses
-`sendInputEvent`. `open` is http and https only. Every action carries
-`gate: 'always'`, and the queue is what keeps two turns from interleaving clicks.
-A read answers the page's text and names the form fields by label, placeholder
-or name, so a `type` can aim at what the model actually read; `type` resolves a
-field that way first and a CSS selector second. `close` destroys the window
-rather than the service, so a later `open` makes a new one.
-
-The port has to reach the turn, not only the facade: `AgentRuntime` passes
-`browser`, `a11y` and `image` through `HarnessRuntimeOptions`, and
+`desktop_tree` is a core tool definition whose seam is `A11yPort` on the tool
+context, so it is offered only where the main process built one — never in the
+runner. The port has to reach the turn, not only the facade: `AgentRuntime`
+passes `a11y`, `computer` and `webSearch` through `HarnessRuntimeOptions`, and
 `turnToolPorts` puts them on the tool context the driver is built with. A field
 the options do not declare is dropped by object spread with no error, which is
 how the switch and the catalogue could exist while every turn was offered
 nothing — the catalogue/turn parity test beside `describeTools` is what catches
 that class now.
 
-`desktop_tree` is the other half and the same seam shape: `A11yPort` on the tool
-context, `DesktopA11y` in the main process. It shells out to `python3` with
-`pyatspi` — the accessibility bus needs a second D-Bus connection and one call
-per property per node, so a `gdbus` walk is a spawn storm — passing every script
-and argument as argv with no shell, bounded by a 12-second timeout. The scripts
-cap depth, breadth and total nodes, and `normaliseTree` (pure, fixture-tested)
-drops layout boxes, caps depth again and reports what was cut. Without `pyatspi`
-both actions answer a sentence naming what to install; the pixel tools stay the
-fallback.
+`DesktopA11y` in the main process shells out to `python3` with `pyatspi` — the
+accessibility bus needs a second D-Bus connection and one call per property per
+node, so a `gdbus` walk is a spawn storm — passing every script and argument as
+argv with no shell, bounded by a 12-second timeout. The scripts cap depth, breadth
+and total nodes, and `normaliseTree` (pure, fixture-tested) drops layout boxes,
+caps depth again and reports what was cut. Without `pyatspi` both actions answer a
+sentence naming what to install; the pixel tools stay the fallback.
 
 ## Data
 
@@ -1694,8 +1339,9 @@ sessions/               one JSONL file per conversation, plus an index
 memory/<profile>/       the half of memory that is about the *person*, plus the
                         dates of every remembered bullet — it lives under user
                         data because it has to outlive the folder
-profiles.json           the agents: identity and capabilities
-workspaces.json         the folders every agent can work in, and the current one
+profiles.json           the assistant: identity and capabilities — version 2,
+                        one profile and any folders an older roster left behind
+workspaces.json         the folders the assistant can work in, and the current one
                         — version 2, the marker that the seeded home folder was
                         moved to the app's starting folder
 jobs.json               scheduled jobs and how their last run went
@@ -1704,11 +1350,7 @@ skills/<name>/SKILL.md  a procedure you wrote or copied in
 memory-proposals.json   how far the review has read, the refusals it keeps, and
                         any fact whose write failed or an older build queued
 feedback.json           answers the user said were wrong, each naming the turn it
-                        was about: the next review reads the words, and the
-                        learning report counts it
-learning/proposals.json what the bot wants to change — a capability, a policy,
-                        maintenance — and the refusals it keeps
-learning/skill-usage.json  how often each skill was loaded, and when last
+                        was about: the next review reads the words
 window-state.json       where the main window was left
 companion-state.json    where the moss was left
 recall.pid              the embedding engine, for the same reason
@@ -1738,7 +1380,7 @@ instead of inside the app — and why `MARIMO_MODEL_DIR` points one process at a
 different copy, which is what a checkout and the live tests do.
 
 Each store document carries a `version`, and a file written by a _newer_ build is
-refused rather than overwritten — including the one holding your agents, which is
+refused rather than overwritten — including the one holding your assistant, which is
 the reason the rule exists. A file that cannot be read is moved aside rather than
 replaced, so a parse bug is never the end of your data. The exceptions are the two
 geometry files, the secret files and the search index: geometry is rewritten every
@@ -1750,12 +1392,11 @@ of anything.
 was version-less, so naming the version it was migrated every settings file in
 existence; treating a missing version as "not mine" would have reset everybody's
 connectors and preferences on upgrade. Version 2 moved every task to Omni and
-version 3 moved Chat and Images to Qwen2.5 VL: a file with no version, or version
-1, is read once as version 1 and travels both steps, and the file is stamped
-version 3. The idle timeout and the engine backend survive the move; the task
-rows in Settings belong to the user again afterwards. A file written by a build that had a
-provider block still loads: the fields this build no longer knows are ignored,
-and every preference beside them survives.
+version 3 moved them to Qwen2.5 VL; version 4 removed the catalogue those tasks
+described, so an unversioned file travels the early steps and arrives at a window
+that has no task rows at all. A file written by a build with a model catalogue, a
+provider block, routing or plugins still loads: the fields this build no longer
+knows are deleted on the way through, and every preference beside them survives.
 
 **Reset Marimo Bot erases this folder, and the folder is the unit.** The card at the
 bottom of Settings — behind a typed phrase, because it cannot be undone — stops
@@ -1791,15 +1432,11 @@ Known gaps, stated plainly:
 - **No auto-update.** A release is a file you download again.
 - **A `.deb` is not built.** It needs a `homepage` in its metadata and this
   project has no published URL; the AppImage is self-contained and runs anywhere.
-- **Discord is not wired into the app.** The tools and the schemas are there and
-  the settings schema still carries the fields, but nothing in the window
-  configures them, so they are unreachable. It is scheduled for nothing —
-  somebody should either wire it or remove it.
 - **A personal workflow is an extension, not a capability here.** A to-do list,
   a task board or a dashboard is a tool server the person runs, connected
   through MCP and taught by a skill. The half-built desk this repository used to
   carry was removed rather than wired; `docs/connectors.md` is the contract and
-  the rule is invariant 37.
+  the rule is invariant 31.
 - **CUDA is llama.cpp's choice, not this app's.** The chat model is the server the
   person started, so the graphics backend, the offload and the driver floor are
   its settings. The recall engine deliberately starts with zero offload because

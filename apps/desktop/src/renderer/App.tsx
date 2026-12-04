@@ -21,15 +21,12 @@ import {
 } from '@marimo/protocol';
 import type {
   AppInfo,
-  ProfileCatalog,
   PublicSettings,
   Theme,
 } from '@marimo/protocol';
 
 import {Composer} from './components/Composer.js';
 import {Documents} from './components/Documents.js';
-import {NewBotDialog} from './components/NewBotDialog.js';
-import {Participants} from './components/Participants.js';
 import {RecallIntro} from './components/RecallIntro.js';
 import {Search} from './components/Search.js';
 import {Settings} from './components/Settings.js';
@@ -44,7 +41,6 @@ import type {FirstRunPhase} from './first-run.js';
 import {useAgent} from './hooks/useAgent.js';
 import {useSpokenReplies} from './hooks/useSpokenReplies.js';
 import {useVoiceInput} from './hooks/useVoiceInput.js';
-import {sessionMembers} from './participants.js';
 import {
   DEFAULT_DOCUMENTS_LIBRARY_SHARE,
   DEFAULT_DOCUMENTS_WIDTH,
@@ -84,22 +80,6 @@ export function App(): React.JSX.Element {
    */
   const [settingsSection, setSettingsSection] = useState<string | null>(null);
   const [searching, setSearching] = useState(false);
-  /**
-   * The New bot dialog, opened from the rail or from Settings' own button.
-   *
-   * A dialog rather than a screen: making a bot is one form, and taking the
-   * conversation out of the window for it would be a bigger interruption than
-   * the thing being made.
-   */
-  const [newBotOpen, setNewBotOpen] = useState(false);
-  /**
-   * The starter roles and tool names the dialog needs.
-   *
-   * Read once, beside settings, because the rail's `+` has to be ready before
-   * it is pressed. Settings reads the same catalogue on its own; sharing it
-   * through the window would mean a payload shaped for two consumers.
-   */
-  const [catalog, setCatalog] = useState<ProfileCatalog | null>(null);
   /**
    * Whether the documents drawer is open.
    *
@@ -252,48 +232,6 @@ export function App(): React.JSX.Element {
     }
   }, [settings]);
 
-  /*
-   * The rail's New bot button is disabled until this lands rather than opening
-   * a dialog with no starter roles in it. A failed read is not reported here:
-   * Settings' own New bot dialog depends on the same call, so if it is broken the
-   * app has a bigger problem than one button, and an error banner about it would
-   * sit over the conversation with nothing the user could do.
-   */
-  useEffect(() => {
-    let cancelled = false;
-    void window.marimo
-      .call('profiles.catalog', {})
-      .then((loaded) => {
-        if (!cancelled) {
-          setCatalog(loaded);
-        }
-      })
-      .catch(() => undefined);
-    return () => {
-      cancelled = true;
-    };
-  }, []);
-
-  /*
-   * Escape closes the New bot dialog from anywhere in it. A listener on the
-   * window rather than a handler on the panel because the panel does not take
-   * focus by itself, and a dialog whose only exit is the mouse is not a dialog.
-   */
-  useEffect(() => {
-    if (!newBotOpen) {
-      return;
-    }
-    const onKey = (event: KeyboardEvent): void => {
-      if (event.key === 'Escape') {
-        setNewBotOpen(false);
-      }
-    };
-    window.addEventListener('keydown', onKey);
-    return () => {
-      window.removeEventListener('keydown', onKey);
-    };
-  }, [newBotOpen]);
-
   useEffect(() => {
     let cancelled = false;
     void (async () => {
@@ -437,28 +375,13 @@ export function App(): React.JSX.Element {
   });
 
   /*
-   * Who is in the open conversation, and which of them leads it.
-   *
-   * `agentIds` absent is a chat with one agent — the one that owns it — which is
-   * every conversation written before groups existed. The lead is the first
-   * member: the voice the conversation's own bubbles are in, the agent that
-   * answers a message nobody addressed, and the one whose answers need no label.
+   * The conversation belongs to the one assistant, so its name is the heading.
+   * Read from the open conversation rather than from the profile so the name
+   * follows the file, and the stored title still wins once a chat has one.
    */
   const openSession = agent.sessions.find(
     (entry) => entry.id === agent.sessionId,
   );
-  const members = sessionMembers({
-    agentIds: openSession?.agentIds,
-    ownerId: agent.profile?.id,
-    agents: agent.agents,
-  });
-  const leadId = members[0]?.id;
-  /*
-   * Who a message may be addressed to: the members the roster still holds. An
-   * `@` naming a deleted agent is one that could only be refused, and a list of
-   * one is not a choice — with either, the composer draws no picker at all.
-   */
-  const mentionable = members.filter((member) => member.known);
 
   /*
    * The Space the documents drawer is about: the one the open conversation
@@ -606,110 +529,6 @@ export function App(): React.JSX.Element {
     });
   };
 
-  /**
-   * Leaves the setup flow in the conversation that builds a bot.
-   *
-   * Deliberately **not** `closeSetup` followed by a reload: that reload would
-   * land on the newest conversation of the lead, which is a different chat from
-   * the one that was just created. The purpose is stored on the session, so all
-   * this has to do is make sure the lead is the active bot, start the session,
-   * and let the latch down. A failure goes back to the Setup with a sentence.
-   */
-  const startBuilderFromSetup = async (): Promise<{
-    ok: boolean;
-    problem?: string;
-  }> => {
-    if (settings === null) {
-      return {ok: false, problem: 'The settings have not loaded yet.'};
-    }
-    const lead = settings.profiles[0];
-    if (lead === undefined) {
-      return {ok: false, problem: 'This install has no bot to talk to.'};
-    }
-    try {
-      if (settings.activeProfileId !== lead.id) {
-        await agent.selectProfile(lead.id);
-      }
-      const started = await agent.startBotBuilder();
-      if (!started.ok) {
-        return started;
-      }
-      setSettings((current) =>
-        current === null ? current : {...current, setupSeen: true},
-      );
-      setSetupPhase('left');
-      void window.marimo
-        .call('settings.set', {patch: {setupSeen: true}})
-        .then(({settings: saved}) => {
-          setSettings(saved);
-        })
-        .catch(() => undefined);
-      return {ok: true};
-    } catch (failure) {
-      return {
-        ok: false,
-        problem: failure instanceof Error ? failure.message : String(failure),
-      };
-    }
-  };
-
-  /**
-   * The handoff every "talk it through" button makes: make the lead active,
-   * start the builder, then let the caller close whatever screen it came from.
-   *
-   * The screens differ only in how they get out of the way — Settings closes
-   * itself and the rail closes its dialog — so the part that can fail is here,
-   * once, and a refusal stays in the dialog under the button.
-   */
-  const handOffToBuilder = async (
-    after: () => void,
-  ): Promise<{ok: boolean; problem?: string}> => {
-    if (settings === null) {
-      return {ok: false, problem: 'The settings have not loaded yet.'};
-    }
-    const lead = settings.profiles[0];
-    if (lead === undefined) {
-      return {ok: false, problem: 'This install has no bot to talk to.'};
-    }
-    try {
-      if (settings.activeProfileId !== lead.id) {
-        await agent.selectProfile(lead.id);
-      }
-      const started = await agent.startBotBuilder();
-      if (!started.ok) {
-        return started;
-      }
-      after();
-      return {ok: true};
-    } catch (failure) {
-      return {
-        ok: false,
-        problem: failure instanceof Error ? failure.message : String(failure),
-      };
-    }
-  };
-
-  /** The same handoff from Settings, which closes itself. */
-  const startBuilderFromSettings = async (): Promise<{
-    ok: boolean;
-    problem?: string;
-  }> =>
-    await handOffToBuilder(() => {
-      setShowSettings(false);
-      setSettingsSection(null);
-      void loadSettings();
-    });
-
-  /** And from the rail's New bot dialog, which is an overlay in the window. */
-  const startBuilderFromRail = async (): Promise<{
-    ok: boolean;
-    problem?: string;
-  }> =>
-    await handOffToBuilder(() => {
-      setNewBotOpen(false);
-      void loadSettings();
-    });
-
   /*
    * The commands the `+` menu offers: the catalogue filtered by what the user
    * has switched off. Drawn from the protocol constant rather than from a list
@@ -739,12 +558,7 @@ export function App(): React.JSX.Element {
    * download worked. The offer is already standing by the time the flow closes, so
    * this is a pause rather than a lost question.
    */
-  if (
-    recallIntro &&
-    settings !== null &&
-    screen !== 'setup' &&
-    agent.sessionPurpose !== 'bot-builder'
-  ) {
+  if (recallIntro && settings !== null && screen !== 'setup') {
     return (
       <RecallIntro
         onDone={() => {
@@ -785,7 +599,6 @@ export function App(): React.JSX.Element {
           loadSettings();
         }}
         {...(settingsSection === null ? {} : {openSection: settingsSection})}
-        onStartBotBuilder={startBuilderFromSettings}
         onOpenJobConversation={async (entry) => {
           if (entry.job.sessionId === null) {
             return {
@@ -794,17 +607,14 @@ export function App(): React.JSX.Element {
                 'That job has no conversation yet. The next run will start one.',
             };
           }
-          const outcome = await agent.openConversation(
-            entry.job.profileId,
-            entry.job.sessionId,
-          );
+          const outcome = await agent.openConversation(entry.job.sessionId);
           if (outcome.ok) {
             /*
              * Leaving the dialog is part of opening the conversation: the
              * person asked to see the chat, and a panel that stayed over it
              * would make them close it themselves to read the answer. The
-             * active bot may have changed, so the window's copy of settings is
-             * read again rather than left pointing at the bot it left.
+             * window's copy of settings is read again so the pane's own state
+             * follows anything the card changed along the way.
              */
             setShowSettings(false);
             setSettingsSection(null);
@@ -839,50 +649,8 @@ export function App(): React.JSX.Element {
         }}
       />
 
-      {newBotOpen && catalog !== null && settings !== null && (
-        <div
-          className="new-bot-backdrop"
-          role="dialog"
-          aria-modal="true"
-          aria-label="New bot"
-          onClick={(event) => {
-            // A click on the dim area closes it; a click inside must not.
-            if (event.target === event.currentTarget) {
-              setNewBotOpen(false);
-            }
-          }}
-        >
-          <NewBotDialog
-            templates={catalog.botTemplates}
-            {...(catalog.delegationTool === undefined
-              ? {}
-              : {delegationTool: catalog.delegationTool})}
-            {...(catalog.builderTool === undefined
-              ? {}
-              : {builderTool: catalog.builderTool})}
-            lead={settings.profiles[0]}
-            onCreated={async () => {
-              setNewBotOpen(false);
-              /*
-               * `profiles.create` switched the active bot to the one just made,
-               * which is the rule the store has had since the beginning. A
-               * reload lands on that bot's newest conversation, so the person is
-               * looking at what they made rather than at the chat they left.
-               */
-              await agent.reload();
-              loadSettings();
-            }}
-            onStartBuilder={startBuilderFromRail}
-            onClose={() => {
-              setNewBotOpen(false);
-            }}
-          />
-        </div>
-      )}
-
       <WorkspaceRail
-        bots={agent.agents}
-        activeProfileId={agent.profile?.id ?? null}
+        profileId={agent.profile?.id ?? null}
         workspaces={agent.workspaces}
         sessions={agent.sessions}
         activeSessionId={agent.sessionId}
@@ -891,12 +659,6 @@ export function App(): React.JSX.Element {
         width={railWidth}
         onResize={setRailWidth}
         onResizeEnd={rememberRailWidth}
-        onSelectProfile={(profileId) => {
-          void agent.selectProfile(profileId);
-        }}
-        onNewBot={() => {
-          setNewBotOpen(true);
-        }}
         onOpenSession={(id) => {
           void agent.open(id);
         }}
@@ -935,14 +697,11 @@ export function App(): React.JSX.Element {
           <div className="head-who">
             <h1 className="head-name">
               {/*
-                The conversation's own name: one agent, or the group's members
-                with the lead first. Read from the members rather than from the
-                active agent, because the two stop agreeing the moment a chat has
-                a second one in it.
+                The assistant's own name, read from the settings the window
+                already holds. A conversation has one voice, so there is no
+                roster to list here.
               */}
-              {members.length > 0
-                ? members.map((member) => member.name).join(', ')
-                : 'Marimo Bot'}
+              {settings?.profile.name ?? 'Marimo Bot'}
             </h1>
             {info !== null && (
               <p className="head-sub">
@@ -961,16 +720,6 @@ export function App(): React.JSX.Element {
               </p>
             )}
           </div>
-          <Participants
-            members={members}
-            agents={agent.agents}
-            onAdd={(agentIds) => {
-              const sessionId = agent.sessionId;
-              if (sessionId !== null) {
-                void agent.setParticipants(sessionId, agentIds);
-              }
-            }}
-          />
           <button
             type="button"
             className="button button-quiet button-small"
@@ -1074,7 +823,6 @@ export function App(): React.JSX.Element {
             settings={settings}
             agent={agent}
             onSettings={setSettings}
-            onStartBuilder={startBuilderFromSetup}
             onClose={closeSetup}
           />
         ) : (
@@ -1094,9 +842,6 @@ export function App(): React.JSX.Element {
               messages={agent.messages}
               outbox={agent.outbox}
               live={agent.live}
-              delegations={agent.delegations}
-              agents={settings?.profiles ?? agent.agents}
-              leadId={leadId}
               /*
               The conversation's pictures are read through its own Space, and
               the pair is what the main process resolves. Absent before a
@@ -1116,32 +861,10 @@ export function App(): React.JSX.Element {
                 void spoken.speak(
                   message.text,
                   message.invocationId ?? message.id,
-                  message.agentId,
                 );
               }}
               onStopSpeaking={spoken.stop}
               speakingId={spoken.speakingId}
-              onBotCreated={(next) => {
-                /*
-                 * Only the roster changed. A full `agent.reload()` would land on
-                 * the lead's newest conversation, which after making a bot is not
-                 * necessarily the builder conversation the card is in; the person
-                 * is reading that thread and should stay in it. The rail still
-                 * has to learn the bot exists, though, or the card's receipt is
-                 * the only place it is visible until the next reload.
-                 */
-                setSettings((current) =>
-                  current === null
-                    ? current
-                    : {
-                        ...current,
-                        profiles: next.profiles,
-                        activeProfileId: next.activeProfileId,
-                      },
-                );
-                void agent.refreshProfiles();
-              }}
-              builder={agent.sessionPurpose === 'bot-builder'}
               busy={busy}
               checkpoints={agent.checkpoints}
               onUndoCheckpoints={agent.undoCheckpoints}
@@ -1203,7 +926,6 @@ export function App(): React.JSX.Element {
               return {files, skipped};
             }}
             commands={commands}
-            participants={mentionable}
             onRunCommand={async (id) => {
               const profile = agent.profile;
               const sessionId = agent.sessionId;
@@ -1244,8 +966,8 @@ export function App(): React.JSX.Element {
                 }
               }
             }}
-            onSend={async (text, agentId, attachments) =>
-              await agent.send(text, 'window', agentId, attachments)
+            onSend={async (text, attachments) =>
+              await agent.send(text, 'window', attachments)
             }
             onStop={() => {
               void agent.stop();

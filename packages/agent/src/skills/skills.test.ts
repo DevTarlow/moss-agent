@@ -1,13 +1,6 @@
 import {describe, expect, it} from 'vitest';
 
-import {
-  BOT_TEMPLATES,
-  botPersonaFor,
-  botRoleFor,
-  DEFAULT_AGENT_PERSONA,
-  DEFAULT_AGENT_ROLE,
-  DEFAULT_BOT_PERSONA,
-} from '@marimo/protocol';
+import {DEFAULT_AGENT_PERSONA, DEFAULT_AGENT_ROLE} from '@marimo/protocol';
 
 import {SKILLS, composeInstruction, renderSkills} from './index.js';
 
@@ -172,23 +165,13 @@ describe('composeInstruction', () => {
      * editable Role and Persona say who the agent is, and none of the app's
      * method.
      *
-     * Every seed is checked here rather than the rule being written twice: a
-     * bot's text is prepended to the same protocol, so the same drift is
-     * possible in it, and a second copy of this list would be a second thing to
-     * forget when the vocabulary changes.
+     * Both halves are checked here rather than the rule being written twice:
+     * they are prepended to the same protocol, so the same drift is possible in
+     * either, and a second copy of this list would be a second thing to forget
+     * when the vocabulary changes.
      */
     it("leaves the app's own rules out of the editable text", () => {
-      const texts = [
-        DEFAULT_AGENT_ROLE,
-        DEFAULT_AGENT_PERSONA,
-        DEFAULT_BOT_PERSONA,
-        botRoleFor('Writer'),
-        botPersonaFor(undefined),
-        ...BOT_TEMPLATES.flatMap((template) => [
-          botRoleFor(template.label, template),
-          botPersonaFor(template),
-        ]),
-      ];
+      const texts = [DEFAULT_AGENT_ROLE, DEFAULT_AGENT_PERSONA];
       for (const text of texts) {
         expect(text).not.toContain('gated call');
         expect(text).not.toContain('GitHub-flavoured');

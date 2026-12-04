@@ -22,10 +22,7 @@ import {
   DEFAULT_PERMISSION_MODE,
   permissionModeSchema,
 } from '@marimo/protocol';
-import type {
-  PermissionMode,
-  SessionPurpose,
-} from '@marimo/protocol';
+import type {PermissionMode} from '@marimo/protocol';
 
 import {
   assertWritable,
@@ -78,24 +75,6 @@ export interface SessionIndexEntry {
    */
   workspaceId?: string;
   /**
-   * What this conversation is for, when it is not an ordinary chat.
-   *
-   * Stored on the index for the same reason `source` is: a *list* and a turn
-   * both need it, and the builder's instruction has to survive a reload. Absent
-   * is every conversation a person started to talk to a bot.
-   */
-  purpose?: SessionPurpose;
-  /**
-   * The agents in this conversation, the lead first.
-   *
-   * Absent means one agent — the profile that owns the chat — which is every
-   * conversation that existed before this field and most of them after it. Ids
-   * rather than whole agents, because a profile is a document that can change
-   * between turns and a conversation should record who is in it, not who they
-   * were when it was made.
-   */
-  agentIds?: string[];
-  /**
    * How this conversation asks before a tool changes something.
    *
    * Absent is `workspace-write`, the mode every conversation had before the
@@ -129,31 +108,11 @@ const sessionIndexEntrySchema = z
     profileId: z.string().optional(),
     workspaceId: z.string().optional(),
     /*
-     * A purpose this build does not know is *dropped*, not refused. The schema
-     * is checked once for the whole index, so an enum that rejected a value from
-     * a later build would quarantine every conversation to keep one field — and
-     * a conversation whose purpose is lost is an ordinary chat, which is the
-     * duller failure rather than the destructive one.
-     */
-    purpose: z.preprocess(
-      (value: unknown) => (value === 'bot-builder' ? value : undefined),
-      z.enum(['bot-builder']).optional(),
-    ),
-    /*
-     * Declared rather than left to `.passthrough()`: a value that passes through
-     * unread is a value the next write drops, so a group chat would lose its
-     * members the first time anything else about it changed, and the lead would
-     * quietly be the only agent left in it. Optional, so an index written before
-     * the field existed still parses — which is the whole reason the entry
-     * schema is lenient.
-     */
-    agentIds: z.array(z.string().min(1)).optional(),
-    /*
-     * A mode this build does not know is dropped rather than refused, for the
-     * reason `purpose` above is: the schema is checked once for the whole
-     * index, and an enum that rejected a value from a newer build would
-     * quarantine every conversation over one field. Absent is the default,
-     * which is the safe answer for a mode nobody can name here.
+     * A mode this build does not know is dropped rather than refused: the schema
+     * is checked once for the whole index, and an enum that rejected a value
+     * from a newer build would quarantine every conversation over one field.
+     * Absent is the default, which is the safe answer for a mode nobody can
+     * name here.
      */
     permission: permissionModeSchema.optional().catch(undefined),
   })
@@ -254,38 +213,6 @@ export class FileSessionService extends BaseSessionService {
   }
 
   /**
-   * Sets who is in a conversation, the lead first.
-   *
-   * An empty list removes the field rather than storing an empty array:
-   * "just the agent that owns this chat" is the state every conversation starts
-   * in, and a sentinel would be a second way to say it that every reader would
-   * have to know about.
-   *
-   * `updatedAt` is left alone like the rest: adding somebody to a conversation
-   * is a decision about the chat rather than something that happened in it, and
-   * stamping it would reorder the sidebar for a change nobody said.
-   */
-  async setSessionParticipants(
-    sessionId: string,
-    agentIds: readonly string[],
-  ): Promise<SessionIndexEntry | undefined> {
-    return await this.withLock(async () => {
-      const index = await this.readIndex();
-      const entry = index.sessions[sessionId];
-      if (!entry) {
-        return undefined;
-      }
-      if (agentIds.length === 0) {
-        delete entry.agentIds;
-      } else {
-        entry.agentIds = [...agentIds];
-      }
-      await this.writeIndex(index);
-      return entry;
-    });
-  }
-
-  /**
    * Sets one conversation's approval mode.
    *
    * The default is written as absence, exactly like an empty participant list:
@@ -353,7 +280,6 @@ export class FileSessionService extends BaseSessionService {
       const index = await this.readIndex();
       const profileId = readString(request.state, 'profileId');
       const workspaceId = readString(request.state, 'workspaceId');
-      const purpose = readPurpose(request.state);
       index.sessions[id] ??= {
         id,
         title: generateTitle(request.state),
@@ -364,7 +290,6 @@ export class FileSessionService extends BaseSessionService {
         userId: request.userId ?? '',
         ...(profileId ? {profileId} : {}),
         ...(workspaceId ? {workspaceId} : {}),
-        ...(purpose ? {purpose} : {}),
       };
       await this.writeIndex(index);
     });
@@ -662,22 +587,6 @@ function readString(
   const value = state?.[key];
   return typeof value === 'string' && value.trim().length > 0
     ? value.trim()
-    : undefined;
-}
-
-/**
- * Reads the conversation's purpose, keeping only the values this build knows.
- *
- * A state record is assembled from whatever the caller sent, and an unknown
- * purpose would be a conversation with an instruction nothing can produce. It
- * is distinct from the index-schema guard because this one is about what may be
- * *written*, not what an old file may contain.
- */
-function readPurpose(
-  state: Record<string, unknown> | undefined,
-): SessionPurpose | undefined {
-  return readString(state, 'purpose') === 'bot-builder'
-    ? 'bot-builder'
     : undefined;
 }
 

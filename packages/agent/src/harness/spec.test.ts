@@ -24,10 +24,6 @@ describe('the built-in harness', () => {
     expect(DEFAULT_HARNESS.plugins).toContain('loop-guard');
     expect(DEFAULT_HARNESS.plugins).not.toContain('trace');
   });
-
-  it('keeps depth at one as an assertion rather than a setting', () => {
-    expect(DEFAULT_HARNESS.collaborators.maxDepth).toBe(1);
-  });
 });
 
 describe('guidance follows the grant', () => {
@@ -106,11 +102,9 @@ describe('the spec schema', () => {
         budgets: {
           maxSteps: 24,
           maxToolCalls: 32,
-          maxDelegations: 3,
           timeoutMs: 600000,
         },
       },
-      collaborators: {mode: 'lead', delegates: [], maxDepth: 1},
       model: {provider: 'deepseek', model: 'deepseek-chat'},
       plugins: ['redaction'],
     });
@@ -137,11 +131,9 @@ describe('the spec schema', () => {
         budgets: {
           maxSteps: 24,
           maxToolCalls: 32,
-          maxDelegations: 3,
           timeoutMs: 600000,
         },
       },
-      collaborators: {mode: 'lead', delegates: [], maxDepth: 1},
       model: {model: 'glm-5.3-flash'},
       plugins: ['redaction'],
     });

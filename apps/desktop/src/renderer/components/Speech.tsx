@@ -16,11 +16,8 @@
 import {useCallback, useEffect, useRef, useState} from 'react';
 
 import type {
-  AgentProfile,
-  ProfilePatch,
   PublicSettings,
   SettingsPatch,
-  SpeechOverride,
   SpeechStatus,
   SpeechVoice,
 } from '@marimo/protocol';
@@ -37,16 +34,10 @@ export function Speech({
   settings,
   saving,
   onPatch,
-  profile,
-  onProfilePatch,
 }: {
   opened: ReadonlySet<string>;
   onToggle: (title: string, expanded: boolean) => void;
   settings: PublicSettings;
-  /** The bot whose voice can override the global one, when one is open. */
-  profile?: AgentProfile;
-  /** Writes one profile patch, or absent when no bot is open. */
-  onProfilePatch?: (patch: ProfilePatch) => Promise<boolean>;
   saving: boolean;
   /** Writes one patch through the parent's reloading `change`. */
   onPatch: (patch: SettingsPatch) => Promise<boolean>;
@@ -174,17 +165,6 @@ export function Speech({
 
   const sample = async (): Promise<void> => {
     await playSample(selected, settings.speech.speed);
-  };
-
-  const setProfile = async (speech: SpeechOverride | null): Promise<void> => {
-    if (onProfilePatch === undefined) {
-      return;
-    }
-    setProblem(null);
-    const ok = await onProfilePatch({speech});
-    if (!ok) {
-      setProblem('That voice change could not be saved.');
-    }
   };
 
   const remove = async (): Promise<void> => {
@@ -402,113 +382,6 @@ export function Speech({
               }}
             />
           </label>
-
-          {profile !== undefined && voices.length > 0 && (
-            <>
-              <h4 className="settings-group">This bot</h4>
-              <p className="settings-muted">
-                These override the global voice and speed for this bot&rsquo;s
-                answers only. A bot with no override uses the values above.
-              </p>
-              <label className="settings-field">
-                <span>
-                  Voice
-                  <em className="settings-why">
-                    The global voice is{' '}
-                    {voices.find((voice) => voice.key === selected)?.name ??
-                      selected}
-                    .
-                  </em>
-                </span>
-                <select
-                  className="settings-input"
-                  value={profile.speech?.voice ?? ''}
-                  disabled={saving}
-                  aria-label="This bot’s voice"
-                  onChange={(event) => {
-                    const value = event.target.value;
-                    void setProfile({
-                      ...profile.speech,
-                      voice: value.length === 0 ? null : value,
-                    });
-                  }}
-                >
-                  <option value="">Use the global voice</option>
-                  {voices.map((voice) => (
-                    <option key={voice.key} value={voice.key}>
-                      {voice.name} — {voice.description}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <label className="settings-check">
-                <input
-                  type="checkbox"
-                  checked={typeof profile.speech?.speed === 'number'}
-                  disabled={saving}
-                  onChange={(event) => {
-                    void setProfile({
-                      ...profile.speech,
-                      speed: event.target.checked
-                        ? settings.speech.speed
-                        : null,
-                    });
-                  }}
-                />
-                <span>
-                  This bot&rsquo;s own speed
-                  <em className="settings-why">
-                    Off uses {settings.speech.speed.toFixed(1)}×, the global
-                    speed.
-                  </em>
-                </span>
-              </label>
-              {typeof profile.speech?.speed === 'number' && (
-                <label className="settings-field">
-                  <span>
-                    Speed for this bot
-                    <em className="settings-why">
-                      {profile.speech.speed.toFixed(1)}×
-                    </em>
-                  </span>
-                  <input
-                    className="settings-range"
-                    type="range"
-                    min={0.5}
-                    max={2}
-                    step={0.1}
-                    value={profile.speech.speed}
-                    disabled={saving}
-                    aria-label="This bot’s speed"
-                    onChange={(event) => {
-                      void setProfile({
-                        ...profile.speech,
-                        speed: Number(event.target.value),
-                      });
-                    }}
-                  />
-                </label>
-              )}
-              <div className="settings-actions">
-                <button
-                  type="button"
-                  className="button button-quiet"
-                  disabled={sampleBusy || saving}
-                  onClick={() => {
-                    void playSample(
-                      profile.speech?.voice ?? selected,
-                      profile.speech?.speed ?? settings.speech.speed,
-                    );
-                  }}
-                >
-                  {sampleBusy ? 'Preparing…' : 'Play sample'}
-                </button>
-                <em className="settings-why">
-                  Hears this bot’s own voice and speed.
-                </em>
-              </div>
-            </>
-          )}
 
           {!settings.speech.enabled && (
             <div className="settings-actions">
