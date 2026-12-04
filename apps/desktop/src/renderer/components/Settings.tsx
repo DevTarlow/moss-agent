@@ -53,6 +53,7 @@ import {useEffect, useState} from 'react';
 
 import type {
   AgentProfile,
+  AppInfo,
   CatalogTool,
   CompanionAnswerLength,
   McpStatus,
@@ -93,6 +94,8 @@ import {VoiceInput} from './VoiceInput.js';
 interface Loaded {
   settings: PublicSettings;
   catalog: ProfileCatalog;
+  /** Version and shortcuts, for the About footer. */
+  info: AppInfo;
   /**
    * The skills on disk, as files.
    *
@@ -178,6 +181,7 @@ export function Settings({
   const load = async (): Promise<void> => {
     try {
       const {settings} = await window.marimo.call('settings.get', {});
+      const info = await window.marimo.call('app.info', {});
       const profile = settings.profile;
       const catalog = await window.marimo.call('profiles.catalog', {});
       const {skills} = await window.marimo.call('skills.list', {});
@@ -186,6 +190,7 @@ export function Settings({
       setLoaded({
         settings,
         catalog,
+        info,
         profile,
         skills,
         statuses,
@@ -1069,7 +1074,7 @@ export function Settings({
             already in flight can land after the folder is emptied, and a
             `settings.json` that comes back is a reset that silently undid itself.
           */}
-          <Updates opened={opened} onToggle={fold} />
+          <Updates opened={opened} onToggle={fold} info={loaded.info} />
 
           <ResetMarimo
             opened={opened}
@@ -1474,9 +1479,11 @@ function ToolRow({
 function Updates({
   opened,
   onToggle,
+  info,
 }: {
   opened: ReadonlySet<string>;
   onToggle: (title: string, expanded: boolean) => void;
+  info: AppInfo;
 }): React.JSX.Element {
   const [result, setResult] = useState<UpdateCheck | null>(null);
   const [checking, setChecking] = useState(false);
@@ -1495,7 +1502,16 @@ function Updates({
   };
 
   return (
-    <SettingsSection title="Updates" opened={opened} onToggle={onToggle}>
+    <SettingsSection title="About" opened={opened} onToggle={onToggle}>
+      <p className="settings-muted">
+        {info.name} {info.version} · Electron {info.electron} · Chromium{' '}
+        {info.chrome} · Node {info.node}
+      </p>
+      <p className="settings-muted">
+        From anywhere: <code>{info.shortcuts.toggleCompanion}</code> shows or
+        hides the moss, and <code>{info.shortcuts.openSettings}</code> opens
+        Settings.
+      </p>
       <p className="settings-muted">
         This build checks the published releases only when you ask. It does not
         download or install an update; a new version is a link you choose to

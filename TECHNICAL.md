@@ -789,13 +789,26 @@ and the live probe rather than the answers, so a server that is not answering is
 reported as such. Each step reads what already exists rather than creating a
 second copy of it.
 
-**Finishing the flow lands in the Space the person chose, with a new chat.** The
-conversation the window opened on was created by the app before the flow ran, in
-the folder the app started them in; leaving them in it after they picked another
-Space is the unfinished half of asking. `closeSetup` in `App.tsx` takes the Space
-the flow chose, creates a chat there and reloads after it because `boot` opens the
-newest conversation. An install that kept the starting folder opens no second
-chat, because the one it is already in is the right one.
+**The app launches as the moss, and the first run gets its own window.** The
+workspace is a window somebody opens, not a window they are given: the tray, the
+moss's menu, `CommandOrControl+Shift+Space` and the second launch of the app all
+go through `showWindow`, which creates and adopts the window on demand. The
+first run cannot happen inside it, because there is no transcript worth showing
+before an endpoint answers; `SplashWindow` in
+`apps/desktop/src/main/splash.ts` is a fixed, frameless window that loads
+`splash.html`, whose renderer mounts the same `Setup` component with a narrow
+`SetupSession` (the Spaces and a way to add one) instead of the whole agent.
+`app.finishSetup` records `setupSeen`, closes the splash and shows the moss,
+which draws one short greeting bubble — the handoff is one line, not an empty
+desktop with a window to find. Closing the splash without finishing quits: an
+install that can be postponed forever is one nobody finishes, and the moss would
+have nothing to answer with.
+
+The workspace path still finishes into a chat when it is reachable — an install
+that opened the window from the tray before the flow closed — and `closeSetup`
+keeps landing in the Space the person chose. On the splash, **Start chatting**
+and **Set this up later** both hand over to the moss; the difference is only
+whether a server was proved first.
 
 Which screen a launch gets is `firstRunScreen` in
 `apps/desktop/src/renderer/first-run.ts` — three answers (`waiting`, `setup`,

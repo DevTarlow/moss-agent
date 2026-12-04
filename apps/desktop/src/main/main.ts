@@ -23,6 +23,7 @@ import {
   Notification,
   Tray,
   app,
+  globalShortcut,
   nativeImage,
   screen,
   session,
@@ -30,6 +31,10 @@ import {
 } from 'electron';
 
 import {IPC_EVENT_CHANNEL, defaultWindowState} from '@marimo/protocol';
+import {SHORTCUTS} from '../shared/shortcuts.js';
+import {SplashWindow, splashHtml} from './splash.js';
+import {companionMenu} from './companion-menu.js';
+import type {CompanionMenuItem} from './companion-menu.js';
 import type {
   AgentUiEvent,
   ListenSettings,
@@ -383,6 +388,10 @@ let tray: Tray | undefined;
  * window it builds is cheap when it is hidden.
  */
 let companion: Companion | undefined;
+/** The first-run window, while it is up. */
+let splash: SplashWindow | undefined;
+/** The window-geometry debounce, shared by every width or height change. */
+let settle: NodeJS.Timeout | undefined;
 
 /**
  * Pushes the companion's settings at the window that has to obey them.
@@ -744,6 +753,10 @@ async function bootstrap(): Promise<void> {
     ...(startupWarning === undefined ? {} : {warning: startupWarning}),
     service: serviceContext,
     onReset: resetMarimo,
+    onFinishSetup: finishSetup,
+    onCompanionMenu: () => {
+      void showCompanionMenu();
+    },
   });
 
   /*
@@ -753,6 +766,16 @@ async function bootstrap(): Promise<void> {
    * and closing is exactly what a user does in the first second.
    */
   createTray();
+
+  globalShortcut.register(SHORTCUTS.toggleCompanion, () => {
+    if (companion?.isVisible() === true) {
+      void companion.hide();
+    } else {
+      void companion?.show();
+    }
+    refreshTray();
+  });
+  globalShortcut.register(SHORTCUTS.openSettings, openSettingsWindow);
 
   /*
    * Opened hidden when the OS started this at login. A window in somebody's face
@@ -776,67 +799,39 @@ async function bootstrap(): Promise<void> {
   await refreshCompanionSettings();
   await refreshSpeechSettings();
   await refreshListenSettings();
-  if (companionEnabled) {
-    await companion.show();
-  }
-
   const startedHidden = process.argv.includes('--hidden');
-  mainWindow = await createWindow();
-  if (startedHidden) {
-    mainWindow.hide();
+  const stored = await agent?.settings().catch(() => undefined);
+  const setupSeen = stored?.setupSeen ?? true;
+
+  if (!setupSeen) {
+    /*
+     * First run: the splash, and nothing else. The moss would have nothing to
+     * say until a server answers, and the workspace is a transcript before there
+     * is anything to put in it.
+     */
+    splash = new SplashWindow({
+      preload: join(moduleDir, '..', 'preload', 'index.cjs'),
+      htmlPath: splashHtml(join(moduleDir, '..', 'renderer')),
+      ...(devServerUrl === undefined ? {} : {devServerUrl}),
+      ...(existsSync(windowIcon) ? {icon: windowIcon} : {}),
+      onFinished: () => {
+        void handOverToCompanion();
+      },
+      onAbandoned: () => {
+        quitting = true;
+        void shutdown().then(() => {
+          app.quit();
+        });
+      },
+    });
+    await splash.open();
+  } else if (companionEnabled && !startedHidden) {
+    await companion.show();
   }
 
   await refreshJobs();
   await refreshThemeMode();
 
-  /*
-   * Remember where it ends up.
-   *
-   * `getNormalBounds` rather than `getBounds`, so a window the user maximised
-   * still records the size it would return to: storing the maximised rectangle
-   * would make "restore" mean "open at full size, un-maximised".
-   *
-   * The write is debounced because a drag fires an event per pixel and the same
-   * value would be written each time. `settle` is declared above, beside the
-   * reset that has to be able to cancel it.
-   */
-  const remember = (): void => {
-    if (settle !== undefined) {
-      clearTimeout(settle);
-      settle = undefined;
-    }
-    if (mainWindow === undefined || mainWindow.isDestroyed()) {
-      return;
-    }
-    void saveWindowState(
-      windowStatePath(),
-      windowStateOf(mainWindow.getNormalBounds()),
-    );
-  };
-  mainWindow.on('resize', () => {
-    if (settle !== undefined) {
-      clearTimeout(settle);
-    }
-    settle = setTimeout(remember, SETTLE_MS);
-  });
-  mainWindow.on('close', (event) => {
-    remember();
-    /*
-     * The close button hides rather than quits, which is what a tray-resident
-     * app is. Held back only while there is a tray and the user has not actually
-     * asked to quit — and the user is told once, because an app that appears to
-     * ignore its own close button is one people kill from a task manager.
-     */
-    if (staysResident() && !quitting) {
-      event.preventDefault();
-      mainWindow?.hide();
-      explainResidency();
-      refreshTray();
-    }
-  });
-  mainWindow.on('closed', () => {
-    mainWindow = undefined;
-  });
 }
 
 /**
@@ -1004,6 +999,53 @@ async function onTrayCommand(id: string): Promise<void> {
   }
 }
 
+/**
+ * Applies the handlers every workspace window needs.
+ *
+ * Its own function because the window is now created on demand — the app starts
+ * as the moss — so the first one and the one rebuilt after a close have to be
+ * the same window in every respect that matters.
+ */
+function adoptWindow(window: BrowserWindow): void {
+  const remember = (): void => {
+    if (settle !== undefined) {
+      clearTimeout(settle);
+      settle = undefined;
+    }
+    if (mainWindow === undefined || mainWindow.isDestroyed()) {
+      return;
+    }
+    void saveWindowState(
+      windowStatePath(),
+      windowStateOf(mainWindow.getNormalBounds()),
+    );
+  };
+  window.on('resize', () => {
+    if (settle !== undefined) {
+      clearTimeout(settle);
+    }
+    settle = setTimeout(remember, SETTLE_MS);
+  });
+  window.on('close', (event) => {
+    remember();
+    /*
+     * The close button hides rather than quits, which is what a tray-resident
+     * app is. Held back only while there is a tray and the user has not actually
+     * asked to quit — and the user is told once, because an app that appears to
+     * ignore its own close button is one people kill from a task manager.
+     */
+    if (staysResident() && !quitting) {
+      event.preventDefault();
+      mainWindow?.hide();
+      explainResidency();
+      refreshTray();
+    }
+  });
+  window.on('closed', () => {
+    mainWindow = undefined;
+  });
+}
+
 /** Brings the window back, rebuilding it if it was closed. */
 function showWindow(): void {
   if (mainWindow !== undefined && !mainWindow.isDestroyed()) {
@@ -1014,7 +1056,127 @@ function showWindow(): void {
     mainWindow.focus();
     return;
   }
-  createWindow();
+  void createWindow().then((window) => {
+    mainWindow = window;
+    adoptWindow(window);
+    refreshTray();
+  });
+}
+
+/**
+ * Opens Settings, creating the workspace window if there is none.
+ *
+ * The moss, the tray and the global shortcut all mean the same thing by
+ * "settings": open the window and tell it where to look.
+ */
+function openSettingsWindow(): void {
+  showWindow();
+  broadcast({type: 'window.openSettings'});
+}
+
+/**
+ * The moss's own menu.
+ *
+ * Native rather than a popover in the companion's renderer: that window is
+ * frameless and click-through, and a menu drawn inside it would be clipped to a
+ * 340px rectangle and would keep the mouse over the desktop while it was open.
+ * The items are the ones a floating assistant is asked for — where the
+ * conversation lives, its settings, which Space it works in, and the way out.
+ */
+async function showCompanionMenu(): Promise<void> {
+  const state = await agent?.workspaces().catch(() => undefined);
+  const spec = companionMenu({
+    spaces:
+      state?.workspaces.map((space) => ({id: space.id, name: space.name})) ?? [],
+    activeWorkspaceId: state?.activeWorkspaceId ?? null,
+  });
+  const menu = Menu.buildFromTemplate(
+    spec.map((item) => companionMenuItem(item)),
+  );
+  menu.popup({window: BrowserWindow.getFocusedWindow() ?? undefined});
+}
+
+/** One menu entry, with the action its id names. */
+function companionMenuItem(
+  item: CompanionMenuItem,
+): Electron.MenuItemConstructorOptions {
+  if (item.type === 'separator') {
+    return {type: 'separator'};
+  }
+  return {
+    ...(item.label === undefined ? {} : {label: item.label}),
+    ...(item.checked === undefined
+      ? {}
+      : {type: 'radio' as const, checked: item.checked}),
+    ...(item.enabled === undefined ? {} : {enabled: item.enabled}),
+    ...(item.submenu === undefined
+      ? {}
+      : {submenu: item.submenu.map((child) => companionMenuItem(child))}),
+    ...(item.id === undefined ? {} : {click: () => companionMenuAction(item.id as string)}),
+  };
+}
+
+function companionMenuAction(id: string): void {
+  if (id.startsWith('space:')) {
+    const workspaceId = id.slice('space:'.length);
+    void agent?.selectWorkspace(workspaceId).then(() => {
+      refreshTray();
+    });
+    return;
+  }
+  if (id === 'workspace') {
+    showWindow();
+    return;
+  }
+  if (id === 'settings') {
+    openSettingsWindow();
+    return;
+  }
+  if (id === 'hide') {
+    void companion?.hide();
+    refreshTray();
+    return;
+  }
+  if (id === 'quit') {
+    quitting = true;
+    void shutdown().then(() => {
+      app.quit();
+    });
+  }
+}
+
+/**
+ * The first run is over.
+ *
+ * Recorded before the windows change, so a crash in between still marks it as
+ * done. The splash closes itself and tells this process it finished, which is
+ * where the moss appears and says hello — the handoff is one greeting rather
+ * than an empty desktop and a window that has to be found.
+ */
+async function finishSetup(): Promise<void> {
+  const service = agent;
+  if (service !== undefined) {
+    await service.updateSettings({setupSeen: true});
+  }
+  splash?.finish();
+  splash = undefined;
+}
+
+/** Shows the moss once the first run is done, and says one line in it. */
+async function handOverToCompanion(): Promise<void> {
+  if (companion === undefined) {
+    return;
+  }
+  await companion.show();
+  const profile =
+    await agent?.profile().catch(() => undefined);
+  broadcast({
+    type: 'companion.greeting',
+    text: profile === undefined
+      ? 'I am here. Right-click me for the workspace, Settings, or a Space.'
+      : `I am ${profile.name}. Right-click me for the workspace, Settings, or a Space.`,
+  });
+  refreshTray();
 }
 
 /**
@@ -1098,6 +1260,9 @@ async function shutdown(): Promise<void> {
     return;
   }
   shuttingDown = true;
+  splash?.close();
+  splash = undefined;
+  globalShortcut.unregisterAll();
   companion?.destroy();
   companion = undefined;
   const plugins = pluginService;

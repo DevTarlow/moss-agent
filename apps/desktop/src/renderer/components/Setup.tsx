@@ -27,35 +27,55 @@ import type {
   CapabilityPreset,
   ProfileCatalog,
   PublicSettings,
+  Workspace,
 } from '@marimo/protocol';
 
 import {chosenPreset} from '../capabilities.js';
 import {describe} from '../describe.js';
-import type {AgentController} from '../hooks/useAgent.js';
 import {ControlChoice} from './ControlChoice.js';
 import {SetupModelServer} from './SetupModelServer.js';
 
 type Stage = 'server' | 'space' | 'access' | 'finish';
 
+/**
+ * What the flow needs from the window it runs in.
+ *
+ * A narrow shape rather than the whole `AgentController`, because the splash
+ * window has no transcript, no sessions and no turns — it only needs to know
+ * which Spaces exist and how to add one.
+ */
+export interface SetupSession {
+  workspaces: Workspace[];
+  activeWorkspaceId: string | null;
+  loadWorkspace: () => Promise<{
+    added: boolean;
+    activeWorkspaceId: string | null;
+  }>;
+}
+
 export function Setup({
   settings,
-  agent,
+  session,
   onSettings,
-  onClose,
+  onFinish,
+  onLater,
 }: {
   settings: PublicSettings;
-  /** For the two things this screen does to the window: load a Space, read which one is current. */
-  agent: AgentController;
+  /** The Spaces this window can see, and the way to add one. */
+  session: SetupSession;
   /** Every write's own answer, so one copy of the settings is live. */
   onSettings: (next: PublicSettings) => void;
   /**
-   * Closes the flow, either because it finished or because the user deferred.
+   * Finishes the flow.
    *
-   * The argument is the Space the person chose in the flow, when they chose
-   * one: the window opens a new chat there rather than leaving them in the
-   * starter conversation the app made before the flow ran.
+   * The argument is the Space the person chose, when they chose one: the
+   * workspace opens a new chat there rather than leaving them in the starter
+   * conversation the app made before the flow ran. The splash ignores it and
+   * hands over to the moss instead.
    */
-  onClose: (pickedSpaceId?: string) => void;
+  onFinish: (pickedSpaceId?: string) => void;
+  /** Defers the rest. The splash treats this as "quit"; the workspace, as "close". */
+  onLater: () => void;
 }): React.JSX.Element {
   const [stage, setStage] = useState<Stage>('server');
   const [catalog, setCatalog] = useState<ProfileCatalog | null>(null);
@@ -100,7 +120,7 @@ export function Setup({
   const pickSpace = async (): Promise<void> => {
     setProblem(null);
     try {
-      const answer = await agent.loadWorkspace();
+      const answer = await session.loadWorkspace();
       if (answer.added) {
         setPickedSpaceId(answer.activeWorkspaceId);
       }
@@ -116,7 +136,7 @@ export function Setup({
         onSettings={onSettings}
         onBack={() => undefined}
         onNext={() => setStage('space')}
-        onLater={() => onClose(pickedSpaceId ?? undefined)}
+        onLater={onLater}
       />
     );
   }
@@ -125,10 +145,10 @@ export function Setup({
     const chosenSpace =
       pickedSpaceId === null
         ? undefined
-        : agent.workspaces.find((space) => space.id === pickedSpaceId);
+        : session.workspaces.find((space) => space.id === pickedSpaceId);
     const current =
       chosenSpace?.path ??
-      agent.workspaces.find((space) => space.id === agent.activeWorkspaceId)
+      session.workspaces.find((space) => space.id === session.activeWorkspaceId)
         ?.path ??
       'the folder the app started in';
     return (
@@ -229,8 +249,8 @@ export function Setup({
         <div className="setup-summary-row">
           <dt>Space</dt>
           <dd>
-            {agent.workspaces.find(
-              (space) => space.id === agent.activeWorkspaceId,
+            {session.workspaces.find(
+              (space) => space.id === session.activeWorkspaceId,
             )?.name ?? 'The starter folder'}
           </dd>
         </div>
@@ -250,7 +270,7 @@ export function Setup({
         <button
           type="button"
           className="button"
-          onClick={() => onClose(pickedSpaceId ?? undefined)}
+          onClick={() => onFinish(pickedSpaceId ?? undefined)}
         >
           Start chatting
         </button>

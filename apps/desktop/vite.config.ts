@@ -96,6 +96,7 @@ export default defineConfig({
       input: {
         index: resolve(appRoot, 'index.html'),
         companion: resolve(appRoot, 'companion.html'),
+        splash: resolve(appRoot, 'splash.html'),
       },
     },
   },

@@ -39,6 +39,7 @@ import type {AppPaths} from '@marimo/runtime';
 import {hardwareReport} from '@marimo/runtime';
 
 import {PRODUCT_NAME} from '../shared/product.js';
+import {SHORTCUTS} from '../shared/shortcuts.js';
 
 import {attachableFiles} from './attach.js';
 import type {PluginService} from './plugins.js';
@@ -104,6 +105,10 @@ export interface IpcDependencies {
    * question, and a window that opens early should still get a card.
    */
   plugins?: () => PluginService | undefined;
+  /** Finishes the first run: records it and hands over to the companion. */
+  onFinishSetup?: () => Promise<void>;
+  /** Opens the companion's own menu at the pointer. */
+  onCompanionMenu?: () => void;
 }
 
 /** Every call this app answers, with its result type pinned to the protocol. */
@@ -271,6 +276,7 @@ export function registerIpcHandler(dependencies: IpcDependencies): void {
       node: process.versions['node'] ?? '',
       platform: process.platform,
       userData: dependencies.paths.userData,
+      shortcuts: SHORTCUTS,
       ...(dependencies.warning === undefined
         ? {}
         : {warning: dependencies.warning}),
@@ -289,6 +295,19 @@ export function registerIpcHandler(dependencies: IpcDependencies): void {
      * and this process is about to end, so nobody can be told how it went. What
      * could not be removed is in the log, which is the only place left.
      */
+    'app.finishSetup': async () => {
+      if (dependencies.onFinishSetup === undefined) {
+        throw new Error(`${PRODUCT_NAME} cannot finish setup in this build.`);
+      }
+      await dependencies.onFinishSetup();
+      return {ok: true};
+    },
+
+    'companion.menu': () => {
+      dependencies.onCompanionMenu?.();
+      return {opened: true};
+    },
+
     'app.reset': async () => {
       if (dependencies.onReset === undefined) {
         throw new Error(`${PRODUCT_NAME} cannot reset itself in this build.`);

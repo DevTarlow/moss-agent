@@ -819,9 +819,10 @@ export function App(): React.JSX.Element {
            */
           <Setup
             settings={settings}
-            agent={agent}
+            session={agent}
             onSettings={setSettings}
-            onClose={closeSetup}
+            onFinish={closeSetup}
+            onLater={() => closeSetup()}
           />
         ) : (
           <>

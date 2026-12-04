@@ -255,6 +255,11 @@ export function Pet(): React.JSX.Element {
         setSpeech(event.settings);
       } else if (event.type === 'listen.changed') {
         setListen(event.settings);
+      } else if (event.type === 'companion.greeting') {
+        setWelcome(event.text);
+        window.setTimeout(() => {
+          setWelcome(null);
+        }, 12_000);
       } else if (event.type === 'model.status') {
         // The server is started outside both windows. Without this the moss
         // would stay quiet until it was reopened, while the main window's
@@ -300,6 +305,13 @@ export function Pet(): React.JSX.Element {
    * where a conversation is for reading; here it is for the answer that just
    * arrived. How many is the user's `visibleMessages`.
    */
+  /*
+   * One line after the first run, shown once and then forgotten.
+   *
+   * Not a stored message and not a turn: it is the app saying hello, and a
+   * greeting in somebody's transcript is a message they cannot delete.
+   */
+  const [welcome, setWelcome] = useState<string | null>(null);
   const shown: TranscriptMessage[] = agent.messages.slice(
     -settings.visibleMessages,
   );
@@ -350,8 +362,18 @@ export function Pet(): React.JSX.Element {
   };
 
   return (
-    <div className="pet">
+    <div
+      className="pet"
+      onContextMenu={(event) => {
+        event.preventDefault();
+        void window.marimo.call('companion.menu', {});
+      }}>
       <div className="pet-column" ref={column}>
+        {welcome !== null && (
+          <div className="pet-bubble pet-assistant pet-welcome">
+            <Markdown text={welcome} />
+          </div>
+        )}
         {shown.map((message) => (
           <div key={message.id} className={`pet-bubble pet-${message.role}`}>
             {message.role === 'assistant' ? (

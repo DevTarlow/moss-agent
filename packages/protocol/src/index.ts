@@ -2474,6 +2474,8 @@ export type AgentUiEvent =
    * reason the MCP status does: there is nothing to reconcile.
    */
   | {type: 'companion.changed'; settings: CompanionSettings}
+  /** One short line the companion shows once, after the first run finishes. */
+  | {type: 'companion.greeting'; text: string}
   /*
    * Spoken replies: the model downloading, installed or failed, and the
    * preference changing.
@@ -2636,6 +2638,16 @@ export interface AppInfo {
    */
   userData: string;
   /**
+   * The global shortcuts the app registers, as About shows them.
+   *
+   * Accelerator strings in Electron's spelling (`CommandOrControl+...`), which
+   * is also readable to a person on the platform they are using.
+   */
+  shortcuts: {
+    toggleCompanion: string;
+    openSettings: string;
+  };
+  /**
    * Something wrong that the user has to know about but that has not stopped
    * the app working.
    *
@@ -2677,6 +2689,8 @@ export const agentCallSchemas = {
    * gone before a result would matter.
    */
   'app.reset': z.object({}),
+  /* Finishes the first run: records it, closes the splash, shows the companion. */
+  'app.finishSetup': z.object({}),
 
   /*
    * The folders this install works in.
@@ -2906,6 +2920,8 @@ export const agentCallSchemas = {
    * click on the things behind it.
    */
   'companion.status': z.object({}),
+  /* Opens the companion's own menu at the pointer. */
+  'companion.menu': z.object({}),
   'companion.setVisible': z.object({visible: z.boolean()}),
   /*
    * `enabled` is the user's click-through preference, reported by the window on
@@ -3335,6 +3351,7 @@ export interface AgentCallResults {
    * the window that asked is usually gone before this reply is read.
    */
   'app.reset': {resetting: boolean};
+  'app.finishSetup': {ok: boolean};
   'sessions.list': {sessions: SessionSummary[]};
   'sessions.create': {session: SessionSummary};
   'sessions.get': {
@@ -3403,6 +3420,7 @@ export interface AgentCallResults {
   'memory.feedback.list': {entries: FeedbackEntry[]};
   'memory.feedback.clear': {entries: FeedbackEntry[]};
   'companion.status': {visible: boolean};
+  'companion.menu': {opened: boolean};
   'companion.setVisible': {visible: boolean};
   'companion.pointer': {ok: boolean};
   'speech.status': SpeechStatus;

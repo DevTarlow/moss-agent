@@ -398,6 +398,20 @@ Each of these is silent when it breaks. That is the whole reason they are listed
     is `plugin:<name>:<key>` in the same encrypted store as a provider's key,
     never returned to the window, and the runner never starts a plugin.
 
+35. **The app starts as the moss, and the workspace is a window on demand.**
+    Launching creates the companion and the tray, never the workspace; the
+    first run opens `SplashWindow` instead, because a transcript before an
+    endpoint answers is a screen with nothing in it. `showWindow()` creates and
+    adopts the window when the tray, the moss's menu, a global shortcut or a
+    second launch asks for it, and it attaches the same close-to-hide and
+    geometry handlers the launch path used to. `app.finishSetup` records
+    `setupSeen`, closes the splash and shows the moss with one greeting; closing
+    the splash without finishing quits. The moss's menu is data
+    (`companionMenu` in `main/companion-menu.ts`), and the two shortcuts are
+    `CommandOrControl+Shift+Space` and `CommandOrControl+Shift+,` in
+    `shared/shortcuts.ts`, printed by About from the `AppInfo` the main process
+    reports.
+
 ## Documents
 
 Every file the app owns carries a `version` and is read through

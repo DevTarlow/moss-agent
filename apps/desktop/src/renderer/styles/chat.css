@@ -4147,3 +4147,33 @@ body.resizing-rail * {
   color: var(--text);
   font-size: var(--text-sm);
 }
+
+
+/*
+ * The welcome window.
+ *
+ * A document of its own, so these three rules are all it needs: the card styles
+ * the setup flow uses are the workspace's, and the splash only supplies the
+ * frame and the heading above them.
+ */
+.splash-body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-6);
+  height: 100vh;
+  overflow: auto;
+  padding: var(--space-8);
+  background: var(--surface);
+  color: var(--text);
+}
+
+.splash-head h1 {
+  margin: 0;
+  font-size: 1.6rem;
+  letter-spacing: -0.02em;
+}
+
+.splash-head p {
+  margin: var(--space-2) 0 0;
+  color: var(--text-muted);
+}

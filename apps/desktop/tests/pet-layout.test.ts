@@ -29,9 +29,11 @@ describe('the companion window', () => {
      * Matched on the opening tag of each of the three, in the return value.
      * `indexOf` on the whole file would find the class names in the stylesheet
      * comment at the top if they were ever mentioned there, so the last
-     * occurrence of `<div className="pet">` anchors the search to the markup.
+     * occurrence of the root's class anchors the search to the markup. The
+     * attributes on that div can change — a right-click handler lives there now
+     * — without moving the order this test protects.
      */
-    const markup = source.slice(source.lastIndexOf('<div className="pet">'));
+    const markup = source.slice(source.lastIndexOf('className="pet"'));
     const column = markup.indexOf('<div className="pet-column"');
     const moss = markup.indexOf('<div className="pet-moss"');
     const bar = markup.indexOf('<div className="pet-bar"');
