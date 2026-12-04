@@ -262,7 +262,7 @@ class DesktopComputerService implements DesktopComputer {
         ...(request.text === undefined ? {} : {text: request.text}),
         ...(request.keys === undefined ? {} : {keys: request.keys}),
         ...(request.amount === undefined ? {} : {amount: request.amount}),
-      }),
+      }, input.backend),
     };
   }
 

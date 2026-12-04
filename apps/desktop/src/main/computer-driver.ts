@@ -42,35 +42,14 @@ export const COMPUTER_ACTIONS: readonly ComputerActionName[] = [
   'key',
 ];
 
-const ALL_ACTIONS: ReadonlySet<ComputerActionName> = new Set(COMPUTER_ACTIONS);
-const WITHOUT_SCROLL: ReadonlySet<ComputerActionName> = new Set(
-  COMPUTER_ACTIONS.filter(
-    (action) => action !== 'scroll_up' && action !== 'scroll_down',
-  ),
-);
-
-/** How an action reads in a sentence, for a refusal or a status line. */
-const ACTION_PHRASE: Record<ComputerActionName, string> = {
-  click: 'clicking',
-  double_click: 'double-clicking',
-  right_click: 'right-clicking',
-  move: 'moving the pointer',
-  scroll_up: 'scrolling up',
-  scroll_down: 'scrolling down',
-  type: 'typing',
-  key: 'pressing keys',
-};
-
 export interface InputBackendInfo {
   id: InputBackendId;
   /** What the card and a refusal call it. */
   label: string;
-  /** The actions it can carry out. */
-  supports: ReadonlySet<ComputerActionName>;
   /** What a person does to get it, in one sentence. */
   install: string;
-  /** What it cannot do, and what does that instead. */
-  gap?: string;
+  /** How one action differs from the obvious one, when it does. */
+  note?: string;
 }
 
 /**
@@ -79,30 +58,30 @@ export interface InputBackendInfo {
  * `xdotool` is X11's, and is the one with no daemon to run. It cannot reach a
  * native Wayland window. `ydotool` and `dotool` both write to `/dev/uinput` and
  * therefore work on either session; `ydotool` needs its daemon and, in 1.0,
- * cannot send a wheel event, while `dotool` reads actions from stdin and can.
- * Nothing here is bundled: each is a system tool the person installs, and an
- * absent one is a sentence rather than a silent no-op.
+ * cannot send a wheel event, so a scroll becomes Page Up or Page Down, while
+ * `dotool` reads actions from stdin and has a real wheel. Nothing here is
+ * bundled: each is a system tool the person installs, and an absent one is a
+ * sentence rather than a silent no-op.
  */
 export const INPUT_BACKENDS: Record<InputBackendId, InputBackendInfo> = {
   xdotool: {
     id: 'xdotool',
     label: 'xdotool',
-    supports: ALL_ACTIONS,
     install: 'Install xdotool (for example, sudo apt install xdotool).',
   },
   ydotool: {
     id: 'ydotool',
     label: 'ydotool',
-    supports: WITHOUT_SCROLL,
     install:
       'Install ydotool and run ydotoold as your user (for example, sudo apt ' +
       'install ydotool, then start ydotoold once).',
-    gap: 'dotool adds the wheel on Wayland.',
+    note:
+      'Scrolling presses Page Up or Page Down, because ydotool 1.0 cannot ' +
+      'send a wheel event.',
   },
   dotool: {
     id: 'dotool',
     label: 'dotool',
-    supports: ALL_ACTIONS,
     install:
       'Install dotool, which is packaged on Alpine, Arch (AUR), Nix and Void ' +
       'and builds from source.',
@@ -142,11 +121,11 @@ export interface InputAvailability {
 /**
  * Whether pointer and keyboard control can work here, and through what.
  *
- * A backend that answered its probe is the answer; what it cannot do is named
- * in the same line rather than left for the model to discover. With no backend,
- * the sentence is the one for this platform and this session — never one
- * machine's tool name, which is how a Wayland user was once told to install
- * xdotool.
+ * A backend that answered its probe is the answer, and its own note says how an
+ * action differs — `ydotool` scrolls with Page Up and Page Down rather than a
+ * wheel. With no backend, the sentence is the one for this platform and this
+ * session — never one machine's tool name, which is how a Wayland user was once
+ * told to install xdotool.
  */
 export function inputAvailability(
   driver: Pick<ComputerDriver, 'platform' | 'sessionType'>,
@@ -154,21 +133,11 @@ export function inputAvailability(
 ): InputAvailability {
   if (backend !== undefined) {
     const info = INPUT_BACKENDS[backend];
-    const missing = COMPUTER_ACTIONS.filter(
-      (action) => !info.supports.has(action),
-    );
-    if (missing.length === 0) {
-      return {
-        available: true,
-        detail: `Pointer and keyboard control are available through ${info.label}.`,
-      };
-    }
     return {
       available: true,
       detail:
-        `Pointer and keyboard control are available through ${info.label}, ` +
-        `except ${missing.map((action) => ACTION_PHRASE[action]).join(' and ')}.` +
-        (info.gap === undefined ? '' : ` ${info.gap}`),
+        `Pointer and keyboard control are available through ${info.label}.` +
+        (info.note === undefined ? '' : ` ${info.note}`),
     };
   }
   if (driver.platform === 'linux') {
@@ -310,6 +279,19 @@ const YDOTOOL_BUTTON: Record<'click' | 'right_click', string> = {
   right_click: '0xC1',
 };
 
+/**
+ * The page keys ydotool presses in place of a wheel.
+ *
+ * Its 1.0 command set is move, click, type and key, with no wheel event at all,
+ * so the honest translation of "scroll down" is the key a person would press.
+ * It acts on the window with keyboard focus, and the result says so; the move
+ * to the requested point is kept because a focus-follows-mouse desktop uses it.
+ */
+const YDOTOOL_PAGE: Record<'scroll_up' | 'scroll_down', string> = {
+  scroll_up: '104',
+  scroll_down: '109',
+};
+
 function xdotoolCommand(
   action: ComputerActionName,
   input: PointerInput,
@@ -437,12 +419,10 @@ function ydotoolCommand(
       return {steps: [{file: 'ydotool', args: ['key', ...codes.codes]}]};
     }
     case 'scroll_up':
-    case 'scroll_down':
-      return {
-        problem:
-          'ydotool cannot scroll on this machine. Install dotool for the ' +
-          'wheel, or use the keyboard to move the page.',
-      };
+    case 'scroll_down': {
+      const code = YDOTOOL_PAGE[action];
+      return steps({file: 'ydotool', args: ['key', `${code}:1`, `${code}:0`]});
+    }
   }
 }
 
@@ -657,6 +637,7 @@ export function describeAction(
   action: string,
   point: ScreenPoint | undefined,
   details: {text?: string; keys?: string; amount?: number},
+  backend?: InputBackendId,
 ): string {
   const at = point === undefined ? '' : ` at ${String(point.x)}, ${String(point.y)}`;
   switch (action) {
@@ -669,9 +650,15 @@ export function describeAction(
     case 'move':
       return `Moved the mouse${at}.`;
     case 'scroll_up':
-      return `Scrolled up ${String(details.amount ?? 3)} steps${at}.`;
+      return backend === 'ydotool'
+        ? 'Pressed Page Up. ydotool has no wheel, so the window with keyboard ' +
+            'focus scrolled.'
+        : `Scrolled up ${String(details.amount ?? 3)} steps${at}.`;
     case 'scroll_down':
-      return `Scrolled down ${String(details.amount ?? 3)} steps${at}.`;
+      return backend === 'ydotool'
+        ? 'Pressed Page Down. ydotool has no wheel, so the window with ' +
+            'keyboard focus scrolled.'
+        : `Scrolled down ${String(details.amount ?? 3)} steps${at}.`;
     case 'type':
       return `Typed ${String(details.text?.length ?? 0)} characters.`;
     case 'key':

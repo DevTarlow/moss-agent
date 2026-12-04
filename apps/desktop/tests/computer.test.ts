@@ -50,9 +50,10 @@ describe('inputAvailability', () => {
     );
     expect(status.available).toBe(true);
     expect(status.detail).toContain('ydotool');
-    // ydotool 1.0 cannot send a wheel event; the card says so, and what does.
-    expect(status.detail).toContain('scrolling');
-    expect(status.detail).toContain('dotool');
+    // ydotool 1.0 cannot send a wheel event; the card says how it scrolls.
+    expect(status.detail).toContain('Page Up');
+    expect(status.detail).toContain('Page Down');
+    expect(status.detail).not.toContain('except');
   });
 
   it('does not send a Wayland user to an X11 tool', () => {
@@ -99,12 +100,12 @@ describe('inputAvailability', () => {
     ).toBe(true);
   });
 
-  it('says which action a partial backend cannot do', () => {
+  it('says how a backend scrolls when it has no wheel', () => {
     const status = inputAvailability(
       {platform: 'linux', sessionType: 'wayland'},
       'ydotool',
     );
-    expect(status.detail).toContain('except scrolling up and scrolling down');
+    expect(status.detail).toContain('cannot send a wheel event');
   });
 });
 
@@ -228,12 +229,28 @@ describe('the Wayland backends', () => {
     expect('problem' in ydotoolKeys('')).toBe(true);
   });
 
-  it('refuses scrolling on ydotool and names what does it', () => {
-    const command = pointerCommand('ydotool', {
-      action: 'scroll_down',
-      point: {x: 1, y: 2},
+  /*
+   * ydotool 1.0 has no wheel event, so "scroll" becomes the key a person would
+   * press. The move stays first because a focus-follows-mouse desktop uses it
+   * to give the window under the point the keyboard focus Page Down acts on.
+   */
+  it('scrolls on ydotool with the page keys', () => {
+    expect(
+      pointerCommand('ydotool', {action: 'scroll_down', point: {x: 1, y: 2}}),
+    ).toEqual({
+      steps: [
+        {file: 'ydotool', args: ['mousemove', '--absolute', '1', '2']},
+        {file: 'ydotool', args: ['key', '109:1', '109:0']},
+      ],
     });
-    expect('problem' in command && command.problem).toContain('dotool');
+    expect(
+      pointerCommand('ydotool', {action: 'scroll_up', point: {x: 1, y: 2}}),
+    ).toEqual({
+      steps: [
+        {file: 'ydotool', args: ['mousemove', '--absolute', '1', '2']},
+        {file: 'ydotool', args: ['key', '104:1', '104:0']},
+      ],
+    });
   });
 
   it('writes one dotool script, scrolling included', () => {
@@ -267,15 +284,10 @@ describe('the Wayland backends', () => {
     });
   });
 
-  it('refuses an action or a backend that cannot do it', () => {
+  it('refuses an action it does not know', () => {
     expect(
       'problem' in pointerCommand('xdotool', {action: 'drag'}),
     ).toBe(true);
-    const scroll = pointerCommand('ydotool', {
-      action: 'scroll_up',
-      point: {x: 1, y: 1},
-    });
-    expect('problem' in scroll && scroll.problem).toContain('cannot scroll');
   });
 });
 
@@ -403,6 +415,32 @@ describe('DesktopComputerService', () => {
     expect(calls).toEqual([
       {file: 'ydotool', args: ['mousemove', '--absolute', '640', '360']},
       {file: 'ydotool', args: ['click', '0xC0']},
+    ]);
+  });
+
+  it('scrolls a ydotool screen with Page Down and says so', async () => {
+    const calls: Array<{file: string; args: readonly string[]}> = [];
+    const computer = await service({
+      sessionType: 'wayland',
+      inputBackend: async () => 'ydotool',
+      run: async (file, args) => {
+        calls.push({file, args});
+        return {stdout: '', stderr: ''};
+      },
+    });
+    await computer.capture({sessionId: 'session', turnId: 'turn'});
+    const result = await computer.act({
+      action: 'scroll_down',
+      x: 640,
+      y: 360,
+      sessionId: 'session',
+      signal: new AbortController().signal,
+    });
+    expect(result.ok).toBe(true);
+    expect(result.ok && result.detail).toContain('Pressed Page Down');
+    expect(calls).toEqual([
+      {file: 'ydotool', args: ['mousemove', '--absolute', '640', '360']},
+      {file: 'ydotool', args: ['key', '109:1', '109:0']},
     ]);
   });
 

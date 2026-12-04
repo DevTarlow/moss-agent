@@ -353,9 +353,10 @@ Each of these is silent when it breaks. That is the whole reason they are listed
     session, because the last two write to `/dev/uinput` and an XTEST click
     reaches no native Wayland window. A backend is offered only after a
     harmless probe answered (`which`, `ydotool debug`, or `dotool` with empty
-    stdin), never assumed from the session type; `ydotool` 1.0 cannot scroll,
-    so the wheel is a per-action refusal naming `dotool` rather than a scroll
-    that does nothing. An unavailable driver is a sentence in the card and in
+    stdin), never assumed from the session type; `ydotool` 1.0 cannot send a
+    wheel, so a scroll becomes Page Up or Page Down through `key` and the
+    result says the window with keyboard focus scrolled. An unavailable driver
+    is a sentence in the card and in
     the tool result, not a silent no-op, and the sentence names the package
     for the person's own distribution and platform. Deleting the conversation
     deletes its pictures. **The accessibility tree is the same three layers',

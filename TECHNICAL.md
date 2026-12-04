@@ -293,9 +293,12 @@ Wayland and `xdotool`, `dotool`, `ydotool` on X11. An action becomes a list of
 steps rather than one argv, because ydotool cannot move and click in one
 invocation and dotool reads its action language from stdin; typed text always
 travels on stdin where the backend has one, so a leading dash is never read as
-an option. `ydotool` 1.0 has no wheel command, so a scroll is a per-action
-refusal naming `dotool`; the gap is recorded in `InputBackendInfo.gap` and
-carried into the status line. A missing backend is a sentence from
+an option. `ydotool` 1.0 has no wheel command, so a scroll becomes Page Up or
+Page Down through `key`, after the move to the requested point (a
+focus-follows-mouse desktop uses that to give the right window the keyboard
+focus); the tool result says the focused window scrolled, and
+`InputBackendInfo.note` carries the same fact into the status line. A missing
+backend is a sentence from
 `inputAvailability`, not a prompt, and the Settings card draws it before a
 model tries. The sentence is per platform and per session, so a Wayland user is
 never told to install an X11 tool; macOS and Windows are named as not
