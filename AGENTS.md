@@ -240,14 +240,16 @@ Each of these is silent when it breaks. That is the whole reason they are listed
     files only while speech is off. The text front end is the pure-TypeScript
     misaki port plus CMU and the rule fallback — **not espeak-ng**, which is
     GPLv3. This build speaks English (11 of the model's 118 voices); another
-    language is a frontend, not a label. Settings is version 13: version 6 added
+    language is a frontend, not a label. Settings is version 14: version 6 added
     `speed`, version 7 added the `listen` block for voice input, version 8 added
     hosted providers and one config per endpoint, version 9 added model
     routing and the price list, both off by default, version 10 added the
     routing rules and the long-context threshold, version 11 added the
     computer-use switch, off, version 12 added the plugin switches and the
     memory-provider choice, both off/empty, and version 13 added the
-    always-listening session, off, with its wake phrase and follow-up window.
+    always-listening session, off, with its wake phrase and follow-up window,
+    and version 14 added the spoken-approval choice, defaulted to the
+    recoverable tools only.
 
 29. **Voice input is CPU-only, one surface owns the microphone, and the model is
     a verified download.** The five pinned graphs live under
@@ -359,6 +361,20 @@ Each of these is silent when it breaks. That is the whole reason they are listed
     integrations; the desk this build once carried was dead code advertised in
     the settings schema and in the guide, and that is the failure this rule
     exists to prevent.
+
+38. **A spoken yes answers only for a tool whose effect the turn kept a copy of.**
+    `speech.approval` is the switch (`safe` by default, `never` for somebody who
+    wants a word to approve nothing), and `VOICE_APPROVAL_TOOLS` — `write_file`
+    over an existing file and `move_file` onto a taken name — is the list. It is
+    a list rather than a rule about harm because a new tool is unsafe by voice
+    until somebody names it and can say why the copy makes it recoverable: every
+    connector's `mcp_*` tool is therefore out, and so are `delete_file`,
+    `run_shell` and `control_computer`. `voice-decision.ts` is deliberately
+    narrow — a short unqualified yes or no, anything longer is `unclear` and does
+    nothing — the window checks the list so the answer can say "that one needs the
+    button", and `AgentService.approve` checks it again and fails closed, because
+    a sentence is not a permission. A scheduled job has no voice origin, and Full
+    Access asks nothing anywhere.
 
 ## Documents
 

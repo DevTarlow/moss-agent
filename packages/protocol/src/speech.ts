@@ -83,6 +83,15 @@ export const speechSettingsSchema = z.object({
    */
   answerLength: companionAnswerLengthSchema,
   /**
+   * Whether a spoken "yes" may answer an approval card.
+   *
+   * `safe` is the default because that is the arrangement a voice assistant
+   * needs: the recoverable tools can be confirmed without finding the mouse,
+   * and nothing else can. `never` is for somebody who does not want a word
+   * approving anything, and Full Access asks nothing on any surface either way.
+   */
+  approval: z.enum(['never', 'safe']),
+  /**
    * How fast the voice speaks: 0.5 to 2.0, default 1.0.
    *
    * The model takes a speed tensor, so this is the model's own control rather
@@ -99,6 +108,7 @@ export function defaultSpeechSettings(): SpeechSettings {
     enabled: false,
     voice: DEFAULT_SPEECH_VOICE,
     answerLength: 'brief',
+    approval: 'safe',
     speed: 1,
   };
 }

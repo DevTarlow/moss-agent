@@ -315,3 +315,31 @@ function byteLength(text: string): number {
   }
   return bytes;
 }
+
+/**
+ * The tools a spoken "yes" may answer for.
+ *
+ * A list rather than a rule about harm, because the two things that make a
+ * spoken approval safe are both properties of the tool and both have to be
+ * checked by name: the effect is recoverable from a copy the turn kept, and the
+ * copy is taken before the call rather than after it. Today that is exactly the
+ * two file tools that replace something — `write_file` over an existing file and
+ * `move_file` onto a taken name.
+ *
+ * Everything else needs the button, including every connector's tool: an MCP
+ * server's `mcp_*` name is not on this list, so a task board cannot be emptied
+ * by somebody saying "yes" in the next room. A scheduled job has no voice origin
+ * at all, and Full Access asks nothing on any surface.
+ *
+ * A tool added to the app is unsafe by voice until somebody adds it here and can
+ * say why the copy makes it recoverable.
+ */
+export const VOICE_APPROVAL_TOOLS: readonly string[] = [
+  'write_file',
+  'move_file',
+];
+
+/** Whether a spoken approval may answer this tool's card. */
+export function voiceMayApprove(tool: string): boolean {
+  return VOICE_APPROVAL_TOOLS.includes(tool);
+}

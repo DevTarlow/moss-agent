@@ -172,7 +172,7 @@ describe('SettingsStore', () => {
     const raw = JSON.parse(
       await readFile(join(dir, 'settings.json'), 'utf8'),
     ) as Record<string, unknown>;
-    expect(raw['version']).toBe(13);
+    expect(raw['version']).toBe(14);
     expect(raw['localModels']).toBeUndefined();
     expect(raw['modelServer']).toBeDefined();
     expect(raw['speech']).toEqual(defaultSpeechSettings());
@@ -241,7 +241,7 @@ describe('SettingsStore', () => {
     const raw = JSON.parse(
       await readFile(join(dir, 'settings.json'), 'utf8'),
     ) as Record<string, unknown>;
-    expect(raw['version']).toBe(13);
+    expect(raw['version']).toBe(14);
   });
 
   it('adds routing and an empty price list to a version 8 file', async () => {
@@ -263,7 +263,7 @@ describe('SettingsStore', () => {
     const raw = JSON.parse(
       await readFile(join(dir, 'settings.json'), 'utf8'),
     ) as Record<string, unknown>;
-    expect(raw['version']).toBe(13);
+    expect(raw['version']).toBe(14);
     expect(raw['routing']).toEqual(defaultRoutingSettings());
   });
 
@@ -294,7 +294,7 @@ describe('SettingsStore', () => {
     const raw = JSON.parse(
       await readFile(join(dir, 'settings.json'), 'utf8'),
     ) as Record<string, unknown>;
-    expect(raw['version']).toBe(13);
+    expect(raw['version']).toBe(14);
   });
 
   it('adds the computer switch off to a version 10 file', async () => {
@@ -310,7 +310,7 @@ describe('SettingsStore', () => {
     const raw = JSON.parse(
       await readFile(join(dir, 'settings.json'), 'utf8'),
     ) as Record<string, unknown>;
-    expect(raw['version']).toBe(13);
+    expect(raw['version']).toBe(14);
     expect(raw['computer']).toEqual({enabled: false});
   });
 
@@ -328,7 +328,7 @@ describe('SettingsStore', () => {
     const raw = JSON.parse(
       await readFile(join(dir, 'settings.json'), 'utf8'),
     ) as Record<string, unknown>;
-    expect(raw['version']).toBe(13);
+    expect(raw['version']).toBe(14);
     expect(raw['plugins']).toEqual({enabled: []});
     expect(raw['memoryProvider']).toBe('');
   });
@@ -338,6 +338,20 @@ describe('SettingsStore', () => {
    * listened on a press, so the switch must arrive off, and the phrase must not
    * arrive blank because a session with nothing to say could never start.
    */
+  it('adds the spoken-approval choice to a version 13 file', async () => {
+    await writeFile(
+      join(dir, 'settings.json'),
+      JSON.stringify({version: 13, speech: {enabled: true, voice: 'eleanor'}}),
+      'utf8',
+    );
+
+    const settings = await store.load();
+    // The chosen voice survives, and the new choice is the safe default.
+    expect(settings.speech.voice).toBe('eleanor');
+    expect(settings.speech.approval).toBe('safe');
+    expect(settings.speech.answerLength).toBe('brief');
+  });
+
   it('adds the listening session to a version 12 file and keeps the microphone', async () => {
     await writeFile(
       join(dir, 'settings.json'),
@@ -357,7 +371,7 @@ describe('SettingsStore', () => {
     const raw = JSON.parse(
       await readFile(join(dir, 'settings.json'), 'utf8'),
     ) as Record<string, unknown>;
-    expect(raw['version']).toBe(13);
+    expect(raw['version']).toBe(14);
   });
 
   it('merges routing by tier and forgets a price set to null', async () => {
@@ -464,7 +478,7 @@ describe('SettingsStore', () => {
     const raw = JSON.parse(
       await readFile(join(dir, 'settings.json'), 'utf8'),
     ) as Record<string, unknown>;
-    expect(raw['version']).toBe(13);
+    expect(raw['version']).toBe(14);
     expect(raw['setupSeen']).toBe(true);
     expect(raw['providers']).toBeUndefined();
     expect(raw['availableModels']).toBeUndefined();
@@ -536,6 +550,8 @@ describe('SettingsStore', () => {
       voice: 'martha',
       answerLength: 'balanced',
       speed: 1,
+      // Version 14's spoken-approval default, safe for recoverable tools.
+      approval: 'safe',
     });
   });
 
@@ -550,6 +566,8 @@ describe('SettingsStore', () => {
       voice: 'eleanor',
       answerLength: 'balanced',
       speed: 1,
+      // Version 14's spoken-approval default, safe for recoverable tools.
+      approval: 'safe',
     });
   });
 
@@ -575,7 +593,7 @@ describe('SettingsStore', () => {
     const raw = JSON.parse(
       await readFile(join(dir, 'settings.json'), 'utf8'),
     ) as Record<string, unknown>;
-    expect(raw['version']).toBe(13);
+    expect(raw['version']).toBe(14);
     expect(raw['listen']).toEqual(defaultListenSettings());
   });
 

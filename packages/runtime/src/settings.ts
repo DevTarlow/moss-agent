@@ -163,12 +163,13 @@ export function defaultStoredSettings(): StoredSettings {
  * 11 adds the computer-use switch, off. Version 12 adds the plugin switches,
  * off, and the memory provider choice, empty for the app's own files. Version 13
  * adds the always-listening session: the switch off, the wake phrase and the
- * follow-up window, so a file from before it behaves exactly as it did. A
+ * follow-up window, so a file from before it behaves exactly as it did. Version
+ * 14 adds the spoken-approval choice, defaulted to the recoverable tools only. A
  * settings file is still read
  * leniently, but a newer version is refused so a future build's file is not
  * overwritten by this one.
  */
-const SETTINGS_VERSION = 13;
+const SETTINGS_VERSION = 14;
 
 /**
  * The versions below this one, step by step.
@@ -430,6 +431,31 @@ const SETTINGS_MIGRATIONS: readonly DocumentMigration[] = [
          */
         listen: {
           ...defaultListenSettings(),
+          ...(stored !== null &&
+          typeof stored === 'object' &&
+          !Array.isArray(stored)
+            ? stored
+            : {}),
+        },
+      };
+    },
+  },
+  {
+    from: 13,
+    to: 14,
+    summary: 'added the spoken-approval choice',
+    migrate(document) {
+      const stored = document['speech'];
+      return {
+        ...document,
+        /*
+         * Merged, because version 13 speech has a voice, a speed and a length
+         * the person chose. The new field is the only thing this step answers,
+         * and its default is the behaviour a version 13 install already had:
+         * nothing was answerable by a spoken word.
+         */
+        speech: {
+          ...defaultSpeechSettings(),
           ...(stored !== null &&
           typeof stored === 'object' &&
           !Array.isArray(stored)

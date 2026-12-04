@@ -352,6 +352,35 @@ export function Speech({
 
           <label className="settings-field">
             <span>
+              Approving by voice
+              <em className="settings-why">
+                With the microphone open, a short &ldquo;yes&rdquo; answers a card
+                for a file being replaced — the tools whose change the turn kept a
+                copy of. Running a command, deleting a file, controlling the
+                computer and every connector&rsquo;s tool still need the button, so
+                a word heard from the next room cannot do them.
+              </em>
+            </span>
+            <select
+              className="settings-input"
+              value={settings.speech.approval}
+              disabled={saving}
+              aria-label="Approving by voice"
+              onChange={(event) => {
+                void set({
+                  speech: {
+                    approval: event.target.value === 'never' ? 'never' : 'safe',
+                  },
+                });
+              }}
+            >
+              <option value="safe">Safe tools only</option>
+              <option value="never">Never — always click</option>
+            </select>
+          </label>
+
+          <label className="settings-field">
+            <span>
               Speed
               <em className="settings-why">
                 {settings.speech.speed.toFixed(1)}×. The model speaks faster or

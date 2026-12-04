@@ -46,6 +46,7 @@ import type {
 import {
   activeModelEndpoint,
   LOCAL_PROVIDER_ID,
+  voiceMayApprove,
 } from '@marimo/protocol';
 import type {
   AgentProfile,
@@ -2046,6 +2047,19 @@ export class AgentService {
    * the engine was not up — so a model that would not start emptied every chat in
    * the window, and the history was on disk the whole time.
    */
+  /** The pending gate a call id names, for the spoken-approval check. */
+  private async pendingGateFor(
+    sessionId: string,
+    callId: string,
+  ): Promise<PendingGate | undefined> {
+    try {
+      const gates = await this.runtime.harness().pendingGates(sessionId);
+      return gates.find((gate) => gate.callId === callId);
+    } catch {
+      return undefined;
+    }
+  }
+
   async transcript(
     profileId: string,
     sessionId: string,
@@ -2269,6 +2283,20 @@ export class AgentService {
      * known: the events a turn emits carry a conversation, not an agent.
      */
     this.busyProfileId = profileId;
+    /*
+     * A spoken yes is only as safe as the tool it answers for. The window checks
+     * the list too, so it can say the right sentence, and this checks it again:
+     * a sentence is not a permission, and the list has to hold even when the
+     * caller is a future surface nobody has written yet. A gate this process
+     * cannot find is refused rather than assumed safe — a voice approval is the
+     * one place the fail-closed direction is free.
+     */
+    if (origin === 'voice' && confirmed) {
+      const gate = await this.pendingGateFor(sessionId, callId);
+      if (gate === undefined || !voiceMayApprove(gate.tool)) {
+        return {accepted: false};
+      }
+    }
     /*
      * A resume is a turn but carries no `turn.started` of its own — the log
      * already holds the one it continues — so the look that `noteAfterTurn`

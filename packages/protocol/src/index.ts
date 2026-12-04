@@ -198,7 +198,12 @@ export type {AttachedFile, MessageAttachments} from './attachments.js';
  * The approval summary is here rather than in the renderer because the window's
  * card and the Discord message both have to say the same thing about a gate.
  */
-export {meaningfulHint, summarizeApproval} from './approval.js';
+export {
+  meaningfulHint,
+  summarizeApproval,
+  VOICE_APPROVAL_TOOLS,
+  voiceMayApprove,
+} from './approval.js';
 export type {ApprovalPreview} from './approval.js';
 
 /*

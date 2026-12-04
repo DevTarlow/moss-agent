@@ -29,6 +29,7 @@ import {
   defaultCompanionSettings,
   defaultListenSettings,
   defaultSpeechSettings,
+  voiceMayApprove,
 } from '@marimo/protocol';
 import type {
   CompanionSettings,
@@ -40,6 +41,7 @@ import type {
 import {Copy, Markdown} from './components/Markdown.js';
 import {MicButton} from './components/MicButton.js';
 import {gateCopy} from './gate-copy.js';
+import {parseVoiceDecision} from './voice-decision.js';
 import {useAgent} from './hooks/useAgent.js';
 import {useSpokenReplies} from './hooks/useSpokenReplies.js';
 import {useVoiceInput} from './hooks/useVoiceInput.js';
@@ -132,6 +134,24 @@ export function Pet(): React.JSX.Element {
   const session = useVoiceSession({
     settings: listen,
     onTranscript: (text) => {
+      /*
+       * An approval card is the one thing a spoken sentence may answer, and only
+       * for a tool whose effect the turn kept a copy of. The list is checked here
+       * so the answer can say the right thing, and again in the main process,
+       * because a sentence is not a permission.
+       */
+      const gate = agent.pending[0];
+      if (gate !== undefined && speech.approval === 'safe') {
+        const decision = parseVoiceDecision(text);
+        if (decision !== 'unclear') {
+          if (decision === 'approve' && !voiceMayApprove(gate.tool)) {
+            void spoken.speak('That one needs the button.', 'gate-unsafe');
+            return;
+          }
+          void agent.decide(gate.callId, decision === 'approve');
+          return;
+        }
+      }
       // A spoken turn, not a typed one: it gets the voice instruction and the
       // preamble, and the window that speaks it is this one.
       void agent.send(text, 'voice').then((ok) => {
@@ -153,6 +173,30 @@ export function Pet(): React.JSX.Element {
    */
   const autoStarted = useRef(false);
   const sessionListening = session.listening;
+  /**
+   * The gate already read aloud, so a card that stays pending is not re-read on
+   * every render.
+   */
+  const spokenGate = useRef<string | null>(null);
+  const pendingGate = agent.pending[0] ?? null;
+  useEffect(() => {
+    if (
+      !sessionListening ||
+      pendingGate === null ||
+      speech.approval !== 'safe' ||
+      spokenGate.current === pendingGate.callId
+    ) {
+      return;
+    }
+    spokenGate.current = pendingGate.callId;
+    void spoken.speak(
+      `${gateCopy(pendingGate).heading}. Say yes or no.`,
+      `gate-${pendingGate.callId}`,
+    );
+    // The gate's id is the fact that changed; `spoken` is stable enough here.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [sessionListening, pendingGate, speech.approval]);
+
   useEffect(() => {
     const wanted =
       listen.enabled && listen.alwaysListen && voice.installed && canAnswer;
