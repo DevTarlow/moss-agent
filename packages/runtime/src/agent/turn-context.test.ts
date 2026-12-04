@@ -20,8 +20,8 @@ function at(year: number, month: number, day: number, hour: number, minute = 0) 
 
 describe('turnContext', () => {
   it('says nothing when no person asked', () => {
-    // A job and a Discord mention pass no origin. Telling a job "this is the
-    // first thing they have said" would be false.
+    // A job passes no origin. Telling it "this is the first thing they have
+    // said" would be false.
     expect(
       turnContext({
         now: at(2026, 10, 11, 9),

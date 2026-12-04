@@ -127,9 +127,9 @@ describe('FileSecretStore', () => {
   });
 
   it('refuses to store a secret on a machine with no keychain', async () => {
-    const store = new FileSecretStore(file, 'Discord bot token', noKeychain);
+    const store = new FileSecretStore(file, 'A connector token', noKeychain);
 
-    await expect(store.set('token')).rejects.toThrow(/Discord bot token/u);
+    await expect(store.set('token')).rejects.toThrow(/A connector token/u);
 
     // And it must not have written anything on the way to refusing: a readable
     // token is a decision this app no longer makes on the user's behalf.

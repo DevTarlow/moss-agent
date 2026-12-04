@@ -158,18 +158,6 @@ export function summarizeApproval(
     };
   }
 
-  if (tool === 'send_discord_message') {
-    const text = stringValue(record['text']) ?? '';
-    const channel = stringValue(record['channel']);
-    return {
-      headline: 'Post this message on Discord',
-      primary: previewOf(text) || pretty(args),
-      note: channel
-        ? `Channel: #${channel}`
-        : 'Channel: the one you already pointed the bot at',
-    };
-  }
-
   if (tool === 'look_at_screen') {
     return {
       headline: 'Look at the screen',

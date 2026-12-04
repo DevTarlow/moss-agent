@@ -20,9 +20,9 @@
  * inferred about how the user feels, because a wrong guess about somebody's mood
  * is worse than no guess — and it would be a claim the app cannot back.
  *
- * A surface that is not a person typing gets nothing. A scheduled job and a
- * Discord mention pass no `origin`, and telling a job "this is the first thing
- * they have said in this conversation" would simply be false.
+ * A surface that is not a person typing gets nothing. A scheduled job passes no
+ * `origin`, and telling a job "this is the first thing they have said in this
+ * conversation" would simply be false.
  */
 import {readAttachedFiles} from '@marimo/protocol';
 

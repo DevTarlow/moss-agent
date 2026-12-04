@@ -154,8 +154,8 @@ const VOICE = [
 /**
  * The instruction for a turn, or undefined for an ordinary one.
  *
- * `origin` is optional so every existing caller — a job, a Discord mention, a
- * test — keeps getting exactly the instruction it got before.
+ * `origin` is optional so every existing caller — a job, a test — keeps getting
+ * exactly the instruction it got before.
  *
  * `context` is the turn's own facts about the moment (see `turn-context.ts`),
  * and it is a separate argument rather than more text in this file because the

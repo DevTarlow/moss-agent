@@ -135,9 +135,9 @@ describe('a settings payload', () => {
     expect(
       credentialFieldsIn({
         ...payload(),
-        discord: {botToken: 'x'},
+        companion: {botToken: 'x'},
       }),
-    ).toContain('discord.botToken');
+    ).toContain('companion.botToken');
   });
 
   it('reports a connector as a name and a target, never a value', () => {

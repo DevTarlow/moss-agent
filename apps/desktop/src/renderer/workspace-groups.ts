@@ -2,13 +2,8 @@
  * The rail's reading of the conversation list.
  *
  * Pure and separate from the component because the grouping *is* the feature: a
- * conversation belongs to the space it was started in, and the two ways that
- * can go wrong — a space nobody lists any more, and a conversation the app
- * started rather than the user — are rules worth testing without a DOM.
- *
- * `source` outranks `workspaceId`. A Discord mention arrives in a space it has
- * nothing to do with if the app happens to be pointed at one, and burying it
- * there is exactly what a "Social" heading prevents.
+ * conversation belongs to the space it was started in, and the way that can go
+ * wrong — a space nobody lists any more — is a rule worth testing without a DOM.
  *
  * It also decides how much of a group the rail draws before it asks for more:
  * `sliceSessions` is the one rule for that, so a space and "Other chats" cannot
@@ -18,7 +13,6 @@ import type {SessionSummary, Workspace} from '@marimo/protocol';
 
 export type RailGroup =
   | {kind: 'workspace'; workspace: Workspace; sessions: SessionSummary[]}
-  | {kind: 'social'; sessions: SessionSummary[]}
   | {kind: 'other'; sessions: SessionSummary[]};
 
 /**
@@ -47,14 +41,9 @@ export function groupSessions(options: {
 
   const known = new Set(options.workspaces.map((workspace) => workspace.id));
   const byWorkspace = new Map<string, SessionSummary[]>();
-  const social: SessionSummary[] = [];
   const other: SessionSummary[] = [];
 
   for (const session of listed) {
-    if (session.source === 'discord') {
-      social.push(session);
-      continue;
-    }
     /*
      * An id that names no space is not an error: it is a conversation from
      * before spaces existed, or one whose space has since been forgotten.
@@ -74,9 +63,6 @@ export function groupSessions(options: {
     workspace,
     sessions: byWorkspace.get(workspace.id) ?? [],
   }));
-  if (social.length > 0) {
-    groups.push({kind: 'social', sessions: social});
-  }
   if (other.length > 0) {
     groups.push({kind: 'other', sessions: other});
   }

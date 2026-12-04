@@ -193,9 +193,8 @@ export type McpServer = z.infer<typeof mcpServerSchema>;
 
 /*
  * There is no `mcpServersFileSchema` here, because MCP servers do not have a
- * file of their own: they are a list inside the settings document, beside the
- * Discord connection and for the same reason — one settings file, one place a
- * stale window can overwrite, one thing to migrate.
+ * file of their own: they are a list inside the settings document, so there is
+ * one place a stale window can overwrite and one thing to migrate.
  *
  * The uniqueness rules that a per-file schema would have held live in
  * `settingsSchema`'s refinement, where the whole list is visible. They are worth

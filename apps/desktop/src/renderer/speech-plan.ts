@@ -74,7 +74,7 @@ export function speaksOnSurface(
   origin: 'window' | 'pet' | 'voice' | undefined,
 ): boolean {
   if (origin === undefined) {
-    // A job or a Discord turn: no surface, so nothing is read out.
+    // A job: no surface, so nothing is read out.
     return false;
   }
   if (surface === 'pet') {

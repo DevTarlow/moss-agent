@@ -6,9 +6,9 @@
  * Deleting is asked twice, in place — the second press is the confirmation, so a
  * misfired click opens a question rather than ending a conversation.
  *
- * The id is the point of the whole menu for a bug report: it is what a job, a
- * Discord mention and an on-disk file all call this conversation, and unlike the
- * title nobody edits it.
+ * The id is the point of the whole menu for a bug report: it is what a job and
+ * an on-disk file both call this conversation, and unlike the title nobody edits
+ * it.
  */
 import {useEffect, useState} from 'react';
 

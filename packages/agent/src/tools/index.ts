@@ -16,10 +16,10 @@
  * Gating is declared by the tools themselves: `run_shell` and `delete_file`
  * always, `write_file` and `move_file` only when they would replace an existing
  * file, and `rename_file` never — it refuses a name that is taken rather than
- * replacing what is there. `web_search` appears
- * only when the host injected a provider. The scheduling and Discord tools
- * appear only when the app injected the service behind them, because a tool the
- * app cannot carry out is a promise the model would make and break.
+ * replacing what is there. `web_search` appears only when the host injected a
+ * provider. The scheduling tools appear only when the app injected the service
+ * behind them, because a tool the app cannot carry out is a promise the model
+ * would make and break.
  */
 import type {BaseTool} from '@google/adk';
 
@@ -37,8 +37,6 @@ import {startTaskTool} from '../engine/task-tools.js';
 import {ASK_AGENT_TOOL, createAskAgentTool} from './ask-agent-tool.js';
 import type {AgentDelegation} from './ask-agent-tool.js';
 import {createDraftBotTool} from './bot-tools.js';
-import {discordTools} from './discord-tools.js';
-import type {DiscordService} from './discord-tools.js';
 import {
   createCurrentTimeTool,
   createDeleteFileTool,
@@ -183,11 +181,11 @@ export const CAPABILITY_PRESETS: readonly CapabilityPreset[] = [
 /**
  * The presets, narrowed to the tools this install actually has.
  *
- * An install with no Discord bot has neither set of tools, and a card that
- * promised them would be the same failure as a switch for a tool that does not
- * exist: something the user chose that grants nothing. Intersecting here means
- * the window can write exactly the list it was handed, and there is no second
- * place where the rule about missing tools lives.
+ * A card that promised a tool this build does not carry would be the same
+ * failure as a switch for a tool that does not exist: something the user chose
+ * that grants nothing. Intersecting here means the window can write exactly the
+ * list it was handed, and there is no second place where the rule about missing
+ * tools lives.
  */
 export function capabilityPresets(
   available: Iterable<string>,
@@ -302,7 +300,6 @@ export function describeTools(options: {
    */
   jobs?: boolean;
   skills?: boolean;
-  discord?: boolean;
   /**
    * Whether this install has recall, so the switch for it exists.
    *
@@ -362,7 +359,6 @@ export function describeTools(options: {
         : {}),
       ...(options.jobs === true ? {jobService: {} as never} : {}),
       ...(options.skills === true ? {skillService: {} as never} : {}),
-      ...(options.discord === true ? {discordService: {} as never} : {}),
       /* A stand-in that claims both corpora, so the tool is built and listed. */
       ...(options.recall === true
         ? {
@@ -517,9 +513,6 @@ const TOOL_BLURBS: Record<string, string> = {
   generate_image:
     'Draw a picture from a description and save it in your Space. Needs a ' +
     'picture maker chosen in Settings.',
-  send_discord_message: 'Post a message to your Discord server.',
-  read_discord_messages: 'Read recent messages in a Discord channel.',
-  list_discord_channels: 'See which Discord channels it can reach.',
 };
 
 export interface ToolDependencies {
@@ -534,12 +527,6 @@ export interface ToolDependencies {
    * offered, because a job nobody can run is worse than no tool at all.
    */
   jobService?: JobService;
-  /**
-   * Present only when the desktop app has a Discord bot connected; without it
-   * there is no token to post with and no channel to post to, so the tools would
-   * be promises the model could not keep.
-   */
-  discordService?: DiscordService;
   /**
    * Present only when the app has somewhere to keep a user's skills; without it
    * `save_skill` is not offered, and `/learn` has nothing to write with.
@@ -665,14 +652,6 @@ function baseTools(config: AgentConfig, deps: ToolDependencies): BaseTool[] {
       createUpdateJobTool(jobContext),
       createDeleteJobTool(jobContext),
     );
-  }
-
-  /*
-   * Discord, likewise: the connection belongs to the app rather than to a
-   * conversation, so the tools are shared by every conversation of the agent.
-   */
-  if (deps.discordService) {
-    tools.push(...discordTools({discord: deps.discordService}));
   }
 
   /*

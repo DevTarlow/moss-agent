@@ -41,7 +41,6 @@ import {
 import type {
   ComputerService,
   MemoryLike,
-  DiscordService,
   JobService,
   MemoryForgetRequest,
   RecallLookup,
@@ -126,7 +125,6 @@ import type {PluginInfo} from '@marimo/protocol';
 /** The services the app has that the agent's tools can use, if any. */
 export interface RuntimeServices {
   jobService?: JobService;
-  discordService?: DiscordService;
   /**
    * Recall, when this install has it switched on.
    *
@@ -1919,7 +1917,6 @@ function summaryOf(entry: SessionIndexEntry): SessionSummary {
     ...(entry.workspaceId === undefined
       ? {}
       : {workspaceId: entry.workspaceId}),
-    ...(entry.source === undefined ? {} : {source: entry.source}),
     ...(entry.purpose === undefined ? {} : {purpose: entry.purpose}),
     ...(entry.agentIds !== undefined && entry.agentIds.length > 1
       ? {agentIds: entry.agentIds}

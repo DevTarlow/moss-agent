@@ -27,7 +27,6 @@ import type {
   ModelRoute,
   PermissionMode,
   SessionPurpose,
-  SessionSource,
 } from '@marimo/protocol';
 
 import {
@@ -80,13 +79,6 @@ export interface SessionIndexEntry {
    * chats" instead of losing the conversation.
    */
   workspaceId?: string;
-  /**
-   * Set when the app started the conversation rather than the user — a Discord
-   * mention, today. The sidebar renders these under their own section, so this
-   * is what keeps an unattended conversation out of a folder it has nothing to
-   * do with.
-   */
-  source?: SessionSource;
   /**
    * What this conversation is for, when it is not an ordinary chat.
    *
@@ -403,7 +395,6 @@ export class FileSessionService extends BaseSessionService {
       const index = await this.readIndex();
       const profileId = readString(request.state, 'profileId');
       const workspaceId = readString(request.state, 'workspaceId');
-      const source = readSource(request.state);
       const purpose = readPurpose(request.state);
       index.sessions[id] ??= {
         id,
@@ -415,7 +406,6 @@ export class FileSessionService extends BaseSessionService {
         userId: request.userId ?? '',
         ...(profileId ? {profileId} : {}),
         ...(workspaceId ? {workspaceId} : {}),
-        ...(source ? {source} : {}),
         ...(purpose ? {purpose} : {}),
       };
       await this.writeIndex(index);
@@ -718,26 +708,12 @@ function readString(
 }
 
 /**
- * Reads the conversation's source, keeping only the values this app knows.
- *
- * Validated rather than passed through: the state record is assembled from
- * whatever the caller sent, and an unknown source would reach the sidebar as a
- * section nobody can render a heading for.
- */
-function readSource(
-  state: Record<string, unknown> | undefined,
-): SessionSource | undefined {
-  return readString(state, 'source') === 'discord' ? 'discord' : undefined;
-}
-
-/**
  * Reads the conversation's purpose, keeping only the values this build knows.
  *
- * The same rule as `readSource`: a state record is assembled from whatever the
- * caller sent, and an unknown purpose would be a conversation with an
- * instruction nothing can produce. It is distinct from the index-schema guard
- * because this one is about what may be *written*, not what an old file may
- * contain.
+ * A state record is assembled from whatever the caller sent, and an unknown
+ * purpose would be a conversation with an instruction nothing can produce. It
+ * is distinct from the index-schema guard because this one is about what may be
+ * *written*, not what an old file may contain.
  */
 function readPurpose(
   state: Record<string, unknown> | undefined,

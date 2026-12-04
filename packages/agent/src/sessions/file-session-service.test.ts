@@ -618,46 +618,6 @@ describe('FileSessionService', () => {
     });
   });
 
-  /**
-   * The source is what files a conversation the app started under its own
-   * sidebar heading, so it has to survive the index round trip and mean nothing
-   * when it is a value this app does not know.
-   */
-  describe('a conversation the app started', () => {
-    it('records the source it was created with', async () => {
-      await service.createSession({
-        appName: APP,
-        userId: USER,
-        sessionId: 'from-discord',
-        state: {source: 'discord'},
-      });
-
-      expect((await service.getIndexEntry('from-discord'))?.source).toBe(
-        'discord',
-      );
-    });
-
-    it('leaves it unset for a conversation the user started', async () => {
-      await newSession('typed');
-      expect((await service.getIndexEntry('typed'))?.source).toBeUndefined();
-    });
-
-    it('ignores a source this app does not know', async () => {
-      await service.createSession({
-        appName: APP,
-        userId: USER,
-        sessionId: 'mystery',
-        state: {source: 'telepathy'},
-      });
-
-      // Stored absent rather than as-is: an unknown value would reach the
-      // sidebar as a heading it has no name for.
-      const entry = await service.getIndexEntry('mystery');
-      expect(entry?.source).toBeUndefined();
-      expect(Object.hasOwn(entry ?? {}, 'source')).toBe(false);
-    });
-  });
-
   it('adopts unowned conversations once, then leaves them alone', async () => {
     await newSession('legacy');
     expect(await service.adoptUnownedSessions('profile-a')).toBe(1);

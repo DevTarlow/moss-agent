@@ -489,7 +489,6 @@ describe('the tool catalogue', () => {
     return {
       jobService: {} as never,
       skillService: {} as never,
-      discordService: {} as never,
       recallService: recallStub(),
       delegate: {
         start: async () => ({problem: 'nothing is resolved here'}),
@@ -527,7 +526,6 @@ describe('the tool catalogue', () => {
         task: true,
         jobs: true,
         skills: true,
-        discord: true,
         recall: true,
       }).map((entry) => entry.name),
     );
@@ -625,7 +623,6 @@ describe('the tool catalogue', () => {
       task: true,
       jobs: true,
       skills: true,
-      discord: true,
       recall: true,
     });
 
@@ -726,7 +723,6 @@ describe('the capability presets', () => {
           webSearch: {search: async () => []},
           jobService: {} as never,
           skillService: {} as never,
-          discordService: {} as never,
           recallService: recallStub(),
           delegate: {
             start: async () => ({problem: 'nothing is resolved here'}),

@@ -302,8 +302,9 @@ export function defaultUserDataDir(options: {
  * The file holding one secret, named by the caller.
  *
  * A function rather than a pre-computed map because the names are user-supplied
- * (`mcp:notes`, `discord`), so the set is not knowable at startup. A hosted
- * model provider's key is stored here too, through {@link modelSecretFile}.
+ * (`mcp:notes`, `plugin:discord:token`), so the set is not knowable at startup.
+ * A hosted model provider's key is stored here too, through
+ * {@link modelSecretFile}.
  */
 export function secretFile(paths: AppPaths, name: string): string {
   return secretFileIn(paths.secretsDir, name);

@@ -198,7 +198,7 @@ export type {AttachedFile, MessageAttachments} from './attachments.js';
 
 /*
  * The approval summary is here rather than in the renderer because the window's
- * card and the Discord message both have to say the same thing about a gate.
+ * card and the companion both have to say the same thing about a gate.
  */
 export {
   meaningfulHint,
@@ -675,52 +675,6 @@ export function computerImageUrl(
  * remote server at all.
  */
 
-/**
- * What the settings file holds about Discord.
- *
- * The token is deliberately absent: it is a secret, it lives in the OS keychain,
- * and nothing about it crosses to the window. Everything here is either a choice the
- * user made or a name Discord reported back, kept so the dialog can describe the
- * connection without a network round trip.
- */
-export const discordSettingsSchema = z.object({
-  /** Connect at launch and watch `channelId` for mentions of the bot. */
-  enabled: z.boolean(),
-  /** The channel the agent watches, and its default destination when sending. */
-  channelId: z.string(),
-  /** That channel's name, as Discord reports it, so the dialog can show it. */
-  channelName: z.string(),
-  /** The guild the channel is in, for the same reason. */
-  guildName: z.string(),
-  /**
-   * Post the agent's answer back to the channel when it is mentioned.
-   *
-   * Off means a mention is still picked up — the agent runs and the conversation
-   * appears in the sidebar — but nothing is posted on the user's behalf.
-   */
-  autoReply: z.boolean(),
-  /** The bot's own account, learned when the token was verified. */
-  botUserId: z.string(),
-  botName: z.string(),
-});
-
-export type DiscordSettings = z.infer<typeof discordSettingsSchema>;
-
-/** Discord is off until the user sets it up: a bot needs a token first. */
-export function defaultDiscordSettings(): DiscordSettings {
-  return {
-    enabled: false,
-    channelId: '',
-    channelName: '',
-    guildName: '',
-    // Mentions are the whole point of connecting a bot, so answering them is the
-    // default once the user turns the connection on.
-    autoReply: true,
-    botUserId: '',
-    botName: '',
-  };
-}
-
 /*
  * The three answer lengths live in `answer-length.ts`: the companion and spoken
  * replies both read them, and one definition is what keeps the two pickers from
@@ -785,48 +739,6 @@ export function defaultCompanionSettings(): CompanionSettings {
 
 /** A patch of the block: any subset, merged over what is stored. */
 export const companionSettingsPatchSchema = companionSettingsSchema.partial();
-
-/** The bot's own account, as `GET /users/@me` reports it. */
-export interface DiscordBot {
-  id: string;
-  name: string;
-}
-
-/** One channel the bot may post to, flattened to what the picker needs. */
-export interface DiscordChannel {
-  id: string;
-  name: string;
-  /** Guild name; empty for a direct message channel. */
-  guild: string;
-}
-
-/** One message, flattened to what the agent needs to read. */
-export interface DiscordMessage {
-  id: string;
-  /** Display name of whoever wrote it. */
-  author: string;
-  content: string;
-  createdAt: string;
-  /** Whether the author is a bot, so the agent can tell its own posts apart. */
-  bot: boolean;
-}
-
-/**
- * Whether the app is connected to Discord right now.
- *
- * Reported separately from the settings because it changes on its own: the
- * gateway drops, Discord refuses the token, the network goes away. `detail` is
- * what the dialog shows under the badge when the state is not `online`.
- */
-export type DiscordConnectionState = 'off' | 'connecting' | 'online' | 'error';
-
-export interface DiscordConnectionStatus {
-  state: DiscordConnectionState;
-  /** The bot's name once Discord has confirmed the token; empty before that. */
-  botName: string;
-  /** Why it is not online, when it is not. */
-  detail: string;
-}
 
 /**
  * The size and position of the app window, as the last close left them.
@@ -903,9 +815,9 @@ export function defaultWindowState(): WindowState {
  * Recall: the embedding model, and what of it this install uses.
  *
  * **Off until the user asks for it**, because turning it on downloads 310 MB and
- * starts a second engine process. Discord is off for the same reason — a fresh
- * install makes no network calls it was not asked to make — and a download
- * nobody asked for is that failure with a bigger number attached.
+ * starts a second engine process — a fresh install makes no network calls it was
+ * not asked to make, and a download nobody asked for is that failure with a
+ * bigger number attached.
  *
  * The two corpora are separate switches because they are separate consents. The
  * folder is the user's work; memory is what the agent has written *about* them,
@@ -1187,17 +1099,11 @@ export const settingsSchema = z.object({
     }
   }),
   /**
-   * The Discord bot. Here rather than on a profile because there is one token,
-   * one gateway connection and one watched channel for the whole app; whether an
-   * agent may *use* Discord is a tool checkbox, like every other tool.
-   */
-  discord: discordSettingsSchema,
-  /**
    * The floating companion: how it answers, and how it behaves as a window.
    *
-   * Here rather than on a profile for the same reason Discord is: there is one
-   * moss ball for the whole app, and "how brief is it" is a fact about the pet
-   * rather than about which agent is talking.
+   * Here rather than on a profile because there is one moss ball for the whole
+   * app, and "how brief is it" is a fact about the pet rather than about which
+   * agent is talking.
    */
   companion: companionSettingsSchema,
   /**
@@ -1353,19 +1259,7 @@ export const settingsSchema = z.object({
   recall: recallSettingsSchema,
 });
 
-/**
- * A patch of the Discord block: any subset of it, merged over what is stored.
- *
- * `settingsSchema.partial()` alone would make the whole block optional but still
- * require every field inside it, so flipping one switch would mean sending the
- * token, the channel name and the bot's name back — and a stale window's copy of
- * those is exactly what must not win. The store merges this over the stored
- * block for the same reason.
- */
-export const discordSettingsPatchSchema = discordSettingsSchema.partial();
-
 export const settingsPatchSchema = settingsSchema.partial().extend({
-  discord: discordSettingsPatchSchema.optional(),
   companion: companionSettingsPatchSchema.optional(),
   speech: speechSettingsPatchSchema.optional(),
   listen: listenSettingsPatchSchema.optional(),
@@ -1484,8 +1378,8 @@ export type WorkspacesFile = z.infer<typeof workspacesFileSchema>;
  * rewriting their Role cannot lose them, and a Role cannot advertise a tool its
  * profile does not have: the capability skills are what say what it can do.
  *
- * It is also read where no user is present: a scheduled job and a Discord
- * mention front the same Role, so it states a stance rather than a conversation.
+ * It is also read where no user is present: a scheduled job fronts the same
+ * Role, so it states a stance rather than a conversation.
  */
 export const DEFAULT_AGENT_ROLE = [
   'You are Marimo Bot. You live on this machine, you belong to one person — the user —',
@@ -2038,18 +1932,6 @@ export type ModelKeyState = 'absent' | 'set' | 'unreadable';
 /* -------------------------------------------------------------------------- */
 
 /**
- * Where a conversation came from, when it was not started at the keyboard.
- *
- * There is one source today and it is the reason the field exists: a Discord
- * mention runs a turn the user did not type, and the rail files those under a
- * "Social" heading instead of under a folder. Where the files are and where the
- * conversation came from are different questions, and a conversation that
- * arrives on its own should not be buried inside a folder that had nothing to do
- * with it.
- */
-export type SessionSource = 'discord';
-
-/**
  * What a conversation is *for*, when it is not an ordinary chat.
  *
  * A purpose is not a second title and not a source: the setup flow starts a
@@ -2066,8 +1948,8 @@ export interface SessionSummary {
    * The conversation's own id, and the only name for it that never changes.
    *
    * A UUID assigned when the conversation is created, shown and copyable from
-   * its `…` menu: it is what a job, a Discord mention and an on-disk file all
-   * refer to, and unlike the title it is not something anyone edits.
+   * its `…` menu: it is what a job and an on-disk file both refer to, and unlike
+   * the title it is not something anyone edits.
    */
   id: string;
   title: string;
@@ -2085,12 +1967,6 @@ export interface SessionSummary {
    * folder — and its next turn falls back to the active workspace.
    */
   workspaceId?: string;
-  /**
-   * Set when the app, rather than the user, started the conversation — a Discord
-   * mention, today. Such a conversation is listed under its source's own section
-   * and never under a folder, whatever `workspaceId` happens to say.
-   */
-  source?: SessionSource;
   /**
    * What this conversation is for, when it is not an ordinary chat.
    *
@@ -3148,7 +3024,7 @@ export type AgentUiEvent =
        * Not stored: it is a fact about the window that asked, and its one
        * reader is speech. A spoken reply must come out of the window the
        * question came from, or both windows speak over each other. Absent for a
-       * job, a Discord mention, or a resume with no surface.
+       * job, or a resume with no surface.
        */
       origin?: 'window' | 'pet' | 'voice';
     }
@@ -3161,12 +3037,6 @@ export type AgentUiEvent =
       message: string;
     }
   | {type: 'session.changed'; sessionId: string}
-  /**
-   * The Discord connection changed state on its own: it connected, dropped, or
-   * was refused. Carries the whole status rather than a diff, because the dialog
-   * draws a badge from it and has nothing to reconcile.
-   */
-  | {type: 'discord.status'; status: DiscordConnectionStatus}
   /**
    * A job was created, edited, ran, or deleted.
    *
@@ -4617,8 +4487,7 @@ export interface CatalogTool extends CatalogEntry {
  *
  * Where the names live is why this is filled in by the app: the tools are the
  * agent package's, and a preset naming a tool this build does not have grants
- * nothing rather than failing, which is what lets one list serve an install
- * with Discord and one without.
+ * nothing rather than failing.
  */
 export interface CapabilityPreset {
   id: string;

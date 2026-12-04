@@ -2,9 +2,9 @@
  * Recall: the model that finds things by meaning, and what it has indexed.
  *
  * Off until somebody asks, and the button that asks names the size — a fresh
- * install downloading 310 MB because it felt like it is the failure Discord's
- * default exists to prevent. Everything below that switch is the answer to one of
- * two questions a user has: *is it working*, and *what has it read*.
+ * install downloading 310 MB because it felt like it is the failure this
+ * default exists to prevent. Everything below that switch is the answer to one
+ * of two questions a user has: *is it working*, and *what has it read*.
  *
  * The card reads the status once when it opens and then subscribes to the four
  * recall events itself, rather than having the turn stream carry them up through

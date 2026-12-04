@@ -39,8 +39,6 @@ import {
   DEFAULT_MEMORY_REVIEW_EVENTS,
   DEFAULT_MEMORY_SOFT_LIMIT_BYTES,
   defaultWindowState,
-  defaultDiscordSettings,
-  discordSettingsSchema,
   listenSettingsSchema,
   MODEL_PROVIDER_IDS,
   modelServerSettingsSchema,
@@ -91,9 +89,6 @@ export function defaultStoredSettings(): StoredSettings {
     appearance: defaultAppearance(),
     allowPrivateNetworkFetch: false,
     mcpServers: [],
-    // Discord is off until the user pastes a bot token, so a fresh install makes
-    // no network calls it was not asked to make.
-    discord: defaultDiscordSettings(),
     // How the moss ball answers and behaves. Defaults here rather than in the
     // window that draws it, because two of the four change what the agent is
     // told and a default the renderer owned would be a default the agent could
@@ -604,11 +599,6 @@ export class SettingsStore {
           // A block that does not validate is replaced whole rather than
           // field-by-field: half of a hand-edited block is a second, quieter
           // schema, and the defaults are at least a state the app can describe.
-          discord: fillBlock(
-            discordSettingsSchema,
-            defaults.discord,
-            rawObject['discord'],
-          ),
           companion: fillBlock(
             companionSettingsSchema,
             defaults.companion,
@@ -725,9 +715,6 @@ export class SettingsStore {
        * but a shallow spread would then store the partial block and throw away
        * the fields the window did not mention.
        */
-      const discord = defined.discord
-        ? {...current.discord, ...definedOnly(defined.discord)}
-        : current.discord;
       const companion = defined.companion
         ? {...current.companion, ...definedOnly(defined.companion)}
         : current.companion;
@@ -774,7 +761,6 @@ export class SettingsStore {
       const merged = settingsSchema.parse({
         ...current,
         ...defined,
-        discord,
         companion,
         speech,
         listen,
@@ -852,8 +838,8 @@ function asRecord(value: unknown): Record<string, unknown> {
 /**
  * Fills one nested block over its defaults, or falls back to them whole.
  *
- * The rule the Discord block always used, generalised: a block that does not
- * validate is replaced rather than merged field-by-field, because half of a
+ * The rule every block uses: a block that does not validate is replaced rather
+ * than merged field-by-field, because half of a
  * hand-edited block is a second, quieter schema.
  */
 function fillBlock<T extends object>(

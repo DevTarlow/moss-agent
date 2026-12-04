@@ -20,11 +20,9 @@
  * agents. The conversation on screen is always under the space it belongs to,
  * because a rail that hid it would look like the app had lost it.
  *
- * Two groups are not spaces. **Social** holds what the app itself started — a
- * Discord mention arrives in whatever space happened to be current and has
- * nothing to do with it — and **Other chats** holds conversations from before
- * spaces existed, or ones whose space has since been forgotten. Both are
- * rendered flat, with no "new chat" button, because neither is a place.
+ * **Other chats** is not a space. It holds conversations from before spaces
+ * existed, or ones whose space has since been forgotten. It is rendered flat,
+ * with no "new chat" button, because it is not a place.
  */
 import {useEffect, useMemo, useRef, useState} from 'react';
 
@@ -545,9 +543,7 @@ export function WorkspaceRail({
           if (group.kind !== 'workspace') {
             return (
               <section className="rail-group" key={group.kind}>
-                <h2 className="rail-group-head">
-                  {group.kind === 'social' ? 'Social' : 'Other chats'}
-                </h2>
+                <h2 className="rail-group-head">Other chats</h2>
                 {rowsFor(group.kind, group.sessions)}
               </section>
             );

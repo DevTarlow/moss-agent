@@ -158,17 +158,6 @@ describe('summarizeApproval for the other gated tools', () => {
     expect(preview.note).toContain('for good');
   });
 
-  it('shows a Discord message and where it is going', () => {
-    const preview = summarizeApproval('send_discord_message', {
-      text: 'Standup in five.',
-      channel: 'general',
-    });
-
-    expect(preview.headline).toBe('Post this message on Discord');
-    expect(preview.primary).toBe('Standup in five.');
-    expect(preview.note).toBe('Channel: #general');
-  });
-
   it('shows where a file is going, and that a file there will be replaced', () => {
     const preview = summarizeApproval('move_file', {
       path: 'draft.md',

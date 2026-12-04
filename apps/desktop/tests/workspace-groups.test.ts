@@ -2,9 +2,8 @@
  * How the rail reads the two lists it is handed.
  *
  * The grouping is the feature, so it is tested without a DOM: which folder a
- * conversation lands under, what happens to one whose folder has been forgotten,
- * and where a conversation the app started rather than the user goes. Each of
- * those has a wrong answer that looks plausible on a screen.
+ * conversation lands under and what happens to one whose folder has been
+ * forgotten. Each of those has a wrong answer that looks plausible on a screen.
  */
 import {describe, expect, it} from 'vitest';
 
@@ -101,45 +100,16 @@ describe('groupSessions', () => {
     expect(groups[1]).toEqual({kind: 'other', sessions: [orphan]});
   });
 
-  /*
-   * A Discord mention arrives in whatever folder happened to be current, and has
-   * nothing to do with it. The source outranks the filing, which is the whole
-   * reason the field exists.
-   */
-  it('files a conversation the app started under Social, whatever folder it named', () => {
-    const mentioned = session({
-      id: 'from-discord',
-      workspaceId: alpha.id,
-      source: 'discord',
-    });
-    const other = session({id: 'from-elsewhere', source: 'discord'});
-    const groups = groupSessions({
-      workspaces: [alpha],
-      sessions: [mentioned, other],
-      activeSessionId: null,
-    });
-    expect(groups[0]).toMatchObject({kind: 'workspace', sessions: []});
-    expect(groups[1]).toEqual({
-      kind: 'social',
-      sessions: [mentioned, other],
-    });
-  });
-
-  it('draws folders, then Social, then Other chats', () => {
+  it('draws folders, then Other chats', () => {
     const groups = groupSessions({
       workspaces: [alpha],
       sessions: [
         session({id: 'loose'}),
-        session({id: 'social', source: 'discord'}),
         session({id: 'filed', workspaceId: alpha.id}),
       ],
       activeSessionId: null,
     });
-    expect(groups.map((group) => group.kind)).toEqual([
-      'workspace',
-      'social',
-      'other',
-    ]);
+    expect(groups.map((group) => group.kind)).toEqual(['workspace', 'other']);
   });
 
   it('leaves the empty groups out when they hold nothing', () => {

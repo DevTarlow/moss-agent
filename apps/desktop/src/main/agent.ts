@@ -2281,8 +2281,8 @@ export class AgentService {
       /*
      * A spoken turn uses the spoken length, on every surface that speaks. A
      * window turn with speech off has no length preference; a pet turn falls
-     * back to the companion's own choice. A job or a Discord mention has no
-     * surface, so it gets neither — its answer is not spoken anywhere.
+     * back to the companion's own choice. A job has no surface, so it gets
+     * neither — its answer is not spoken anywhere.
      */
     const spokenLength =
         settings.speech.enabled &&

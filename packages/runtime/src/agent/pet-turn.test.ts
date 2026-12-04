@@ -20,8 +20,8 @@ describe('turnInstruction', () => {
   });
 
   it('says nothing when no surface claimed the turn', () => {
-    // Every caller that predates the companion: a job, a Discord mention, a
-    // test. They must keep getting exactly the instruction they got before.
+    // Every caller that predates the companion: a job, a test. They must keep
+    // getting exactly the instruction they got before.
     expect(turnInstruction(undefined, 'brief')).toBeUndefined();
   });
 

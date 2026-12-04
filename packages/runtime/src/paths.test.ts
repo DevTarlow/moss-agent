@@ -119,7 +119,7 @@ describe('secretFileName', () => {
     // macOS and Windows `Notes.bin` and `notes.bin` are one file, so a name that
     // is only distinguished by case would silently share a secret with another.
     expect(secretFileName('Notes')).toBe(secretFileName('notes'));
-    expect(secretFileName('DISCORD')).toBe('discord.bin');
+    expect(secretFileName('MCP:NOTES')).toBe('mcp-notes.bin');
   });
 
   it('keeps distinct safe characters distinct', () => {

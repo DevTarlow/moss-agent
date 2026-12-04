@@ -66,18 +66,6 @@ export {
   DEFAULT_JOB_SCHEDULE,
 } from './tools/job-tools.js';
 export type {JobService, JobToolContext} from './tools/job-tools.js';
-export {
-  createListDiscordChannelsTool,
-  createReadDiscordMessagesTool,
-  createSendDiscordMessageTool,
-  discordTools,
-  DISCORD_MESSAGE_LIMIT,
-  DISCORD_READ_MAX,
-} from './tools/discord-tools.js';
-export type {
-  DiscordService,
-  DiscordToolContext,
-} from './tools/discord-tools.js';
 export {createRecallTool, RECALL_SCOPES} from './tools/recall-tools.js';
 export type {
   RecallAnswer,
