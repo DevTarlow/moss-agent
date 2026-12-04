@@ -13,7 +13,7 @@
  * function the window calls. The service itself is real, over a throwaway
  * user-data directory.
  */
-import {mkdir, mkdtemp, readFile, rm, writeFile} from 'node:fs/promises';
+import {mkdir, mkdtemp, readFile, rm, stat, writeFile} from 'node:fs/promises';
 import {join} from 'node:path';
 
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
@@ -208,6 +208,7 @@ describe('the docs.* calls', () => {
       'notes.md',
       'page.html',
     ]);
+    expect(listed.folders).toEqual([]);
     expect(listed.notes).toEqual([]);
 
     const read = await call('docs.read', {spaceId: 'space', path: 'notes.md'});
@@ -251,6 +252,18 @@ describe('the docs.* calls', () => {
       name: 'another.html',
     });
     expect(createdHtml).toMatchObject({path: 'another.html', text: ''});
+
+    // A new folder is a second call, and the empty one it makes is listed.
+    const folder = await call('docs.createFolder', {
+      spaceId: 'space',
+      path: 'notes/2026',
+    });
+    expect(folder).toEqual({path: 'notes/2026'});
+    expect((await stat(join(spaceDir, 'notes', '2026'))).isDirectory()).toBe(
+      true,
+    );
+    const relisted = await call('docs.list', {spaceId: 'space'});
+    expect(relisted.folders).toEqual(['notes', 'notes/2026']);
 
     /*
      * And the one case the whole revision exists for: the file moved on, so the

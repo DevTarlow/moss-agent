@@ -4,8 +4,10 @@
  * A space is a folder the user loaded and this app does not own, so a document
  * is an ordinary file — no version field, no manifest, no copy inside user data.
  * The library lists every regular file in the folder, hidden ones included,
- * except the agent's own skip list; the editor opens the UTF-8 text ones and
- * refuses a binary file with a sentence rather than decoding it into mojibake.
+ * except the agent's own skip list, and the folders its walk entered so one that
+ * holds no file yet is still a folder the drawer can draw; the editor opens the
+ * UTF-8 text ones and refuses a binary file with a sentence rather than decoding
+ * it into mojibake.
  * What the app keeps is the *revision* a caller read, because the one thing an
  * editor must never do is write over a file that moved on while somebody had it
  * open.
@@ -20,7 +22,15 @@
  * answered in one place.
  */
 import {randomUUID} from 'node:crypto';
-import {open, readdir, rename, rm, stat, writeFile} from 'node:fs/promises';
+import {
+  mkdir,
+  open,
+  readdir,
+  rename,
+  rm,
+  stat,
+  writeFile,
+} from 'node:fs/promises';
 import {dirname, join, relative, sep} from 'node:path';
 
 import {resolveInsideWorkspace, SKIPPED_DIRECTORIES} from '@marimo/agent';
@@ -67,6 +77,15 @@ const NOT_YET_WRITTEN: DocumentRevision = Object.freeze({
 export interface DocumentList {
   files: DocumentEntry[];
   /**
+   * Every folder the walk entered, relative to the root.
+   *
+   * The files imply most of these, and that is not enough: a folder somebody
+   * just made is empty, so nothing below it names it. Sending the folders the
+   * walk actually visited is what lets the drawer draw an empty one rather than
+   * a New folder button that appears to do nothing.
+   */
+  folders: string[];
+  /**
    * What the listing could not show, in the app's own words.
    *
    * Both caps speak here: the number of files and the depth of the tree. A
@@ -105,7 +124,7 @@ export class DocumentService {
   constructor(private readonly options: DocumentServiceOptions) {}
 
   /**
-   * Every regular file in the space, sorted by path.
+   * Every regular file in the space, sorted by path, and the folders among them.
    *
    * Hidden files and directories are included: a person who opens this drawer
    * is looking at their own folder, and `.env` or `.github` is as much a file of
@@ -120,6 +139,7 @@ export class DocumentService {
   async list(): Promise<DocumentList> {
     const base = await this.base();
     const files: DocumentEntry[] = [];
+    const folders: string[] = [];
     /** A cap stopped the walk in each of the two ways it can. */
     let moreFiles = false;
     let deeperFolders = false;
@@ -153,6 +173,7 @@ export class DocumentService {
             deeperFolders = true;
             continue;
           }
+          folders.push(relativeToRoot(base, join(directory, entry.name)));
           await walk(join(directory, entry.name), depth + 1);
           continue;
         }
@@ -186,6 +207,7 @@ export class DocumentService {
 
     await walk(base, 0);
     files.sort((left, right) => left.path.localeCompare(right.path));
+    folders.sort((left, right) => left.localeCompare(right));
 
     const notes: string[] = [];
     if (moreFiles) {
@@ -198,7 +220,7 @@ export class DocumentService {
         `Folders more than ${MAX_DOCUMENT_DEPTH} levels below this space were not opened, so any files in them are not listed.`,
       );
     }
-    return {files, notes};
+    return {files, folders, notes};
   }
 
   /**
@@ -352,6 +374,44 @@ export class DocumentService {
       '',
       `"${path}" already exists in this space. Open it, or choose another name.`,
     );
+  }
+
+  /**
+   * A new folder, or a tree of them when the path has slashes.
+   *
+   * `recursive` here on purpose, unlike a write: the person is naming the
+   * folder, so `guides/advanced` is a request for both levels rather than a
+   * mistyped path hidden behind a new tree. The guard still decides where the
+   * path may land, and nothing is overwritten: a name already taken is a
+   * sentence, whichever kind of thing is holding it.
+   */
+  async createFolder(path: string): Promise<{path: string}> {
+    const base = await this.base();
+    const problem = folderPathProblem(path);
+    if (problem !== undefined) {
+      throw new Error(problem);
+    }
+    const target = await resolveInsideWorkspace(base, path.trim());
+    const relativePath = relativeToRoot(base, target);
+    if (relativePath.length === 0) {
+      throw new Error('That is the space itself, not a folder inside it.');
+    }
+    const existing = await stat(target).catch(() => undefined);
+    if (existing !== undefined) {
+      throw new Error(
+        existing.isDirectory()
+          ? `"${relativePath}" already exists in this space.`
+          : `"${relativePath}" is a file in this space, not a folder.`,
+      );
+    }
+    try {
+      await mkdir(target, {recursive: true});
+    } catch (error) {
+      throw new Error(
+        `"${relativePath}" could not be created: ${describe(error)}`,
+      );
+    }
+    return {path: relativePath};
   }
 
   /**
@@ -523,6 +583,42 @@ function nameProblem(name: string): string | undefined {
    */
   if (name.includes('/') || name.includes('\\') || name.includes('\u0000')) {
     return `"${name}" is not a file name: name the folder with "dir", and give a plain file name here.`;
+  }
+  return undefined;
+}
+
+/**
+ * A folder path, judged before anything touches the disk.
+ *
+ * Slashes are the one difference from a file name: `guides/advanced` is how a
+ * person asks for a folder inside a folder, and the form has no second field
+ * for it. The rest is the same rule — a path is not a name, so a backslash, an
+ * empty segment left by a doubled slash, and `.` or `..` are refused rather
+ * than quietly turned into something the person did not type.
+ */
+function folderPathProblem(path: string): string | undefined {
+  const trimmed = path.trim();
+  if (trimmed.length === 0) {
+    return 'Name the folder.';
+  }
+  if (trimmed.startsWith('/')) {
+    return `"${path}" is an absolute path. Name a folder inside this space.`;
+  }
+  if (trimmed.includes('\u0000') || trimmed.includes('\\')) {
+    return `"${path}" is not a folder name.`;
+  }
+  // A trailing slash is how people type a folder; it is not a second level.
+  const parts = trimmed.replace(/\/+$/u, '').split('/');
+  for (const part of parts) {
+    if (part.length === 0) {
+      return `"${path}" has an empty folder name in it.`;
+    }
+    if (part === '.' || part === '..') {
+      return `"${path}" is not a folder name.`;
+    }
+  }
+  if (parts.length > MAX_DOCUMENT_DEPTH) {
+    return `That folder would be more than ${MAX_DOCUMENT_DEPTH} levels below this space, where the library does not look.`;
   }
   return undefined;
 }

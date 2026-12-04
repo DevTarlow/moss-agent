@@ -119,7 +119,7 @@ describe('DocumentService', () => {
     await place('node_modules/pkg/readme.md', 'a dependency');
     await place('docs/build/output.md', 'generated');
 
-    const {files, notes} = await documents.list();
+    const {files, folders, notes} = await documents.list();
 
     /*
      * Hidden files are documents of the user's too — `.env`, `.gitignore` and
@@ -139,6 +139,18 @@ describe('DocumentService', () => {
       'README',
     ]);
     expect(notes).toEqual([]);
+    /*
+     * The folders the walk entered, not only the ones holding a file. The
+     * drawer draws a folder's own name now, so a row per level is what it needs
+     * to draw the tree; `docs/build` is absent because `build` is skipped.
+     */
+    expect(folders).toEqual([
+      '.github',
+      '.github/workflows',
+      'assets',
+      'docs',
+      'docs/deep',
+    ]);
     const guide = files.find((entry) => entry.path === 'docs/guide.md');
     expect(guide).toMatchObject({
       name: 'guide.md',
@@ -166,6 +178,20 @@ describe('DocumentService', () => {
     expect(notes).toEqual([
       `Showing the first ${MAX_DOCUMENTS} files in this space, and there are more.`,
     ]);
+  });
+
+  /*
+   * A folder that holds nothing is still a folder somebody made, and showing it
+   * is what makes New folder in the drawer a control rather than a click with
+   * no visible result.
+   */
+  it('lists a folder that holds no file, at every level', async () => {
+    await mkdir(fileIn('empty/nested'), {recursive: true});
+
+    const {files, folders} = await documents.list();
+
+    expect(files).toEqual([]);
+    expect(folders).toEqual(['empty', 'empty/nested']);
   });
 
   it('says so when a folder was too deep to walk', async () => {
@@ -491,6 +517,41 @@ describe('DocumentService', () => {
         /is not a file name/u,
       );
     }
+  });
+
+  it('creates a folder, including the levels a path names', async () => {
+    const created = await documents.createFolder('guides/advanced/');
+
+    expect(created).toEqual({path: 'guides/advanced'});
+    expect((await stat(fileIn('guides/advanced'))).isDirectory()).toBe(true);
+    expect((await documents.list()).folders).toEqual([
+      'guides',
+      'guides/advanced',
+    ]);
+  });
+
+  it('refuses a folder that is taken, a file in the way, and a path that leaves', async () => {
+    await mkdir(fileIn('notes'));
+    await place('taken.md', 'x');
+
+    await expect(documents.createFolder('notes')).rejects.toThrow(
+      /already exists/u,
+    );
+    await expect(documents.createFolder('taken.md')).rejects.toThrow(
+      /is a file in this space/u,
+    );
+    await expect(documents.createFolder('two//levels')).rejects.toThrow(
+      /empty folder name/u,
+    );
+    await expect(documents.createFolder('/tmp/away')).rejects.toThrow(
+      /absolute path/u,
+    );
+    await expect(documents.createFolder('../outside')).rejects.toThrow(
+      /not a folder name/u,
+    );
+    await expect(
+      documents.createFolder(Array.from({length: 9}, () => 'x').join('/')),
+    ).rejects.toThrow(/levels below this space/u);
   });
 
   it('renders a conversation under each author, and skips an empty turn', () => {

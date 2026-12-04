@@ -1660,6 +1660,14 @@ export class AgentService {
     return await this.runtime.createDocument(spaceId, dir, name);
   }
 
+  /** A new folder, with any levels above it that the path names. */
+  async createDocumentFolder(
+    spaceId: string,
+    path: string,
+  ): Promise<{path: string}> {
+    return await this.runtime.createDocumentFolder(spaceId, path);
+  }
+
   /** A conversation written into a space as a document. */
   async saveChatAsDocument(
     profileId: string,

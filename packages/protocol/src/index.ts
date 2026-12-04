@@ -4117,6 +4117,19 @@ export const agentCallSchemas = {
     name: z.string().trim().min(1),
   }),
   /*
+   * A new folder, or a tree of them when the path has slashes.
+   *
+   * A path rather than a name and a parent directory, because a folder exists
+   * to hold others: `guides/advanced` is one request for both levels, and a
+   * second `dir` field would only repeat the part the path already says. The
+   * service refuses anything that leaves the space, and refuses a path deeper
+   * than the library walks.
+   */
+  'docs.createFolder': z.object({
+    spaceId: z.string().min(1),
+    path: z.string().trim().min(1),
+  }),
+  /*
    * A conversation, written into a space as a document.
    *
    * The half of "documents are the folder's files" that makes the folder useful
@@ -4407,15 +4420,21 @@ export interface AgentCallResults {
   'sessions.setPermission': {session: SessionSummary};
   'sessions.setRoute': {session: SessionSummary};
   /*
-   * `notes` for the same reason `recall.query` has one: a library that hit its
-   * cap and said nothing reads as a folder that holds exactly that much. The
-   * window prints them beside the list rather than deciding for itself whether
-   * something was dropped.
+   * The files, the folders the walk entered, and what the listing could not
+   * show.
+   *
+   * `folders` is not derivable from `files`: an empty folder names no file below
+   * it, and the folder somebody just made is the one they most expect to see.
+   * `notes` is there for the same reason `recall.query` has one: a library that
+   * hit its cap and said nothing reads as a folder that holds exactly that much.
+   * The window prints them beside the list rather than deciding for itself
+   * whether something was dropped.
    */
-  'docs.list': {files: DocumentEntry[]; notes: string[]};
+  'docs.list': {files: DocumentEntry[]; folders: string[]; notes: string[]};
   'docs.read': DocumentRead;
   'docs.write': DocumentWrite;
   'docs.create': DocumentRead;
+  'docs.createFolder': {path: string};
   'docs.saveChat': DocumentRead;
   'recall.status': RecallModelStatus;
   'recall.install': {started: boolean};

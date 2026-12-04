@@ -1121,6 +1121,14 @@ export class AgentRuntime {
     return await (await this.documentsFor(spaceId)).create(dir, name);
   }
 
+  /** A new folder, with any levels above it that the path names. */
+  async createDocumentFolder(
+    spaceId: string,
+    path: string,
+  ): Promise<{path: string}> {
+    return await (await this.documentsFor(spaceId)).createFolder(path);
+  }
+
   /**
    * Writes a conversation into a space as a document.
    *

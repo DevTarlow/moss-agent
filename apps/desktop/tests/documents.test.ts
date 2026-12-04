@@ -117,6 +117,25 @@ describe('buildFileTree', () => {
     expect(tree.folders[0]?.folders[0]?.path).toBe('a/b');
   });
 
+  /*
+   * The listing sends the folders it walked, so a folder somebody just made —
+   * which holds no file, and so is named by nothing below it — is still a row.
+   */
+  it('draws a folder the listing sent even when it holds no file', () => {
+    const tree = buildFileTree(
+      [entry('a/one.md')],
+      ['a', 'a/empty', 'b', 'b/deeper'],
+    );
+
+    expect(tree.folders.map((folder) => folder.path)).toEqual(['a', 'b']);
+    expect(tree.folders[0]?.folders.map((folder) => folder.path)).toEqual([
+      'a/empty',
+    ]);
+    expect(tree.folders[0]?.folders[0]?.files).toEqual([]);
+    expect(tree.folders[0]?.folders[0]?.count).toBe(0);
+    expect(tree.folders[1]?.count).toBe(0);
+  });
+
   it('answers a root with nothing in it for an empty listing', () => {
     const tree = buildFileTree([]);
     expect(tree.folders).toEqual([]);

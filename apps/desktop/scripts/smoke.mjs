@@ -2278,6 +2278,141 @@ async function main() {
           }
 
           /*
+           * New folder, and the empty result being visible.
+           *
+           * A folder with no file names nothing below it, so listing only files
+           * would make this button look like a click that did nothing. The
+           * nested name also proves a path of levels arrives as one tree.
+           */
+          const makeFolder = await evaluate(`(() => {
+            const button = [...document.querySelectorAll('.documents-actions button')]
+              .find((entry) => (entry.textContent ?? '').trim() === 'New folder');
+            if (button === undefined) return false;
+            button.click();
+            return true;
+          })()`);
+          if (makeFolder !== true) {
+            fail('the documents drawer has no New folder action');
+          }
+          await until('the New folder form', async () =>
+            (await evaluate(
+              `document.querySelector('.documents-form input') !== null`,
+            )) === true
+              ? true
+              : undefined,
+          );
+          const namedFolder = await evaluate(`(() => {
+            const input = document.querySelector('.documents-form input');
+            const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set;
+            setter.call(input, 'notes/2026');
+            input.dispatchEvent(new Event('input', {bubbles: true}));
+            return input.value;
+          })()`);
+          if (namedFolder !== 'notes/2026') {
+            fail(`the new folder form did not take a name: ${String(namedFolder)}`);
+          }
+          await evaluate(
+            `document.querySelector('.documents-form button[type="submit"]')?.click()`,
+          );
+          const madeFolder = await until(
+            'the new folder to appear',
+            async () => {
+              const value = await evaluate(`(() => {
+                const group = [...document.querySelectorAll('.documents-group')].find(
+                  (entry) =>
+                    (entry.querySelector('.documents-group-label')?.textContent ?? '').trim() ===
+                    '2026',
+                );
+                return group === undefined
+                  ? undefined
+                  : JSON.stringify({
+                      rows: group.querySelectorAll('.documents-row').length,
+                      collapsed: group.dataset.collapsed === 'true',
+                    });
+              })()`);
+              return value === undefined ? undefined : JSON.parse(value);
+            },
+          );
+          if (madeFolder?.rows !== 0 || madeFolder.collapsed === true) {
+            fail(
+              `the new folder is not visible and empty: ${JSON.stringify(madeFolder)}`,
+            );
+          } else {
+            ok('New folder makes a folder, and an empty one is listed where it was made');
+          }
+
+          /*
+           * Collapse all, and the level below the top with it. `notes` is the
+           * only top-level folder, so folding it would hide `2026` and look
+           * successful whether or not the second level was folded too — hence
+           * reopening `notes` and checking what is inside.
+           */
+          const collapsedAll = await evaluate(`(() => {
+            const button = [...document.querySelectorAll('.documents-actions button')]
+              .find((entry) => (entry.textContent ?? '').trim() === 'Collapse all');
+            if (button === undefined) return false;
+            button.click();
+            return true;
+          })()`);
+          const firstLevelFolded = await until(
+            'the library to fold',
+            async () => {
+              const value = await evaluate(`(() => {
+                const group = [...document.querySelectorAll('.documents-group')].find(
+                  (entry) =>
+                    (entry.querySelector('.documents-group-label')?.textContent ?? '').trim() ===
+                    'notes',
+                );
+                return group === undefined
+                  ? undefined
+                  : group.dataset.collapsed === 'true'
+                    ? true
+                    : undefined;
+              })()`);
+              return value === true ? true : undefined;
+            },
+          ).catch(() => undefined);
+          await evaluate(`(() => {
+            const group = [...document.querySelectorAll('.documents-group')].find(
+              (entry) =>
+                (entry.querySelector('.documents-group-label')?.textContent ?? '').trim() ===
+                'notes',
+            );
+            group?.querySelector('.documents-group-head')?.click();
+          })()`);
+          const secondLevelFolded = await until(
+            'the nested folder to be folded',
+            async () => {
+              const value = await evaluate(`(() => {
+                const group = [...document.querySelectorAll('.documents-group')].find(
+                  (entry) =>
+                    (entry.querySelector('.documents-group-label')?.textContent ?? '').trim() ===
+                    '2026',
+                );
+                return group === undefined
+                  ? undefined
+                  : JSON.stringify({
+                      collapsed: group.dataset.collapsed === 'true',
+                      rows: group.querySelectorAll('.documents-row').length,
+                    });
+              })()`);
+              return value === undefined ? undefined : JSON.parse(value);
+            },
+          );
+          if (
+            collapsedAll !== true ||
+            firstLevelFolded !== true ||
+            secondLevelFolded?.collapsed !== true ||
+            secondLevelFolded.rows !== 0
+          ) {
+            fail(
+              `Collapse all left a folder open: ${JSON.stringify(secondLevelFolded)}`,
+            );
+          } else {
+            ok('Collapse all folds every folder, below the top level too');
+          }
+
+          /*
            * A picture in the library is a picture, not a failed text read.
            * Clicking its row asks the viewer, and the drawer used to ask
            * docs.read for UTF-8 text and print the refusal instead.

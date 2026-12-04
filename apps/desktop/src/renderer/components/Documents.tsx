@@ -7,15 +7,17 @@
  * than an overlay: a person editing a file wants to see the conversation beside
  * it, which is the whole reason documents are worth having in this app.
  *
- * What it deliberately is not: a file manager, a watcher, or a second place a
- * turn is started. It lists what `docs.list` sent, reads one file at a time,
- * and writes it back only through `docs.write`, whose whole design is that a
- * file which moved underneath the editor is a question rather than a silent
- * overwrite. A picture is opened in the viewer rather than read as text; any
- * other binary file is listed and the read that refuses it is the sentence the
- * library shows: nothing is opened and nothing is written. The conflict path
- * below is the point of the feature; everything else is the machinery that gets
- * a person to it.
+ * What it deliberately is not: a watcher, a second place a turn is started, or
+ * a file manager of its own. It lists what `docs.list` sent, reads one file at a
+ * time, and writes it back only through `docs.write`, whose whole design is that
+ * a file which moved underneath the editor is a question rather than a silent
+ * overwrite. It can make a file or a folder because those are the two ways a
+ * Space gets its own shape, and it opens the Space in the OS file manager rather
+ * than growing the manager itself. A picture is opened in the viewer rather than
+ * read as text; any other binary file is listed and the read that refuses it is
+ * the sentence the library shows: nothing is opened and nothing is written. The
+ * conflict path below is the point of the feature; everything else is the
+ * machinery that gets a person to it.
  *
  * It stays mounted while closed, and that is deliberate: a draft typed in the
  * last second before the drawer is shut still has an autosave coming, and
@@ -66,8 +68,8 @@ type Mode = 'edit' | 'preview';
 /** What the last write did, for the quiet line above the text. */
 type Status = 'idle' | 'saving' | 'saved' | 'failed';
 
-/** Which of the two "name a file" forms is open, if either. */
-type Naming = 'none' | 'new' | 'chat';
+/** Which of the "name something" forms is open, if any. */
+type Naming = 'none' | 'new' | 'folder' | 'chat';
 
 export function Documents({
   open,
@@ -112,6 +114,13 @@ export function Documents({
   onClose: () => void;
 }): React.JSX.Element {
   const [files, setFiles] = useState<DocumentEntry[] | null>(null);
+  /**
+   * Every folder the listing walked, empty ones included.
+   *
+   * The files imply the folders above them; this is what makes a folder with no
+   * file in it yet — the one somebody just made — a row rather than nothing.
+   */
+  const [folders, setFolders] = useState<string[]>([]);
   /**
    * What the server said about the listing it sent: a cap it stopped at, a
    * folder it did not open. Drawn above the rows they are about.
@@ -255,6 +264,7 @@ export function Documents({
         return;
       }
       setFiles(answer.files);
+      setFolders(answer.folders);
       /*
        * The server's own sentences about the listing it sent — the cap it
        * stopped at, the folders it did not open. Printed rather than
@@ -315,6 +325,7 @@ export function Documents({
     }
     lastSpace.current = id;
     setFiles(null);
+    setFolders([]);
     setListNotes([]);
     setQuery('');
     setNaming('none');
@@ -520,6 +531,30 @@ export function Documents({
   const closePreview = useCallback((): void => {
     setPreview(null);
   }, []);
+
+  /**
+   * Opens the Space itself in whatever the OS uses for folders.
+   *
+   * The id rather than the path: `workspaces.open` looks the folder up in the
+   * document, so the window can only open a folder the person loaded. A refusal
+   * is a sentence above the library rather than a silent click.
+   */
+  const openFolder = async (): Promise<void> => {
+    const current = spaceRef.current;
+    if (current === null) {
+      return;
+    }
+    try {
+      const {opened} = await window.marimo.call('workspaces.open', {
+        workspaceId: current.id,
+      });
+      setProblem(
+        opened ? null : 'The folder could not be opened in your file manager.',
+      );
+    } catch (failure) {
+      setProblem(describe(failure));
+    }
+  };
 
   /**
    * Opens a row: a text file in the editor, a picture in the viewer.
@@ -830,11 +865,12 @@ export function Documents({
   };
 
   /**
-   * Creates a file, or writes this conversation into one, then opens it.
+   * Creates a file or folder, or writes this conversation into a file.
    *
-   * Both halves end the same way: whatever the server produced is on screen and
-   * the library has it, because the point of either is the file rather than the
-   * confirmation.
+   * A file is opened, because the point of either file action is the file rather
+   * than the confirmation. A folder has nothing to open, so it is revealed in the
+   * tree and announced instead — a button whose only visible effect is a folder
+   * that may be folded away is one the person clicks again.
    */
   const submitName = async (): Promise<void> => {
     const space = spaceRef.current;
@@ -844,6 +880,21 @@ export function Documents({
     }
     setWorking(true);
     try {
+      if (naming === 'folder') {
+        const created = await window.marimo.call('docs.createFolder', {
+          spaceId: space.id,
+          path: value,
+        });
+        revealFolder(created.path);
+        // A filter that does not match the new name would make the creation
+        // look like a click that did nothing; the folder is what was asked for.
+        setQuery('');
+        setNaming('none');
+        setProblem(null);
+        await refreshList();
+        setAnnouncement(`Created ${created.path}.`);
+        return;
+      }
       /*
        * The rule every path that points the editor somewhere else follows: what
        * is in it goes out first, and a write that was refused stops the move.
@@ -889,9 +940,18 @@ export function Documents({
     () => filterFiles(files ?? [], query),
     [files, query],
   );
-  const tree = useMemo(() => buildFileTree(visible), [visible]);
   /** Whether the filter is in charge, in which case every match is shown. */
   const filtering = query.trim().length > 0;
+  /*
+   * A filtered tree is built from the matches alone: an empty folder that
+   * matched nothing is not an answer to the filter, and drawing one would look
+   * like a filter that missed. Unfiltered, the listing's folder list is what
+   * shows a folder holding no file yet.
+   */
+  const tree = useMemo(
+    () => buildFileTree(visible, filtering ? [] : folders),
+    [visible, folders, filtering],
+  );
   /*
    * A directory is a name inside a Space, not a name in the app: two Spaces can
    * both hold `notes`, and folding one must not fold the other.
@@ -922,6 +982,53 @@ export function Documents({
       return next;
     });
     setAnnouncement(`${folding ? 'Folded' : 'Opened'} ${dir}.`);
+  };
+
+  /**
+   * Folds every folder in the Space, below the top level included.
+   *
+   * The listing's own folder list rather than the tree's, because a filter on
+   * leaves out the folders that matched nothing — folding only what is on
+   * screen would make a button called Collapse all leave a Space half open the
+   * moment the filter was cleared. The filter comes off for the same reason.
+   */
+  const collapseAll = (): void => {
+    if (folders.length === 0) {
+      return;
+    }
+    const keys = folders.map(folderKey);
+    const anythingOpen = keys.some((key) => !collapsedDirs.has(key));
+    const counted =
+      folders.length === 1 ? 'the folder' : `${String(folders.length)} folders`;
+    setCollapsedDirs((current) => new Set([...current, ...keys]));
+    if (filtering) {
+      setQuery('');
+      setAnnouncement(`Filter cleared. Folded ${counted}.`);
+      return;
+    }
+    setAnnouncement(
+      anythingOpen ? `Folded ${counted}.` : 'Every folder is already folded.',
+    );
+  };
+
+  /**
+   * Shows a folder just made, by opening it and every level above it.
+   *
+   * Folding is remembered per Space and per path, so a folder made inside one
+   * that happened to be closed would arrive invisible and read as a creation
+   * that failed.
+   */
+  const revealFolder = (path: string): void => {
+    const keys = path
+      .split('/')
+      .map((_, index, parts) => folderKey(parts.slice(0, index + 1).join('/')));
+    setCollapsedDirs((current) => {
+      const next = new Set(current);
+      for (const key of keys) {
+        next.delete(key);
+      }
+      return next;
+    });
   };
   const draft = editor?.text ?? '';
   const dirty = editor !== null && editor.text !== editor.saved;
@@ -1057,6 +1164,17 @@ export function Documents({
               >
                 New file
               </button>
+              <button
+                type="button"
+                className="button button-quiet button-small"
+                aria-expanded={naming === 'folder'}
+                title="Make a folder. A name with a slash makes the folders above it too."
+                onClick={() => {
+                  beginNaming(naming === 'folder' ? 'none' : 'folder');
+                }}
+              >
+                New folder
+              </button>
               {/*
                 Here rather than in the composer's `+` menu. That menu is a list of
                 verbs that need nothing but the conversation; this needs a name and
@@ -1078,6 +1196,25 @@ export function Documents({
                     Keep this chat
                   </button>
                 )}
+              <button
+                type="button"
+                className="button button-quiet button-small"
+                title="Fold every folder in this Space"
+                disabled={folders.length === 0}
+                onClick={collapseAll}
+              >
+                Collapse all
+              </button>
+              <button
+                type="button"
+                className="button button-quiet button-small"
+                title="Open this Space in your file manager"
+                onClick={() => {
+                  void openFolder();
+                }}
+              >
+                Open folder
+              </button>
             </div>
 
             {naming !== 'none' && (
@@ -1096,9 +1233,22 @@ export function Documents({
                   aria-label={
                     naming === 'chat'
                       ? 'File name for this chat'
-                      : 'New file name'
+                      : naming === 'folder'
+                        ? 'New folder name'
+                        : 'New file name'
                   }
-                  placeholder={naming === 'chat' ? 'chat.md' : 'notes.md'}
+                  placeholder={
+                    naming === 'chat'
+                      ? 'chat.md'
+                      : naming === 'folder'
+                        ? 'guides'
+                        : 'notes.md'
+                  }
+                  title={
+                    naming === 'folder'
+                      ? 'A name with a slash makes the folders above it too, like guides/advanced.'
+                      : undefined
+                  }
                   onChange={(event) => {
                     setNameDraft(event.target.value);
                   }}
@@ -1113,7 +1263,11 @@ export function Documents({
                   className="button button-primary button-small"
                   disabled={nameDraft.trim().length === 0 || working}
                 >
-                  {naming === 'chat' ? 'Save chat' : 'Create'}
+                  {naming === 'chat'
+                    ? 'Save chat'
+                    : naming === 'folder'
+                      ? 'Create folder'
+                      : 'Create'}
                 </button>
               </form>
             )}
@@ -1136,7 +1290,7 @@ export function Documents({
               {files === null && problem === null && (
                 <li className="documents-note">Reading the Space…</li>
               )}
-              {files !== null && files.length === 0 && (
+              {files !== null && files.length === 0 && folders.length === 0 && (
                 <li className="documents-note">
                   This Space holds no files yet. New file writes the first one
                   here — and anything the bot writes lands beside it.

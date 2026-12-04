@@ -345,6 +345,9 @@ export function registerIpcHandler(dependencies: IpcDependencies): void {
     'docs.create': async (params) =>
       await agent().createDocument(params.spaceId, params.dir, params.name),
 
+    'docs.createFolder': async (params) =>
+      await agent().createDocumentFolder(params.spaceId, params.path),
+
     'docs.saveChat': async (params) =>
       await agent().saveChatAsDocument(
         params.profileId,

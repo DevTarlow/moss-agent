@@ -102,19 +102,31 @@ export function afterWrite(
  * is `skills` *inside* `.agents` rather than one long label. The root is a node
  * like any other, but the drawer never draws its own row.
  *
- * A folder that holds no file itself is still a level — the listing sends files,
- * not folders, so an ancestor is derived from the `dir` that names it, and a
- * listing that only holds `a/b/c.md` still shows `a` and `b` so the file is
- * reachable.
+ * A folder that holds no file itself is still a level. The listing sends the
+ * folders its walk entered, and a file's `dir` implies the levels above it, so
+ * either source alone still shows `a` and `b` when only `a/b/c.md` exists.
  */
-export function buildFileTree(files: readonly DocumentEntry[]): DocumentFolder {
+export function buildFileTree(
+  files: readonly DocumentEntry[],
+  folders: readonly string[] = [],
+): DocumentFolder {
   const root = folderNode('', '');
   const known = new Map<string, DocumentFolder>([['', root]]);
 
-  for (const file of files) {
+  /**
+   * The folder at a path, making it and its ancestors when they are new.
+   *
+   * The server's folder list is what draws a folder that holds no file yet; a
+   * file's own `dir` is the second source, for a listing that stopped before it
+   * reached that folder's row.
+   */
+  const into = (dir: string): DocumentFolder => {
     let at = root;
     let path = '';
-    for (const part of file.dir === '' ? [] : file.dir.split('/')) {
+    for (const part of dir === '' ? [] : dir.split('/')) {
+      if (part.length === 0) {
+        continue;
+      }
       path = path === '' ? part : `${path}/${part}`;
       let next = known.get(path);
       if (next === undefined) {
@@ -124,7 +136,14 @@ export function buildFileTree(files: readonly DocumentEntry[]): DocumentFolder {
       }
       at = next;
     }
-    at.files.push(file);
+    return at;
+  };
+
+  for (const folder of folders) {
+    into(folder);
+  }
+  for (const file of files) {
+    into(file.dir).files.push(file);
   }
 
   countFiles(root);
