@@ -2178,6 +2178,15 @@ export interface TranscriptMessage {
   agentId?: string;
   text: string;
   reasoning?: string;
+  /**
+   * How long that reasoning took to arrive, in milliseconds.
+   *
+   * Recorded by the turn rather than measured by whichever window draws it, so
+   * an answer read again tomorrow can still say "Thought for 8s". Absent on a
+   * conversation written before this was recorded, which is why the row falls
+   * back to the bare word rather than to a made-up figure.
+   */
+  reasoningMs?: number;
   toolCalls?: ToolCallRecord[];
   createdAt: string;
   error?: string;

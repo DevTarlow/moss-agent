@@ -200,6 +200,56 @@ describe('TurnEngine', () => {
     });
   });
 
+  /*
+   * "Thought for 8s" has to be the time on the private channel, not the wall
+   * time of the turn. The clock is closed when the first visible word arrives —
+   * and again when the model reaches for a tool — so the row cannot bill an
+   * answer's generation to the thinking that came before it.
+   */
+  it('records how long the thinking streamed before the answer started', async () => {
+    let clock = Date.parse('2026-01-01T00:00:00.000Z');
+    const driver: TurnDriver = {
+      async *run(): AsyncIterable<DriverEvent> {
+        yield {type: 'step'};
+        yield {type: 'reasoning', text: 'Weighing ', partial: true};
+        clock += 4_000;
+        yield {type: 'reasoning', text: 'it up.', partial: true};
+        clock += 1_000;
+        yield {type: 'text', text: 'Done.', partial: true};
+        clock += 30_000;
+        yield {type: 'message', text: 'Done.', reasoning: 'Weighing it up.'};
+        yield {type: 'done'};
+      },
+      async *resume(): AsyncIterable<DriverEvent> {},
+    };
+    const store = new MemoryEventStore();
+    let counter = 0;
+    const engine = new TurnEngine({
+      store,
+      driver,
+      now: () => new Date(clock),
+      createId: () => `id-${(counter += 1)}`,
+    });
+
+    await collect(
+      engine.run({
+        sessionId: 's1',
+        profileId: 'writer',
+        text: 'Do it',
+        harness: harness(),
+      }),
+    );
+
+    const events = await store.read('s1');
+    expect(
+      events.find((event) => event.type === 'assistant.message'),
+    ).toMatchObject({
+      text: 'Done.',
+      reasoning: 'Weighing it up.',
+      reasoningMs: 5_000,
+    });
+  });
+
   it('sums the tokens of every model request in a turn', async () => {
     const driver = new ScriptedDriver([
       [

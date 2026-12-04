@@ -195,6 +195,7 @@ describe('transcriptFromEvents', () => {
         author: 'Writer',
         text: 'Reading.',
         reasoning: 'I should look.',
+        reasoningMs: 4_200,
       }),
       event({
         id: 'c1',
@@ -227,6 +228,7 @@ describe('transcriptFromEvents', () => {
       role: 'assistant',
       text: 'Reading.',
       reasoning: 'I should look.',
+      reasoningMs: 4_200,
       toolCalls: [
         {callId: 'call_1', tool: 'read_file', ok: true, result: 'body'},
       ],

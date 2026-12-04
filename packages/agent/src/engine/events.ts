@@ -118,6 +118,15 @@ export const assistantMessageSchema = z.object({
   text: z.string().min(1),
   /** Persisted because the next request has to replay it. */
   reasoning: z.string().min(1).optional(),
+  /**
+   * How long the thinking streamed before the answer started, in milliseconds.
+   *
+   * Recorded where the turn runs rather than measured by the window, because the
+   * window is the one surface that forgets: a conversation read again tomorrow
+   * has the thought but no way to say how long it took, and the row over the
+   * answer then has to claim nothing rather than guess.
+   */
+  reasoningMs: z.number().int().nonnegative().optional(),
 });
 
 export const toolCallSchema = z.object({

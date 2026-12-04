@@ -243,7 +243,7 @@ body.resizing-documents * {
 }
 
 .documents-group {
-  margin-top: var(--space-2);
+  margin-top: var(--space-1);
 }
 
 .documents-group > ul {
@@ -252,27 +252,33 @@ body.resizing-documents * {
   list-style: none;
 }
 
+/*
+ * A folder row is a row, not a heading: the library is a tree now, so the name
+ * on it is the folder's own and is printed as it is spelled on disk. The step to
+ * its right is where the nesting is drawn — `--documents-indent` comes from the
+ * component, one level at a time, so the stylesheet does not have to know how
+ * deep a Space is.
+ */
 .documents-group-head {
   display: flex;
   align-items: center;
   gap: var(--space-1);
   width: 100%;
   margin: 0 0 var(--space-1);
-  padding: var(--space-1) var(--space-2);
+  padding: var(--space-1) var(--space-2) var(--space-1)
+    calc(var(--space-2) + var(--documents-indent, 0px));
   border: none;
   border-radius: var(--radius-sm);
   background: none;
-  color: var(--text-faint);
-  font-size: var(--text-xs);
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
+  color: var(--text-muted);
+  font-size: var(--text-sm);
   text-align: left;
   cursor: pointer;
 }
 
 .documents-group-head:hover:not(:disabled) {
   background: var(--surface-hover);
-  color: var(--text-muted);
+  color: var(--text);
 }
 
 .documents-group-chevron {
@@ -303,7 +309,8 @@ body.resizing-documents * {
   grid-template-columns: minmax(0, 1fr) auto;
   gap: 1px var(--space-2);
   width: 100%;
-  padding: var(--space-1) var(--space-2);
+  padding: var(--space-1) var(--space-2) var(--space-1)
+    calc(var(--space-2) + var(--documents-indent, 0px));
   border-radius: var(--radius-sm);
   color: var(--text);
   font-size: var(--text-sm);

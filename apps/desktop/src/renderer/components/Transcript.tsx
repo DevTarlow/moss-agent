@@ -260,7 +260,7 @@ function ApprovalCard({
 }
 
 /**
- * The model's private working, folded away behind its own dots.
+ * The model's private working, folded away behind one quiet line.
  *
  * A reasoning model streams its thinking on its own channel before it says
  * anything, and until now the window threw that channel away: the answer arrived
@@ -269,44 +269,57 @@ function ApprovalCard({
  * long turn is answered there — but it is not the answer, so it is collapsed by
  * default and never styled like one.
  *
- * The dots are the control rather than a label beside it: while the turn is
- * running they are also the only sign that the model is working, and making a
- * separate button for the same three dots would be two things to look at.
+ * The line is the control rather than a label beside one, and it says which
+ * tense it is in. A live turn pulses three dots and says "Thinking", because
+ * that is what is happening. A finished answer says "Thought for 8s" and keeps
+ * no dots at all: the old static row of them sat above finished replies looking
+ * exactly like the working indicator, so the window appeared to still be busy
+ * over an answer that had arrived. Clicking either opens the same text, which is
+ * the whole point of keeping it.
  *
- * The button names whose thinking it opens, because "Thinking" alone reads as
- * the app's own state rather than the model's. The visible words lead the label
- * so a voice command ("Show thinking") matches what a screen reader announces.
+ * The visible words are the button's name and are not swapped for a second
+ * "Show…/Hide…" label: a control whose accessible name contains what it draws
+ * is the one voice commands and screen readers agree on, and `aria-expanded`
+ * already says whether the thought is open.
  */
 function Thought({
   text,
+  ms,
   running = false,
 }: {
   text: string;
+  /** How long the thought took, when the turn recorded it. */
+  ms?: number;
   running?: boolean;
 }): React.JSX.Element {
   const [open, setOpen] = useState(false);
+  const took = ms === undefined ? null : describeThought(ms);
   return (
     <div className="thought">
       <button
         type="button"
         className="thought-toggle"
         aria-expanded={open}
-        aria-label={
-          open ? 'Hide thinking from the model' : 'Show thinking from the model'
-        }
         onClick={() => {
           setOpen((value) => !value);
         }}
       >
-        <span
-          className={`thinking${running ? '' : ' thinking-still'}`}
-          aria-hidden="true"
-        >
-          <span />
-          <span />
-          <span />
-        </span>
-        {open ? 'Hide thinking' : 'Thinking'}
+        {running ? (
+          <span className="thinking" aria-hidden="true">
+            <span />
+            <span />
+            <span />
+          </span>
+        ) : (
+          <span className="thought-chevron" aria-hidden="true">
+            {open ? '▾' : '▸'}
+          </span>
+        )}
+        {running
+          ? 'Thinking'
+          : took === null
+            ? 'Thought'
+            : `Thought for ${took}`}
       </button>
       {open && (
         <div className="bubble bubble-thought">
@@ -448,7 +461,9 @@ function Message({
       */}
       {message.role === 'assistant' &&
         message.reasoning !== undefined &&
-        message.reasoning.length > 0 && <Thought text={message.reasoning} />}
+        message.reasoning.length > 0 && (
+          <Thought text={message.reasoning} ms={message.reasoningMs} />
+        )}
       {message.text.length > 0 &&
         (message.role === 'assistant' ? (
           <div className="bubble bubble-answer">
@@ -1140,6 +1155,29 @@ export function Transcript({
       <ImageViewer target={preview} onClose={closePreview} />
     </div>
   );
+}
+
+/**
+ * How long the model thought, in the roughest useful unit.
+ *
+ * The question is "was that eight seconds or three minutes", not "how many
+ * milliseconds": a thought below a second reads as "a moment" because a figure
+ * there would be noise, and past a minute the seconds are kept beside it only
+ * when they are not zero.
+ */
+function describeThought(ms: number): string {
+  const seconds = Math.max(0, Math.round(ms / 1000));
+  if (seconds < 1) {
+    return 'a moment';
+  }
+  if (seconds < 60) {
+    return `${String(seconds)}s`;
+  }
+  const minutes = Math.floor(seconds / 60);
+  const rest = seconds % 60;
+  return rest === 0
+    ? `${String(minutes)}m`
+    : `${String(minutes)}m ${String(rest)}s`;
 }
 
 /**

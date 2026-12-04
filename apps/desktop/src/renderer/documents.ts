@@ -46,12 +46,27 @@ export function isMarkdownPath(path: string): boolean {
   return lower.endsWith('.md') || lower.endsWith('.markdown');
 }
 
-export interface DocumentGroup {
-  /** The directory, relative to the space root; `''` is the top level. */
-  dir: string;
-  /** What is drawn above the rows. */
-  label: string;
+/**
+ * One folder in the library, and everything under it.
+ *
+ * The library is a tree rather than a list of full paths: `.agents/skills/modern`
+ * printed in full on every folder row made the drawer read as a flat list of
+ * long strings, and the reader had to find the common prefix by eye to see which
+ * folders lived inside which. A node here is one row's worth of that — its own
+ * name, the folders and files directly inside it — so the drawer can indent a
+ * level instead of spelling one out.
+ */
+export interface DocumentFolder {
+  /** The folder's path inside the Space; `''` is the root, which has no row. */
+  path: string;
+  /** Its own name, as drawn: the last segment of `path`. */
+  name: string;
+  /** Folders directly inside it, in the order their first file arrived. */
+  folders: DocumentFolder[];
+  /** Files directly inside it, in the order the server sent them. */
   files: DocumentEntry[];
+  /** Every file at or below it, for the count on its row. */
+  count: number;
 }
 
 /**
@@ -79,30 +94,53 @@ export function afterWrite(
 }
 
 /**
- * The files, filed by directory.
+ * The files, filed into the folders that hold them.
  *
- * The server's order is kept inside a group and between groups — "the library
- * lists what the server sent" — rather than sorted here. The one thing this
- * adds is the grouping itself, because a flat list of relative paths makes the
- * reader work out which folder each row is in from the row's own text.
+ * The server's order is kept inside a folder and between folders — "the library
+ * lists what the server sent" — rather than sorted here. What this adds is the
+ * hierarchy: each `dir` becomes one row per level, so `.agents/skills/modern`
+ * is `skills` *inside* `.agents` rather than one long label. The root is a node
+ * like any other, but the drawer never draws its own row.
+ *
+ * A folder that holds no file itself is still a level — the listing sends files,
+ * not folders, so an ancestor is derived from the `dir` that names it, and a
+ * listing that only holds `a/b/c.md` still shows `a` and `b` so the file is
+ * reachable.
  */
-export function groupFiles(files: readonly DocumentEntry[]): DocumentGroup[] {
-  const groups = new Map<string, DocumentEntry[]>();
+export function buildFileTree(files: readonly DocumentEntry[]): DocumentFolder {
+  const root = folderNode('', '');
+  const known = new Map<string, DocumentFolder>([['', root]]);
+
   for (const file of files) {
-    const bucket = groups.get(file.dir);
-    if (bucket === undefined) {
-      groups.set(file.dir, [file]);
-    } else {
-      bucket.push(file);
+    let at = root;
+    let path = '';
+    for (const part of file.dir === '' ? [] : file.dir.split('/')) {
+      path = path === '' ? part : `${path}/${part}`;
+      let next = known.get(path);
+      if (next === undefined) {
+        next = folderNode(path, part);
+        known.set(path, next);
+        at.folders.push(next);
+      }
+      at = next;
     }
+    at.files.push(file);
   }
-  return [...groups].map(([dir, entries]) => ({
-    dir,
-    // A file at the root has no directory to print, and an empty heading reads
-    // as one the window failed to draw.
-    label: dir === '' ? 'Top level' : dir,
-    files: entries,
-  }));
+
+  countFiles(root);
+  return root;
+}
+
+function folderNode(path: string, name: string): DocumentFolder {
+  return {path, name, folders: [], files: [], count: 0};
+}
+
+/** Fills in `count`, answering it so the parent can add it to its own. */
+function countFiles(folder: DocumentFolder): number {
+  folder.count =
+    folder.files.length +
+    folder.folders.reduce((total, child) => total + countFiles(child), 0);
+  return folder.count;
 }
 
 /**

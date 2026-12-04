@@ -116,6 +116,16 @@ interface TurnState {
   text: string;
   reasoning: string;
   /**
+   * When the current thought stream began, and how long the thought has taken.
+   *
+   * The clock keeps running while the model thinks and stops when it starts
+   * answering or reaches for a tool: "Thought for 8s" is the time spent on the
+   * private channel, not the time the whole turn took. Both fields are reset
+   * when a response is stored, because the next one starts its own thought.
+   */
+  thoughtStartedAtMs?: number;
+  thoughtMs: number;
+  /**
    * The reasoning of a response that carried no words.
    *
    * `text` and `reasoning` are cleared after every response, because the next
@@ -389,6 +399,7 @@ export class TurnEngine {
       calls: new Map(),
       text: '',
       reasoning: '',
+      thoughtMs: 0,
       visibleText: false,
       ...(params.pricing === undefined ? {} : {pricing: params.pricing}),
     };
@@ -802,6 +813,9 @@ export class TurnEngine {
       }
       case 'text': {
         if (event.partial) {
+          // The first visible word is the end of the thought: whatever arrives
+          // after it is the answer being written, not more thinking.
+          this.closeThought(state);
           state.text += event.text;
           yield {type: 'delta', channel: 'text', text: event.text};
         } else {
@@ -811,6 +825,7 @@ export class TurnEngine {
       }
       case 'reasoning': {
         if (event.partial) {
+          state.thoughtStartedAtMs ??= this.now().getTime();
           state.reasoning += event.text;
           yield {type: 'delta', channel: 'reasoning', text: event.text};
         } else {
@@ -819,6 +834,8 @@ export class TurnEngine {
         return;
       }
       case 'message': {
+        // A provider that streamed nothing still finishes its thought here.
+        this.closeThought(state);
         const text = event.text.trim().length > 0 ? event.text : state.text;
         const reasoning = event.reasoning ?? state.reasoning;
         if (text.trim().length === 0) {
@@ -829,6 +846,7 @@ export class TurnEngine {
           state.text = '';
           state.silentReasoning = reasoning;
           state.reasoning = '';
+          state.thoughtMs = 0;
           return;
         }
         state.visibleText = true;
@@ -840,15 +858,24 @@ export class TurnEngine {
           author: params.harness.identity.name,
           agentId: params.harness.id,
           text,
-          ...(reasoning.trim().length === 0 ? {} : {reasoning}),
+          ...(reasoning.trim().length === 0
+            ? {}
+            : {
+                reasoning,
+                ...(state.thoughtMs === 0 ? {} : {reasoningMs: state.thoughtMs}),
+              }),
         };
         await this.append(params.sessionId, [assistant]);
         state.text = '';
         state.reasoning = '';
+        state.thoughtMs = 0;
         yield {type: 'event', event: assistant};
         return;
       }
       case 'tool.call': {
+        // A tool call is the model acting rather than thinking; the thought
+        // ends here and the time it took is kept for the reply it will follow.
+        this.closeThought(state);
         state.toolCalls += 1;
         state.calls.set(event.callId, event.tool);
         if (state.toolCalls > params.harness.tools.budgets.maxToolCalls) {
@@ -952,6 +979,24 @@ export class TurnEngine {
         return;
       }
     }
+  }
+
+  /**
+   * Stops the thought clock, adding what it measured.
+   *
+   * Idempotent: the first stop after a thought is the only one that counts, so
+   * a text chunk, a tool call and the response that follows cannot charge the
+   * same seconds three times.
+   */
+  private closeThought(state: TurnState): void {
+    if (state.thoughtStartedAtMs === undefined) {
+      return;
+    }
+    state.thoughtMs += Math.max(
+      0,
+      this.now().getTime() - state.thoughtStartedAtMs,
+    );
+    state.thoughtStartedAtMs = undefined;
   }
 
   /**

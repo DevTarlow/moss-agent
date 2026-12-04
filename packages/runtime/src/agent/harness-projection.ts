@@ -220,6 +220,9 @@ export function transcriptFromEvents(
           ...(event.reasoning === undefined
             ? {}
             : {reasoning: event.reasoning}),
+          ...(event.reasoningMs === undefined
+            ? {}
+            : {reasoningMs: event.reasoningMs}),
           createdAt: event.at,
           invocationId: event.turnId,
           ...(route === undefined ? {} : {route}),

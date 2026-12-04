@@ -36,13 +36,13 @@ import {formatBytes} from '../bytes.js';
 import {describe} from '../describe.js';
 import {
   afterWrite,
+  buildFileTree,
   filterFiles,
-  groupFiles,
   isMarkdownPath,
   modifiedLabel,
   suggestChatName,
 } from '../documents.js';
-import type {OpenDocument} from '../documents.js';
+import type {DocumentFolder, OpenDocument} from '../documents.js';
 import {
   clampDocumentsLibraryShare,
   clampDocumentsWidth,
@@ -889,7 +889,7 @@ export function Documents({
     () => filterFiles(files ?? [], query),
     [files, query],
   );
-  const groups = useMemo(() => groupFiles(visible), [visible]);
+  const tree = useMemo(() => buildFileTree(visible), [visible]);
   /** Whether the filter is in charge, in which case every match is shown. */
   const filtering = query.trim().length > 0;
   /*
@@ -897,31 +897,31 @@ export function Documents({
    * both hold `notes`, and folding one must not fold the other.
    */
   const folderKey = (dir: string): string => `${space?.id ?? 'none'}:${dir}`;
-  const toggleDir = (dir: string, label: string): void => {
+  const toggleDir = (dir: string): void => {
     /*
      * A filter holds every folder open, so there is nothing to fold while one
      * is on. The header is still a live control: choosing it clears the filter
      * rather than doing nothing, and the next click folds as it always did.
      */
     if (filtering) {
-      const folded = collapsedDirs.has(dir);
+      const folded = collapsedDirs.has(folderKey(dir));
       setQuery('');
       setAnnouncement(
-        `Filter cleared. ${label} is ${folded ? 'folded' : 'open'}.`,
+        `Filter cleared. ${dir} is ${folded ? 'folded' : 'open'}.`,
       );
       return;
     }
-    const folding = !collapsedDirs.has(dir);
+    const folding = !collapsedDirs.has(folderKey(dir));
     setCollapsedDirs((current) => {
       const next = new Set(current);
-      if (next.has(dir)) {
-        next.delete(dir);
+      if (next.has(folderKey(dir))) {
+        next.delete(folderKey(dir));
       } else {
-        next.add(dir);
+        next.add(folderKey(dir));
       }
       return next;
     });
-    setAnnouncement(`${folding ? 'Folded' : 'Opened'} ${label}.`);
+    setAnnouncement(`${folding ? 'Folded' : 'Opened'} ${dir}.`);
   };
   const draft = editor?.text ?? '';
   const dirty = editor !== null && editor.text !== editor.saved;
@@ -1147,82 +1147,26 @@ export function Documents({
                   Nothing in this Space matches “{query.trim()}”.
                 </li>
               )}
-              {groups.map((group) => {
-                /*
-                 * A filter is a question about the whole Space, so it opens
-                 * every folder it matched into. Folding one while the filter is
-                 * on would hide the row the person is looking for and make the
-                 * filter look wrong.
-                 */
-                const folded =
-                  !filtering && collapsedDirs.has(folderKey(group.dir));
-                return (
-                  <li
-                    key={group.dir}
-                    className="documents-group"
-                    data-collapsed={folded ? 'true' : undefined}
-                  >
-                    <button
-                      type="button"
-                      className="documents-group-head"
-                      aria-expanded={!folded}
-                      title={
-                        filtering
-                          ? 'Clear the filter'
-                          : folded
-                            ? `Show ${String(group.files.length)} file${group.files.length === 1 ? '' : 's'} in ${group.label}`
-                            : `Fold ${group.label}`
-                      }
-                      onClick={() => {
-                        toggleDir(folderKey(group.dir), group.label);
-                      }}
-                    >
-                      <span
-                        className="documents-group-chevron"
-                        aria-hidden="true"
-                      >
-                        ▾
-                      </span>
-                      <span className="documents-group-label">
-                        {group.label}
-                      </span>
-                      <span className="documents-group-count">
-                        {group.files.length}
-                      </span>
-                    </button>
-                    {!folded && (
-                      <ul>
-                        {group.files.map((file) => (
-                          <li key={file.path}>
-                            <button
-                              type="button"
-                              className="documents-row"
-                              title={file.path}
-                              data-active={
-                                editor?.path === file.path &&
-                                editor.spaceId === space.id
-                                  ? 'true'
-                                  : undefined
-                              }
-                              onClick={() => {
-                                openFromLibrary(file);
-                              }}
-                            >
-                              <span className="documents-row-name">
-                                {file.name}
-                              </span>
-                              <span className="documents-row-when">
-                                {formatBytes(file.bytes)} ·{' '}
-                                {modifiedLabel(file.modifiedAt)}
-                              </span>
-                            </button>
-                          </li>
-                        ))}
-                      </ul>
-                    )}
-                  </li>
-                );
-              })}
+              {/*
+                The files as the folders they are in, one indent per level. A
+                filter is a question about the whole Space, so it opens every
+                folder it matched into; folding one while the filter is on would
+                hide the row the person is looking for and make the filter look
+                wrong.
+              */}
+              <LibraryRows
+                folder={tree}
+                depth={0}
+                activePath={
+                  editor?.spaceId === space.id ? editor.path : undefined
+                }
+                collapsed={(path) =>
+                  !filtering && collapsedDirs.has(folderKey(path))
+                }
+                filtering={filtering}
+                onToggle={toggleDir}
+                onOpen={openFromLibrary}
+              />
             </ul>
             <span
               className="documents-live"
@@ -1404,5 +1348,114 @@ export function Documents({
 
       <ImageViewer target={preview} onClose={closePreview} />
     </aside>
+  );
+}
+
+/** The indent one level of the library adds, in pixels. */
+const LIBRARY_INDENT = 14;
+
+/** How far this row sits from the drawer's edge, as the stylesheet reads it. */
+function depthStyle(depth: number): React.CSSProperties {
+  return {
+    '--documents-indent': `${String(depth * LIBRARY_INDENT)}px`,
+  } as React.CSSProperties;
+}
+
+/**
+ * One folder's contents, as list items.
+ *
+ * A component rather than a nested `map` so a folder can hold folders: the
+ * drawer draws one row per level, each indented by the depth it sits at, which
+ * is the thing a list of full paths could not show. The root is passed in like
+ * any other folder and simply has no row of its own — its files and folders are
+ * the top of the list.
+ */
+function LibraryRows({
+  folder,
+  depth,
+  activePath,
+  collapsed,
+  filtering,
+  onToggle,
+  onOpen,
+}: {
+  folder: DocumentFolder;
+  depth: number;
+  /** The file open in the editor, when it is in this Space. */
+  activePath: string | undefined;
+  /** Whether this folder is folded; the filter holds them all open. */
+  collapsed: (path: string) => boolean;
+  filtering: boolean;
+  onToggle: (path: string) => void;
+  onOpen: (file: DocumentEntry) => void;
+}): React.JSX.Element {
+  return (
+    <>
+      {folder.folders.map((child) => {
+        const folded = collapsed(child.path);
+        return (
+          <li
+            key={child.path}
+            className="documents-group"
+            data-collapsed={folded ? 'true' : undefined}
+            style={depthStyle(depth)}
+          >
+            <button
+              type="button"
+              className="documents-group-head"
+              aria-expanded={!folded}
+              title={
+                filtering
+                  ? 'Clear the filter'
+                  : folded
+                    ? `Show ${String(child.count)} file${child.count === 1 ? '' : 's'} in ${child.path}`
+                    : `Fold ${child.path}`
+              }
+              onClick={() => {
+                onToggle(child.path);
+              }}
+            >
+              <span className="documents-group-chevron" aria-hidden="true">
+                ▾
+              </span>
+              <span className="documents-group-label">{child.name}</span>
+              <span className="documents-group-count">{child.count}</span>
+            </button>
+            {!folded && (
+              <ul>
+                <LibraryRows
+                  folder={child}
+                  depth={depth + 1}
+                  activePath={activePath}
+                  collapsed={collapsed}
+                  filtering={filtering}
+                  onToggle={onToggle}
+                  onOpen={onOpen}
+                />
+              </ul>
+            )}
+          </li>
+        );
+      })}
+      {folder.files.map((file) => (
+        <li key={file.path}>
+          <button
+            type="button"
+            className="documents-row"
+            title={file.path}
+            style={depthStyle(depth)}
+            data-active={activePath === file.path ? 'true' : undefined}
+            onClick={() => {
+              onOpen(file);
+            }}
+          >
+            <span className="documents-row-name">{file.name}</span>
+            <span className="documents-row-when">
+              {formatBytes(file.bytes)} · {modifiedLabel(file.modifiedAt)}
+            </span>
+          </button>
+        </li>
+      ))}
+    </>
   );
 }

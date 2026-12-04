@@ -1128,11 +1128,12 @@ body.resizing-rail * {
 /*
  * The thinking disclosure.
  *
- * The dots are the control rather than a word beside it: on a live turn they
- * are already the sign that the model is working, and on a stored answer a row
- * of static dots is the smallest thing that can say "there is more behind this"
- * without adding a line to every reply. The block opens above the answer,
- * because that is the order it was written in.
+ * The line is the control. A live turn carries the same three pulsing dots the
+ * composer's working state uses, because they already mean "the model is
+ * working"; a finished answer carries a chevron and the past tense, because a
+ * row of still dots over an answer that has arrived read as a turn that never
+ * ended. The block opens above the answer, because that is the order it was
+ * written in.
  */
 .thought {
   display: flex;
@@ -1165,10 +1166,11 @@ body.resizing-rail * {
   border-color: var(--border-strong);
 }
 
-/* A finished turn's thinking is not still arriving, so the dots hold still. */
-.thinking-still span {
-  animation: none;
-  opacity: 0.5;
+/* The finished row's affordance: the same triangle every folded list uses. */
+.thought-chevron {
+  flex: none;
+  width: 0.9em;
+  color: var(--text-faint);
 }
 
 /*
