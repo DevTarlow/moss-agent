@@ -33,7 +33,7 @@ export interface TurnContextFacts {
   /** The clock when the turn started, as the app's process reads it. */
   now: Date;
   /** Which surface asked. Anything else means there is no person to address. */
-  origin?: 'window' | 'pet' | undefined;
+  origin?: 'window' | 'pet' | 'voice' | undefined;
   /**
    * When this conversation last had activity, read *before* the turn began.
    *

@@ -2147,7 +2147,7 @@ export class AgentService {
     profileId: string,
     sessionId: string,
     text: string,
-    origin?: 'window' | 'pet',
+    origin?: 'window' | 'pet' | 'voice',
     agentId?: string,
     attachments?: readonly Attachment[],
   ): Promise<{accepted: boolean}> {
@@ -2199,17 +2199,25 @@ export class AgentService {
         v2Info?.purpose ??
         (await this.runtime.sessionPurpose(profileId, sessionId));
       /*
-       * A spoken turn uses the spoken length, for both surfaces. A window turn
-       * with speech off has no length preference; a pet turn falls back to the
-       * companion's own choice. A job or a Discord mention has no surface, so it
-       * gets neither — its answer is not spoken anywhere.
-       */
-      const spokenLength =
-        settings.speech.enabled && (origin === 'window' || origin === 'pet')
-          ? settings.speech.answerLength
-          : undefined;
-      const instruction =
-        origin === 'pet'
+     * A spoken turn uses the spoken length, on every surface that speaks. A
+     * window turn with speech off has no length preference; a pet turn falls
+     * back to the companion's own choice. A job or a Discord mention has no
+     * surface, so it gets neither — its answer is not spoken anywhere.
+     */
+    const spokenLength =
+        settings.speech.enabled &&
+        (origin === 'window' || origin === 'pet' || origin === 'voice')
+      ? settings.speech.answerLength
+      : undefined;
+    const instruction =
+        origin === 'voice'
+          ? turnInstruction(
+              'voice',
+              settings.companion.answerLength,
+              undefined,
+              spokenLength,
+            )
+          : origin === 'pet'
           ? turnInstruction(
               'pet',
               settings.companion.answerLength,
@@ -2253,7 +2261,7 @@ export class AgentService {
     sessionId: string,
     callId: string,
     confirmed: boolean,
-    origin?: 'window' | 'pet',
+    origin?: 'window' | 'pet' | 'voice',
   ): Promise<{accepted: boolean}> {
     /*
      * Which agent is about to be busy, for the review that follows the turn.
@@ -2334,7 +2342,7 @@ export class AgentService {
    */
   private pump(
     stream: AsyncGenerator<AgentUiEvent>,
-    origin?: 'window' | 'pet',
+    origin?: 'window' | 'pet' | 'voice',
   ): void {
     void (async () => {
       try {

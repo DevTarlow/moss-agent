@@ -3100,7 +3100,7 @@ export type AgentUiEvent =
        * question came from, or both windows speak over each other. Absent for a
        * job, a Discord mention, or a resume with no surface.
        */
-      origin?: 'window' | 'pet';
+      origin?: 'window' | 'pet' | 'voice';
     }
   | {type: 'turn.aborted'; sessionId: string; messageId: string}
   | {
@@ -3627,7 +3627,7 @@ export const agentCallSchemas = {
      * for a shorter answer than the window, and the agent can only know which
      * one it is talking to if the caller says. Absent means the window.
      */
-    origin: z.enum(['window', 'pet']).optional(),
+    origin: z.enum(['window', 'pet', 'voice']).optional(),
     /**
      * The agent the user addressed, when they named one.
      *
@@ -3660,7 +3660,7 @@ export const agentCallSchemas = {
      * not be the one that started it: a card can be answered from the pet after
      * the question was typed in the window. Absent means the window.
      */
-    origin: z.enum(['window', 'pet']).optional(),
+    origin: z.enum(['window', 'pet', 'voice']).optional(),
   }),
   'chat.abort': z.object({
     profileId: z.string().min(1),

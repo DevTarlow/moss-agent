@@ -62,6 +62,13 @@ export interface LiveTurn {
   reasoning: string;
   toolCalls: LiveToolCall[];
   running: boolean;
+  /**
+   * The surface that started it, carried over from the send.
+   *
+   * `turn.started` has no origin of its own, and a spoken turn needs to know it
+   * is one before it is finished — that is when its preamble is said.
+   */
+  origin?: 'window' | 'pet' | 'voice';
 }
 
 /**
@@ -139,7 +146,7 @@ export interface AgentController {
   lastTurn: {
     id: string;
     text: string;
-    origin?: 'window' | 'pet';
+    origin?: 'window' | 'pet' | 'voice';
     /** The bot whose answer this was, when it was not the conversation lead. */
     agentId?: string;
   } | null;
@@ -184,7 +191,7 @@ export interface AgentController {
    */
   send: (
     text: string,
-    origin?: 'window' | 'pet',
+    origin?: 'window' | 'pet' | 'voice',
     agentId?: string,
     attachments?: readonly PickedFile[],
   ) => Promise<boolean>;
@@ -413,7 +420,7 @@ export function useAgent(
   const [lastTurn, setLastTurn] = useState<{
     id: string;
     text: string;
-    origin?: 'window' | 'pet';
+    origin?: 'window' | 'pet' | 'voice';
     agentId?: string;
   } | null>(null);
   /**
@@ -423,6 +430,8 @@ export function useAgent(
    * and must see the text that arrived, not the first render's empty string.
    */
   const liveText = useRef('');
+  /** The origin of the turn that was last sent, for the live copy. */
+  const sentOrigin = useRef<'window' | 'pet' | 'voice' | undefined>(undefined);
   /**
    * Which turn is the newest. A completion reloads the transcript before it
    * hands the answer to the speaking hook, and a new turn can start inside that
@@ -854,6 +863,9 @@ export function useAgent(
               reasoning: '',
               toolCalls: [],
               running: true,
+              ...(sentOrigin.current === undefined
+                ? {}
+                : {origin: sentOrigin.current}),
             });
           }
           return;
@@ -1218,7 +1230,7 @@ export function useAgent(
   const send = useCallback(
     async (
       text: string,
-      origin: 'window' | 'pet' = surface,
+      origin: 'window' | 'pet' | 'voice' = surface,
       agentId?: string,
       attachments?: readonly PickedFile[],
     ): Promise<boolean> => {
@@ -1232,6 +1244,7 @@ export function useAgent(
        * starts in another process reads as a message that did not go.
        */
       setOutbox(text);
+      sentOrigin.current = origin;
       try {
         const {accepted} = await window.marimo.call('chat.send', {
           profileId: profile.id,

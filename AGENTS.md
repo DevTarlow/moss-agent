@@ -224,9 +224,13 @@ Each of these is silent when it breaks. That is the whole reason they are listed
     and streamed as `speech.audio` chunks, so the first sentence plays while the
     next is synthesised; a stop cancels the utterance at the host and the
     renderer stops every scheduled source, and a decode in flight cannot leak a
-    chunk afterwards. `turn.completed` carries the origin (`window` or `pet`) so
+    chunk afterwards. `turn.completed` carries the origin (`window`, `pet` or `voice`) so
     exactly that surface speaks; a job or a Discord turn has no origin and stays
-    silent. The renderer's `toSpeech` strips markdown, code, JSON, stack traces
+    silent. A `voice` turn is the one surface allowed a preamble: its instruction
+    asks for one short clause naming the action before the first tool call, and
+    the renderer speaks that clause when the call starts (`speech-plan.ts`) and
+    drops it from the answer if the model wrote both in one message
+    (`voice-sentences.ts`). Every other surface's block still forbids it. The renderer's `toSpeech` strips markdown, code, JSON, stack traces
     and tables and shortens paths; the front end expands camel/snake/kebab/path
     identifiers, spells short acronyms, and falls back to a rule-based English G2P
     rather than dropping an unknown word. `speech.answerLength` defaults to

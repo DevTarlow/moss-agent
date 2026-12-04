@@ -25,6 +25,26 @@ describe('turnInstruction', () => {
     expect(turnInstruction(undefined, 'brief')).toBeUndefined();
   });
 
+  it('asks a spoken turn to say what it is about to do, before it does it', () => {
+    const voice = turnInstruction('voice', 'brief', undefined, 'brief') ?? '';
+
+    /*
+     * The one way this goes wrong silently: every other surface's block forbids
+     * a preamble, so a voice turn built from the same text would leave the
+     * person listening to nothing while a browser opens.
+     */
+    expect(voice).toContain('about to use a tool');
+    expect(voice).toContain('then call it');
+    expect(voice).toContain('read aloud');
+  });
+
+  it('keeps the preamble forbidden on the other surfaces', () => {
+    for (const surface of ['pet', 'window'] as const) {
+      const spoken = turnInstruction(surface, 'brief', undefined, 'brief') ?? '';
+      expect(spoken).toContain('No preamble');
+    }
+  });
+
   it('gives every length its own instruction', () => {
     const written = COMPANION_ANSWER_LENGTHS.map((length) =>
       turnInstruction('pet', length),

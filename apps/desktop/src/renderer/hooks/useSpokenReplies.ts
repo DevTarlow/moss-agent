@@ -22,6 +22,7 @@
 import {useCallback, useEffect, useRef, useState} from 'react';
 
 import {isBargeIn} from '../barge-in.js';
+import {completionSpeech, preambleFor} from '../speech-plan.js';
 import {toSpeech} from '../speech.js';
 import {SpeechPlayer} from '../speech-player.js';
 
@@ -43,8 +44,20 @@ export function useSpokenReplies(options: {
   turn: {
     id: string;
     text: string;
-    origin?: 'window' | 'pet';
+    origin?: 'window' | 'pet' | 'voice';
     agentId?: string;
+  } | null;
+  /**
+   * The turn in flight, for the one thing worth saying before it finishes.
+   *
+   * A spoken turn that is about to act says so first; the moment to say it is
+   * when its first tool call starts, because that is when the clause is complete.
+   */
+  live?: {
+    messageId: string;
+    text: string;
+    toolCalls: number;
+    origin?: 'window' | 'pet' | 'voice';
   } | null;
 }): SpokenReply {
   const [speaking, setSpeaking] = useState(false);
@@ -60,6 +73,14 @@ export function useSpokenReplies(options: {
    * speak it again; a new turn must.
    */
   const spoken = useRef<string | undefined>(undefined);
+  /**
+   * The clause already said for the turn in flight, and the message it came from.
+   *
+   * Held until the completion so the answer can drop it: a turn that answered in
+   * one message has its preamble inside the answer, and reading the opening
+   * twice is what a listener notices first.
+   */
+  const preamble = useRef<{text: string; messageId: string} | null>(null);
   /** Which playback owns the state, incremented by every stop and new start. */
   const run = useRef(0);
   const wasEnabled = useRef(options.enabled);
@@ -193,8 +214,32 @@ export function useSpokenReplies(options: {
       return;
     }
     spoken.current = turn.id;
-    void speak(turn.text, turn.id, turn.agentId);
+    const said = preamble.current?.text ?? null;
+    preamble.current = null;
+    void speak(completionSpeech(turn.text, said), turn.id, turn.agentId);
   }, [options.enabled, options.surface, options.turn, speak]);
+
+  /*
+   * The preamble: said once per voice turn, when the turn starts acting.
+   *
+   * On any other surface the instruction forbids a preamble, so `preambleFor`
+   * answers null and nothing is read out that the model was told not to write.
+   */
+  useEffect(() => {
+    const live = options.live ?? null;
+    const say = preambleFor({
+      enabled: options.enabled,
+      origin: live?.origin,
+      live,
+      alreadySpoken: preamble.current?.messageId === live?.messageId,
+    });
+    if (say === null || live === null) {
+      return;
+    }
+    preamble.current = {text: say, messageId: live.messageId};
+    void speak(say, live.messageId);
+    // `speak` is stable, and the live turn's two fields are what changed.
+  }, [options.enabled, options.live, speak]);
 
   /* Unmount is a stop, so a closed window does not keep a voice alive. */
   useEffect(() => {

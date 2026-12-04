@@ -91,6 +91,19 @@ export function Pet(): React.JSX.Element {
     enabled: speech.enabled,
     surface: 'pet',
     turn: agent.lastTurn,
+    // The hook asks for a count, not the calls: one started is enough to know
+    // the preamble is complete.
+    live:
+      agent.live === null
+        ? null
+        : {
+            messageId: agent.live.messageId,
+            text: agent.live.text,
+            toolCalls: agent.live.toolCalls.length,
+            ...(agent.live.origin === undefined
+              ? {}
+              : {origin: agent.live.origin}),
+          },
   });
   const busy = agent.busy;
   const voice = useVoiceInput({
@@ -119,7 +132,9 @@ export function Pet(): React.JSX.Element {
   const session = useVoiceSession({
     settings: listen,
     onTranscript: (text) => {
-      void agent.send(text, 'pet').then((ok) => {
+      // A spoken turn, not a typed one: it gets the voice instruction and the
+      // preamble, and the window that speaks it is this one.
+      void agent.send(text, 'voice').then((ok) => {
         if (!ok) {
           setDraft((current) => appendTranscript(current, text));
         }

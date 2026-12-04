@@ -111,6 +111,36 @@ const SPOKEN_LENGTHS: Record<
 };
 
 /**
+ * What a spoken turn is asked for that no other turn is.
+ *
+ * Two things, and the first is why this block exists at all: every other
+ * surface's guidance forbids a preamble, because a preamble on a screen is a
+ * paragraph the person scrolls past before the answer. A voice turn that is
+ * about to spend ten seconds opening a browser needs the preamble — "let me put
+ * that on your dashboard" is the difference between an assistant and a silence.
+ *
+ * The second is the shape of the answer. The listener cannot skim, cannot see a
+ * path, and cannot look away and come back, so what is said has to arrive in the
+ * order it is heard and stand on its own.
+ */
+const VOICE = [
+  '# This is a spoken conversation',
+  '',
+  'The person spoke, and what you say is read aloud. It has to make sense heard',
+  'once, in the time it takes to say it.',
+  '',
+  '- If you are about to use a tool, say in one short clause what you are about to',
+  '  do, then call it. One clause — "let me check that", not a plan.',
+  '- Your last sentence is the answer. One or two sentences, then stop.',
+  '- Nothing that only works on a screen: no file paths read aloud, no code, no',
+  '  lists, no tables, no arrows. Name a file rather than spell its path.',
+  '- Never restate the question, and never summarise at the end. The person is',
+  '  listening for the answer, not for a report.',
+  '- If it genuinely needs more room, give the short version aloud and say the',
+  '  full answer is on screen.',
+].join('\n');
+
+/**
  * The instruction for a turn, or undefined for an ordinary one.
  *
  * `origin` is optional so every existing caller — a job, a Discord mention, a
@@ -130,19 +160,31 @@ const SPOKEN_LENGTHS: Record<
  * has no other length preference.
  */
 export function turnInstruction(
-  origin: 'window' | 'pet' | undefined,
+  origin: 'window' | 'pet' | 'voice' | undefined,
   answerLength: CompanionAnswerLength,
   context?: string,
   spokenLength?: CompanionAnswerLength,
 ): string | undefined {
-  const length =
-    spokenLength !== undefined
-      ? SPOKEN_LENGTHS[spokenLength](origin === 'pet' ? 'pet' : 'window')
-      : origin === 'pet'
-        ? LENGTHS[answerLength]
-        : undefined;
-  const parts = [length, context?.trim()].filter(
-    (part): part is string => part !== undefined && part.length > 0,
-  );
+  const spoken = origin === 'pet' || origin === 'voice' ? 'pet' : 'window';
+  /*
+   * A spoken turn always carries the voice block, even with speech off: the
+   * preamble rule is about an action being taken, which is true whether or not
+   * the words are read aloud.
+   */
+  const parts: string[] =
+    origin === 'voice'
+      ? [VOICE]
+      : spokenLength !== undefined
+        ? [SPOKEN_LENGTHS[spokenLength](spoken)]
+        : origin === 'pet'
+          ? [LENGTHS[answerLength]]
+          : [];
+  if (origin === 'voice' && spokenLength !== undefined) {
+    parts.push(SPOKEN_LENGTHS[spokenLength](spoken));
+  }
+  const trimmed = context?.trim();
+  if (trimmed !== undefined && trimmed.length > 0) {
+    parts.push(trimmed);
+  }
   return parts.length === 0 ? undefined : parts.join('\n\n');
 }
