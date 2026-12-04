@@ -70,7 +70,6 @@ import {
   type WebSearchProvider,
   type TurnDriver,
   type ToolContext,
-  type TurnHooks,
 } from '@marimo/agent';
 
 import type {MemoryProposal} from '@marimo/protocol';
@@ -240,8 +239,6 @@ export interface HarnessRuntimeOptions {
   ) => Promise<JobService | undefined>;
   /** Search, when this install has a provider. */
   webSearch?: WebSearchProvider;
-  /** A plugin's lifecycle checks, when this process has plugins. */
-  hooks?: TurnHooks;
   /**
    * The desktop driver, when this process has one.
    *
@@ -284,11 +281,10 @@ export interface HarnessRuntimeOptions {
    */
   memoryProposals?: MemoryProposalStore;
   /**
-   * Where this profile's memory lives, when the app supplies a provider.
+   * Where this profile's memory lives, when the app supplies a store.
    *
-   * Absent is the file store, which is what every install had before a plugin
-   * could keep memory. The factory is read per turn, so switching providers is
-   * the next turn's fact rather than a running turn's surprise.
+   * Absent is the built-in file store, which is what an install with no
+   * provider uses. The factory is read per turn so a test can substitute one.
    */
   memoryFor?: (
     profileId: string,
@@ -1820,9 +1816,8 @@ export class HarnessRuntime {
   /**
    * The memory this profile and folder use.
    *
-   * The file store is the default; a plugin's provider, when the person chose
-   * one, replaces it here and nowhere else. The factory reads settings per turn,
-   * so switching providers changes the next turn rather than the running one.
+   * The two markdown files, read per turn so a Settings edit changes the next
+   * turn rather than the running one.
    */
   private async memoryFor(
     profileId: string,
@@ -2431,9 +2426,6 @@ export class HarnessRuntime {
     const engine = new TurnEngine({
       store: this.store,
       driver,
-      ...(this.options.hooks === undefined
-        ? {}
-        : {hooks: this.options.hooks}),
       ...(this.options.now === undefined ? {} : {now: this.options.now}),
       ...(this.options.createId === undefined
         ? {}
@@ -2453,9 +2445,6 @@ export class HarnessRuntime {
     return new AdkDriver({
       resolveModel: () => this.llmFor(prepared.config),
       computerRoot: this.options.paths.computer,
-      ...(this.options.hooks === undefined
-        ? {}
-        : {hooks: this.options.hooks}),
       mcpTools: (harness) => this.mcpToolsFor(harness),
       resolveHelper: async (agent, signal) =>
         await this.helperFor(agent, sessionId, signal),

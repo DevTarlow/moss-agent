@@ -314,7 +314,7 @@ describe('SettingsStore', () => {
     expect(raw['computer']).toEqual({enabled: false});
   });
 
-  it('adds the plugin switches and the app memory provider to a version 11 file', async () => {
+  it('keeps a version 11 preference and drops the plugin block it no longer has', async () => {
     await writeFile(
       join(dir, 'settings.json'),
       JSON.stringify({version: 11, sidebarWidth: 308}),
@@ -323,14 +323,17 @@ describe('SettingsStore', () => {
 
     const settings = await store.load();
     expect(settings.sidebarWidth).toBe(308);
-    expect(settings.plugins).toEqual({enabled: []});
-    expect(settings.memoryProvider).toBe('');
+    // The version 12 migration adds the old plugin block on the way through,
+    // and the current schema drops it on the way out: a plugin system with no
+    // code behind it must not survive as a stored preference.
+    expect('plugins' in settings).toBe(false);
+    expect('memoryProvider' in settings).toBe(false);
     const raw = JSON.parse(
       await readFile(join(dir, 'settings.json'), 'utf8'),
     ) as Record<string, unknown>;
     expect(raw['version']).toBe(15);
-    expect(raw['plugins']).toEqual({enabled: []});
-    expect(raw['memoryProvider']).toBe('');
+    expect(raw['plugins']).toBeUndefined();
+    expect(raw['memoryProvider']).toBeUndefined();
   });
 
   /*

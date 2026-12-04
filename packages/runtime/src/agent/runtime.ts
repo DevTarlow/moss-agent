@@ -115,11 +115,6 @@ import {HarnessRuntime} from './harness-runtime.js';
 import type {RouteIntent} from './router.js';
 import {HarnessVersionStore} from '../harness-versions.js';
 import {CheckpointStore} from '../checkpoints.js';
-import {PluginHost} from '../plugins/host.js';
-import {PluginHooks} from '../plugins/hooks.js';
-import {PluginMemoryStore} from '../plugins/memory.js';
-import {PluginStore} from '../plugins/store.js';
-import type {PluginInfo} from '@marimo/protocol';
 
 /** The services the app has that the agent's tools can use, if any. */
 export interface RuntimeServices {
@@ -234,10 +229,6 @@ export class AgentRuntime {
   /** The one session index every host shares, so its write queue is real. */
   private readonly sessionIndex: FileSessionService;
   private readonly settingsStore: SettingsStore;
-  /** The plugin folders, and the ones the settings switch on. */
-  private readonly pluginStore: PluginStore;
-  private readonly pluginHost: PluginHost;
-  private readonly pluginHooks: PluginHooks;
   private readonly profileStore: ProfileStore;
   /**
    * The folders every agent works in.
@@ -273,19 +264,6 @@ export class AgentRuntime {
       rootDir: options.paths.sessions,
     });
     this.settingsStore = new SettingsStore(options.paths.settings);
-    this.pluginStore = new PluginStore(options.paths.plugins);
-    this.pluginHost = new PluginHost({
-      store: this.pluginStore,
-      readSettings: async () => {
-        const settings = await this.settingsStore.load();
-        return {
-          plugins: settings.plugins,
-          memoryProvider: settings.memoryProvider,
-          mcpServers: settings.mcpServers,
-        };
-      },
-    });
-    this.pluginHooks = new PluginHooks({host: this.pluginHost});
     this.profileStore = new ProfileStore({
       file: options.paths.profiles,
       /*
@@ -366,7 +344,6 @@ export class AgentRuntime {
     this.skillStore = new SkillStore({
       root: options.paths.skills,
       legacyFile: options.paths.legacySkills,
-      pluginRoots: async () => await this.pluginHost.skillRoots(),
       /*
        * The names the app ships. A user skill may not take one, because the name
        * is a heading in the same prompt and `composeInstruction` would give it to
@@ -757,25 +734,9 @@ export class AgentRuntime {
    * The hard cap is a constant of the store rather than a setting, so it is
    * reported from there instead of being recomputed here.
    */
-  /**
-   * Where this profile's memory is kept.
-   *
-   * The built-in files unless a plugin memory provider is chosen and enabled.
-   * The provider is read through the same `MemoryLike` the turn uses, so the
-   * card's size, the panel's facts and the prompt's text all come from one
-   * answer rather than a second derivation of "which store is on".
-   */
+  /** Where this profile's memory is kept: the app's two markdown files. */
   async memoryFor(profileId: string, workspaceRoot: string): Promise<MemoryLike> {
     const settings = await this.settingsStore.load();
-    const provider = await this.pluginHost.memoryProvider();
-    if (provider !== undefined) {
-      return new PluginMemoryStore({
-        ...provider,
-        profileId,
-        workspaceRoot,
-        softLimitBytes: settings.memorySoftLimitBytes,
-      });
-    }
     return new MemoryStore({
       workspaceRoot,
       personMemoryRoot: this.options.paths.personMemoryDir,
@@ -1301,19 +1262,6 @@ export class AgentRuntime {
     return summaryOf(requireEntry(entry, sessionId));
   }
   /** Deletes a conversation, aborting a run in it if there is one. */
-  /** The plugin folders and what they contribute, as Settings draws them. */
-  async plugins(): Promise<PluginInfo[]> {
-    return await this.pluginHost.list();
-  }
-
-  /** A preset the person is adding to the connector list. */
-  async pluginConnector(
-    pluginId: string,
-    name: string,
-  ): Promise<{server: McpServer} | {problem: string}> {
-    return await this.pluginHost.connector(pluginId, name);
-  }
-
   async deleteSession(profileId: string, sessionId: string): Promise<void> {
     await this.assertIndexOwned(sessionId, profileId);
     await this.sessionIndex.deleteSession({
@@ -1732,7 +1680,6 @@ export class AgentRuntime {
       ...(this.options.webSearch === undefined
         ? {}
         : {webSearch: this.options.webSearch}),
-      hooks: this.pluginHooks,
       memoryFor: async (profileId, workspaceRoot) =>
         await this.memoryFor(profileId, workspaceRoot),
       /*

@@ -24,7 +24,6 @@ import type {
 import {harnessHash} from '../harness/version.js';
 import type {HarnessSpec} from '../harness/spec.js';
 import type {DriverEvent, GateDecision, TurnDriver} from './driver.js';
-import type {TurnHooks} from './hooks.js';
 import type {EventStore} from './event-store.js';
 import {
   decisionsIn,
@@ -144,14 +143,6 @@ interface TurnState {
 export interface TurnEngineOptions {
   store: EventStore;
   driver: TurnDriver;
-  /**
-   * A plugin's prompt check, for the turns that begin here.
-   *
-   * Only the prompt half: a tool hook belongs in the driver, where the call and
-   * its approval are. A error in this hook is logged by the implementation and
-   * allowed; a plugin that cannot answer must not brick every turn.
-   */
-  hooks?: Pick<TurnHooks, 'userPrompt'>;
   now?: () => Date;
   createId?: () => string;
 }
@@ -161,7 +152,6 @@ export class TurnEngine {
   private readonly driver: TurnDriver;
   private readonly now: () => Date;
   private readonly createId: () => string;
-  private readonly hooks: Pick<TurnHooks, 'userPrompt'> | undefined;
   private readonly active = new Map<string, TurnState>();
   /**
    * Sessions with a run or approve that has started but has not yet reached
@@ -179,7 +169,6 @@ export class TurnEngine {
     this.driver = options.driver;
     this.now = options.now ?? (() => new Date());
     this.createId = options.createId ?? (() => randomUUID());
-    this.hooks = options.hooks;
   }
 
   isRunning(sessionId: string): boolean {
@@ -412,34 +401,6 @@ export class TurnEngine {
     }, params.harness.tools.budgets.timeoutMs);
 
     try {
-      if (params.mode === 'run' && this.hooks !== undefined) {
-        /*
-         * A plugin may stop the turn before a model request. The user's message
-         * and `turn.started` are already written, so the conversation has the
-         * question and a failed turn that says who stopped it — not a message
-         * that vanished.
-         */
-        try {
-          const decision = await this.hooks.userPrompt({
-            sessionId: params.sessionId,
-            profileId: params.profileId,
-            text: params.text ?? '',
-            signal: state.controller.signal,
-          });
-          if (decision.decision === 'block') {
-            yield* this.fail(
-              state,
-              'plugin-blocked',
-              decision.reason ?? 'A plugin stopped this turn.',
-            );
-            return;
-          }
-        } catch {
-          // Fail open: a broken prompt hook is a plugin's bug, not a reason
-          // every conversation stops answering.
-        }
-      }
-
       const source =
         params.mode === 'run'
           ? this.driver.run({

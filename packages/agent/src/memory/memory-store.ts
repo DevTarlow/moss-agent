@@ -193,10 +193,9 @@ export interface PruneReport {
 /**
  * The memory surface the turn, its tools and the review use.
  *
- * The file store implements it; a plugin's memory provider does too, which is
- * what makes "keep memory somewhere else" one seam rather than a second copy of
- * every caller. Deliberately narrow: the store's paths, backups and adoption are
- * implementation, and a provider is not asked to reproduce them.
+ * The file store implements it, which is what makes "read and write what it
+ * remembers" one seam rather than a second copy of every caller. Deliberately
+ * narrow: the store's paths, backups and adoption are implementation.
  */
 export interface MemoryLike {
   read(): Promise<string>;

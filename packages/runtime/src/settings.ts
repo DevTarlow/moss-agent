@@ -33,7 +33,6 @@ import {
   defaultCompanionSettings,
   defaultListenSettings,
   defaultPricingSettings,
-  defaultPluginSettings,
   defaultRoutingSettings,
   defaultSpeechSettings,
   DEFAULT_MEMORY_REVIEW_EVENTS,
@@ -43,7 +42,6 @@ import {
   MODEL_PROVIDER_IDS,
   modelServerSettingsSchema,
   pricingSettingsSchema,
-  pluginSettingsSchema,
   recallSettingsSchema,
   routingSettingsSchema,
   settingsPatchSchema,
@@ -84,8 +82,6 @@ export function defaultStoredSettings(): StoredSettings {
     // Nothing priced. OpenRouter reports its own; every other provider needs
     // the person to say, and an empty list means "not known", never zero.
     pricing: defaultPricingSettings(),
-    plugins: defaultPluginSettings(),
-    memoryProvider: '',
     appearance: defaultAppearance(),
     allowPrivateNetworkFetch: false,
     mcpServers: [],
@@ -415,10 +411,11 @@ const SETTINGS_MIGRATIONS: readonly DocumentMigration[] = [
       return {
         ...document,
         /*
-         * No plugin is enabled and memory is the app's own files, which is
-         * exactly what version 11 did.
+         * The literal the version 12 build wrote. The block is gone from this
+         * build's schema, so the step exists to let a version 11 file travel
+         * through 12 and 13 rather than to keep the fields alive.
          */
-        plugins: defaultPluginSettings(),
+        plugins: {enabled: []},
         memoryProvider: '',
       };
     },
@@ -684,11 +681,6 @@ export class SettingsStore {
             computerSettingsSchema,
             defaults.computer,
             rawObject['computer'],
-          ),
-          plugins: fillBlock(
-            pluginSettingsSchema,
-            defaults.plugins,
-            rawObject['plugins'],
           ),
         }
       : raw;

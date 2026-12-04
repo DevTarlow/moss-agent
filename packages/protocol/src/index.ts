@@ -29,12 +29,6 @@ import {
   computerSettingsSchema,
 } from './computer.js';
 import type {ComputerStatus} from './computer.js';
-import {
-  defaultPluginSettings,
-  pluginSettingsPatchSchema,
-  pluginSettingsSchema,
-} from './plugin.js';
-import type {PluginInfo} from './plugin.js';
 import {pricingSettingsPatchSchema, pricingSettingsSchema} from './pricing.js';
 import {
   modelRouteSchema,
@@ -389,36 +383,6 @@ export type {
   ComputerSettings,
   ComputerStatus,
 } from './computer.js';
-
-/*
- * Plugins: a folder manifest the app reads, and the presets/commands it offers.
- * No plugin code enters this package either; the manifest is data.
- */
-export {
-  defaultPluginSettings,
-  PLUGIN_HOOK_EVENTS,
-  PLUGIN_NAME_PATTERN,
-  pluginCommandSchema,
-  pluginConnectorSchema,
-  pluginHookEventSchema,
-  pluginHookSchema,
-  pluginManifestSchema,
-  pluginNameSchema,
-  pluginSettingsPatchSchema,
-  pluginSettingsSchema,
-} from './plugin.js';
-export type {
-  PluginCommand,
-  PluginConnector,
-  PluginConnectorInfo,
-  PluginHook,
-  PluginHookEvent,
-  PluginInfo,
-  PluginManifest,
-  PluginName,
-  PluginSettings,
-  PluginSettingsPatch,
-} from './plugin.js';
 
 export {
   costMicroUsd,
@@ -1069,15 +1033,6 @@ export const settingsSchema = z.object({
    * Full Access.
    */
   computer: computerSettingsSchema,
-  /**
-   * The plugins this install has switched on, and which one keeps memory.
-   *
-   * A plugin is a folder under user data; enabling it is the consent to run the
-   * commands its manifest declares. The list is names, so a plugin whose folder
-   * disappeared is simply not found rather than a broken settings file.
-   */
-  plugins: pluginSettingsSchema.default(defaultPluginSettings()),
-  memoryProvider: z.string().trim().max(64).default(''),
   maxOutputTokens: z.number().int().positive().optional(),
   /** Opt-in escape hatch for `http_fetch` hitting loopback/private hosts. */
   allowPrivateNetworkFetch: z.boolean(),
@@ -1271,8 +1226,6 @@ export const settingsPatchSchema = settingsSchema.partial().extend({
   capabilities: capabilitiesPatchSchema.optional(),
   pricing: pricingSettingsPatchSchema.optional(),
   computer: computerSettingsPatchSchema.optional(),
-  plugins: pluginSettingsPatchSchema.optional(),
-  memoryProvider: z.string().trim().max(64).optional(),
 });
 
 /*
@@ -3601,20 +3554,6 @@ export const agentCallSchemas = {
   'computer.clear': z.object({}),
 
   /*
-   * Plugins.
-   *
-   * The list reads the folder; adding a connector copies a preset into the
-   * connectors document, where the normal secret and trust controls take over;
-   * opening the folder is the only install story, because the app downloads
-   * nothing.
-   */
-  'plugins.list': z.object({}),
-  'plugins.addConnector': z.object({
-    pluginId: z.string().trim().min(1),
-    name: z.string().trim().min(1),
-  }),
-  'plugins.openFolder': z.object({}),
-  /*
    * Connectors.
    *
    * Separate calls from `settings.set` rather than a settings patch, because
@@ -4183,12 +4122,6 @@ export interface AgentCallResults {
     height?: number;
   };
   'computer.clear': {freedBytes: number};
-  'plugins.list': {plugins: PluginInfo[]};
-  'plugins.addConnector': {
-    servers: McpServer[];
-    statuses: Record<string, McpStatus>;
-  };
-  'plugins.openFolder': {opened: boolean};
   'memory.proposals': {
     proposals: MemoryProposal[];
     /** Every refusal on record, across profiles, newest last. */

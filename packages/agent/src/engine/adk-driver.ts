@@ -63,8 +63,6 @@ import {
   type ToolContext,
   type ToolOutcome,
 } from './tool-contract.js';
-import type {ToolUseDecision, TurnHooks} from './hooks.js';
-
 /**
  * The smallest shape of ADK's tool context this driver uses. Kept structural
  * because only the ADK side may name ADK's types.
@@ -122,15 +120,6 @@ export interface AdkDriverOptions {
   computerRoot?: string;
   /** Remembers the ADK session of a parked helper for the approval resume. */
   rememberSessions?: (sessionId: string, sessions: unknown) => void;
-  /**
-   * A plugin's lifecycle checks, when this process has plugins.
-   *
-   * A tool hook runs before the definition, may deny or add a card, and cannot
-   * remove the app's own gate. The post hook only observes. A resume does not
-   * re-run the pre hook: the person already answered the card this call was
-   * waiting on.
-   */
-  hooks?: TurnHooks;
   /** Resolves a helper by the name the parent used. */
   resolveHelper?: (
     agent: string,
@@ -1095,23 +1084,6 @@ ${task}`,
     sessions: InMemorySessionService,
     sessionId: string,
   ): FunctionTool<never>[] {
-    /*
-     * A hook decision is made in the confirmation predicate, which ADK asks
-     * before it raises a card, and consumed by the call it belongs to. That is
-     * the only place a PreToolUse hook can refuse a gated tool — once the card
-     * is on screen the person has already answered the app's own question.
-     */
-    const decisions = new Map<string, ToolUseDecision>();
-    const decisionKey = (
-      tool: string,
-      args: Record<string, unknown>,
-    ): string => {
-      try {
-        return `${tool}\u0000${JSON.stringify(args)}`;
-      } catch {
-        return `${tool}\u0000`;
-      }
-    };
     return definitions.map((definition) => {
       /*
        * A full-access chat states its policy in the spec, and it means every
@@ -1134,40 +1106,7 @@ ${task}`,
       );
       const requireConfirmation = async (
         args: Record<string, unknown>,
-        toolContext: unknown,
       ): Promise<boolean> => {
-        const adk = toolContext as AdkToolContext;
-        if (
-          this.options.hooks !== undefined &&
-          adk.toolConfirmation === undefined
-        ) {
-          let decision: ToolUseDecision;
-          try {
-            decision = await this.options.hooks.beforeToolUse({
-              sessionId,
-              profileId: harness.id,
-              turnId: context.turnId ?? '',
-              tool: definition.name,
-              args,
-              signal: context.signal,
-            });
-          } catch {
-            decision = {
-              decision: 'deny',
-              reason: 'The plugin check failed.',
-            };
-          }
-          decisions.set(decisionKey(definition.name, args), decision);
-          if (decision.decision === 'deny') {
-            return false;
-          }
-          if (
-            decision.decision === 'ask' &&
-            permissionOf(harness.permission) !== 'full-access'
-          ) {
-            return true;
-          }
-        }
         return typeof gate === 'function' ? await gate(args) : gate;
       };
       return new FunctionTool({
@@ -1180,71 +1119,38 @@ ${task}`,
           adkContext: unknown,
         ): Promise<ToolOutcome> => {
           const adk = adkContext as AdkToolContext;
-          const finish = async (outcome: ToolOutcome): Promise<ToolOutcome> => {
-            if (this.options.hooks !== undefined) {
-              try {
-                await this.options.hooks.afterToolUse({
-                  sessionId,
-                  profileId: harness.id,
-                  turnId: context.turnId ?? '',
-                  tool: definition.name,
-                  args,
-                  ok: outcome.ok,
-                  result: outcome.result,
-                });
-              } catch {
-                // Observational: a plugin that cannot log must not fail a call.
-              }
-            }
-            return outcome;
-          };
           try {
-            const decision = decisions.get(
-              decisionKey(definition.name, args),
-            );
-            if (decision !== undefined) {
-              decisions.delete(decisionKey(definition.name, args));
-            }
-            if (decision?.decision === 'deny') {
-              return await finish({
-                ok: false,
-                result: `A plugin stopped this call: ${decision.reason}`,
-              });
-            }
             /*
              * A card the person declined is a result, not a reason to run the
-             * call. A tool gated by its own definition never reaches here on a
-             * denial; this is the hook's `ask` path.
+             * call.
              */
             if (
               adk.toolConfirmation !== undefined &&
               adk.toolConfirmation.confirmed === false
             ) {
-              return await finish({
+              return {
                 ok: false,
                 result: 'The person did not approve this call.',
-              });
+              };
             }
             if (
               definition.name === 'ask_agent' &&
               this.options.resolveHelper !== undefined
             ) {
-              return await finish(
-                await this.runHelper(
-                  args,
-                  adk,
-                  sessions,
-                  sessionId,
-                  context.signal,
-                ),
+              return await this.runHelper(
+                args,
+                adk,
+                sessions,
+                sessionId,
+                context.signal,
               );
             }
-            return await finish(await definition.execute(args, context));
+            return await definition.execute(args, context);
           } catch (error) {
-            return await finish({
+            return {
               ok: false,
               result: describeToolError(error),
-            });
+            };
           }
         },
       }) as unknown as FunctionTool<never>;

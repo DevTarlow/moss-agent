@@ -21,7 +21,6 @@ import {
   type HelperTarget,
 } from './adk-driver.js';
 import type {DriverEvent} from './driver.js';
-import type {TurnHooks} from './hooks.js';
 import type {SessionEvent} from './events.js';
 
 const app: HarnessAppDefaults = {
@@ -885,38 +884,6 @@ describe('AdkDriver', () => {
         ? String(result.result)
         : '',
     ).toContain('outside the workspace');
-  });
-
-  it('lets a plugin deny a tool before it runs', async () => {
-    const dir = await workDir();
-    const model = new ScriptedLlm([
-      [call('read_file', {path: 'a.md'})],
-      [text('I did not read it.')],
-    ]);
-    const hooks: TurnHooks = {
-      userPrompt: async () => ({decision: 'allow'}),
-      beforeToolUse: async () => ({decision: 'deny', reason: 'not now'}),
-      afterToolUse: async () => undefined,
-    };
-    const driver = new AdkDriver({resolveModel: () => model, hooks});
-    const updates = await collect(
-      driver.run({
-        sessionId: 's1',
-        turnId: 't1',
-        profileId: 'writer',
-        text: 'Read it',
-        harness: harness(dir),
-        history: [],
-        signal: new AbortController().signal,
-      }),
-    );
-    const result = updates.find((update) => update.type === 'tool.result');
-    expect(result).toMatchObject({ok: false});
-    expect(
-      result !== undefined && result.type === 'tool.result'
-        ? String(result.result)
-        : '',
-    ).toContain('A plugin stopped');
   });
 
   it('does not gate creating a file, and gates replacing one', async () => {
