@@ -272,16 +272,17 @@ Each of these is silent when it breaks. That is the whole reason they are listed
     stop the companion's microphone — only that token, or the switch turning off,
     does. The segmenter ends an utterance, not a timer; the 15-second cap is the
     guard, and a clip below the decoder's floor is dropped rather than raised.
-    **A spoken turn is answered by the companion, and a stop word turns the
-    switch off.** `speaksOnSurface` in `speech-plan.ts` is the rule: the pet
+    **A spoken turn is answered by the companion, and a stop word ends the
+    conversation.** `speaksOnSurface` in `speech-plan.ts` is the rule: the pet
     speaks `pet` *and* `voice`, the window speaks only `window`, and an absent
     origin speaks nowhere. Comparing the origin to one surface's name is what
     left a spoken turn silent while the same turn typed with the microphone
     button was read aloud. `STOP_PHRASES` is exported so the Settings card prints
-    exactly the words the matcher honours, and saying one writes
-    `listen.alwaysListen: false` before it cancels the session: a session that
-    closed while the switch stayed on would be listening again at the next
-    launch, which is not what "stop listening" asks for.
+    exactly the words the matcher honours. **A stop word ends the conversation,
+    not the feature:** it clears the follow-up window and nothing else, so the
+    microphone and the switch stay on and the next sentence has to name the app.
+    Cancelling the session or writing `listen.alwaysListen: false` both make the
+    person do by hand what "say the phrase again" already means.
     **Half-duplex, and a floor on what counts as speech.** There is no echo
     cancellation, so the session is muted — blocks dropped and the utterance in
     hand abandoned — while a turn runs or a reply is read aloud; the alternative

@@ -142,18 +142,19 @@ export function useVoiceSession(options: UseVoiceSessionOptions): VoiceSession {
       }
       if (isStopPhrase(text)) {
         /*
-         * Saying "stop listening" turns the switch off, not just the session.
-         * A session that closed while `alwaysListen` stayed on would be open
-         * again at the next launch, which is not what the person asked for.
-         * The main process ends the lease when this write lands, and the
-         * cancel below is what stops the tracks this window owns.
+         * A stop word ends the conversation, not the feature.
+         *
+         * The microphone stays open and the switch stays on, because the two
+         * things the person would otherwise have to do by hand — walk into
+         * Settings and turn listening back on, and reopen the session — are
+         * both a worse answer than "say the phrase again". Closing the
+         * follow-up window is the whole of it: the next sentence has to name
+         * the app, which is what being woken up means.
          */
-        setNote('Listening is off.');
-        void window.marimo
-          .call('settings.set', {patch: {listen: {alwaysListen: false}}})
-          .catch(() => undefined);
-        voice.cancel();
         armedUntil.current = 0;
+        setNote(
+          `Listening. Say “${settings.current.wakePhrase}” to start again.`,
+        );
         return;
       }
       const current = settings.current;

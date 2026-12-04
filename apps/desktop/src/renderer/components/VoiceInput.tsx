@@ -604,9 +604,9 @@ export function VoiceInput({
               What you can say
               <em className="settings-why">
                 The phrase has to be in the sentence; the words after it become
-                the request. Said on its own, any of the stop words below
-                closes the session <strong>and turns this switch off</strong>,
-                so listening does not come back on at the next launch.
+                the request. Said on its own, any of the stop words below ends
+                the conversation: the microphone stays open and this switch
+                stays on, but nothing is sent until you say the phrase again.
               </em>
             </span>
             <p className="settings-note">
