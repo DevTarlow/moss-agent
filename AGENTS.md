@@ -361,7 +361,13 @@ Each of these is silent when it breaks. That is the whole reason they are listed
     `pyatspi` reports cannot be checked without a live session: a node with no
     role, no name and no children is dropped as a layout box, the depth is
     capped, and what was cut is printed as cut. A machine without `pyatspi` is a
-    sentence telling the person what to install, not a vanished tool.
+    sentence telling the person what to install, not a vanished tool. **The
+    ports have to reach the turn, not just the facade:** `browser`, `a11y` and
+    `image` travel from `AgentRuntime` through `HarnessRuntimeOptions` into
+    `turnToolPorts`, and a service the constructor does not declare is silently
+    dropped by object spread. That is how this build shipped with the switch
+    visible and the tool absent; the catalogue/turn parity test in
+    `packages/agent/src/tools/index.test.ts` is the guard.
 
 34. **The browser is the app's own window, and every action is a card.** `browser`
     is a core definition beside the computer tools, `requiresBrowser`, and it is
@@ -373,7 +379,11 @@ Each of these is silent when it breaks. That is the whole reason they are listed
     the app can read, which is not what the tool is for. Every action carries
     `gate: 'always'`, including a read, because reading a page is reaching the
     internet on the person's behalf. One action at a time through a queue: two
-    turns driving one page interleave clicks nobody asked for.
+    turns driving one page interleave clicks nobody asked for. **`close` is an
+    action, not shutdown:** it destroys the window and leaves the service able
+    to open another, because a person who closed it once still expects the next
+    request to work. `type` finds a field by its label, placeholder or name and
+    only then by selector, because `read` shows page text rather than markup.
 
 35. **A plugin is a folder the app reads, never code it imports.** The manifest
     lives at `userData/plugins/<name>/plugin.json`, and the folder name and the

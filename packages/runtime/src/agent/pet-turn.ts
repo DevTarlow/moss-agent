@@ -34,6 +34,8 @@ const LENGTHS: Record<CompanionAnswerLength, string> = {
     '- Trim what the user did not ask for: no alternatives they did not ask about,',
     '  no caveats, no offer to do more.',
     '- Code, commands and file paths stay whole. Brevity never costs accuracy.',
+    '- Write it the way you would say it: plain sentences, not a document. No',
+    '  Markdown, no bold or bullets, no dashes, arrows, asterisks or emoji.',
     '- If the answer genuinely needs more room, give the short version here and',
     '  say that the full one is in the main window.',
   ].join('\n'),
@@ -44,6 +46,8 @@ const LENGTHS: Record<CompanionAnswerLength, string> = {
     'the user is working in. Keep the answer to what was asked, at the length the',
     'question deserves: short for a lookup, as long as it needs to be for anything',
     'that genuinely takes several steps. No preamble and no restating the question.',
+    'Write it the way you would say it: plain sentences, no Markdown, no dashes,',
+    'arrows, asterisks or emoji.',
   ].join('\n'),
   detailed: [
     '# Where this question was asked',
@@ -53,6 +57,8 @@ const LENGTHS: Record<CompanionAnswerLength, string> = {
     'reasoning, the alternatives that matter, and the detail a careful answer',
     'needs — written so it is worth reading in a narrow window, which means plain',
     'prose and short paragraphs rather than broad tables.',
+    'Write it the way you would say it: plain sentences, no Markdown, no dashes,',
+    'arrows, asterisks or emoji.',
   ].join('\n'),
 };
 
@@ -84,6 +90,8 @@ const SPOKEN_LENGTHS: Record<
       '- Trim what the user did not ask for: no alternatives, no caveats, no',
       '  offer to do more.',
       '- Code, commands and file paths stay whole. Brevity never costs accuracy.',
+      '- Plain spoken sentences: no Markdown, no dashes, arrows, asterisks or',
+      '  emoji, and no symbols read out loud.',
       '- If it genuinely needs more room, give the short version aloud and say',
       '  that the full answer is on screen.',
     ].join('\n'),
@@ -96,6 +104,7 @@ const SPOKEN_LENGTHS: Record<
       }. Keep it to what was asked, at the length the question deserves: short`,
       'for a lookup, longer only for something that genuinely takes several steps.',
       'No preamble and no restating the question.',
+      'Plain spoken sentences: no Markdown, no dashes, arrows, asterisks or emoji.',
     ].join('\n'),
   detailed: (origin) =>
     [
@@ -106,7 +115,7 @@ const SPOKEN_LENGTHS: Record<
       }, and the person asked for the full answer rather than the short one.`,
       'Answer completely, written to be heard: plain prose, short paragraphs,',
       'and the reasoning in the order a listener can follow it. No tables and no',
-      'preamble.',
+      'preamble, and no dashes, arrows, asterisks or emoji.',
     ].join('\n'),
 };
 
@@ -133,7 +142,9 @@ const VOICE = [
   '  do, then call it. One clause — "let me check that", not a plan.',
   '- Your last sentence is the answer. One or two sentences, then stop.',
   '- Nothing that only works on a screen: no file paths read aloud, no code, no',
-  '  lists, no tables, no arrows. Name a file rather than spell its path.',
+  '  lists, no tables. Name a file rather than spell its path.',
+  '- Say the words instead of the symbols: no asterisks, hashes, underscores,',
+  '  dashes, slashes, brackets, arrows or emoji. A listener cannot see them.',
   '- Never restate the question, and never summarise at the end. The person is',
   '  listening for the answer, not for a report.',
   '- If it genuinely needs more room, give the short version aloud and say the',

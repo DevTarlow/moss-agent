@@ -1599,6 +1599,18 @@ main process built one — never in the runner. The adapter is
 through a promise queue. Reading and clicking use `executeJavaScript`; a key uses
 `sendInputEvent`. `open` is http and https only. Every action carries
 `gate: 'always'`, and the queue is what keeps two turns from interleaving clicks.
+A read answers the page's text and names the form fields by label, placeholder
+or name, so a `type` can aim at what the model actually read; `type` resolves a
+field that way first and a CSS selector second. `close` destroys the window
+rather than the service, so a later `open` makes a new one.
+
+The port has to reach the turn, not only the facade: `AgentRuntime` passes
+`browser`, `a11y` and `image` through `HarnessRuntimeOptions`, and
+`turnToolPorts` puts them on the tool context the driver is built with. A field
+the options do not declare is dropped by object spread with no error, which is
+how the switch and the catalogue could exist while every turn was offered
+nothing — the catalogue/turn parity test beside `describeTools` is what catches
+that class now.
 
 `desktop_tree` is the other half and the same seam shape: `A11yPort` on the tool
 context, `DesktopA11y` in the main process. It shells out to `python3` with

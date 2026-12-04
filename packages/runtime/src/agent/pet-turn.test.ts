@@ -107,4 +107,28 @@ describe('turnInstruction', () => {
     // setting does nothing.
     expect(detailed).toMatch(/Answer completely/u);
   });
+
+  /*
+   * The base protocol asks for Markdown, which is right in a document and
+   * wrong in a small window or a pair of headphones: "**Done.** — two files"
+   * is punctuation read out instead of a sentence. The turn instruction is the
+   * last word in the prompt, so this is where the plain-speech rule has to be.
+   */
+  it('asks a companion answer to read like speech, not a document', () => {
+    for (const length of COMPANION_ANSWER_LENGTHS) {
+      const text = turnInstruction('pet', length) ?? '';
+      expect(text).toMatch(/plain sentences/iu);
+      expect(text).toMatch(/no[^.]*markdown/isu);
+      expect(text).toMatch(/asterisks/iu);
+    }
+  });
+
+  it('asks a spoken answer to say the words instead of the symbols', () => {
+    for (const surface of ['voice', 'pet', 'window'] as const) {
+      const spoken =
+        turnInstruction(surface, 'brief', undefined, 'brief') ?? '';
+      expect(spoken).toMatch(/symbols/iu);
+      expect(spoken).toMatch(/emoji/iu);
+    }
+  });
 });
