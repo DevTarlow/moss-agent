@@ -8,10 +8,11 @@
  * things, because a switch that looked like the whole permission is how
  * somebody ends up surprised by a click.
  *
- * The status is read, not guessed: Electron's capture and this session's
- * display server are two different questions, and the input half is honest
- * that only Linux/X11 has a driver in this build. **Test screen capture** is an
- * explicit probe; it throws the picture away and keeps nothing.
+ * The status is read, not guessed: Electron's capture and the input backend are
+ * two different questions, and the input half names the backend that answered
+ * on this machine — xdotool, ydotool or dotool — and what it cannot do.
+ * **Test screen capture** is an explicit probe; it throws the picture away and
+ * keeps nothing.
  */
 import {useEffect, useState} from 'react';
 

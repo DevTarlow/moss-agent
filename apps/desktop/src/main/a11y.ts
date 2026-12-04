@@ -18,6 +18,7 @@
  * part of it that can be proved.
  */
 import {execFile} from 'node:child_process';
+import {readFile} from 'node:fs/promises';
 
 import type {A11yNode, A11yPort, A11yRead} from '@marimo/agent';
 
@@ -141,6 +142,60 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 }
 
 /**
+ * What to install and turn on, in the words of the person's own distribution.
+ *
+ * The failure this replaces was one machine's answer: a Fedora or Arch user was
+ * told to run `sudo apt install`. AT-SPI is the same bus everywhere and the
+ * package name is the only thing that moves, so the sentence reads
+ * `/etc/os-release` — the file every Linux distribution writes — and names the
+ * command that applies. A non-Linux machine gets the truth: this build reads
+ * Linux's tree, and the screen tools are the fallback there.
+ */
+export function screenTreeInstallHint(
+  platform: NodeJS.Platform,
+  osRelease: string,
+): string {
+  if (platform !== 'linux') {
+    return (
+      'The screen tree reads Linux desktops through AT-SPI in this build; on ' +
+      'macOS and Windows the screen tools are the fallback. Turn accessibility ' +
+      'on for the app you mean first.'
+    );
+  }
+  const fields = parseOsRelease(osRelease);
+  const family = `${fields['ID'] ?? ''} ${fields['ID_LIKE'] ?? ''}`.toLowerCase();
+  let command = 'install the python3-pyatspi package';
+  if (/\b(debian|ubuntu|linuxmint|pop)\b/u.test(family)) {
+    command = 'sudo apt install python3-pyatspi';
+  } else if (/\b(fedora|rhel|centos)\b/u.test(family)) {
+    command = 'sudo dnf install python3-pyatspi';
+  } else if (/\b(arch|manjaro|endeavouros)\b/u.test(family)) {
+    command = 'sudo pacman -S python-pyatspi';
+  } else if (/\b(opensuse|suse|sles)\b/u.test(family)) {
+    command = 'sudo zypper install python3-pyatspi';
+  }
+  return (
+    `The screen tree needs Python 3 and the AT-SPI bindings (${command}), and ` +
+    'accessibility turned on in your desktop’s settings. Turn it on for the ' +
+    'app you mean; on GNOME it is Settings → Accessibility, or ' +
+    '`gsettings set org.gnome.desktop.interface toolkit-accessibility true`.'
+  );
+}
+
+/** The `KEY=value` lines of `/etc/os-release`, with quotes stripped. */
+function parseOsRelease(text: string): Record<string, string> {
+  const fields: Record<string, string> = {};
+  for (const line of text.split('\n')) {
+    const match = /^([A-Z_]+)=(.*)$/u.exec(line.trim());
+    if (match === null || match[1] === undefined || match[2] === undefined) {
+      continue;
+    }
+    fields[match[1]] = match[2].replace(/^["']|["']$/gu, '');
+  }
+  return fields;
+}
+
+/**
  * The adapter: `pyatspi` behind the port the tool reads.
  *
  * `probe()` is separate from the first read so the Settings card can say whether
@@ -150,6 +205,12 @@ export class DesktopA11y implements A11yPort {
   private available: boolean | undefined;
 
   async probe(): Promise<{available: boolean; detail: string}> {
+    if (process.platform !== 'linux') {
+      return {
+        available: false,
+        detail: screenTreeInstallHint(process.platform, ''),
+      };
+    }
     if (this.available === true) {
       return {available: true, detail: 'The accessibility tree is readable.'};
     }
@@ -158,15 +219,19 @@ export class DesktopA11y implements A11yPort {
       'import pyatspi; print("ok")',
     ]).catch(() => undefined);
     this.available = result !== undefined && result.stdout.trim() === 'ok';
-    return this.available
-      ? {available: true, detail: 'The accessibility tree is readable.'}
-      : {
-          available: false,
-          detail:
-            'This machine has no accessibility tree to read. Install ' +
-            'python3-pyatspi and turn accessibility on in your desktop’s ' +
-            'settings; until then, use the screen tools instead.',
-        };
+    if (this.available) {
+      return {available: true, detail: 'The accessibility tree is readable.'};
+    }
+    const osRelease = await readFile('/etc/os-release', 'utf8').catch(
+      () => '',
+    );
+    return {
+      available: false,
+      detail: `This machine has no accessibility tree to read. ${screenTreeInstallHint(
+        process.platform,
+        osRelease,
+      )} Until then, the screen tools are the fallback.`,
+    };
   }
 
   async read(): Promise<A11yRead> {

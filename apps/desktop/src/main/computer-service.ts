@@ -38,6 +38,7 @@ import {
   type ComputerDriver,
   type DisplayInfo,
   type ImageSize,
+  type InputBackendId,
   type ScreenPoint,
 } from './computer-driver.js';
 
@@ -91,7 +92,10 @@ class DesktopComputerService implements DesktopComputer {
   private readonly delay: (ms: number) => Promise<void>;
   private readonly last = new Map<string, LastCapture>();
   private inputCache:
-    | {at: number; value: ReturnType<typeof inputAvailability>}
+    | {
+        at: number;
+        value: ReturnType<typeof inputAvailability> & {backend?: InputBackendId};
+      }
     | undefined;
 
   constructor(options: DesktopComputerOptions) {
@@ -216,7 +220,10 @@ class DesktopComputerService implements DesktopComputer {
       }
       point = mapped;
     }
-    const command = pointerCommand({
+    if (input.backend === undefined) {
+      return {ok: false, problem: input.detail};
+    }
+    const command = pointerCommand(input.backend, {
       action: request.action,
       ...(point === undefined ? {} : {point}),
       ...(request.text === undefined ? {} : {text: request.text}),
@@ -227,10 +234,13 @@ class DesktopComputerService implements DesktopComputer {
       return {ok: false, problem: command.problem};
     }
     try {
-      await this.driver.run(command.file, command.args, {
-        timeoutMs: COMMAND_TIMEOUT_MS,
-        signal: request.signal,
-      });
+      for (const step of command.steps) {
+        await this.driver.run(step.file, step.args, {
+          timeoutMs: COMMAND_TIMEOUT_MS,
+          signal: request.signal,
+          ...(step.stdin === undefined ? {} : {stdin: step.stdin}),
+        });
+      }
     } catch (error) {
       if (request.signal.aborted) {
         return {ok: false, problem: 'The action was stopped.'};
@@ -289,7 +299,9 @@ class DesktopComputerService implements DesktopComputer {
     return {freedBytes};
   }
 
-  private async input(): Promise<ReturnType<typeof inputAvailability>> {
+  private async input(): Promise<
+    ReturnType<typeof inputAvailability> & {backend?: InputBackendId}
+  > {
     const now = this.now();
     if (
       this.inputCache !== undefined &&
@@ -297,13 +309,16 @@ class DesktopComputerService implements DesktopComputer {
     ) {
       return this.inputCache.value;
     }
-    let hasXdotool = false;
+    let backend: InputBackendId | undefined;
     try {
-      hasXdotool = await this.driver.hasXdotool();
+      backend = await this.driver.inputBackend();
     } catch {
-      hasXdotool = false;
+      backend = undefined;
     }
-    const value = inputAvailability(this.driver, hasXdotool);
+    const value = {
+      ...inputAvailability(this.driver, backend),
+      ...(backend === undefined ? {} : {backend}),
+    };
     this.inputCache = {at: now, value};
     return value;
   }

@@ -4,27 +4,34 @@
  * Everything that can be tested without a window lives in
  * `computer-service.ts` and `computer-driver.ts`; this file is the adapter the
  * main process injects. It imports Electron, which the packages cannot, and it
- * starts `xdotool`, which is why the AGENTS invariant about child processes now
- * says "nothing starts a chat model" rather than "there is only one child".
+ * starts the input backend's process, which is why the AGENTS invariant about
+ * child processes now says "nothing starts a chat model" rather than "there is
+ * only one child".
+ *
+ * **The backend is probed, not assumed.** `xdotool` is X11's and cannot reach a
+ * native Wayland window; `ydotool` and `dotool` write to `/dev/uinput` and work
+ * on either session. Each probe is a harmless command — `which`, `ydotool
+ * debug` (which contacts the daemon and injects nothing), or `dotool` with
+ * empty stdin — so a backend is offered only after it has answered.
  */
-import {execFile} from 'node:child_process';
-import {promisify} from 'node:util';
+import {spawn} from 'node:child_process';
 
 import {desktopCapturer, screen} from 'electron';
 
 import type {
   ComputerDriver,
   DisplayInfo,
+  InputBackendId,
 } from './computer-driver.js';
 import {
   createDesktopComputer,
   type DesktopComputer,
 } from './computer-service.js';
 
-const execFileAsync = promisify(execFile);
 const MAX_CAPTURE_WIDTH = 2_560;
 const MAX_CAPTURE_HEIGHT = 1_600;
 const COMMAND_MAX_BUFFER = 1024 * 1024;
+const PROBE_TIMEOUT_MS = 3_000;
 
 /**
  * What the session calls itself.
@@ -59,6 +66,126 @@ function primaryDisplay(): DisplayInfo {
     },
     scaleFactor: display.scaleFactor,
   };
+}
+
+/**
+ * One child process with bounded output, an optional stdin and the turn's stop.
+ *
+ * `execFile` cannot write to stdin, and two of the backends read their action
+ * from it; that is the whole reason this is a `spawn` rather than a promisified
+ * `execFile`.
+ */
+function runCommand(
+  file: string,
+  args: readonly string[],
+  options: {timeoutMs: number; signal?: AbortSignal; stdin?: string},
+): Promise<{stdout: string; stderr: string}> {
+  return new Promise((resolve, reject) => {
+    const child = spawn(file, [...args], {stdio: ['pipe', 'pipe', 'pipe']});
+    let stdout = '';
+    let stderr = '';
+    let settled = false;
+    let timer: NodeJS.Timeout | undefined;
+    let onAbort: (() => void) | undefined;
+    const finish = (error?: Error): void => {
+      if (settled) {
+        return;
+      }
+      settled = true;
+      if (timer !== undefined) {
+        clearTimeout(timer);
+      }
+      if (onAbort !== undefined) {
+        options.signal?.removeEventListener('abort', onAbort);
+      }
+      if (error === undefined) {
+        resolve({stdout, stderr});
+      } else {
+        reject(error);
+      }
+    };
+    onAbort = (): void => {
+      child.kill('SIGKILL');
+      finish(new Error('The action was stopped.'));
+    };
+    timer = setTimeout(() => {
+      child.kill('SIGKILL');
+      finish(new Error(`${file} did not finish in ${String(options.timeoutMs)}ms.`));
+    }, options.timeoutMs);
+    options.signal?.addEventListener('abort', onAbort, {once: true});
+    child.stdout.setEncoding('utf8');
+    child.stderr.setEncoding('utf8');
+    child.stdout.on('data', (chunk: string) => {
+      if (stdout.length < COMMAND_MAX_BUFFER) {
+        stdout += chunk;
+      }
+    });
+    child.stderr.on('data', (chunk: string) => {
+      if (stderr.length < COMMAND_MAX_BUFFER) {
+        stderr += chunk;
+      }
+    });
+    child.on('error', (error) => {
+      finish(error);
+    });
+    child.on('close', (code) => {
+      if (code === 0) {
+        finish();
+        return;
+      }
+      finish(
+        new Error(
+          stderr.trim().length > 0
+            ? stderr.trim().slice(0, 300)
+            : `${file} exited with ${String(code)}.`,
+        ),
+      );
+    });
+    child.stdin.end(options.stdin ?? '');
+  });
+}
+
+/** The probe for one backend: a command that injects nothing. */
+async function probeBackend(id: InputBackendId): Promise<boolean> {
+  try {
+    if (id === 'xdotool') {
+      await runCommand('which', ['xdotool'], {timeoutMs: 2_000});
+    } else if (id === 'ydotool') {
+      await runCommand('ydotool', ['debug'], {timeoutMs: PROBE_TIMEOUT_MS});
+    } else {
+      await runCommand('dotool', [], {
+        timeoutMs: PROBE_TIMEOUT_MS,
+        stdin: '',
+      });
+    }
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Which input backend this machine has.
+ *
+ * On Wayland only the uinput family can reach a native window, so xdotool is
+ * not a candidate there even if it is installed. On X11 xdotool is preferred
+ * because it needs no daemon; if it is missing, the uinput tools still work on
+ * an X11 screen, which is the case this order exists for.
+ */
+async function inputBackend(): Promise<InputBackendId | undefined> {
+  if (process.platform !== 'linux') {
+    return undefined;
+  }
+  const candidates: InputBackendId[] =
+    sessionType() === 'wayland'
+      ? ['dotool', 'ydotool']
+      : ['xdotool', 'dotool', 'ydotool'];
+  for (const candidate of candidates) {
+    if (await probeBackend(candidate)) {
+      return candidate;
+    }
+  }
+  return undefined;
 }
 
 function electronDriver(): ComputerDriver {
@@ -101,23 +228,10 @@ function electronDriver(): ComputerDriver {
       return {png: image.toPNG(), width: size.width, height: size.height};
     },
     async run(file, args, options) {
-      const result = await execFileAsync(file, [...args], {
-        timeout: options.timeoutMs,
-        maxBuffer: COMMAND_MAX_BUFFER,
-        ...(options.signal === undefined ? {} : {signal: options.signal}),
-      });
-      return {stdout: result.stdout, stderr: result.stderr};
+      return await runCommand(file, args, options);
     },
-    async hasXdotool() {
-      try {
-        await execFileAsync('which', ['xdotool'], {
-          timeout: 2_000,
-          maxBuffer: 64 * 1024,
-        });
-        return true;
-      } catch {
-        return false;
-      }
+    async inputBackend() {
+      return await inputBackend();
     },
   };
 }

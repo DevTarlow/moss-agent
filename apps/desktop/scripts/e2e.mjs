@@ -1437,6 +1437,44 @@ const JOURNEYS = [
   },
   {
     /*
+     * Not a model journey: the status the Settings card draws is the app's own
+     * answer about this machine, and it is the one place a Wayland user is told
+     * what to install. A sentence of the wrong shape here is a card that names
+     * xdotool on a machine that cannot run it.
+     */
+    name: 'computer-status',
+    async run() {
+      const status = await call('computer.status', {});
+      console.log(
+        `   screen: ${status.screen.available ? 'available' : 'unavailable'} — ${status.screen.detail}`,
+      );
+      console.log(
+        `   input: ${status.input.available ? 'available' : 'unavailable'} — ${status.input.detail}`,
+      );
+      check(
+        typeof status.screen?.detail === 'string' &&
+          status.screen.detail.length > 0,
+        'the screen half has no sentence',
+      );
+      check(
+        typeof status.input?.detail === 'string' && status.input.detail.length > 0,
+        'the input half has no sentence',
+      );
+      if (status.input.available) {
+        check(
+          /through (xdotool|ydotool|dotool)/u.test(status.input.detail),
+          `an available input names no backend: ${status.input.detail}`,
+        );
+      } else if (process.platform === 'linux') {
+        check(
+          !/not implemented/u.test(status.input.detail),
+          `a Linux status claims the platform is unsupported: ${status.input.detail}`,
+        );
+      }
+    },
+  },
+  {
+    /*
      * The reported failure, end to end: the moss is asked to open a browser and
      * the person approves on the moss. It shares the conversation and the
      * grants, so the only thing this can fail on is the reach itself.
@@ -1654,6 +1692,23 @@ async function main() {
 
 await main().catch(async (error) => {
   console.error(`✗ ${describe(error)}`);
+  /*
+   * A failure before the journeys run has no summary to print, and the app's
+   * own words are the only evidence: a renderer that died takes the DevTools
+   * socket with it, and "did not answer" reads like a timeout rather than a
+   * crash.
+   */
+  const tail = appLog
+    .join('')
+    .split('\n')
+    .filter((line) => /\[marimo\]|Error|error|FATAL/u.test(line))
+    .slice(-15);
+  if (tail.length > 0) {
+    console.error('\n--- app ---');
+    for (const line of tail) {
+      console.error(`  ${line}`);
+    }
+  }
   process.exitCode = 1;
   await cleanup();
 });

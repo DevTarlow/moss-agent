@@ -1,10 +1,11 @@
 /**
  * Computer use, with the window and the child process faked.
  *
- * The real driver is Electron plus `xdotool`; this machine is Wayland and has
- * neither, so the proof that has to hold here is the part that decides where a
- * click lands and which argv runs. A wrong ratio or a shell string would pass a
- * manual test on a 1× display and fail on the person's laptop.
+ * The real driver is Electron plus whichever input backend answered its probe.
+ * The proof that has to hold here is the part that decides where a click lands
+ * and which argv runs: a wrong ratio or a shell string would pass a manual test
+ * on a 1× display and fail on the person's laptop, and an argv built for the
+ * wrong display server fails with nothing on screen to explain it.
  */
 import {mkdtemp, readdir, rm} from 'node:fs/promises';
 import {join} from 'node:path';
@@ -15,6 +16,7 @@ import {
   inputAvailability,
   mapImagePoint,
   pointerCommand,
+  ydotoolKeys,
   type ComputerDriver,
   type DisplayInfo,
 } from '../src/main/computer-driver.js';
@@ -35,44 +37,74 @@ function driver(overrides: Partial<ComputerDriver> = {}): ComputerDriver {
       height: 720,
     }),
     run: async () => ({stdout: '', stderr: ''}),
-    hasXdotool: async () => true,
+    inputBackend: async () => 'xdotool',
     ...overrides,
   };
 }
 
 describe('inputAvailability', () => {
-  it('says why Wayland cannot click', () => {
+  it('names a Wayland backend when one answered', () => {
     const status = inputAvailability(
       {platform: 'linux', sessionType: 'wayland'},
-      true,
+      'ydotool',
+    );
+    expect(status.available).toBe(true);
+    expect(status.detail).toContain('ydotool');
+    // ydotool 1.0 cannot send a wheel event; the card says so, and what does.
+    expect(status.detail).toContain('scrolling');
+    expect(status.detail).toContain('dotool');
+  });
+
+  it('does not send a Wayland user to an X11 tool', () => {
+    const status = inputAvailability(
+      {platform: 'linux', sessionType: 'wayland'},
+      undefined,
     );
     expect(status.available).toBe(false);
     expect(status.detail).toContain('Wayland');
+    expect(status.detail).toContain('ydotool');
+    expect(status.detail).toContain('dotool');
   });
 
-  it('names the missing tool', () => {
+  it('names xdotool on X11 when nothing answered', () => {
     const status = inputAvailability(
       {platform: 'linux', sessionType: 'x11'},
-      false,
+      undefined,
     );
     expect(status.available).toBe(false);
     expect(status.detail).toContain('xdotool');
+    expect(status.detail).toContain('ydotool');
   });
 
   it('is honest about the other platforms', () => {
-    const status = inputAvailability(
-      {platform: 'darwin', sessionType: 'x11'},
-      true,
+    const mac = inputAvailability(
+      {platform: 'darwin', sessionType: undefined},
+      undefined,
     );
-    expect(status.available).toBe(false);
-    expect(status.detail).toContain('Linux');
+    expect(mac.available).toBe(false);
+    expect(mac.detail).toContain('macOS');
+
+    const windows = inputAvailability(
+      {platform: 'win32', sessionType: undefined},
+      undefined,
+    );
+    expect(windows.available).toBe(false);
+    expect(windows.detail).toContain('Windows');
   });
 
   it('is available on X11 with the tool', () => {
     expect(
-      inputAvailability({platform: 'linux', sessionType: 'x11'}, true)
+      inputAvailability({platform: 'linux', sessionType: 'x11'}, 'xdotool')
         .available,
     ).toBe(true);
+  });
+
+  it('says which action a partial backend cannot do', () => {
+    const status = inputAvailability(
+      {platform: 'linux', sessionType: 'wayland'},
+      'ydotool',
+    );
+    expect(status.detail).toContain('except scrolling up and scrolling down');
   });
 });
 
@@ -114,25 +146,136 @@ describe('mapImagePoint', () => {
 describe('pointerCommand', () => {
   it('builds one argv with no shell', () => {
     expect(
-      pointerCommand({action: 'click', point: {x: 640, y: 360}}),
+      pointerCommand('xdotool', {action: 'click', point: {x: 640, y: 360}}),
     ).toEqual({
-      file: 'xdotool',
-      args: ['mousemove', '--sync', '640', '360', 'click', '1'],
+      steps: [
+        {
+          file: 'xdotool',
+          args: ['mousemove', '--sync', '640', '360', 'click', '1'],
+        },
+      ],
     });
   });
 
   it('keeps typed text in one argument after the --', () => {
     expect(
-      pointerCommand({action: 'type', text: '--not an option', point: undefined}),
+      pointerCommand('xdotool', {
+        action: 'type',
+        text: '--not an option',
+        point: undefined,
+      }),
     ).toEqual({
-      file: 'xdotool',
-      args: ['type', '--clearmodifiers', '--delay', '12', '--', '--not an option'],
+      steps: [
+        {
+          file: 'xdotool',
+          args: [
+            'type',
+            '--clearmodifiers',
+            '--delay',
+            '12',
+            '--',
+            '--not an option',
+          ],
+        },
+      ],
     });
   });
 
   it('refuses an action with no coordinates', () => {
-    const command = pointerCommand({action: 'click'});
+    const command = pointerCommand('xdotool', {action: 'click'});
     expect('problem' in command).toBe(true);
+  });
+});
+
+describe('the Wayland backends', () => {
+  it('moves and clicks in two ydotool steps', () => {
+    expect(
+      pointerCommand('ydotool', {action: 'click', point: {x: 40, y: 50}}),
+    ).toEqual({
+      steps: [
+        {file: 'ydotool', args: ['mousemove', '--absolute', '40', '50']},
+        {file: 'ydotool', args: ['click', '0xC0']},
+      ],
+    });
+    const right = pointerCommand('ydotool', {
+      action: 'right_click',
+      point: {x: 1, y: 2},
+    });
+    expect('problem' in right ? undefined : right.steps[1]).toEqual({
+      file: 'ydotool',
+      args: ['click', '0xC1'],
+    });
+  });
+
+  it('sends ydotool text on stdin, so a dash is never an option', () => {
+    expect(
+      pointerCommand('ydotool', {action: 'type', text: '-rf /'}),
+    ).toEqual({
+      steps: [
+        {file: 'ydotool', args: ['type', '-f', '-'], stdin: '-rf /'},
+      ],
+    });
+  });
+
+  it('turns a chord into Linux input codes for ydotool', () => {
+    expect(ydotoolKeys('ctrl+s')).toEqual({
+      codes: ['29:1', '31:1', '31:0', '29:0'],
+    });
+    expect(ydotoolKeys('cTRL+SHIFT+Tab')).toEqual({
+      codes: ['29:1', '42:1', '15:1', '15:0', '42:0', '29:0'],
+    });
+    expect('problem' in ydotoolKeys('ctrl+banana')).toBe(true);
+    expect('problem' in ydotoolKeys('')).toBe(true);
+  });
+
+  it('refuses scrolling on ydotool and names what does it', () => {
+    const command = pointerCommand('ydotool', {
+      action: 'scroll_down',
+      point: {x: 1, y: 2},
+    });
+    expect('problem' in command && command.problem).toContain('dotool');
+  });
+
+  it('writes one dotool script, scrolling included', () => {
+    expect(
+      pointerCommand('dotool', {action: 'click', point: {x: 7, y: 8}}),
+    ).toEqual({
+      steps: [{file: 'dotool', args: [], stdin: 'mouseto 7 8\nclick left\n'}],
+    });
+    expect(
+      pointerCommand('dotool', {
+        action: 'scroll_up',
+        point: {x: 0, y: 0},
+        amount: 2,
+      }),
+    ).toEqual({
+      steps: [{file: 'dotool', args: [], stdin: 'mouseto 0 0\nwheel 2\n'}],
+    });
+  });
+
+  it('types multiline dotool text with an Enter between lines', () => {
+    expect(
+      pointerCommand('dotool', {action: 'type', text: 'one\ntwo'}),
+    ).toEqual({
+      steps: [
+        {
+          file: 'dotool',
+          args: [],
+          stdin: 'type one\nkey enter\ntype two\n',
+        },
+      ],
+    });
+  });
+
+  it('refuses an action or a backend that cannot do it', () => {
+    expect(
+      'problem' in pointerCommand('xdotool', {action: 'drag'}),
+    ).toBe(true);
+    const scroll = pointerCommand('ydotool', {
+      action: 'scroll_up',
+      point: {x: 1, y: 1},
+    });
+    expect('problem' in scroll && scroll.problem).toContain('cannot scroll');
   });
 });
 
@@ -229,10 +372,70 @@ describe('DesktopComputerService', () => {
   });
 
   it('shows the Wayland refusal in the status', async () => {
-    const computer = await service({sessionType: 'wayland'});
+    const computer = await service({
+      sessionType: 'wayland',
+      inputBackend: async () => undefined,
+    });
     const status = await computer.status();
     expect(status.input.available).toBe(false);
     expect(status.input.detail).toContain('Wayland');
+  });
+
+  it('drives a Wayland click through ydotool, one step at a time', async () => {
+    const calls: Array<{file: string; args: readonly string[]}> = [];
+    const computer = await service({
+      sessionType: 'wayland',
+      inputBackend: async () => 'ydotool',
+      run: async (file, args) => {
+        calls.push({file, args});
+        return {stdout: '', stderr: ''};
+      },
+    });
+    await computer.capture({sessionId: 'session', turnId: 'turn'});
+    const result = await computer.act({
+      action: 'click',
+      x: 640,
+      y: 360,
+      sessionId: 'session',
+      signal: new AbortController().signal,
+    });
+    expect(result.ok).toBe(true);
+    expect(calls).toEqual([
+      {file: 'ydotool', args: ['mousemove', '--absolute', '640', '360']},
+      {file: 'ydotool', args: ['click', '0xC0']},
+    ]);
+  });
+
+  it('passes a dotool action on stdin, and its text with it', async () => {
+    const calls: Array<{file: string; args: readonly string[]; stdin?: string}> =
+      [];
+    const computer = await service({
+      sessionType: 'wayland',
+      inputBackend: async () => 'dotool',
+      run: async (file, args, options) => {
+        calls.push({
+          file,
+          args,
+          ...(options.stdin === undefined ? {} : {stdin: options.stdin}),
+        });
+        return {stdout: '', stderr: ''};
+      },
+    });
+    await computer.capture({sessionId: 'session', turnId: 'turn'});
+    const result = await computer.act({
+      action: 'type',
+      text: 'hello\nworld',
+      sessionId: 'session',
+      signal: new AbortController().signal,
+    });
+    expect(result.ok).toBe(true);
+    expect(calls).toEqual([
+      {
+        file: 'dotool',
+        args: [],
+        stdin: 'type hello\nkey enter\ntype world\n',
+      },
+    ]);
   });
 
   it('probes the capture path without keeping the picture', async () => {

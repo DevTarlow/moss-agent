@@ -1,6 +1,6 @@
 /**
- * Letting a turn look at the screen and, in an X11 session, touch the pointer
- * and the keyboard.
+ * Letting a turn look at the screen and touch the pointer and the keyboard,
+ * through whichever input backend the machine actually has.
  *
  * The block is one switch. What the switch does *not* do is grant a bot the
  * tools: `look_at_screen` and `control_computer` are ordinary per-bot grants,
@@ -62,7 +62,8 @@ export const COMPUTER_TOOL_NAMES = [
  *
  * The screen half is Electron's availability, not a promise that a capture will
  * succeed: the first real look reports its own failure. The input half is the
- * platform's, and this build is honest that only Linux/X11 has a driver.
+ * backend that answered its probe on this machine, and the sentence says what
+ * that backend is and what it cannot do, rather than one platform's tool name.
  */
 export const computerStatusSchema = z.object({
   screen: z.object({

@@ -263,8 +263,9 @@ the grant.
 
 The tools talk to a `ComputerService` injected through the runtime; the service
 is built in `apps/desktop/src/main/computer.ts` from Electron's
-`desktopCapturer` and an `xdotool` child process, and is absent in the headless
-runner, which is why a job has no computer tools. `computer-service.ts` owns the
+`desktopCapturer` and whichever input backend answered its probe, and is absent
+in the headless runner, which is why a job has no computer tools.
+`computer-service.ts` owns the
 parts that are testable without a window: where a click maps from the picture's
 pixels to the display, which argv runs, the last-capture geometry, the five
 minute stale-picture refusal, the per-turn and per-session caps, and the
@@ -282,9 +283,23 @@ Space pictures use. The conversation's delete removes its folder; **Clear
 screenshots** removes the tree; the Reset removes user data with everything
 else.
 
-Input is Linux/X11 with `xdotool`, refused with a sentence on Wayland, another
-platform, or a missing tool. The refusal is in `inputAvailability`, not in a
-prompt, and the Settings card draws the same sentence before a model tries.
+Input is not a display server but a backend table. `INPUT_BACKENDS` names three:
+`xdotool`, which is X11's and needs no daemon; and `ydotool` and `dotool`, which
+write to `/dev/uinput` and therefore work on either session — an XTEST click
+reaches no native Wayland window. Only the first that answers a harmless probe
+is used (`which xdotool`; `ydotool debug`, which contacts the daemon and injects
+nothing; `dotool` with empty stdin), and the order is `dotool`, `ydotool` on
+Wayland and `xdotool`, `dotool`, `ydotool` on X11. An action becomes a list of
+steps rather than one argv, because ydotool cannot move and click in one
+invocation and dotool reads its action language from stdin; typed text always
+travels on stdin where the backend has one, so a leading dash is never read as
+an option. `ydotool` 1.0 has no wheel command, so a scroll is a per-action
+refusal naming `dotool`; the gap is recorded in `InputBackendInfo.gap` and
+carried into the status line. A missing backend is a sentence from
+`inputAvailability`, not a prompt, and the Settings card draws it before a
+model tries. The sentence is per platform and per session, so a Wayland user is
+never told to install an X11 tool; macOS and Windows are named as not
+implemented, with the app's own browser as the reach path there.
 
 **A plugin is a folder the app reads, never code it imports.** The manifest at
 `userData/plugins/<name>/plugin.json` is validated by

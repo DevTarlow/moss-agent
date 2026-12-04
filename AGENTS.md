@@ -177,8 +177,9 @@ Each of these is silent when it breaks. That is the whole reason they are listed
     `packages/runtime/src/model-server.ts` probes the chosen endpoint and answers
     where a turn goes; nothing downloads weights, picks a port, spawns an engine,
     sleeps it or writes a pid file. The model-shaped child process is recall's
-    own engine under `LocalModelService`; computer use starts `xdotool` for an
-    approved action, and a plugin's declared command will run only when that
+    own engine under `LocalModelService`; computer use starts the input
+    backend it probed — `xdotool`, `ydotool` or `dotool` — for an approved
+    action, and a plugin's declared command will run only when that
     plugin is enabled (invariant 34). A probe is a read: `resolve()` for a local
     turn or one with routing off, `resolvePair()` for a routed candidate,
     `status()` cached for the badge, and a watcher that emits only when
@@ -348,8 +349,15 @@ Each of these is silent when it breaks. That is the whole reason they are listed
     driver. A screenshot is stored under `userData/computer/<session>/<turn>/`,
     only the newest one is replayed, and `control_computer` takes pixels from
     that picture — never screen pixels the model cannot see. Input is
-    Linux/X11 with `xdotool`; an unavailable driver is a sentence in the card
-    and in the tool result, not a silent no-op. Deleting the conversation
+    a probed backend: `xdotool` on X11, `ydotool` or `dotool` on either
+    session, because the last two write to `/dev/uinput` and an XTEST click
+    reaches no native Wayland window. A backend is offered only after a
+    harmless probe answered (`which`, `ydotool debug`, or `dotool` with empty
+    stdin), never assumed from the session type; `ydotool` 1.0 cannot scroll,
+    so the wheel is a per-action refusal naming `dotool` rather than a scroll
+    that does nothing. An unavailable driver is a sentence in the card and in
+    the tool result, not a silent no-op, and the sentence names the package
+    for the person's own distribution and platform. Deleting the conversation
     deletes its pictures. **The accessibility tree is the same three layers',
     differently spelled:** `desktop_tree` is a core definition,
     `requiresA11y`, present wherever there is a window and absent in the runner;

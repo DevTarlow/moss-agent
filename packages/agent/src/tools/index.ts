@@ -467,7 +467,8 @@ const TOOL_BLURBS: Record<string, string> = {
     'time, and the picture is kept in the app’s data folder, not your Space.',
   control_computer:
     'Move the pointer, click, scroll or type on this computer. It asks every ' +
-    'time, and only works in an X11 session with xdotool installed.',
+    'time, and needs xdotool, ydotool or dotool installed; the card says which ' +
+    'one this machine has.',
   http_fetch:
     'Download a web page it has been given the address of. Unlike a search, the ' +
     'address can be anywhere — including inside your own network — so it is off ' +
