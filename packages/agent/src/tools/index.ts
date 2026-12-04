@@ -62,7 +62,6 @@ import {
 import {createRecallTool} from './recall-tools.js';
 import type {RecallLookup} from './recall-tools.js';
 import {createShellTool} from './shell-tool.js';
-import {browserTool} from '../engine/browser-tool.js';
 import {desktopTreeTool} from '../engine/a11y-tool.js';
 import {generateImageTool} from '../engine/image-tool.js';
 import type {ImageGenerationProvider} from './image-tool.js';
@@ -277,8 +276,6 @@ export function describeTools(options: {
    * has no `generate_image` line, so no switch can grant a tool that cannot draw.
    */
   image?: ImageGenerationProvider;
-  /** Whether this install has a browser to drive, so the switch exists. */
-  browser?: boolean;
   /** Whether this machine has an accessibility tree to read. */
   a11y?: boolean;
   /**
@@ -387,9 +384,6 @@ export function describeTools(options: {
     proposePolicyTool,
     ...(options.task === true ? [startTaskTool] : []),
     ...(options.computer === true ? COMPUTER_TOOLS : []),
-    // The browser exists exactly when this process has a window to drive, so a
-    // headless install is never offered a switch for it.
-    ...(options.browser === true ? [browserTool] : []),
     ...(options.a11y === true ? [desktopTreeTool] : []),
     // A picture maker is a capability row rather than a service: without one,
     // the tool would be a switch that grants a call which always refuses.
@@ -506,8 +500,6 @@ const TOOL_BLURBS: Record<string, string> = {
   save_skill:
     'Write down a procedure it worked out, so it can follow the same steps next ' +
     'time instead of working them out again.',
-  browser:
-    'Open, read and act on a web page in the browser this app owns.',
   desktop_tree:
     'Read what is on screen by name, and click one of those names.',
   generate_image:

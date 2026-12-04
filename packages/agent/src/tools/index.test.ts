@@ -536,11 +536,11 @@ describe('the tool catalogue', () => {
 
   /*
    * The comparison the catalogue was missing: not "can the old builder build
-   * it" but "can a turn offer it". The two answers had drifted — browser,
-   * desktop_tree and generate_image were listed in Settings and absent from
-   * every turn, so a person granted a switch that did nothing. The services
-   * here are booleans and stubs because nothing is executed; what is checked is
-   * that the same grant and the same service reach both sides.
+   * it" but "can a turn offer it". The two answers had drifted — desktop_tree
+   * and generate_image were listed in Settings and absent from every turn, so a
+   * person granted a switch that did nothing. The services here are booleans and
+   * stubs because nothing is executed; what is checked is that the same grant
+   * and the same service reach both sides.
    */
   it('offers every listed tool to a turn that has it, and lists nothing else', () => {
     const image: ImageGenerationProvider = {
@@ -551,7 +551,6 @@ describe('the tool catalogue', () => {
       model: 'deepseek-chat',
       webSearch: {search: async () => []},
       image,
-      browser: true,
       a11y: true,
       delegate: true,
       task: true,
@@ -587,7 +586,6 @@ describe('the tool catalogue', () => {
         webSearch: true,
         learning: true,
         computer: true,
-        browser: true,
         a11y: true,
         image,
       }).map((tool) => tool.name),

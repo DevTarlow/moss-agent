@@ -584,15 +584,15 @@ describe('the core tools', () => {
 });
 
 /*
- * The three tools that reach outside the Space.
+ * The tools that reach outside the Space.
  *
- * They share a rule: the port is the switch. A browser with no window, a tree
- * with no accessibility session and a picture maker with no endpoint are all
- * absent rather than offered and refused, because a model that is told it can
- * act will narrate the action it could not take.
+ * They share a rule: the port is the switch. A tree with no accessibility
+ * session and a picture maker with no endpoint are both absent rather than
+ * offered and refused, because a model that is told it can act will narrate the
+ * action it could not take.
  */
 describe('the reach tools', () => {
-  const grants = ['browser', 'desktop_tree', 'generate_image'];
+  const grants = ['desktop_tree', 'generate_image'];
 
   const image: ImageGenerationProvider = {
     generate: async () => ({bytes: Uint8Array.from([1]), mime: 'image/png'}),
@@ -602,9 +602,6 @@ describe('the reach tools', () => {
     const spec = harness('/tmp/space', grants);
     expect(toolsFor(spec, {}).map((entry) => entry.name)).toEqual([]);
     expect(
-      toolsFor(spec, {browser: true}).map((entry) => entry.name),
-    ).toEqual(['browser']);
-    expect(
       toolsFor(spec, {a11y: true}).map((entry) => entry.name),
     ).toEqual(['desktop_tree']);
     expect(
@@ -612,8 +609,7 @@ describe('the reach tools', () => {
     ).toEqual(['generate_image']);
   });
 
-  it('gates every browser and tree action', () => {
-    expect(tool('browser').gate).toBe('always');
+  it('gates every tree action', () => {
     expect(tool('desktop_tree').gate).toBe('always');
     // Drawing a new picture asks nothing: it writes a file that did not exist.
     expect(tool('generate_image').gate).toBeUndefined();
@@ -622,9 +618,7 @@ describe('the reach tools', () => {
   it('lets a Read Only chat act on nothing outside the Space', () => {
     const spec = harness('/tmp/space', grants, 'read-only');
     expect(
-      toolsFor(spec, {browser: true, a11y: true, image}).map(
-        (entry) => entry.name,
-      ),
+      toolsFor(spec, {a11y: true, image}).map((entry) => entry.name),
     ).toEqual([]);
   });
 });

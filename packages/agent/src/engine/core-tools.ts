@@ -39,7 +39,6 @@ import {recallTool} from './recall-tool.js';
 import {LEARNING_TOOLS} from './learning-tools.js';
 import {SKILL_TOOLS} from './skill-tools.js';
 import {COMPUTER_TOOLS} from './computer-tools.js';
-import {browserTool} from './browser-tool.js';
 import {desktopTreeTool} from './a11y-tool.js';
 import {generateImageTool} from './image-tool.js';
 import {
@@ -590,7 +589,6 @@ export const CORE_TOOLS: readonly AnyToolDefinition[] = [
   ...WEB_TOOLS,
   generateImageTool,
   ...KNOWLEDGE_TOOLS,
-  browserTool,
   desktopTreeTool,
   ...COMPUTER_TOOLS,
 ];
@@ -612,7 +610,6 @@ export interface ToolAvailability {
   webSearch?: boolean;
   learning?: boolean;
   computer?: boolean;
-  browser?: boolean;
   a11y?: boolean;
   image?: ImageGenerationProvider;
 }
@@ -652,7 +649,6 @@ export function toolsFor(
       (tool.requiresWebSearch !== true || available.webSearch === true) &&
       (tool.requiresLearning !== true || available.learning === true) &&
       (tool.requiresComputer !== true || available.computer === true) &&
-      (tool.requiresBrowser !== true || available.browser === true) &&
       (tool.requiresA11y !== true || available.a11y === true) &&
       (tool.requiresImage !== true || available.image !== undefined)
     );

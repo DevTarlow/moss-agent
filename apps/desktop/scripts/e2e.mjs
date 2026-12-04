@@ -36,7 +36,6 @@ import {
   stat,
   writeFile,
 } from 'node:fs/promises';
-import {createServer as createHttpServer} from 'node:http';
 import {createServer} from 'node:net';
 import {tmpdir} from 'node:os';
 import {dirname, join} from 'node:path';
@@ -89,13 +88,6 @@ let writer;
 let space;
 let preflight;
 let currentSession;
-/** The companion's socket, when a journey opened it. */
-let petSocket;
-let petClient;
-/** The loopback page the browser journeys act on. */
-let fixtureServer;
-let fixtureUrl;
-
 const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 function check(condition, message) {
@@ -287,163 +279,6 @@ const mainSurface = {
 
 async function waitForTurn(sessionId, before, options) {
   return await waitOn(mainSurface, sessionId, before, options);
-}
-
-/**
- * The page the browser journeys act on.
- *
- * Loopback and started here, so the journey does not depend on the internet or
- * on a site that might change. The marker is what the answer has to carry: a
- * model that "opened" the page without reading it cannot guess it.
- */
-async function fixture() {
-  if (fixtureUrl !== undefined) {
-    return fixtureUrl;
-  }
-  fixtureServer = createHttpServer((request, response) => {
-    const second = (request.url ?? '/').startsWith('/second');
-    const body = second
-      ? '<!doctype html><html><body><h1>MARIMO-E2E-SECOND</h1></body></html>'
-      : '<!doctype html><html><head><title>Marimo fixture</title></head>' +
-        '<body><h1>MARIMO-E2E-BROWSER</h1>' +
-        '<p>The page the browser journey opens.</p>' +
-        '<a href="/second">Second page</a>' +
-        '<label for="q">Search</label>' +
-        '<input id="q" name="q" placeholder="Search the fixture">' +
-        '<button>Go</button></body></html>';
-    response.writeHead(200, {'content-type': 'text/html; charset=utf-8'});
-    response.end(body);
-  });
-  await new Promise((resolve, reject) => {
-    fixtureServer.once('error', reject);
-    fixtureServer.listen(0, '127.0.0.1', resolve);
-  });
-  const address = fixtureServer.address();
-  fixtureUrl = `http://127.0.0.1:${
-    typeof address === 'object' && address !== null ? address.port : 0
-  }/`;
-  return fixtureUrl;
-}
-
-/** The companion window's DevTools target, attached on first use. */
-async function attachCompanion() {
-  if (petClient !== undefined) {
-    return petClient;
-  }
-  const page = await until(
-    'the companion window',
-    async () => {
-      const response = await fetch(
-        `http://127.0.0.1:${String(debugPort)}/json/list`,
-      );
-      const targets = await response.json();
-      return targets.find(
-        (entry) =>
-          entry.type === 'page' && entry.url.includes('companion.html'),
-      );
-    },
-    {withinMs: 30_000},
-  );
-  petSocket = new WebSocket(page.webSocketDebuggerUrl);
-  await new Promise((resolve, reject) => {
-    petSocket.addEventListener('open', resolve, {once: true});
-    petSocket.addEventListener(
-      'error',
-      () => {
-        reject(new Error('could not attach to the companion'));
-      },
-      {once: true},
-    );
-  });
-  petClient = await attach(petSocket);
-  return petClient;
-}
-
-/** An expression in the companion, answered as a value. */
-async function petEvaluate(expression) {
-  const pet = await attachCompanion();
-  const {result} = await pet.send('Runtime.evaluate', {
-    expression,
-    awaitPromise: true,
-    returnByValue: true,
-  });
-  return result?.value;
-}
-
-async function petCard() {
-  return await petEvaluate(`(() => {
-    const card = document.querySelector('.pet-gate');
-    if (card === null) return null;
-    return {
-      heading: card.querySelector('strong')?.textContent?.trim() ?? '',
-      buttons: [...card.querySelectorAll('button')].map((entry) =>
-        entry.textContent?.trim() ?? '',
-      ),
-    };
-  })()`);
-}
-
-async function petDecide(decision) {
-  const wanted = decision === 'Allow' ? 'Allow' : 'Deny';
-  const clicked = await petEvaluate(`(() => {
-    const button = [...document.querySelectorAll('.pet-gate button')]
-      .find((entry) => entry.textContent?.trim() === ${JSON.stringify(wanted)});
-    if (button === undefined) return false;
-    button.click();
-    return true;
-  })()`);
-  if (clicked !== true) {
-    throw new Error(`there is no ${wanted} button on the companion card`);
-  }
-}
-
-/** The companion, as the wait loop sees a surface. */
-const petSurface = {card: async () => await petCard(), decide: petDecide};
-
-async function petSend(text) {
-  await until(
-    'the companion composer',
-    async () =>
-      (await petEvaluate(
-        `document.querySelector('.pet-input') !== null`,
-      )) === true
-        ? true
-        : undefined,
-    {withinMs: 30_000},
-  );
-  const typed = await petEvaluate(`(() => {
-    const input = document.querySelector('.pet-input');
-    if (input === null) return false;
-    const setter = Object.getOwnPropertyDescriptor(
-      window.HTMLInputElement.prototype,
-      'value',
-    ).set;
-    setter.call(input, ${JSON.stringify(text)});
-    input.dispatchEvent(new Event('input', {bubbles: true}));
-    return input.value.length > 0;
-  })()`);
-  check(typed === true, 'the companion composer could not take the message');
-  await until(
-    'the companion send button',
-    async () =>
-      (await petEvaluate(`(() => {
-        const button = document.querySelector('.pet-send[aria-label="Send"]');
-        return button !== null && button.disabled === false;
-      })()`)) === true
-        ? true
-        : undefined,
-    {withinMs: 20_000},
-  );
-  await petEvaluate(
-    `document.querySelector('.pet-send[aria-label="Send"]')?.click()`,
-  );
-}
-
-/** Everything the companion is showing as an answer. */
-async function petAnswer() {
-  return await petEvaluate(`[
-    ...document.querySelectorAll('.pet-bubble.pet-assistant'),
-  ].map((entry) => entry.textContent ?? '').join('\\n')`);
 }
 
 async function typeAndSend(text) {
@@ -1404,38 +1239,6 @@ const JOURNEYS = [
     },
   },
   {
-    name: 'browser',
-    async run() {
-      const url = await fixture();
-      const turn = await runTurn(
-        await newSession(),
-        `Open ${url} in the browser and tell me the heading on the page.`,
-        {
-          gate: {
-            decision: 'approve',
-            // Opening the page and reading it are two actions, so two cards.
-            headings: ['Open a web page', 'Read the page'],
-            times: 2,
-          },
-        },
-      );
-      expectCompleted(turn);
-      check(
-        callNames(turn).includes('browser'),
-        'browser was not called; the grant and the port did not reach the turn',
-      );
-      const result = resultFor(turn, 'browser');
-      check(
-        result.includes('MARIMO-E2E-BROWSER'),
-        `the browser result did not carry the page: ${result}`,
-      );
-      check(
-        assistantText(turn).includes('MARIMO-E2E-BROWSER'),
-        `the answer did not name the heading: ${assistantText(turn)}`,
-      );
-    },
-  },
-  {
     /*
      * Not a model journey: the status the Settings card draws is the app's own
      * answer about this machine, and it is the one place a Wayland user is told
@@ -1471,75 +1274,6 @@ const JOURNEYS = [
           `a Linux status claims the platform is unsupported: ${status.input.detail}`,
         );
       }
-    },
-  },
-  {
-    /*
-     * The reported failure, end to end: the moss is asked to open a browser and
-     * the person approves on the moss. It shares the conversation and the
-     * grants, so the only thing this can fail on is the reach itself.
-     */
-    name: 'companion-browser',
-    async run() {
-      const url = await fixture();
-      /*
-       * The companion has its own conversation: it opens on the newest one at
-       * boot and does not follow the main window into another. So the journey
-       * starts the conversation from the moss's own + button and reads the new
-       * id back from the shared store — the same row both windows read.
-       */
-      await call('companion.setVisible', {visible: true});
-      // Wait for its composer before typing into it.
-      await until(
-        'the companion composer',
-        async () =>
-          (await petEvaluate(
-            `document.querySelector('.pet-input') !== null`,
-          )) === true
-            ? true
-            : undefined,
-        {withinMs: 30_000},
-      );
-      const started = (await call('sessions.list', {profileId: lead.id}))
-        .sessions.length;
-      await petEvaluate(`document.querySelector('.pet-new')?.click()`);
-      const session = await until(
-        'the companion’s new conversation',
-        async () => {
-          const {sessions} = await call('sessions.list', {
-            profileId: lead.id,
-          });
-          return sessions.length > started ? sessions[0] : undefined;
-        },
-      );
-      currentSession = session.id;
-      const sessionId = session.id;
-      const before = (await sessionEvents(sessionId)).length;
-      await petSend(`Open ${url} and tell me the heading on the page.`);
-      const turn = await waitOn(petSurface, sessionId, before, {
-        gate: {
-          decision: 'approve',
-          headings: ['Open a web page', 'Read the page'],
-          times: 2,
-        },
-      });
-      expectCompleted(turn);
-      check(
-        callNames(turn).includes('browser'),
-        'the companion did not use the browser',
-      );
-      await until(
-        'the companion answer',
-        async () => {
-          const text = await petAnswer();
-          return text.includes('MARIMO-E2E-BROWSER') ? text : undefined;
-        },
-        {withinMs: 30_000},
-      );
-      check(
-        assistantText(turn).includes('MARIMO-E2E-BROWSER'),
-        `the stored answer did not name the heading: ${assistantText(turn)}`,
-      );
     },
   },
 ];
@@ -1597,11 +1331,9 @@ function printSummary(failed) {
 async function cleanup() {
   try {
     socket?.close();
-    petSocket?.close();
   } catch {
     // The socket is a courtesy; the process group is what matters.
   }
-  fixtureServer?.close();
   await stopApp();
   if (userData !== undefined) {
     /*

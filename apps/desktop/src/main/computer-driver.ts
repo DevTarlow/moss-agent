@@ -157,7 +157,7 @@ export function inputAvailability(
       available: false,
       detail:
         'Pointer and keyboard control is not implemented on macOS in this ' +
-        'build. The app’s own browser is the reach path that works there.',
+        'build. Native desktop control is Linux-only for now.',
     };
   }
   if (driver.platform === 'win32') {
@@ -165,7 +165,7 @@ export function inputAvailability(
       available: false,
       detail:
         'Pointer and keyboard control is not implemented on Windows in this ' +
-        'build. The app’s own browser is the reach path there.',
+        'build. Native desktop control is Linux-only for now.',
     };
   }
   return {

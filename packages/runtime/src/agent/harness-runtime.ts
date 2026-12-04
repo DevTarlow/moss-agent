@@ -56,7 +56,6 @@ import {
   type AgentConfig,
   type AnyToolDefinition,
   type A11yPort,
-  type BrowserPort,
   type ComputerService,
   type EventStore,
   type HarnessSpec,
@@ -252,18 +251,10 @@ export interface HarnessRuntimeOptions {
    */
   computer?: ComputerService;
   /**
-   * The app's own browser, when this process has a window to drive.
-   *
-   * The runner never does. Absent removes `browser` from every turn, which is
-   * the rule a scheduled run follows: nobody is watching the page it would act
-   * on.
-   */
-  browser?: BrowserPort;
-  /**
    * The desktop's accessibility tree, when this machine has one.
    *
-   * Absent in the runner for the same reason as the browser, and absent on a
-   * machine with no `pyatspi`, where the tool answers a sentence instead.
+   * Absent in the runner, and absent on a machine with no `pyatspi`, where the
+   * tool answers a sentence instead.
    */
   a11y?: A11yPort;
   /**
@@ -417,7 +408,7 @@ class DelegatingDriver implements TurnDriver {
  *
  * One function rather than two hand-written spreads: the driver's context and
  * a helper's were assembled separately, and the two had already drifted — a
- * helper had no browser and no accessibility tree. Taking the runtime's own
+ * helper had no accessibility tree. Taking the runtime's own
  * options is the point: a port that is not declared on `HarnessRuntimeOptions`
  * cannot be passed here, and a port that is declared cannot be silently
  * dropped from a turn.
@@ -428,14 +419,10 @@ class DelegatingDriver implements TurnDriver {
 export function turnToolPorts(
   options: Pick<
     HarnessRuntimeOptions,
-    'browser' | 'a11y' | 'computer' | 'webSearch'
+    'a11y' | 'computer' | 'webSearch'
   > & {image?: ImageGenerationProvider | undefined},
-): Pick<
-  ToolContext,
-  'browser' | 'a11y' | 'image' | 'computer' | 'webSearch'
-> {
+): Pick<ToolContext, 'a11y' | 'image' | 'computer' | 'webSearch'> {
   return {
-    ...(options.browser === undefined ? {} : {browser: options.browser}),
     ...(options.a11y === undefined ? {} : {a11y: options.a11y}),
     ...(options.image === undefined ? {} : {image: options.image}),
     ...(options.computer === undefined ? {} : {computer: options.computer}),

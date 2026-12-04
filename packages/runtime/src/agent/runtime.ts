@@ -8,9 +8,9 @@
  * That "both processes" is the point. The window hosts this in the Electron main
  * process; the headless job runner hosts the same class in a plain Node process
  * with no `app`, no window and no display. The only difference is what the caller
- * supplies: the window passes a `safeStorage`-backed secret reader and a browser
- * for web search, and the runner passes the plain-text reader and nothing else.
- * Neither difference is visible from here.
+ * supplies: the window passes a `safeStorage`-backed secret reader, and the
+ * runner passes the plain-text reader and nothing else. Neither difference is
+ * visible from here.
  *
  * A host is kept per profile rather than rebuilt per turn, because it holds the
  * session service and the conversation state. What *is* rebuilt — the cached ADK
@@ -49,7 +49,6 @@ import type {
   PendingGate,
   WebSearchProvider,
   ImageGenerationProvider,
-  BrowserPort,
   A11yPort,
 } from '@marimo/agent';
 import {
@@ -149,13 +148,6 @@ export interface AgentRuntimeOptions {
    * the runtime must not import Electron, and an HTTP call is the app's.
    */
   image?: ImageGenerationProvider;
-  /**
-   * The app's own browser, when this process has a window to drive.
-   *
-   * Absent in the headless runner, which must not act on a page nobody is
-   * watching — the same rule the computer driver follows.
-   */
-  browser?: BrowserPort;
   /**
    * The accessibility tree, present wherever there is a window.
    *
@@ -457,7 +449,6 @@ export class AgentRuntime {
       ...(this.options.image && settings.capabilities.image !== undefined
         ? {image: this.options.image}
         : {}),
-      ...(this.options.browser ? {browser: this.options.browser} : {}),
       /*
        * The switch for recall exists exactly when recall does, which is the rule
        * the comment below is about: a tool the host builds but the catalogue omits
@@ -503,8 +494,6 @@ export class AgentRuntime {
        * whether there is a switch to tick at all.
        */
       computer: settings.computer.enabled,
-      // The browser is the window's, not a switch: the runner simply has none.
-      browser: this.options.browser !== undefined,
       a11y: this.options.a11y !== undefined,
     });
 
@@ -1738,9 +1727,6 @@ export class AgentRuntime {
       ...(this.options.computer === undefined
         ? {}
         : {computer: this.options.computer}),
-      ...(this.options.browser === undefined
-        ? {}
-        : {browser: this.options.browser}),
       ...(this.options.a11y === undefined ? {} : {a11y: this.options.a11y}),
       ...(this.options.image === undefined ? {} : {image: this.options.image}),
       ...(this.options.webSearch === undefined

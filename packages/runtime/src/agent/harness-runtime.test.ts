@@ -1883,14 +1883,13 @@ describe('HarnessRuntime', () => {
  * The ports a turn may reach, in one place.
  *
  * The failure this pins is the one the app shipped with: the runtime handed the
- * browser, the accessibility tree and the picture maker to the facade, the
- * facade declared none of them, and every turn was offered none of the three
- * while Settings went on showing the switches. A function rather than two
- * spreads means the driver's context and a helper's cannot drift again.
+ * accessibility tree and the picture maker to the facade, the facade declared
+ * neither, and every turn was offered none of them while Settings went on
+ * showing the switches. A function rather than two spreads means the driver's
+ * context and a helper's cannot drift again.
  */
 describe('turnToolPorts', () => {
   it('carries every port the process has', () => {
-    const browser = {act: async () => ({ok: true, text: 'ok'})};
     const a11y = {
       read: async () => ({ok: true as const, apps: [], truncated: false}),
       click: async () => ({ok: true, text: 'ok'}),
@@ -1898,8 +1897,7 @@ describe('turnToolPorts', () => {
     const image = {
       generate: async () => ({bytes: Uint8Array.from([1]), mime: 'image/png'}),
     };
-    const ports = turnToolPorts({browser, a11y, image});
-    expect(ports.browser).toBe(browser);
+    const ports = turnToolPorts({a11y, image});
     expect(ports.a11y).toBe(a11y);
     expect(ports.image).toBe(image);
   });

@@ -106,7 +106,6 @@ import {shell} from 'electron';
 import {modelSecretStore, secretStore} from './secrets.js';
 import {shouldUseV2} from './harness-route.js';
 import {DesktopA11y} from './a11y.js';
-import {AppBrowser} from './browser.js';
 import {RemoteImageProvider} from './image.js';
 import {BrowserSearchProvider} from './search/search-window.js';
 import {createComputer} from './computer.js';
@@ -187,8 +186,6 @@ export class AgentService {
    * call: it is a window, and a window per search would be a window per search.
    */
   private readonly search = new BrowserSearchProvider();
-  /** The app's own browser, when a turn asks to act on a page. */
-  private readonly browser = new AppBrowser();
   /** The desktop's accessibility tree, or a sentence about installing one. */
   private readonly a11y = new DesktopA11y();
   /**
@@ -476,7 +473,6 @@ export class AgentService {
       paths,
       webSearch: this.search,
       image: this.image,
-      browser: this.browser,
       a11y: this.a11y,
       /*
        * Where the turn sends its request. The address is a preference the
@@ -769,7 +765,6 @@ export class AgentService {
     this.models.dispose();
     this.speech.dispose();
     this.listen.dispose();
-    this.browser.dispose();
     // Stops the recall engine too, through the runner the runtime was given: a
     // child still loading weights when its parent exits is memory and a spinning
     // fan with no window left to explain it.
