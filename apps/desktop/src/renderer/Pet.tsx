@@ -161,11 +161,14 @@ export function Pet(): React.JSX.Element {
       });
     },
     onSpeech: spoken.stop,
-    busy: () => busy,
-    // Half-duplex: the microphone is dropped while a turn runs or a reply is
-    // being read aloud. Without echo cancellation the app would otherwise
-    // transcribe its own voice and answer itself.
-    muted: () => busy || spoken.speaking,
+    busy,
+    /*
+     * Half-duplex against the reply, not against the turn. Without echo
+     * cancellation the app would transcribe its own voice; muting the turn as
+     * well would lose the second half of somebody's answer while the first half
+     * was being thought about.
+     */
+    muted: spoken.speaking,
   });
   /**
    * Whether the switch has already opened a session.

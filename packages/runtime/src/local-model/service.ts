@@ -42,7 +42,26 @@ const STOP_GRACE_MS = 3_000;
  * The first lines are the ones worth having, because a llama.cpp load announces
  * what it is doing before it fails.
  */
-const LOG_LINES = 40;
+const LOG_LINES = 120;
+
+/**
+ * Lines worth quoting when the engine dies.
+ *
+ * A crash prints its reason near the top — an assertion, a missing library, a
+ * refused device — and then a stack trace whose last frames say nothing. A tail
+ * of the last six lines is therefore the least informative part of the log, and
+ * that is exactly what the Recall card used to show.
+ */
+const DIAGNOSIS = /assert|abort|error|fail|cannot|no such|not found|refus|unable|missing/iu;
+
+export function pickDiagnosis(lines: readonly string[], max = 8): string {
+  if (lines.length === 0) {
+    return 'It printed nothing.';
+  }
+  const notable = lines.filter((line) => DIAGNOSIS.test(line)).slice(0, max);
+  const picked = notable.length > 0 ? notable : lines.slice(-3);
+  return picked.join('\n');
+}
 
 export interface LocalModelOptions<
   T extends EngineFiles,
@@ -480,8 +499,7 @@ export class LocalModelService<
 
   /** The engine's own words, so a failure names its cause. */
   private tail(): string {
-    const lines = this.log.slice(-6);
-    return lines.length === 0 ? 'It printed nothing.' : lines.join('\n');
+    return pickDiagnosis(this.log);
   }
 
   /*

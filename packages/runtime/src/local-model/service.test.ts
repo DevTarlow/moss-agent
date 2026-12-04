@@ -19,7 +19,7 @@ import {PassThrough} from 'node:stream';
 
 import {afterEach, beforeEach, describe, expect, it} from 'vitest';
 
-import {LocalModelService, embeddingPidFile} from './service.js';
+import {LocalModelService, embeddingPidFile, pickDiagnosis} from './service.js';
 import type {EngineFiles, EngineRunSpec} from './service.js';
 
 /** The least a spec can be: the files, and the window the argv is built from. */
@@ -461,5 +461,34 @@ describe('LocalModelService', () => {
     expect(status.state).toBe('off');
     expect(status.command[status.command.indexOf('--port') + 1]).toBe('<port>');
     expect(status.modelPresent).toBe(true);
+  });
+});
+
+describe('pickDiagnosis', () => {
+  it('quotes the reason, not the last frames of a backtrace', () => {
+    // The shape of a real crash: the assertion first, then glibc frames. The old
+    // tail of six lines returned only the frames.
+    const lines = [
+      'ggml_vulkan: found 1 devices',
+      'GGML_ASSERT: ggml.c:1234: device != nullptr',
+      '#0 0x00007f in ggml_backend_init ()',
+      '#1 0x00007f in llama_model_load (main=0x5b56)',
+      'Warning: 59 libc_start_call_main.h: No such file or directory',
+      '#14 0x00007f in __libc_start_call_main ()',
+      '[Inferior 1 (process 1429295) detached]',
+    ];
+    const said = pickDiagnosis(lines);
+    expect(said).toContain('GGML_ASSERT');
+    expect(said).toContain('No such file or directory');
+    // The backtrace frame is not the reason.
+    expect(said).not.toContain('#14');
+  });
+
+  it('falls back to the last lines when nothing looks like a reason', () => {
+    expect(pickDiagnosis(['a', 'b', 'c', 'd'])).toBe(['b', 'c', 'd'].join('\n'));
+  });
+
+  it('says so when the engine printed nothing', () => {
+    expect(pickDiagnosis([])).toContain('printed nothing');
   });
 });

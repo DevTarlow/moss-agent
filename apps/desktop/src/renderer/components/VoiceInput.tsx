@@ -600,15 +600,13 @@ export function VoiceInput({
           </label>
 
           <div className="settings-field">
-            <span>
-              What you can say
-              <em className="settings-why">
-                The phrase has to be in the sentence; the words after it become
-                the request. Said on its own, any of the stop words below ends
-                the conversation: the microphone stays open and this switch
-                stays on, but nothing is sent until you say the phrase again.
-              </em>
-            </span>
+            <span>What you can say</span>
+            <em className="settings-why">
+              The phrase has to be in the sentence; the words after it become the
+              request. Said on its own, any of the stop words below ends the
+              conversation: the microphone stays open and this switch stays on,
+              but nothing is sent until you say the phrase again.
+            </em>
             <p className="settings-note">
               <strong>Start:</strong> “{settings.listen.wakePhrase}”
               <br />

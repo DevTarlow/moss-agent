@@ -283,12 +283,16 @@ Each of these is silent when it breaks. That is the whole reason they are listed
     microphone and the switch stay on and the next sentence has to name the app.
     Cancelling the session or writing `listen.alwaysListen: false` both make the
     person do by hand what "say the phrase again" already means.
-    **Half-duplex, and a floor on what counts as speech.** There is no echo
-    cancellation, so the session is muted — blocks dropped and the utterance in
-    hand abandoned — while a turn runs or a reply is read aloud; the alternative
-    is transcribing the app's own voice. `minVoicedMs` (250 ms of genuinely
-    voiced audio, not clip length) is what stops one block of room noise plus the
-    pre-roll becoming a decoder input: a model asked to transcribe silence
+    **Half-duplex against the reply, and a floor on what counts as speech.**
+    There is no echo cancellation, so the session is muted — blocks dropped and
+    the utterance in hand abandoned — while a *reply is read aloud*, which is the
+    only moment the app is making noise. Muting the whole turn as well lost the
+    second half of a long answer: a thinking pause ends the utterance, the turn
+    starts, and the rest arrives during it. A transcript that lands mid-turn is
+    therefore held (at most three) and sent when the turn ends, one per turn,
+    because a send starts the turn that the next held sentence waits on.
+    `minVoicedMs` (250 ms of genuinely voiced audio, not clip length) is what
+    stops one block of room noise plus the pre-roll becoming a decoder input: a model asked to transcribe silence
     answers with what a transcript usually ends with, and `SILENCE_ARTIFACTS`
     drops the phrase-less remainder — "Thank you." is the commonest — before it
     can arm the follow-up window that produced it.

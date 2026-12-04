@@ -40,18 +40,23 @@ export interface UseVoiceSessionOptions {
   onTranscript: (text: string) => void;
   /** Stops the spoken reply synchronously, the moment speech is heard. */
   onSpeech?: () => void;
-  /** Whether a turn is already running, so a second send would be refused. */
-  busy: () => boolean;
   /**
-   * Whether the app itself is making noise — a turn running, or a reply being
-   * read aloud.
+   * Whether a turn is already running.
    *
-   * The microphone is half-duplex while this is true: blocks are dropped and the
-   * utterance in hand is abandoned. Without echo cancellation the alternative is
-   * a session that transcribes the app's own voice, which is how a reply becomes
-   * next turn's question.
+   * A value rather than a reader, because a transcript that arrives mid-turn is
+   * held and sent when this turns false; a reader would never tell the queue
+   * that the turn had ended.
    */
-  muted: () => boolean;
+  busy: boolean;
+  /**
+   * Whether a reply is being read aloud, which is the only thing the microphone
+   * has to stay out of.
+   *
+   * Half-duplex on the *speech*, not on the turn: muting while a turn ran
+   * swallowed the second half of a long answer, because a thinking pause ends
+   * the utterance and the turn starts before the person has finished.
+   */
+  muted: boolean;
 }
 
 export interface VoiceSession {
@@ -85,6 +90,14 @@ export function useVoiceSession(options: UseVoiceSessionOptions): VoiceSession {
   busy.current = options.busy;
   const muted = useRef(options.muted);
   muted.current = options.muted;
+  /**
+   * Transcripts that arrived while a turn was running.
+   *
+   * A long answer comes in pieces: a pause in the middle ends the utterance, the
+   * turn starts, and the rest of the sentence arrives a moment later. Dropping it
+   * is what "it never picked up the end" was; holding it sends it next.
+   */
+  const pending = useRef<string[]>([]);
   const onTranscript = useRef(options.onTranscript);
   onTranscript.current = options.onTranscript;
   const onSpeech = useRef(options.onSpeech);
@@ -99,7 +112,7 @@ export function useVoiceSession(options: UseVoiceSessionOptions): VoiceSession {
     autoStopOnSilence: false,
     stream: (samples, rms, sampleRate) => {
       sourceRate.current = sampleRate;
-      if (muted.current()) {
+      if (muted.current) {
         // The room can wait. A sentence half-heard across a reply is not one.
         segmenter.current?.reset();
         return;
@@ -181,8 +194,14 @@ export function useVoiceSession(options: UseVoiceSessionOptions): VoiceSession {
         setNote('Listening.');
         return;
       }
-      if (busy.current()) {
-        setNote('Still working on the last one.');
+      if (busy.current) {
+        /*
+         * Kept, not dropped. A person talking through a pause is still talking,
+         * and the half of the answer that arrives during the turn is the half
+         * that was being lost.
+         */
+        pending.current = [...pending.current, match.text].slice(-3);
+        setNote('Heard that — it goes next.');
         return;
       }
       setNote(null);
@@ -271,6 +290,24 @@ export function useVoiceSession(options: UseVoiceSessionOptions): VoiceSession {
     }
     voice.cancel();
   }, [transcribe, voice]);
+
+  /*
+   * One held transcript per finished turn.
+   *
+   * Not all of them at once: a send starts a turn, and the next turn's job is
+   * this effect, which will run again when that one finishes.
+   */
+  useEffect(() => {
+    if (options.busy) {
+      return;
+    }
+    const next = pending.current.shift();
+    if (next === undefined) {
+      return;
+    }
+    setNote(null);
+    onTranscript.current(next);
+  }, [options.busy]);
 
   /*
    * The session ends with the window. A hidden companion keeps listening; a
