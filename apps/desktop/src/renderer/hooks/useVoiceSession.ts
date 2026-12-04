@@ -120,8 +120,19 @@ export function useVoiceSession(options: UseVoiceSessionOptions): VoiceSession {
         return;
       }
       if (isStopPhrase(text)) {
-        setNote('Stopped listening.');
+        /*
+         * Saying "stop listening" turns the switch off, not just the session.
+         * A session that closed while `alwaysListen` stayed on would be open
+         * again at the next launch, which is not what the person asked for.
+         * The main process ends the lease when this write lands, and the
+         * cancel below is what stops the tracks this window owns.
+         */
+        setNote('Listening is off.');
+        void window.marimo
+          .call('settings.set', {patch: {listen: {alwaysListen: false}}})
+          .catch(() => undefined);
         voice.cancel();
+        armedUntil.current = 0;
         return;
       }
       const current = settings.current;

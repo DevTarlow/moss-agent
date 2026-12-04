@@ -98,7 +98,7 @@ export function parseWake(
  * false positive that closes a microphone, which is the harmless direction, and
  * a missing phrase is a session the person cannot turn off by voice.
  */
-const STOP_PHRASES = new Set([
+export const STOP_PHRASES: readonly string[] = [
   'stop',
   'stop listening',
   'stop listening to me',
@@ -111,10 +111,12 @@ const STOP_PHRASES = new Set([
   'goodbye',
   'bye',
   'shut up',
-]);
+];
+
+const STOP_LOOKUP = new Set(STOP_PHRASES);
 
 /** Whether the whole transcript is a request to stop, and nothing else. */
 export function isStopPhrase(transcript: string): boolean {
   const text = normalise(transcript).replace(/[.!?]+$/u, '').trim();
-  return STOP_PHRASES.has(text);
+  return STOP_LOOKUP.has(text);
 }

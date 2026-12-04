@@ -7,7 +7,11 @@
  */
 import {describe, expect, it} from 'vitest';
 
-import {isStopPhrase, parseWake} from '../src/renderer/voice-wake.js';
+import {
+  isStopPhrase,
+  parseWake,
+  STOP_PHRASES,
+} from '../src/renderer/voice-wake.js';
 
 const PHRASE = 'hey marimo';
 
@@ -75,6 +79,14 @@ describe('isStopPhrase', () => {
   it('recognises the ways somebody ends a session', () => {
     for (const text of ['stop', 'Stop.', 'never mind', "that's all", 'Cancel']) {
       expect(isStopPhrase(text), text).toBe(true);
+    }
+  });
+
+  it('honours every word the settings card lists', () => {
+    // The card prints this array, so a phrase added without a matcher would be a
+    // command the person reads and the app ignores.
+    for (const phrase of STOP_PHRASES) {
+      expect(isStopPhrase(phrase), phrase).toBe(true);
     }
   });
 

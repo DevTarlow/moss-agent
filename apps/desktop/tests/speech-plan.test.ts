@@ -6,7 +6,11 @@
  */
 import {describe, expect, it} from 'vitest';
 
-import {completionSpeech, preambleFor} from '../src/renderer/speech-plan.js';
+import {
+  completionSpeech,
+  preambleFor,
+  speaksOnSurface,
+} from '../src/renderer/speech-plan.js';
 
 const live = (text: string, toolCalls: number): {text: string; toolCalls: number} => ({
   text,
@@ -95,5 +99,28 @@ describe('completionSpeech', () => {
 
   it('says everything when there was no preamble', () => {
     expect(completionSpeech('It is done.', null)).toBe('It is done.');
+  });
+});
+
+describe('speaksOnSurface', () => {
+  it('lets the companion answer a spoken turn', () => {
+    // The bug this is for: a voice turn answered in text only, because the
+    // completion guard compared the origin to one surface's name.
+    expect(speaksOnSurface('pet', 'voice')).toBe(true);
+    expect(speaksOnSurface('pet', 'pet')).toBe(true);
+  });
+
+  it('does not let the window answer a turn spoken to the companion', () => {
+    expect(speaksOnSurface('window', 'voice')).toBe(false);
+    expect(speaksOnSurface('window', 'window')).toBe(true);
+  });
+
+  it('says nothing for a turn with no surface', () => {
+    expect(speaksOnSurface('pet', undefined)).toBe(false);
+    expect(speaksOnSurface('window', undefined)).toBe(false);
+  });
+
+  it('never has the companion answer a window turn', () => {
+    expect(speaksOnSurface('pet', 'window')).toBe(false);
   });
 });

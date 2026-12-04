@@ -27,6 +27,7 @@ import {
 
 import {formatBytes} from '../bytes.js';
 import {describe} from '../describe.js';
+import {STOP_PHRASES} from '../voice-wake.js';
 import {useVoiceCapture} from '../hooks/useVoiceCapture.js';
 import type {CapturedClip} from '../hooks/useVoiceCapture.js';
 import {audioInputs, resolveSavedDevice} from '../voice-devices.js';
@@ -597,6 +598,23 @@ export function VoiceInput({
               the phrase again. Zero means every turn names the app.
             </em>
           </label>
+
+          <div className="settings-field">
+            <span>
+              What you can say
+              <em className="settings-why">
+                The phrase has to be in the sentence; the words after it become
+                the request. Said on its own, any of the stop words below
+                closes the session <strong>and turns this switch off</strong>,
+                so listening does not come back on at the next launch.
+              </em>
+            </span>
+            <p className="settings-note">
+              <strong>Start:</strong> “{settings.listen.wakePhrase}”
+              <br />
+              <strong>Stop:</strong> {STOP_PHRASES.join(', ')}
+            </p>
+          </div>
         </>
       )}
 

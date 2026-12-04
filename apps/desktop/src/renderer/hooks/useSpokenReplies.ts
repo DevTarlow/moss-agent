@@ -22,7 +22,11 @@
 import {useCallback, useEffect, useRef, useState} from 'react';
 
 import {isBargeIn} from '../barge-in.js';
-import {completionSpeech, preambleFor} from '../speech-plan.js';
+import {
+  completionSpeech,
+  preambleFor,
+  speaksOnSurface,
+} from '../speech-plan.js';
 import {toSpeech} from '../speech.js';
 import {SpeechPlayer} from '../speech-player.js';
 
@@ -205,10 +209,15 @@ export function useSpokenReplies(options: {
    */
   useEffect(() => {
     const turn = options.turn;
+    /*
+     * The pet speaks two origins, not one. A `voice` turn is a turn somebody
+     * spoke to the companion, so it is the companion that answers it; requiring
+     * `origin === 'pet'` is what made a spoken turn answer in text only.
+     */
     if (
       !options.enabled ||
       turn === null ||
-      turn.origin !== options.surface ||
+      !speaksOnSurface(options.surface, turn.origin) ||
       spoken.current === turn.id
     ) {
       return;

@@ -272,6 +272,16 @@ Each of these is silent when it breaks. That is the whole reason they are listed
     stop the companion's microphone — only that token, or the switch turning off,
     does. The segmenter ends an utterance, not a timer; the 15-second cap is the
     guard, and a clip below the decoder's floor is dropped rather than raised.
+    **A spoken turn is answered by the companion, and a stop word turns the
+    switch off.** `speaksOnSurface` in `speech-plan.ts` is the rule: the pet
+    speaks `pet` *and* `voice`, the window speaks only `window`, and an absent
+    origin speaks nowhere. Comparing the origin to one surface's name is what
+    left a spoken turn silent while the same turn typed with the microphone
+    button was read aloud. `STOP_PHRASES` is exported so the Settings card prints
+    exactly the words the matcher honours, and saying one writes
+    `listen.alwaysListen: false` before it cancels the session: a session that
+    closed while the switch stayed on would be listening again at the next
+    launch, which is not what "stop listening" asks for.
 
 30. **A routed turn's frozen pair is the pair that answered, and failover
     happens before the turn starts.** The router resolves a candidate with a

@@ -59,3 +59,26 @@ export function completionSpeech(
   }
   return spokenRemainder(finalText, spokenPreamble);
 }
+
+/**
+ * Whether this window is the one that speaks an answer.
+ *
+ * There are three origins and two speaking surfaces. The companion is the voice
+ * surface as well as the floating one: a turn somebody *spoke* to the companion
+ * is answered by the companion, and requiring `origin === 'pet'` is exactly the
+ * bug that left a spoken turn silent while the same turn typed with the
+ * microphone button was read aloud.
+ */
+export function speaksOnSurface(
+  surface: 'window' | 'pet',
+  origin: 'window' | 'pet' | 'voice' | undefined,
+): boolean {
+  if (origin === undefined) {
+    // A job or a Discord turn: no surface, so nothing is read out.
+    return false;
+  }
+  if (surface === 'pet') {
+    return origin === 'pet' || origin === 'voice';
+  }
+  return origin === 'window';
+}
