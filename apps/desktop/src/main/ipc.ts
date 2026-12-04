@@ -37,6 +37,7 @@ import type {
   ThemeMode,
 } from '@marimo/protocol';
 import type {AppPaths} from '@marimo/runtime';
+import {hardwareReport} from '@marimo/runtime';
 
 import {PRODUCT_NAME} from '../shared/product.js';
 
@@ -561,6 +562,17 @@ export function registerIpcHandler(dependencies: IpcDependencies): void {
     },
     'modelServer.removeLeftOver': async (params) =>
       await agent().removeLeftOverModel(params.id),
+
+    /*
+     * What this computer can run, for the Model server card.
+     *
+     * Not the agent's: detection reads the graphics driver and the memory the
+     * OS reports, starts nothing, writes nothing and sends nothing, so it has
+     * no reason to belong to the runtime that answers turns. The card and the
+     * first run both call it; a machine that gains a card between two calls
+     * simply answers differently the second time.
+     */
+    'hardware.detect': async () => await hardwareReport(),
 
     /* Recall: a read and four buttons. */
     'recall.status': async () => await agent().recallStatus(),

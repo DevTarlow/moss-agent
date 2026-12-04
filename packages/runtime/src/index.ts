@@ -117,7 +117,6 @@ export {
   BYTES_PER_MB,
   detectHardware,
   effectiveVramFor,
-  formatGb,
   hardwareReport,
   parseNvidiaSmi,
   parseRocmSmi,

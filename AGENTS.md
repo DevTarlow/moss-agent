@@ -40,8 +40,9 @@ packages/runtime    The Electron-free half of the app proper: where files live,
                     service, the model-server probe, the recall supervisor,
                     installer and pins, the voice model's pins, installer,
                     front end and WAV engine, and voice input's pins, installer,
-                    tokenizer and five-graph engine. Re-exports the version
-                    machinery it uses.
+                    tokenizer and five-graph engine, and the hardware advisor's
+                    probe and tier rules. Re-exports the version machinery it
+                    uses.
 apps/desktop        The Electron app: src/main (window, IPC, tray, adapters),
                     src/preload (the sandboxed bridge), src/runner (the headless
                     job runner), src/renderer (React), src/shared.
@@ -449,6 +450,21 @@ Each of these is silent when it breaks. That is the whole reason they are listed
     a sentence is not a permission. A scheduled job has no voice origin, and Full
     Access asks nothing anywhere.
 
+40. **A hardware recommendation never spends the last gigabyte.** The Model
+    server card cannot choose the weights a person runs, so it reads the machine
+    instead: `nvidia-smi` on Linux and Windows, `rocm-smi` or the sysfs VRAM file
+    after it, and `sysctl` plus `system_profiler` on macOS, where 70% of unified
+    memory is the GPU budget. Every probe runs without a shell, with a short
+    timeout, and is allowed to be missing — a machine whose tools do not answer
+    is a CPU-only machine, never an error, and a card smaller than the headroom
+    alone counts as no card. `safeVramBudgetMb` is `max(0, effectiveVramMb −
+    1024)`, the tier is chosen from that budget and never from the raw total, and
+    the recommendation detection chose always estimates at or below it: that is
+    the same statement as the compositor and Electron keeping their gigabyte.
+    The app still starts no server and writes no setting — the report is text and
+    a copy button, and the second port is the existing `openai_completions` entry
+    rather than a new config field. Detection stores and sends nothing.
+
 ## Documents
 
 Every file the app owns carries a `version` and is read through
@@ -603,21 +619,25 @@ and by the runner without it. The payload carries the key's state, never its
 value. The app polls a hosted provider only at launch, from **Test connection**,
 or from a turn with no model named.
 
-The configuration the guide recommends — and the one a manual live check runs — is
-llama.cpp with the Gemma 4 12B IT QAT `UD-Q4_K_XL` GGUF and its projector, at a 16K
-window, flash attention with a q8 KV cache and `-ub 1120` for the vision budget.
-It is a reference, not a catalogue: the app still ships, downloads and selects no
-chat model. The recommendation lives in four README places — Model server, Getting
-started, Questions and Requirements — and in the Model server card's command;
-changing it is one commit across all of them.
+The configuration the guide recommends — and the one the Model server card prints
+— is llama.cpp with OpenBMB's MiniCPM5-15B-A2.5B MoE (`Q4_K_M`, about 8.8 GB of
+weights) at a 16K window with flash attention and a q8 KV cache, and the Compact
+Trio (MiniCPM5-2B plus MiniCPM-V 4.7 1B) for a 6–8 GB card. It is a
+recommendation, not a catalogue: the app still ships, downloads and selects no
+chat model, and the tier a machine gets is computed from what it reports rather
+than hardcoded for one developer's card. The catalogue, the size estimates and
+the commands live in `packages/runtime/src/hardware-advisor.ts`; the README's
+Model setup section, its memory answers and Requirements all say what that file
+says, so changing the recommendation is one commit across all of them.
 
 Settings → Model server owns the source, the address, the model, the fallback
-window, the key and its storage consent, **Test connection** and the cleanup list
-for the old Qwen, engine and LFM3 directories. The composer's badge reports the
-state and opens that card. The first run owns the required connection: Continue
-waits for a test that answers. Do not bring back a downloaded chat-model
-catalogue, a task picker, a download, a sleep button or an engine switch. The
-endpoint catalogue is a list of addresses and keys, not weights.
+window, the key and its storage consent, **Test connection**, the hardware
+advisor and the cleanup list for the old Qwen, engine and LFM3 directories. The
+composer's badge reports the state and opens that card. The first run owns the
+required connection: Continue waits for a test that answers, and its server step
+draws the compact advisor. Do not bring back a downloaded chat-model catalogue, a
+task picker, a download, a sleep button or an engine switch. The endpoint
+catalogue is a list of addresses and keys, not weights.
 
 Recall, the spoken-replies voice model and the voice-input model are the models
 the app downloads. Recall's pins are in

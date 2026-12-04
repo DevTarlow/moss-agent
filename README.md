@@ -13,6 +13,8 @@ Marimo Bot runs on your desktop and works inside whatever folder you point it at
 
 It does not bundle an AI model. By default, it connects to a local model server running on your own machine (like `llama.cpp`, LM Studio, or Ollama)—no account, no API key, and nothing leaves your computer. If you prefer, you can also point it at a hosted provider using your own API key.
 
+It can also look at this computer's graphics card and memory and tell you which local model setup fits, with the command to start it.
+
 ## Contents
 
 - [Words this guide uses](#words-this-guide-uses)
@@ -35,6 +37,7 @@ It does not bundle an AI model. By default, it connects to a local model server 
 | Bot | A helper with its own instructions, tools, memory and chats. |
 | Model | The part of the AI that writes answers. |
 | Model server | The program that runs the model and answers the app. It is separate from Marimo Bot. |
+| VRAM | The memory on a graphics card. A local model server uses it, and the app always keeps 1 GB of it free for the window. |
 | Token | A small piece of text. Models count tokens to measure how much they can read at once. |
 | Context window | How much text the model can hold at once, counted in tokens. |
 | Tool | An action a bot can take, such as reading a file or searching the web. |
@@ -149,25 +152,37 @@ For local setups, the app only allows `localhost`, `127.0.0.1`, or `::1` so your
 
 After **Test connection**, the models the endpoint reports appear as a row of choices, each with its window and — when the endpoint publishes one — its price. Typing a model name still works for anything the endpoint does not list.
 
-**Tested local setup:**
-This build is developed and tested with **Gemma 4 12B IT** (`UD-Q4_K_XL`, ~6.3 GB) plus its vision projector (`mmproj-F16.gguf`) via [llama.cpp](https://github.com/ggml-org/llama.cpp):
+**Recommended local setup:**
+This build recommends [OpenBMB's MiniCPM](https://huggingface.co/openbmb) models through [llama.cpp](https://github.com/ggml-org/llama.cpp). The **Model server** card reads this computer's graphics card and memory, holds a strict **1 GB of VRAM** back for the window and the desktop compositor, and prints the exact command for the setup that fits. The app never starts, downloads or selects that server.
+
+| This computer | The setup it recommends |
+| --- | --- |
+| No usable graphics card | **MiniCPM5-2B** (`Q4_K_M`, about 1.6 GB of RAM), or **MiniCPM5-1B** under 8 GB of RAM, at 8K context with `-ngl 0`. On Linux, grant **Read the screen tree** and a bot can work a desktop app without vision VRAM. |
+| 6–8 GB VRAM | **MiniCPM5-2B** at 16K as the chat model, plus **MiniCPM-V 4.7 1B** on a second server at `:8081` for pictures. **MiniCPM-OCR 1.0** is the alternative on the same port when dense terminal or document text matters more. |
+| 12 GB VRAM | **MiniCPM5-15B-A2.5B** (`Q4_K_M`, about 8.8 GB of weights) on `:8080`. Only 2.5B of its 15B parameters are active per token, so it answers quickly; the 1B vision server joins it on `:8081` when the safe budget has room for both, and the window drops to 8K when the machine has under 24 GB of RAM. |
+| 16 GB VRAM or more | **MiniCPM5-15B-A2.5B** at `Q6_K` or `Q8_0`, plus **MiniCPM-V 4.7 1B** — or **MiniCPM-V 4.7 35B-A3B** with a card big enough for both. |
+
+The 12 GB card with 64 GB of RAM this recommendation is written around runs:
 
 ```bash
 llama-server \
-  -m gemma-4-12B-it-qat-UD-Q4_K_XL.gguf \
-  --mmproj mmproj-F16.gguf \
-  -c 16384 -fa on -ngl 99 \
-  --parallel 1 -ub 1120 \
+  -m MiniCPM5-15B-A2.5B-Q4_K_M.gguf \
+  -c 16384 -ngl 99 \
+  -fa on \
   -ctk q8_0 -ctv q8_0 \
-  --jinja --host 127.0.0.1 --port 8080
+  --jinja --host 127.0.0.1 --port 8080 \
+  --temp 1.0 --top-p 0.95 --min-p 0.0
 ```
 
 *Notes on the flags:*
-- `--mmproj` enables image reading (omit it if you only need text).
-- `-c 16384` sets the context window (~12,000 tokens usable per turn; the app reserves a quarter for replies and tool definitions). Drop to `8192` if you are tight on VRAM.
-- `-fa on -ctk q8_0 -ctv q8_0` saves memory on the KV cache. Use both or drop both if your build doesn't support them.
+- `-c 16384` sets the context window (~12,000 tokens usable per turn; the app reserves a quarter for replies and tool definitions). Drop to `8192` if you are tight on VRAM or RAM.
+- `-fa on -ctk q8_0 -ctv q8_0` compresses the KV cache. Use both or drop both if your build doesn't support them.
 - `--jinja` is required so `llama.cpp` uses the model's native tool-calling template.
 - `-ngl 99` offloads all layers to your GPU. Change to `-ngl 0` to run on CPU.
+- `--temp 1.0 --top-p 0.95 --min-p 0.0` is OpenBMB's sampling advice for MiniCPM; `min_p 0` is what stops a small model repeating itself. The app sends no sampling values of its own, so these flags are what apply. Drop them on a llama.cpp build too old to know them.
+- The file names are the ones OpenBMB's GGUF repositories use. Rename the `-m` value to the file you actually downloaded.
+
+**Pictures.** An attached screenshot or photo goes to **Reading pictures** in Settings → **Capabilities**. With no row set, the chat model has to see it itself, which means starting the server with `--mmproj` and a vision model. The recommended split runs **MiniCPM-V 4.7 1B** on `:8081`, and **Apply Vision / Quick routing ports** on the Model server card points the row there in one click, using the existing OpenAI-compatible entry rather than a new setting; with routing on, it fills **Quick** when that tier has no model of its own. A screenshot a turn takes with **Look at the screen** still goes to the chat model, so a text-only chat model needs **Read the screen tree** on Linux for GUI control.
 
 Any other model works as long as it supports tool calling. If a local model doesn't support tools, Marimo Bot will warn you and run in chat-only mode (no file access, jobs, or connectors). The first run's button then reads **Continue without tools**, and the Model server card and the composer's **no tools** badge keep saying it afterwards. The fix is a model that knows how to ask for tools; `--jinja` is what makes `llama.cpp` use the model's own instructions.
 
@@ -206,6 +221,7 @@ An install from before this change may still have old chat files: **Qwen2.5 VL 7
 ## Privacy and data
 
 - **Local by default:** Your chats, files, and memory stay on your machine. With a local model server, nothing leaves `localhost`.
+- **Hardware detection:** the **Model server** card asks this computer which graphics card and how much memory it has — `nvidia-smi`, `rocm-smi` or the kernel's VRAM file, `sysctl` or `system_profiler` — so it can recommend a setup. It starts nothing, downloads nothing, stores nothing and sends nothing anywhere.
 - **Network calls happen only when you ask:** Hosted model requests, DuckDuckGo web searches, `http_fetch` (when enabled), MCP connectors, manual update checks on GitHub, and one-time downloads from Hugging Face/GitHub if you enable Recall, spoken replies, or voice input.
 - **Data location:** Your project files stay where you put them. App state, settings, and optional models live in `~/.config/Marimo Bot` on Linux (you can override the model path with `MARIMO_MODEL_DIR`).
 - **Approvals:** A command, a save over a file that already exists, a move onto a name already taken, or any delete waits for your answer. A new file is written without asking. The chooser beside the composer changes this for one chat: **Read Only** hides the tools that change the Space or run a command and offers only connector tools the server marks read-only, **Space Write** is the default, and **Full Access** stops asking in that chat. A scheduled job never uses Full Access, and one that hits an approval stays paused with the request surviving a restart.
@@ -226,7 +242,7 @@ There is no public release binary yet. On Linux, it builds to a standalone AppIm
 When you launch the app for the first time, a short setup wizard walks you through:
 
 1. **Access level:** Choose **Regular** (everyday tools) or **Power setup** (adds file management, command execution, scheduled jobs, and bot handoffs). You can toggle individual tools anytime in Settings.
-2. **Model connection:** Pick where the model runs — **This computer** for your own server, or a hosted provider — then point it at the address (`http://127.0.0.1:8080/v1` for llama.cpp) or paste the API key, and test the connection. The models the endpoint reports become choices you can click; anything else is still a typed name.
+2. **Model connection:** Pick where the model runs — **This computer** for your own server, or a hosted provider — then point it at the address (`http://127.0.0.1:8080/v1` for llama.cpp) or paste the API key, and test the connection. With **This computer** chosen, the step also shows which MiniCPM setup fits this machine and the command to start it. The models the endpoint reports become choices you can click; anything else is still a typed name.
 3. **Space and bots:** Keep the default `Marimo` folder or pick an existing project folder, and optionally set up a starter bot.
 
 The wizard also asks what you want to do—files, the web, writing, code, bots, pictures or jobs. Those answers choose which steps appear and which starter bot is suggested; they grant no tools. **Continue** on the model step stays disabled until the endpoint answers, and **Set this up later** closes the flow so Settings can connect it. Every step has a Back button, so an earlier answer can be changed without starting over. The last step reviews the setup and links to Settings → **Model server**, where Quick, Standard and Deep can be given different models for different kinds of work.
@@ -259,11 +275,11 @@ Yes, with the local setup, when the server and the model are on this computer. N
 
 ### Do I need a graphics card?
 
-With the local setup, the app leaves that to the server. It sends the request and the server decides. `llama.cpp` runs on the processor when it has no usable card, and uses one when it does. That is the server's setting, not this app's. The tested command uses `-ngl 99` to put every layer on the card; with no usable card, change it to `-ngl 0` and expect it to be slower. Recall and voice input always run on the processor.
+Not with the local setup: `llama.cpp` runs on the processor when it has no usable card, and the **Model server** card recommends the smaller setup for that case, with `-ngl 0`. With a card, the recommendation uses it — and always keeps 1 GB of VRAM back, so the window and the desktop compositor are not competing with the model. Which server and which flags run is still the server's setting, not this app's; the app only sends the request. Recall and voice input always run on the processor.
 
 ### How much memory does it need?
 
-Whatever the model you loaded needs, plus what the server needs to run. The setup this build is tested against (Gemma 4 12B compressed to 4 bits, a 16,000-token window and the image reader) is about 10 GB. A 7B model compressed to 4 bits with a 32,000-token window is about 8 GB. A larger model or a larger window needs more. The app asks the server how much text it can hold and keeps a quarter back for the reply and the descriptions of the tools it may use. Voice input uses about 450 MB for a short clip, or about 1 GB at its 60-second cap, then unloads after five minutes.
+Whatever the model you loaded needs, plus what the server needs to run. The recommended 12 GB setup (MiniCPM5-15B-A2.5B at 4-bit, a 16,000-token window and the small vision server) holds about 10.3 GB, which leaves about 1.7 GB of a 12 GB card free after the 1 GB reserve. The 6–8 GB Compact Trio holds about 3.5 GB. A larger model or a larger window needs more; a machine with under 24 GB of RAM drops the MoE setup to an 8,000-token window. The app asks the server how much text it can hold and keeps a quarter back for the reply and the descriptions of the tools it may use. Voice input uses about 450 MB for a short clip, or about 1 GB at its 60-second cap, then unloads after five minutes.
 
 ### Where are my files?
 
@@ -301,6 +317,7 @@ Recall's download contacts Hugging Face for its model and GitHub for its search 
 - **API dialect:** Hosted providers must speak the OpenAI chat-completions format (Anthropic and Gemini are accessed through their OpenAI-compatible endpoints).
 - **Scheduled jobs:** Jobs are recurring only (no one-off timers yet). The background worker does not have a browser, so jobs that require web search only run while the main app window is open.
 - **The accessibility tree needs Linux with it turned on.** **Read the screen tree** and its click work through the AT-SPI Python bindings and the desktop's own accessibility setting. Where that is missing, the tool answers with the package your distribution calls it and the **Look at the screen** + **Control the computer** pair is the fallback — so a desktop app can still be used by pixel, just less reliably.
+- **The two-server split is manual, and a screenshot is not rerouted.** The app prints both `llama-server` commands and can point the pictures row at `:8081`, but it starts neither server. A picture you attach goes where **Capabilities** says; a screenshot a turn takes with **Look at the screen** goes to the chat model that answers that turn, so a text-only chat model needs **Read the screen tree** on Linux for GUI control.
 - **A drawn picture is not shown in the conversation.** It is written into the Space and named in the answer, so the model cannot see what it made and a person has to open the file (or attach it) to look. A hosted picture maker is also billed by that provider, which the app cannot price.
 - **Model routing is a rule, not a judge.** **Auto** picks from the message and the conversation — a picture, code, the work words, length, a token estimate, and whether the chat can write — rather than asking a model, so a turn can go to Quick when it needed more. The chooser beside the composer pins the right tier for a chat, and a turn that has started is never moved to a different model.
 - **Computer control is Linux only.** X11 with `xdotool`, or either session with `ydotool` (its daemon must be running, and a scroll is Page Up or Page Down on the focused window) or `dotool`. Windows and macOS are refused with a sentence. Screen capture still works through Electron where the desktop allows it. The headless runner never has the driver, so a scheduled job cannot look or act.
@@ -313,9 +330,9 @@ Recall's download contacts Hugging Face for its model and GitHub for its search 
 ## Requirements
 
 - **OS:** 64-bit Linux (tested), Windows, or macOS.
-- **Memory:** Depends on your model. The tested Gemma 4 12B (4-bit, 16k context + vision) needs ~10 GB of VRAM or system RAM. A 7B 4-bit model needs ~8 GB.
-- **Disk space:** ~6.5 GB for the tested model and vision projector. Optional built-in features: Recall (310 MB text / 865 MB with media), spoken replies (~92 MB), voice input (~158 MB). An install from an older version keeps its leftover chat files until you remove them in Settings → **Model server**.
-- **Hardware:** A GPU is recommended for local models, though `llama.cpp` can run on CPU. A microphone is only needed for voice input.
+- **Memory:** Depends on your model. The recommended 12 GB setup (MiniCPM5-15B-A2.5B at 4-bit, a 16K window and the small vision server) holds about 10.3 GB of VRAM, and the app keeps 1 GB of the card free on top of that. The 6–8 GB Compact Trio holds about 3.5 GB; a CPU-only machine runs MiniCPM5-2B in about 1.6 GB of system RAM.
+- **Disk space:** about 9 GB for the 15B MoE at 4-bit plus about 1.2 GB for the vision server; the Compact Trio is about 2.8 GB in total. Optional built-in features: Recall (310 MB text / 865 MB with media), spoken replies (~92 MB), voice input (~158 MB). An install from an older version keeps its leftover chat files until you remove them in Settings → **Model server**.
+- **Hardware:** A GPU is recommended for local models, though `llama.cpp` can run on CPU; the **Model server** card reads this computer and recommends the setup that fits. A microphone is only needed for voice input.
 - **The screen tree:** Linux with accessibility turned on and the AT-SPI Python bindings installed for your distribution.
 - **Computer control:** A Linux session with `xdotool` (X11) or `ydotool`/`dotool` (either session, with `ydotool`'s daemon running). Screen capture alone needs no extra package.
 - **Plugins:** Whatever a plugin’s own commands need — a Node.js or Python runtime, for example. The app supplies none of it.

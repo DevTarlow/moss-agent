@@ -39,24 +39,7 @@ import {useModelServer} from '../hooks/useModelServer.js';
 import {cannotCallTools, TOOLS_OFF_CARD} from '../model-copy.js';
 import {describe} from '../describe.js';
 import {formatTokens, formatTokenPrice, readTypedPrice} from '../money.js';
-
-/**
- * The llama.cpp invocation the guide is built and tested against.
- *
- * An array rather than one long line so the breaks are explicit: the card
- * preserves them, and a command wrapped by the source's indentation would not
- * paste back into a shell. Shown only for the local endpoint; a hosted provider
- * has no command to run.
- */
-const TESTED_SERVER_COMMAND = [
-  'llama-server \\',
-  '  -m gemma-4-12B-it-qat-UD-Q4_K_XL.gguf \\',
-  '  --mmproj mmproj-F16.gguf \\',
-  '  -c 16384 -fa on -ngl 99 \\',
-  '  --parallel 1 -ub 1120 \\',
-  '  -ctk q8_0 -ctv q8_0 \\',
-  '  --jinja --host 127.0.0.1 --port 8080',
-].join('\n');
+import {HardwareAdvisor} from './HardwareAdvisor.js';
 
 /**
  * The rows under the three tiers, in the order the classifier tries them.
@@ -107,6 +90,7 @@ export function ModelServerForm({
   onStatusChange,
   showRouting = true,
   variant = 'compact',
+  advisorActive = true,
 }: {
   settings: PublicSettings;
   /** The write's own answer, so this form and the window cannot disagree. */
@@ -139,6 +123,14 @@ export function ModelServerForm({
    * block of fields, not the subject of the screen.
    */
   variant?: 'compact' | 'onboarding';
+  /**
+   * Whether the hardware advisor should read the machine.
+   *
+   * The Settings card is drawn folded, and its advisor probes the graphics
+   * driver: a folded card owes nobody that, so the section says whether it is
+   * open. The first run is always on screen and leaves this out.
+   */
+  advisorActive?: boolean;
 }): React.JSX.Element {
   const editor = useModelServer(settings, onSettings);
   const status = settings.modelServerStatus;
@@ -871,7 +863,14 @@ export function ModelServerForm({
         <p className="settings-problem">{TOOLS_OFF_CARD}</p>
       )}
 
-      {status.vision === false && local && (
+      {/*
+        Only when no picture row is set: with the two-server split, this chat
+        endpoint may legitimately be text-only while :8081 reads the pictures,
+        and a warning about the wrong server sends the person to fix it.
+      */}
+      {status.vision === false &&
+        local &&
+        settings.capabilities.vision === undefined && (
         <p className="settings-problem">
           This server does not report vision, so an attached picture may be
           refused. In llama.cpp, start it with <code>--mmproj</code> and a
@@ -883,24 +882,19 @@ export function ModelServerForm({
         <p className="settings-problem">{editor.problem}</p>
       )}
 
+      {/*
+        The setup this machine can hold, with the commands that start it. It is
+        the old card's one hardcoded command replaced by an answer computed from
+        the card actually present, which is also why the vision note above is
+        conditional: the recommended split puts pictures on a second server.
+      */}
       {local && (
-        <>
-          <p className="settings-muted">
-            Pictures reach the server only if it was started with an image
-            projector; in llama.cpp that is <code>--mmproj</code>. Without one,
-            an attached picture gets the server’s own complaint rather than an
-            answer.
-          </p>
-
-          <p className="settings-muted">
-            The configuration this build is tested against, with Gemma 4 12B and
-            its projector (about 10 GB of memory):
-          </p>
-
-          <pre className="model-server-command">
-            <code>{TESTED_SERVER_COMMAND}</code>
-          </pre>
-        </>
+        <HardwareAdvisor
+          settings={settings}
+          variant={variant === 'onboarding' ? 'compact' : 'full'}
+          active={advisorActive}
+          onSettings={onSettings}
+        />
       )}
     </div>
   );

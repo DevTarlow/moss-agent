@@ -292,6 +292,7 @@ export type {
  * capabilities row the second server answers for all cross the IPC boundary.
  */
 export {
+  formatVramGb,
   GPU_VENDORS,
   SETUP_TIER_IDS,
   SETUP_TIER_LABELS,

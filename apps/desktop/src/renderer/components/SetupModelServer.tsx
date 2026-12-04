@@ -66,8 +66,10 @@ export function SetupModelServer({
         nothing off this computer; a hosted provider receives what you type.
       </p>
       <p className="onboarding-note">
-        The setup this build is tested against is llama.cpp with Gemma 4 12B and
-        its projector; the command is under the local fields. The address is{' '}
+        The recommended local setup is OpenBMB’s MiniCPM through llama.cpp: the
+        15B MoE where a card has room for it, or the compact 2B with a small
+        vision server on a 6–8 GB card. The panel below reads this computer and
+        prints the command to run; the address is{' '}
         <code>http://127.0.0.1:8080/v1</code>, and only this computer is
         accepted in the local setup: localhost, 127.0.0.1 and ::1. Any
         OpenAI-compatible server whose model can call tools works too. For a
@@ -79,7 +81,6 @@ export function SetupModelServer({
         settings={settings}
         onSettings={onSettings}
         onStatusChange={setState}
-        showRouting={false}
         variant="onboarding"
       />
 

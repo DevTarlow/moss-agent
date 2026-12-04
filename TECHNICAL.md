@@ -65,6 +65,7 @@ pnpm build:web   # the renderer bundle — `build` alone leaves it stale
 | State       | Feature                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
 | ----------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Done        | The model endpoint is chosen in Settings: by default an OpenAI-compatible server on this computer, or a hosted provider with an API key. A local server's model and window come from `/v1/models` and `/props`, and its address must be loopback; a provider is reached over https and its key is encrypted beside the connector secrets. The app starts and downloads nothing; Settings → Model server owns the source, the address, the model, the window, the key and the old files |
+| Done        | The Model server card recommends a setup for this computer: one read of the graphics driver and the memory the OS reports, a strict 1 GB of VRAM held back, and OpenBMB's MiniCPM catalogue with a copy-ready `llama-server` command. The first run shows the same setup inside its server step, and nothing is started, downloaded or stored |
 | Done        | Vision: an image attached to a message becomes an `image_url` part for the server, not a path the file tools would refuse, and the chat draws it as a thumbnail that opens larger. A picture reaches the model only when the server was started with an image projector                                                                                                                                                                                                                                                      |
 | Done        | The app downloads no chat model. The first run connects an endpoint — a local server or a hosted provider — tests it and names the model; Settings → Model server owns that connection and lists any Qwen, engine or LFM3 files an older install left behind for removal                                                                                                                                                                                                                                                    |
 | Done        | The chat: streamed answers rendered as markdown, tool calls that fold away, copy buttons, a rail of Spaces with the conversations filed under the one they work in, light and dark following the OS or chosen                                                                                                                                                                                                                                                                                                                |
@@ -126,16 +127,35 @@ or anything else that speaks the API — and the model is whatever that server
 loaded. The other endpoint is a hosted provider with an API key; that is the
 person's choice, and choosing it means the conversation goes there.
 
-**The reference configuration is documentation, not a catalogue.** The build is
-developed and tested against llama.cpp with the Gemma 4 12B IT QAT `UD-Q4_K_XL`
-GGUF and its vision projector, a 16K window, flash attention with a q8 KV cache
-and `-ub 1120` so a picture gets more than llama.cpp's 512-token default. The
-exact command lives in the README's Model server section and in the Model server
-card. Nothing in the app downloads, lists or chooses a chat model; the reference
-exists so a person has one known-good setup, and every other tools-capable model
-stays welcome. The other models the app downloads are the voice model for
-spoken replies and the voice-input model for speech-to-text; neither is a chat
-model and neither is ever sent a turn.
+**The recommendation is OpenBMB’s MiniCPM, and it is computed rather than
+hardcoded.** A person running a local server has to choose weights, a
+quantization and a context window before the app can answer, so the Model server
+card answers that question for the machine in front of it.
+`packages/runtime/src/hardware-advisor.ts` holds one catalogue — a CPU-only
+MiniCPM5-2B (or the 1B under 8 GB of RAM), the 6–8 GB Compact Trio of
+MiniCPM5-2B plus MiniCPM-V 4.7 1B, the 12 GB MiniCPM5-15B-A2.5B MoE with the 1B
+vision server where its budget has room, and the 16 GB-plus tier’s Q6_K or Q8_0
+with the 1B or 35B-A3B picture model — and the commands that start each one,
+with `--jinja`, a q8 KV cache and OpenBMB’s `temperature 1.0 / top_p 0.95 /
+min_p 0.0` advice. Nothing in the app downloads, starts or lists a chat model;
+the report is text and a copy button, and every other tools-capable model stays
+welcome. The other models the app downloads are the voice model for spoken
+replies and the voice-input model for speech-to-text; neither is a chat model
+and neither is ever sent a turn.
+
+**Detection is a read, and the headroom is the invariant.** The probe runs
+`nvidia-smi` on Linux and Windows, `rocm-smi` or the sysfs VRAM file after it on
+Linux, and `sysctl` plus `system_profiler` on macOS, where 70% of unified memory
+is the GPU budget. Each is shell-free, time-bounded and allowed to be missing: a
+machine whose tools do not answer is a CPU-only machine, never an error, and a
+card smaller than the headroom alone counts as no card at all. The one number
+the catalogue is built around is 1024 MB — the VRAM held back from every
+recommendation so the compositor and Electron are never competing with the model
+— and `estimatedVramMb` is never above `safeVramBudgetMb`, which is the same
+statement as at least a gigabyte always staying free. The parsers and the tier
+arithmetic are pure and fixture-tested, which is what lets this be proved on a
+machine with no card; the card and the first run draw the same report, and
+nothing about it is stored or sent.
 
 **One endpoint per install, and two rules for its address.**
 `packages/protocol/src/model-server.ts` holds the block and the rules. It is
@@ -1576,7 +1596,7 @@ packages/agent      The agent: ADK, the OpenAI-compatible client, tools, skills,
 packages/runtime    Where files live, secrets, the stores, document versions,
                     the documents a Space holds, the recall engine, the voice
                     model's pins/installer/front end/WAV engine, the OS service
-                    plans.
+                    plans, the model-server probe and the hardware advisor.
 apps/desktop
   src/main          Window, IPC, tray, the OS service, path and secret adapters,
                     the recall host, media decoding

@@ -419,6 +419,43 @@ describe('SettingsStore', () => {
     expect((await store.load()).pricing['local/mine']).toBeUndefined();
   });
 
+  /*
+   * Two rows, two questions. Setting one must not answer the other, and the
+   * "not set up" option must clear its own row rather than fail the write —
+   * both were wrong while this block was spread over the stored one.
+   */
+  it('merges the capability rows and clears one without touching the other', async () => {
+    await store.load();
+    await store.patch({
+      capabilities: {
+        vision: {provider: 'openai_completions', model: ''},
+        image: {provider: 'openai', model: 'gpt-image-1'},
+      },
+    });
+    await store.patch({
+      capabilities: {vision: {provider: 'local', model: 'MiniCPM-V-4.7-1B'}},
+    });
+    let settings = await store.load();
+    expect(settings.capabilities.vision).toEqual({
+      provider: 'local',
+      model: 'MiniCPM-V-4.7-1B',
+    });
+    // The row the visitor did not mention is still the one it was.
+    expect(settings.capabilities.image).toEqual({
+      provider: 'openai',
+      model: 'gpt-image-1',
+    });
+
+    // Null is the patch schema's word for "clear this row", not a value to store.
+    await store.patch({capabilities: {vision: null}});
+    settings = await store.load();
+    expect(settings.capabilities.vision).toBeUndefined();
+    expect(settings.capabilities.image).toEqual({
+      provider: 'openai',
+      model: 'gpt-image-1',
+    });
+  });
+
   it('stores a preference and keeps every other one', async () => {
     await store.load();
     await store.patch({

@@ -54,12 +54,16 @@ import {
   windowStateSchema,
 } from '@marimo/protocol';
 import type {
+  Capabilities,
+  CapabilitiesPatch,
   ModelServerPatch,
   ModelServerSettings,
   SettingsPatch,
   StoredSettings,
 } from '@marimo/protocol';
 import {mergePricingSettings, mergeRoutingSettings} from '@marimo/protocol';
+
+import {CAPABILITY_KINDS} from './capabilities.js';
 
 export function defaultStoredSettings(): StoredSettings {
   return {
@@ -366,9 +370,9 @@ const SETTINGS_MIGRATIONS: readonly DocumentMigration[] = [
          * model has a price the app could show.
          */
         routing: defaultRoutingSettings(),
-    // Nothing chosen: pictures go to the model answering the turn, and there is
-    // no picture maker until one is named.
-    capabilities: defaultCapabilities(),
+        // Nothing chosen: pictures go to the model answering the turn, and there is
+        // no picture maker until one is named.
+        capabilities: defaultCapabilities(),
         pricing: defaultPricingSettings(),
       };
     },
@@ -758,6 +762,15 @@ export class SettingsStore {
       const pricing = defined.pricing
         ? mergePricingSettings(current.pricing, defined.pricing)
         : current.pricing;
+      /*
+       * The capability rows are merged the same way, and `null` is the patch's
+       * own word for "clear this row": the settings document stores an absent
+       * row as absence, so a shallow spread would either fail the schema on the
+       * null or replace the other row with nothing.
+       */
+      const capabilities = defined.capabilities
+        ? mergeCapabilities(current.capabilities, defined.capabilities)
+        : current.capabilities;
       const merged = settingsSchema.parse({
         ...current,
         ...defined,
@@ -770,6 +783,7 @@ export class SettingsStore {
         modelServer,
         routing,
         pricing,
+        capabilities,
       });
       await this.write(merged);
       this.cache = merged;
@@ -879,4 +893,33 @@ export function mergeModelServer(
     active: patch.active ?? current.active,
     configs,
   };
+}
+
+/**
+ * Applies a capabilities patch over what is stored.
+ *
+ * One row at a time, because the two rows are two different questions and a
+ * shallow spread was silently replacing the picture maker whenever the picture
+ * reader was set. `null` is the patch schema's word for "clear this row", and
+ * the document's word for a cleared row is absence, so it deletes rather than
+ * stores: a stored `null` would fail the schema and refuse the whole write,
+ * which is what the Capabilities card's "not set up" option used to do.
+ */
+export function mergeCapabilities(
+  current: Capabilities,
+  patch: CapabilitiesPatch,
+): Capabilities {
+  const merged: Capabilities = {...current};
+  for (const kind of CAPABILITY_KINDS) {
+    const value = patch[kind];
+    if (value === undefined) {
+      continue;
+    }
+    if (value === null) {
+      delete merged[kind];
+    } else {
+      merged[kind] = value;
+    }
+  }
+  return merged;
 }

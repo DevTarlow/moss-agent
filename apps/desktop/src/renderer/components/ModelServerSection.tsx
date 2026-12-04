@@ -62,7 +62,11 @@ export function ModelServerSection({
         key, and then what you type in a conversation goes to that provider.
       </p>
 
-      <ModelServerForm settings={settings} onSettings={onSettings} />
+      <ModelServerForm
+        settings={settings}
+        onSettings={onSettings}
+        advisorActive={opened.has(MODEL_SERVER_SECTION)}
+      />
 
       {status.leftOver.length > 0 && (
         <div className="settings-field">

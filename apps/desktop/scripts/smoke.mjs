@@ -3161,6 +3161,50 @@ async function main() {
       }
 
       /*
+       * The hardware advisor, which replaced the card's one hardcoded command.
+       *
+       * It has to answer on a machine with no card at all — which is this
+       * runner — because the whole point is that the person's own machine is
+       * the input: the tier is read from the panel rather than assumed, and the
+       * command is checked for the flag that makes a chat template call tools.
+       */
+      const advisor = await until('the hardware advisor', async () => {
+        const value = await evaluate(`(() => {
+          const panel = document.querySelector('[data-hardware-advisor]');
+          if (panel === null) return undefined;
+          return JSON.stringify({
+            tier: panel.getAttribute('data-hardware-tier') ?? '',
+            command:
+              panel.querySelector('pre.model-server-command code')?.textContent ?? '',
+          });
+        })()`);
+        if (value === undefined) return undefined;
+        const read = JSON.parse(value);
+        return read.tier.length > 0 ? read : undefined;
+      });
+      const advisorTiers = [
+        'cpu-compact',
+        'vram-6-8gb-trio',
+        'vram-12gb-moe',
+        'vram-16gb-plus',
+      ];
+      if (!advisorTiers.includes(advisor.tier)) {
+        fail(
+          `the Model server card's advisor matched no tier: ${JSON.stringify(advisor)}`,
+        );
+      } else if (!advisor.command.includes('--jinja')) {
+        fail(
+          'the advisor does not print a llama-server command with --jinja',
+        );
+      } else if (!advisor.command.includes('--host 127.0.0.1')) {
+        fail('the advisor’s command does not stay on loopback');
+      } else {
+        ok(
+          `the Model server card recommends a setup for this machine (${advisor.tier})`,
+        );
+      }
+
+      /*
        * The Learning card, which is the one inbox for everything the bot
        * proposes. A fresh install has nothing waiting, and the card still has
        * to draw: the outcome counts are what a proposal is judged against, and

@@ -203,3 +203,16 @@ export interface HardwareAdvisorReport {
   /** All four, in `SETUP_TIER_IDS` order, so the card can compare them. */
   tiers: ModelSetupRecommendation[];
 }
+
+/**
+ * A MiB figure as the sentence around it says it: `11 GB`, `4.9 GB`.
+ *
+ * Shared with the runtime because the recommendation's own sentences and the
+ * card's facts line must round the same number the same way; a second formatter
+ * in the window is how "12 GB" and "11.7 GB" end up describing one card.
+ */
+export function formatVramGb(mb: number): string {
+  const value = mb / 1024;
+  const digits = Math.abs(value) >= 100 ? 0 : 1;
+  return `${value.toFixed(digits).replace(/\.0$/u, '')} GB`;
+}

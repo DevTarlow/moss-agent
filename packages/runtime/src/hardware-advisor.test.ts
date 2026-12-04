@@ -12,12 +12,11 @@
 import {describe, expect, it} from 'vitest';
 
 import type {GpuInfo, HardwareProfile} from '@marimo/protocol';
-import {VRAM_HEADROOM_MB} from '@marimo/protocol';
+import {formatVramGb, VRAM_HEADROOM_MB} from '@marimo/protocol';
 
 import {
   detectHardware,
   effectiveVramFor,
-  formatGb,
   hardwareReport,
   parseNvidiaSmi,
   parseRocmSmi,
@@ -591,12 +590,12 @@ describe('the recommended commands', () => {
   });
 });
 
-describe('formatGb', () => {
+describe('formatVramGb', () => {
   it('rounds to the unit a person reads', () => {
-    expect(formatGb(12_288)).toBe('12 GB');
-    expect(formatGb(3600)).toBe('3.5 GB');
-    expect(formatGb(45_875)).toBe('44.8 GB');
-    expect(formatGb(0)).toBe('0 GB');
+    expect(formatVramGb(12_288)).toBe('12 GB');
+    expect(formatVramGb(3600)).toBe('3.5 GB');
+    expect(formatVramGb(45_875)).toBe('44.8 GB');
+    expect(formatVramGb(0)).toBe('0 GB');
   });
 });
 

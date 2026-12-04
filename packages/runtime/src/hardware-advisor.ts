@@ -44,7 +44,14 @@ import type {
   SetupSampling,
   SetupTierId,
 } from '@marimo/protocol';
-import {VRAM_HEADROOM_MB} from '@marimo/protocol';
+import {formatVramGb, VRAM_HEADROOM_MB} from '@marimo/protocol';
+
+/*
+ * A short local name for the shared formatter: the summaries are template
+ * strings, and `formatVramGb(...)` five times in one sentence is the sort of
+ * length that makes the sentence unreadable in the source.
+ */
+const formatGb = formatVramGb;
 
 /** Bytes in the MiB every figure here is expressed in. */
 export const BYTES_PER_MB = 1024 * 1024;
@@ -597,13 +604,6 @@ const SAMPLING: SetupSampling = {
     'small model fall into a repetition loop; the app sends no sampling ' +
     'values of its own, so the flags on the command are what apply.',
 };
-
-/** A MiB figure as the sentence around it says it: 11 GB, 4.9 GB. */
-export function formatGb(mb: number): string {
-  const value = mb / 1024;
-  const digits = Math.abs(value) >= 100 ? 0 : 1;
-  return `${value.toFixed(digits).replace(/\.0$/u, '')} GB`;
-}
 
 /** The tier a safe budget falls in. */
 export function tierForBudget(safeVramBudgetMb: number): SetupTierId {

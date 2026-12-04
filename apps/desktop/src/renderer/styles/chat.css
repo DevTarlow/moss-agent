@@ -4349,6 +4349,114 @@ body.resizing-rail * {
 }
 
 /*
+ * The hardware advisor.
+ *
+ * A panel inside the Model server card, quieter than the fields above it: the
+ * card's question is "where does the model answer", and this is the answer to
+ * "what do I run there". It is a bordered block rather than another fold,
+ * because a fold inside a fold is a panel nobody opens.
+ */
+.server-advisor {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: var(--space-3);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--bg);
+}
+
+.server-advisor-head {
+  margin: 0;
+  color: var(--text);
+  font-size: var(--text-sm);
+  font-weight: 600;
+}
+
+.server-advisor-facts {
+  margin: 0;
+  color: var(--text);
+  font-size: var(--text-sm);
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+
+/* The four tiers, as a comparison rather than a sentence about a card. */
+.server-advisor-tiers {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.server-advisor-tier {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: var(--space-1) var(--space-3);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+  color: var(--text-muted);
+  font: inherit;
+  font-size: var(--text-sm);
+  text-align: left;
+  cursor: pointer;
+}
+
+.server-advisor-tier[aria-pressed='true'] {
+  border-color: var(--accent);
+  color: var(--text);
+}
+
+.server-advisor-tier em {
+  color: var(--text-faint);
+  font-size: var(--text-xs);
+  font-style: normal;
+}
+
+.server-advisor-body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.server-advisor-title {
+  margin: 0;
+  color: var(--text);
+  font-size: var(--text-base);
+}
+
+.server-advisor-model {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  padding: var(--space-2);
+  border-radius: var(--radius);
+  background: var(--surface);
+}
+
+.server-advisor-model-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-2);
+}
+
+.server-advisor-actions {
+  display: flex;
+  justify-content: flex-end;
+}
+
+.server-advisor-apply {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-1);
+  padding-top: var(--space-2);
+  border-top: 1px solid var(--border);
+}
+
+/*
  * Voice input's microphone, level bar and cancel. The button itself reuses
  * `.composer-mic`'s circle; these rules are the cluster that appears while a
  * recording is open, and the Settings test's inline layout.
