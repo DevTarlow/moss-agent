@@ -483,7 +483,28 @@ export class AgentService {
        * person can change while the app is open, so the runtime asks the probe
        * per turn rather than reading a copy taken at startup.
        */
-      resolveModel: async (intent) => await this.router.resolve(intent),
+      resolveModel: async (intent) => {
+        /*
+         * A picture goes where the vision row says, before any tier rule.
+         *
+         * The row is not a routing rule and must not look like one: a rule picks
+         * a *tier*, and this picks an endpoint because only some endpoints can
+         * see. A resume skips it — the pair a pending turn froze is the pair that
+         * answers it, and re-choosing would change the harness hash.
+         */
+        if ((intent.attachments ?? 0) > 0 && intent.pinned === undefined) {
+          const settings = await this.runtime.settings();
+          const vision = await resolveCapability('vision', {
+            capabilities: settings.capabilities,
+            resolvePair: async (pair, options) =>
+              await this.models.resolvePair(pair, options),
+          });
+          if (vision !== undefined) {
+            return vision;
+          }
+        }
+        return await this.router.resolve(intent);
+      },
       onTurnFailed: (model, code) => {
         this.router.markFailed(model, code);
       },

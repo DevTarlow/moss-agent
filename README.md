@@ -100,7 +100,7 @@ It is the app's own browser, not yours. It has its own profile under the app's d
 
 Settings → **Capabilities** decides who looks at a picture and who draws one, and an install that sets neither behaves as it always has.
 
-- **Reading pictures:** with no row set, whoever answers the turn looks at an attached image — a local server needs its vision projector. Setting a row sends pictures to that provider and model instead, which is how a small local chat model can hand screenshots to a hosted one.
+- **Reading pictures:** with no row set, whoever answers the turn looks at an attached image — a local server needs its vision projector. Setting a row sends a turn with a picture to that provider and model instead, which is how a small local chat model can hand screenshots to a hosted one; a turn answered while a card was pending keeps the model it was already frozen to.
 - **Drawing pictures:** with no row set there is no picture tool at all, so no bot offers one it cannot carry out. With a row set, a bot granted **Draw a picture** can be asked for an image: the picture is written into the Space under `images/` and the answer names the file. Nothing is overwritten — a repeated request makes a second file — and **Test connection** on the **Model server** card is what proves the address and key, because a capability borrows that provider's config rather than typing its own.
 
 The picture is saved, not shown in the conversation: a model that cannot look at its own work will not claim to have. Attach the file back to the chat when you want the picture read.
