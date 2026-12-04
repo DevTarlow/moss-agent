@@ -67,6 +67,7 @@ import {createRecallTool} from './recall-tools.js';
 import type {RecallLookup} from './recall-tools.js';
 import {createShellTool} from './shell-tool.js';
 import {browserTool} from '../engine/browser-tool.js';
+import {desktopTreeTool} from '../engine/a11y-tool.js';
 import {createGenerateImageTool} from './image-tool.js';
 import type {ImageGenerationProvider} from './image-tool.js';
 import {createLoadSkillTool, createSaveSkillTool} from './skill-tools.js';
@@ -291,6 +292,8 @@ export function describeTools(options: {
   image?: ImageGenerationProvider;
   /** Whether this install has a browser to drive, so the switch exists. */
   browser?: boolean;
+  /** Whether this machine has an accessibility tree to read. */
+  a11y?: boolean;
   /**
    * Whether this install has another agent to hand work to.
    *
@@ -405,6 +408,7 @@ export function describeTools(options: {
     // The browser exists exactly when this process has a window to drive, so a
     // headless install is never offered a switch for it.
     ...(options.browser === true ? [browserTool] : []),
+    ...(options.a11y === true ? [desktopTreeTool] : []),
   ].map((tool) => ({
     name: tool.name,
     description: tool.description,
@@ -518,6 +522,8 @@ const TOOL_BLURBS: Record<string, string> = {
     'time instead of working them out again.',
   browser:
     'Open, read and act on a web page in the browser this app owns.',
+  desktop_tree:
+    'Read what is on screen by name, and click one of those names.',
   generate_image:
     'Draw a picture from a description and save it in your Space. Needs a ' +
     'picture maker chosen in Settings.',

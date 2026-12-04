@@ -51,6 +51,7 @@ import type {
   WebSearchProvider,
   ImageGenerationProvider,
   BrowserPort,
+  A11yPort,
 } from '@marimo/agent';
 import {
   availableBotTemplates,
@@ -158,6 +159,15 @@ export interface AgentRuntimeOptions {
    * watching — the same rule the computer driver follows.
    */
   browser?: BrowserPort;
+  /**
+   * The accessibility tree, present wherever there is a window.
+   *
+   * A machine without `pyatspi` is not a machine without the tool: the read
+   * answers a sentence saying what to install, which is the same shape
+   * `control_computer` has on Wayland. The tool is absent only where there is no
+   * desktop at all — the runner.
+   */
+  a11y?: A11yPort;
   /**
    * Finds the model server and answers where a turn should send its request.
    *
@@ -497,6 +507,7 @@ export class AgentRuntime {
       computer: settings.computer.enabled,
       // The browser is the window's, not a switch: the runner simply has none.
       browser: this.options.browser !== undefined,
+      a11y: this.options.a11y !== undefined,
     });
 
     return {
@@ -1732,6 +1743,7 @@ export class AgentRuntime {
       ...(this.options.browser === undefined
         ? {}
         : {browser: this.options.browser}),
+      ...(this.options.a11y === undefined ? {} : {a11y: this.options.a11y}),
       hooks: this.pluginHooks,
       memoryFor: async (profileId, workspaceRoot) =>
         await this.memoryFor(profileId, workspaceRoot),
@@ -1768,6 +1780,7 @@ export class AgentRuntime {
       ...(this.options.browser === undefined
         ? {}
         : {browser: this.options.browser}),
+      ...(this.options.a11y === undefined ? {} : {a11y: this.options.a11y}),
       /*
        * The same live list the old host used. A connector is dialled by the
        * manager the app owns, and the facade must ask it per turn rather than

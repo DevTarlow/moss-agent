@@ -1600,6 +1600,16 @@ through a promise queue. Reading and clicking use `executeJavaScript`; a key use
 `sendInputEvent`. `open` is http and https only. Every action carries
 `gate: 'always'`, and the queue is what keeps two turns from interleaving clicks.
 
+`desktop_tree` is the other half and the same seam shape: `A11yPort` on the tool
+context, `DesktopA11y` in the main process. It shells out to `python3` with
+`pyatspi` — the accessibility bus needs a second D-Bus connection and one call
+per property per node, so a `gdbus` walk is a spawn storm — passing every script
+and argument as argv with no shell, bounded by a 12-second timeout. The scripts
+cap depth, breadth and total nodes, and `normaliseTree` (pure, fixture-tested)
+drops layout boxes, caps depth again and reports what was cut. Without `pyatspi`
+both actions answer a sentence naming what to install; the pixel tools stay the
+fallback.
+
 ## Data
 
 Everything lives under the app's user-data directory — on Linux,

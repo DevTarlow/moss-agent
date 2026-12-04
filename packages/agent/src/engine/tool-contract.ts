@@ -143,6 +143,8 @@ export interface ToolContext {
   computer?: ComputerService;
   /** The app's own browser, when this turn has one. */
   browser?: BrowserPort;
+  /** The desktop's accessibility tree, when this machine has one. */
+  a11y?: A11yPort;
 }
 
 export interface ToolDefinition<Args = unknown> {
@@ -171,6 +173,8 @@ export interface ToolDefinition<Args = unknown> {
   requiresWebSearch?: boolean;
   /** A tool that drives the app's own browser is absent without one. */
   requiresBrowser?: boolean;
+  /** A tool that reads the accessibility tree is absent without one. */
+  requiresA11y?: boolean;
   /** A tool that needs the desktop is absent without a computer service. */
   requiresComputer?: boolean;
   execute(args: Args, context: ToolContext): Promise<ToolOutcome>;
@@ -189,6 +193,28 @@ export type BrowserCommand =
 export interface BrowserAnswer {
   ok: boolean;
   text: string;
+}
+
+/** One readable node of a desktop's accessibility tree. */
+export interface A11yNode {
+  role: string;
+  name: string;
+  path: string;
+  children: A11yNode[];
+}
+
+/** What a tree read answered: the apps, or the sentence saying why not. */
+export type A11yRead =
+  | {ok: true; apps: A11yNode[]; truncated: boolean}
+  | {ok: false; text: string};
+
+/** The desktop's accessibility tree, as a tool sees it. */
+export interface A11yPort {
+  read(): Promise<A11yRead>;
+  click(target: {path?: string; name?: string}): Promise<{
+    ok: boolean;
+    text: string;
+  }>;
 }
 
 /** The app's own browser, as a tool sees it. */

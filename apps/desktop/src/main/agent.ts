@@ -105,6 +105,7 @@ import {shell} from 'electron';
 
 import {modelSecretStore, secretStore} from './secrets.js';
 import {shouldUseV2} from './harness-route.js';
+import {DesktopA11y} from './a11y.js';
 import {AppBrowser} from './browser.js';
 import {RemoteImageProvider} from './image.js';
 import {BrowserSearchProvider} from './search/search-window.js';
@@ -188,6 +189,8 @@ export class AgentService {
   private readonly search = new BrowserSearchProvider();
   /** The app's own browser, when a turn asks to act on a page. */
   private readonly browser = new AppBrowser();
+  /** The desktop's accessibility tree, or a sentence about installing one. */
+  private readonly a11y = new DesktopA11y();
   /**
    * The picture maker, or a sentence saying why it cannot draw.
    *
@@ -474,6 +477,7 @@ export class AgentService {
       webSearch: this.search,
       image: this.image,
       browser: this.browser,
+      a11y: this.a11y,
       /*
        * Where the turn sends its request. The address is a preference the
        * person can change while the app is open, so the runtime asks the probe

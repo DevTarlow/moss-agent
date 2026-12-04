@@ -40,6 +40,7 @@ import {LEARNING_TOOLS} from './learning-tools.js';
 import {SKILL_TOOLS} from './skill-tools.js';
 import {COMPUTER_TOOLS} from './computer-tools.js';
 import {browserTool} from './browser-tool.js';
+import {desktopTreeTool} from './a11y-tool.js';
 import {
   describeToolError,
   outcome,
@@ -587,6 +588,7 @@ export const CORE_TOOLS: readonly AnyToolDefinition[] = [
   ...WEB_TOOLS,
   ...KNOWLEDGE_TOOLS,
   browserTool,
+  desktopTreeTool,
   ...COMPUTER_TOOLS,
 ];
 
@@ -608,6 +610,7 @@ export interface ToolAvailability {
   learning?: boolean;
   computer?: boolean;
   browser?: boolean;
+  a11y?: boolean;
 }
 
 export function toolsFor(
@@ -645,7 +648,8 @@ export function toolsFor(
       (tool.requiresWebSearch !== true || available.webSearch === true) &&
       (tool.requiresLearning !== true || available.learning === true) &&
       (tool.requiresComputer !== true || available.computer === true) &&
-      (tool.requiresBrowser !== true || available.browser === true)
+      (tool.requiresBrowser !== true || available.browser === true) &&
+      (tool.requiresA11y !== true || available.a11y === true)
     );
   });
 }

@@ -326,7 +326,18 @@ Each of these is silent when it breaks. That is the whole reason they are listed
     that picture — never screen pixels the model cannot see. Input is
     Linux/X11 with `xdotool`; an unavailable driver is a sentence in the card
     and in the tool result, not a silent no-op. Deleting the conversation
-    deletes its pictures.
+    deletes its pictures. **The accessibility tree is the same three layers',
+    differently spelled:** `desktop_tree` is a core definition,
+    `requiresA11y`, present wherever there is a window and absent in the runner;
+    `gate: 'always'` on both its actions, because the tree is the person's
+    screen. `DesktopA11y` shells out to `python3` + `pyatspi` rather than raw
+    D-Bus — a recursive `gdbus` walk is one spawn per property and times out —
+    with the scripts passed as argv and no shell. `normaliseTree` is pure and
+    fixture-tested in `apps/desktop/tests/a11y.test.ts`, because the shape
+    `pyatspi` reports cannot be checked without a live session: a node with no
+    role, no name and no children is dropped as a layout box, the depth is
+    capped, and what was cut is printed as cut. A machine without `pyatspi` is a
+    sentence telling the person what to install, not a vanished tool.
 
 34. **The browser is the app's own window, and every action is a card.** `browser`
     is a core definition beside the computer tools, `requiresBrowser`, and it is
