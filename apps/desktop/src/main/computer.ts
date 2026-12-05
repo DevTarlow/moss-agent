@@ -14,8 +14,6 @@
  * debug` (which contacts the daemon and injects nothing), or `dotool` with
  * empty stdin — so a backend is offered only after it has answered.
  */
-import {spawn} from 'node:child_process';
-
 import {desktopCapturer, screen} from 'electron';
 
 import type {
@@ -27,10 +25,10 @@ import {
   createDesktopComputer,
   type DesktopComputer,
 } from './computer-service.js';
+import {runCommand} from './run-command.js';
 
 const MAX_CAPTURE_WIDTH = 2_560;
 const MAX_CAPTURE_HEIGHT = 1_600;
-const COMMAND_MAX_BUFFER = 1024 * 1024;
 const PROBE_TIMEOUT_MS = 3_000;
 
 /**
@@ -66,83 +64,6 @@ function primaryDisplay(): DisplayInfo {
     },
     scaleFactor: display.scaleFactor,
   };
-}
-
-/**
- * One child process with bounded output, an optional stdin and the turn's stop.
- *
- * `execFile` cannot write to stdin, and two of the backends read their action
- * from it; that is the whole reason this is a `spawn` rather than a promisified
- * `execFile`.
- */
-function runCommand(
-  file: string,
-  args: readonly string[],
-  options: {timeoutMs: number; signal?: AbortSignal; stdin?: string},
-): Promise<{stdout: string; stderr: string}> {
-  return new Promise((resolve, reject) => {
-    const child = spawn(file, [...args], {stdio: ['pipe', 'pipe', 'pipe']});
-    let stdout = '';
-    let stderr = '';
-    let settled = false;
-    let timer: NodeJS.Timeout | undefined;
-    let onAbort: (() => void) | undefined;
-    const finish = (error?: Error): void => {
-      if (settled) {
-        return;
-      }
-      settled = true;
-      if (timer !== undefined) {
-        clearTimeout(timer);
-      }
-      if (onAbort !== undefined) {
-        options.signal?.removeEventListener('abort', onAbort);
-      }
-      if (error === undefined) {
-        resolve({stdout, stderr});
-      } else {
-        reject(error);
-      }
-    };
-    onAbort = (): void => {
-      child.kill('SIGKILL');
-      finish(new Error('The action was stopped.'));
-    };
-    timer = setTimeout(() => {
-      child.kill('SIGKILL');
-      finish(new Error(`${file} did not finish in ${String(options.timeoutMs)}ms.`));
-    }, options.timeoutMs);
-    options.signal?.addEventListener('abort', onAbort, {once: true});
-    child.stdout.setEncoding('utf8');
-    child.stderr.setEncoding('utf8');
-    child.stdout.on('data', (chunk: string) => {
-      if (stdout.length < COMMAND_MAX_BUFFER) {
-        stdout += chunk;
-      }
-    });
-    child.stderr.on('data', (chunk: string) => {
-      if (stderr.length < COMMAND_MAX_BUFFER) {
-        stderr += chunk;
-      }
-    });
-    child.on('error', (error) => {
-      finish(error);
-    });
-    child.on('close', (code) => {
-      if (code === 0) {
-        finish();
-        return;
-      }
-      finish(
-        new Error(
-          stderr.trim().length > 0
-            ? stderr.trim().slice(0, 300)
-            : `${file} exited with ${String(code)}.`,
-        ),
-      );
-    });
-    child.stdin.end(options.stdin ?? '');
-  });
 }
 
 /** The probe for one backend: a command that injects nothing. */

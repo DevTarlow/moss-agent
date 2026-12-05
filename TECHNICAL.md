@@ -286,8 +286,14 @@ an option. `ydotool` 1.0 has no wheel command, so a scroll becomes Page Up or
 Page Down through `key`, after the move to the requested point (a
 focus-follows-mouse desktop uses that to give the right window the keyboard
 focus); the tool result says the focused window scrolled, and
-`InputBackendInfo.note` carries the same fact into the status line. A missing
-backend is a sentence from
+`InputBackendInfo.note` carries the same fact into the status line. **A probe
+has usually exited before the action's write reaches it**, and a write to a
+closed stdin is `EPIPE` on the socket — an error event on the stream, not a
+rejected promise. `run-command.ts` attaches that handler before `end()`, records
+it, and answers a zero exit as a failure when the input did not land: an
+unhandled error there is an uncaught exception in the main process, which is the
+JavaScript-error dialog this was reported as, and a silent "it worked" is worse
+than a refusal. A missing backend is a sentence from
 `inputAvailability`, not a prompt, and the Settings card draws it before a
 model tries. The sentence is per platform and per session, so a Wayland user is
 never told to install an X11 tool; macOS and Windows are named as not
@@ -392,7 +398,10 @@ its root.** The manifest names tools, the connector presets it can offer, and th
 settings and secrets it needs. The app never imports it and never runs it in its
 own process: an enabled plugin is one child process, started with its folder as
 the working directory and its stdin and stdout carrying JSON-RPC 2.0, one message
-per line. An `entry` file is run with the app's own binary in Node mode, so a
+per line. Its stdin has the same handler the input backend's does: a plugin that
+exits between a call and its write closes that stream, and the host fails the
+calls in flight with the reason instead of letting the error take the main
+process down or leaving them to time out. An `entry` file is run with the app's own binary in Node mode, so a
 plugin needs no Node install; a `command` is the other option, for something
 native or another runtime, and it is spawned as an argument vector and never
 through a shell.

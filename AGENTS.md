@@ -344,8 +344,13 @@ Each of these is silent when it breaks. That is the whole reason they are listed
     `pyatspi` reports cannot be checked without a live session: a node with no
     role, no name and no children is dropped as a layout box, the depth is
     capped, and what was cut is printed as cut. A machine without `pyatspi` is a
-    sentence telling the person what to install, not a vanished tool. **The
-    ports have to reach the turn, not just the facade:** `a11y`, `computer` and
+    sentence telling the person what to install, not a vanished tool. **A child
+    that exited before the write is the normal case for a probe**, and writing
+    to its closed stdin is an `EPIPE` error event, not a rejected promise:
+    `run-command.ts` attaches the handler before `end()`, records the failure,
+    and refuses a zero exit when the input did not land — an unhandled one here
+    is an uncaught main-process exception and the error dialog people saw.
+    **The ports have to reach the turn, not just the facade:** `a11y`, `computer` and
     `webSearch` travel from `AgentRuntime` through `HarnessRuntimeOptions` into
     `turnToolPorts`, and a service the constructor does not declare is silently
     dropped by object spread. That is how this build once shipped with the switch
@@ -402,7 +407,10 @@ Each of these is silent when it breaks. That is the whole reason they are listed
     `allowTurns` is a third, separate switch: only then may `host/turn` ask the
     assistant a question, answered in a `Plugin: <name>` conversation. A secret
     is `plugin:<name>:<key>` in the same encrypted store as a provider's key,
-    never returned to the window, and the runner never starts a plugin.
+    never returned to the window, and the runner never starts a plugin. Its
+    stdin gets the same error handler: a child that exits between a call and its
+    write must fail the calls in flight, not crash the main process or wait for
+    their timeouts.
 
 35. **The app is three windows, and the moss is the app.** Launching creates the
     companion (`Companion` → `companion.html` → `Pet.tsx`) and the tray; the

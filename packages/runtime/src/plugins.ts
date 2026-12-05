@@ -434,6 +434,20 @@ export class PluginHost {
     childProcess.on('error', (error) => {
       this.failPending(child, describe(error));
     });
+    /*
+     * A child that exits between a call and its write turns the write into
+     * `EPIPE` on the stdin socket. An unhandled `error` event there is an
+     * uncaught exception in the main process, not a rejected call — and the
+     * calls already pending would otherwise wait for their timeouts. The exit
+     * handler still reports why the plugin stopped; this only makes sure the
+     * input's own failure cannot take the app's process with it.
+     */
+    childProcess.stdin?.on('error', (error) => {
+      this.failPending(
+        child,
+        `the plugin's input closed: ${describe(error)}`,
+      );
+    });
     childProcess.on('exit', (code, signal) => {
       child.exited = true;
       const why =
@@ -636,7 +650,17 @@ export class PluginHost {
   }
 
   private write(child: Child, message: Record<string, unknown>): void {
-    child.process.stdin?.write(`${JSON.stringify(message)}\n`);
+    const stdin = child.process.stdin;
+    /*
+     * Writing into a stream whose other end is gone is a failure event, not a
+     * return value, so it is checked before the write rather than caught after
+     * one. The pending calls are answered here instead of at their timeouts.
+     */
+    if (child.exited || stdin === null || !stdin.writable) {
+      this.failPending(child, `${child.name} is not running.`);
+      return;
+    }
+    stdin.write(`${JSON.stringify(message)}\n`);
   }
 
   private failPending(child: Child, reason: string): void {
