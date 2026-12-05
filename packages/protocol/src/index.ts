@@ -691,17 +691,6 @@ export const MEMORY_REVIEW_EVENTS_MAX = 500;
 export const DEFAULT_MEMORY_REVIEW_EVENTS = 40;
 
 /**
- * The size a first launch opens at, and the window's own bounds in the CSS
- * pixels Electron reports.
- *
- * `x`/`y` are null rather than a number so the first window is placed by the OS,
- * which is the only thing that knows what else is on the screen.
- */
-export function defaultWindowState(): WindowState {
-  return {width: 1180, height: 780, x: null, y: null};
-}
-
-/**
  * Recall: the embedding model, and what of it this install uses.
  *
  * **Off until the user asks for it**, because turning it on downloads 310 MB and
@@ -758,18 +747,6 @@ export const recallSettingsSchema = z.object({
    * result list, and prose is the safer thing to be wrong about.
    */
   codeQueries: z.boolean(),
-  /**
-   * Whether the first-run card has been answered, either way.
-   *
-   * Not consent and not a switch: `enabled` is the feature and this is the
-   * question about it. It exists because the card is asked *once* — the moment the
-   * model server first answers — and "once" cannot be derived from anything else
-   * in this document. `enabled: false` is as true of somebody who pressed "Not
-   * now" as it is of somebody who has never been asked, and the next server
-   * coming up would ask them again. Written when the card is answered, never read by the model or
-   * by the window's chat surface.
-   */
-  introSeen: z.boolean(),
 });
 
 export type RecallSettings = z.infer<typeof recallSettingsSchema>;
@@ -876,9 +853,6 @@ export function defaultRecallSettings(): RecallSettings {
     conversations: true,
     media: false,
     codeQueries: false,
-    // False for an existing install, which is what makes the card appear once
-    // after this field was added — and never again, because the card writes it.
-    introSeen: false,
   };
 }
 
@@ -993,75 +967,23 @@ export const settingsSchema = z.object({
    */
   listen: listenSettingsSchema,
   /**
-   * How wide the rails and the documents drawer are, in pixels. Clamped here
-   * rather than trusted: a width is dragged, and a drag can end anywhere
-   * including off the screen, so the bounds belong to the contract rather than
-   * to the drag handler.
-   */
-  sidebarWidth: z.number().int().min(200).max(560),
-  /** The Files rail has its own width for the same reason as the sidebar's. */
-  filesWidth: z.number().int().min(200).max(560),
-  /**
-   * The Documents drawer's width.
+   * The settings dialog's cards the user has opened, by title.
    *
-   * It is a view of the active Space rather than a document of its own, so the
-   * width belongs here with the rest of the layout. The bounds are the same
-   * kind of contract as the rails': a drag can end anywhere, including off the
-   * screen, so the schema is what keeps a stored width usable.
-   */
-  documentsWidth: z.number().int().min(240).max(560),
-  /**
-   * How much of the Documents drawer the library keeps while a file is open.
+   * Which cards somebody opened to work in: eight sections expanded is a page
+   * whose shape nobody can see, so they all start folded and what this remembers
+   * is the ones they opened. The *open* half rather than the folded one because
+   * the default is folded — storing the closed half would mean this document
+   * listing every card just to describe a fresh install.
    *
-   * A fraction rather than a height, because the drawer is as tall as the
-   * window: a height dragged on a tall monitor would leave the editor with
-   * nothing on a shorter one, while a share keeps both halves usable however
-   * the window is resized. The bounds do the same job the widths' pair does —
-   * a drag can end anywhere, and the editor still has to be big enough to write
-   * in.
-   */
-  documentsLibraryShare: z.number().min(0.12).max(0.8),
-  /**
-   * Whether the Files rail is open.
-   *
-   * A rail that owns a document keeps this beside that document. The file tree
-   * is a view of whatever the active workspace happens to hold, so there is
-   * nothing of its own to keep it beside and it lives here with the rest of the
-   * layout.
-   */
-  filesOpen: z.boolean(),
-  /**
-   * The settings dialog's sections the user has opened, by title.
-   *
-   * Layout state, like the widths above, and here for the same reason: eight
-   * sections expanded is a page whose shape nobody can see, so they all start
-   * folded and what this remembers is the ones somebody opened to work in. The
-   * *open* half rather than the folded one because the default is folded —
-   * storing the closed half would mean this document listing every section just
-   * to describe a fresh install.
-   *
-   * Free-form strings rather than an enum of the sections, because the sections
-   * are the renderer's business and this is a list of names it no longer cares
-   * about — a renamed section simply loses its open state instead of failing to
+   * Free-form strings rather than an enum of the cards, because the cards are
+   * the renderer's business and this is a list of names it no longer cares
+   * about — a renamed card simply loses its open state instead of failing to
    * load, and adding one needs no protocol change. `.catch` for the same
    * forgivingness: this is a flat field, so without it a hand-edited file holding
    * something that is not an array would fail the whole settings schema and cost
    * the user every other setting they had.
    */
   expandedSections: z.array(z.string()).catch([]),
-  /**
-   * Where the window last was, so it opens where the user left it.
-   *
-   * A block rather than four flat fields because the four only mean anything
-   * together: a width without a height is not a window, and a position whose
-   * monitor is gone has to be considered with the size to decide whether any of
-   * the window would still be on screen.
-   *
-   * `x` and `y` are nullable and default to null, which is "let the OS place it"
-   * — a fresh install has no position to restore, and neither has one whose
-   * display was unplugged since.
-   */
-  window: windowStateSchema,
   /**
    * How large `memory.md` may get before the agent is told to prune it.
    *

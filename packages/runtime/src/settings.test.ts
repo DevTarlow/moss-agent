@@ -119,7 +119,7 @@ describe('SettingsStore', () => {
       JSON.stringify({
         version: 1,
         setupSeen: true,
-        sidebarWidth: 331,
+        expandedSections: ['Memory'],
         providers: {
           active: 'deepseek',
           configs: {
@@ -136,7 +136,7 @@ describe('SettingsStore', () => {
     );
 
     const settings = await store.load();
-    expect(settings.sidebarWidth).toBe(331);
+    expect(settings.expandedSections).toEqual(['Memory']);
     expect(settings.setupSeen).toBe(true);
     expect(settings.modelServer).toEqual(defaultModelServerSettings());
     expect('providers' in settings).toBe(false);
@@ -168,7 +168,7 @@ describe('SettingsStore', () => {
     const raw = JSON.parse(
       await readFile(join(dir, 'settings.json'), 'utf8'),
     ) as Record<string, unknown>;
-    expect(raw['version']).toBe(18);
+    expect(raw['version']).toBe(19);
     expect(raw['localModels']).toBeUndefined();
     expect(raw['modelServer']).toBeDefined();
     expect(raw['speech']).toEqual(defaultSpeechSettings());
@@ -211,7 +211,7 @@ describe('SettingsStore', () => {
       join(dir, 'settings.json'),
       JSON.stringify({
         version: 7,
-        sidebarWidth: 338,
+        expandedSections: ['Memory'],
         modelServer: {
           url: 'http://localhost:9000/',
           model: 'qwen3-8b',
@@ -222,7 +222,7 @@ describe('SettingsStore', () => {
     );
 
     const settings = await store.load();
-    expect(settings.sidebarWidth).toBe(338);
+    expect(settings.expandedSections).toEqual(['Memory']);
     expect(settings.modelServer.active).toBe('local');
     expect(settings.modelServer.configs.local).toEqual({
       url: 'http://localhost:9000/v1',
@@ -237,35 +237,35 @@ describe('SettingsStore', () => {
     const raw = JSON.parse(
       await readFile(join(dir, 'settings.json'), 'utf8'),
     ) as Record<string, unknown>;
-    expect(raw['version']).toBe(18);
+    expect(raw['version']).toBe(19);
   });
 
   it('adds the computer switch off to a version 10 file', async () => {
     await writeFile(
       join(dir, 'settings.json'),
-      JSON.stringify({version: 10, sidebarWidth: 312}),
+      JSON.stringify({version: 10, expandedSections: ['Memory']}),
       'utf8',
     );
 
     const settings = await store.load();
-    expect(settings.sidebarWidth).toBe(312);
+    expect(settings.expandedSections).toEqual(['Memory']);
     expect(settings.computer).toEqual({enabled: false});
     const raw = JSON.parse(
       await readFile(join(dir, 'settings.json'), 'utf8'),
     ) as Record<string, unknown>;
-    expect(raw['version']).toBe(18);
+    expect(raw['version']).toBe(19);
     expect(raw['computer']).toEqual({enabled: false});
   });
 
   it('keeps a version 11 preference and arrives with the new plugin switches', async () => {
     await writeFile(
       join(dir, 'settings.json'),
-      JSON.stringify({version: 11, sidebarWidth: 308}),
+      JSON.stringify({version: 11, expandedSections: ['Memory']}),
       'utf8',
     );
 
     const settings = await store.load();
-    expect(settings.sidebarWidth).toBe(308);
+    expect(settings.expandedSections).toEqual(['Memory']);
     /*
      * The version 12 block is gone, and version 18's own block arrives empty.
      * The old fields must not survive under the new name: a memory provider or
@@ -282,7 +282,7 @@ describe('SettingsStore', () => {
     const raw = JSON.parse(
       await readFile(join(dir, 'settings.json'), 'utf8'),
     ) as Record<string, unknown>;
-    expect(raw['version']).toBe(18);
+    expect(raw['version']).toBe(19);
     expect(raw['plugins']).toEqual({
       enabled: [],
       trusted: [],
@@ -300,18 +300,18 @@ describe('SettingsStore', () => {
   it('adds the capability rows to a version 14 file without picking a provider', async () => {
     await writeFile(
       join(dir, 'settings.json'),
-      JSON.stringify({version: 14, sidebarWidth: 300}),
+      JSON.stringify({version: 14, expandedSections: ['Memory']}),
       'utf8',
     );
 
     const settings = await store.load();
-    expect(settings.sidebarWidth).toBe(300);
+    expect(settings.expandedSections).toEqual(['Memory']);
     // Nothing chosen: the chat model reads pictures, and nothing draws one.
     expect(settings.capabilities).toEqual({});
     const raw = JSON.parse(
       await readFile(join(dir, 'settings.json'), 'utf8'),
     ) as Record<string, unknown>;
-    expect(raw['version']).toBe(18);
+    expect(raw['version']).toBe(19);
   });
 
   it('adds the spoken-approval choice to a version 13 file', async () => {
@@ -347,7 +347,7 @@ describe('SettingsStore', () => {
     const raw = JSON.parse(
       await readFile(join(dir, 'settings.json'), 'utf8'),
     ) as Record<string, unknown>;
-    expect(raw['version']).toBe(18);
+    expect(raw['version']).toBe(19);
   });
 
   /*
@@ -378,11 +378,11 @@ describe('SettingsStore', () => {
     await store.load();
     await store.patch({
       modelServer: {configs: {local: {contextTokens: 8192}}},
-      sidebarWidth: 300,
+      expandedSections: ['Memory'],
     });
     const settings = await store.load();
     expect(settings.modelServer.configs.local.contextTokens).toBe(8192);
-    expect(settings.sidebarWidth).toBe(300);
+    expect(settings.expandedSections).toEqual(['Memory']);
   });
 
   it('switches endpoint without losing the one left behind', async () => {
@@ -413,7 +413,7 @@ describe('SettingsStore', () => {
       join(dir, 'settings.json'),
       JSON.stringify({
         version: 4,
-        sidebarWidth: 333,
+        expandedSections: ['Memory'],
         modelServer: {
           url: 'https://api.example.com/v1',
           model: 'something-hosted',
@@ -423,7 +423,7 @@ describe('SettingsStore', () => {
     );
 
     const settings = await store.load();
-    expect(settings.sidebarWidth).toBe(333);
+    expect(settings.expandedSections).toEqual(['Memory']);
     expect(settings.modelServer).toEqual(defaultModelServerSettings());
   });
 
@@ -432,7 +432,7 @@ describe('SettingsStore', () => {
       join(dir, 'settings.json'),
       JSON.stringify({
         version: 3,
-        sidebarWidth: 334,
+        expandedSections: ['Memory'],
         localModels: {
           tasks: {chat: 'qwen2.5-vl-7b', vision: 'qwen2.5-vl-7b'},
           idleMinutes: 10,
@@ -442,7 +442,7 @@ describe('SettingsStore', () => {
     );
 
     const settings = await store.load();
-    expect(settings.sidebarWidth).toBe(334);
+    expect(settings.expandedSections).toEqual(['Memory']);
     expect(settings.modelServer).toEqual(defaultModelServerSettings());
   });
 
@@ -452,7 +452,7 @@ describe('SettingsStore', () => {
     const raw = JSON.parse(
       await readFile(join(dir, 'settings.json'), 'utf8'),
     ) as Record<string, unknown>;
-    expect(raw['version']).toBe(18);
+    expect(raw['version']).toBe(19);
     expect(raw['setupSeen']).toBe(true);
     expect(raw['providers']).toBeUndefined();
     expect(raw['availableModels']).toBeUndefined();
@@ -490,7 +490,7 @@ describe('SettingsStore', () => {
       join(dir, 'settings.json'),
       JSON.stringify({
         version: 4,
-        sidebarWidth: 335,
+        expandedSections: ['Memory'],
         setupSeen: true,
         companion: {answerLength: 'detailed'},
         modelServer: defaultModelServerSettings(),
@@ -499,7 +499,7 @@ describe('SettingsStore', () => {
     );
 
     const settings = await store.load();
-    expect(settings.sidebarWidth).toBe(335);
+    expect(settings.expandedSections).toEqual(['Memory']);
     expect(settings.setupSeen).toBe(true);
     expect(settings.companion.answerLength).toBe('detailed');
     expect(settings.speech).toEqual(defaultSpeechSettings());
@@ -548,11 +548,11 @@ describe('SettingsStore', () => {
   it('adds the plugin switches to a version 17 file, all off', async () => {
     await writeFile(
       join(dir, 'settings.json'),
-      JSON.stringify({version: 17, sidebarWidth: 339}),
+      JSON.stringify({version: 17, expandedSections: ['Memory']}),
       'utf8',
     );
     const settings = await store.load();
-    expect(settings.sidebarWidth).toBe(339);
+    expect(settings.expandedSections).toEqual(['Memory']);
     expect(settings.plugins).toEqual({
       enabled: [],
       trusted: [],
@@ -562,7 +562,7 @@ describe('SettingsStore', () => {
     const raw = JSON.parse(
       await readFile(join(dir, 'settings.json'), 'utf8'),
     ) as Record<string, unknown>;
-    expect(raw['version']).toBe(18);
+    expect(raw['version']).toBe(19);
     expect(raw['plugins']).toEqual({
       enabled: [],
       trusted: [],
@@ -571,22 +571,76 @@ describe('SettingsStore', () => {
     });
   });
 
+  it('deletes the workbench widths and window from a version 18 file', async () => {
+    /*
+     * The rail and the document drawer are deleted with the window they were
+     * dragged in, so their widths are not preferences any more. A file that
+     * still carries them arrives without them — and keeps everything that is
+     * still a setting.
+     */
+    await writeFile(
+      join(dir, 'settings.json'),
+      JSON.stringify({
+        version: 18,
+        setupSeen: true,
+        sidebarWidth: 331,
+        filesWidth: 320,
+        documentsWidth: 420,
+        documentsLibraryShare: 0.34,
+        filesOpen: true,
+        window: {width: 1180, height: 780, x: 10, y: 20},
+        expandedSections: ['Memory'],
+        recall: {
+          enabled: false,
+          memory: true,
+          workspace: true,
+          conversations: true,
+          media: false,
+          codeQueries: false,
+          introSeen: true,
+        },
+      }),
+      'utf8',
+    );
+    const settings = await store.load();
+    expect(settings.setupSeen).toBe(true);
+    expect(settings.expandedSections).toEqual(['Memory']);
+    expect(
+      (settings.recall as Record<string, unknown>)['introSeen'],
+    ).toBeUndefined();
+    const raw = JSON.parse(
+      await readFile(join(dir, 'settings.json'), 'utf8'),
+    ) as Record<string, unknown>;
+    expect(raw['version']).toBe(19);
+    for (const gone of [
+      'sidebarWidth',
+      'filesWidth',
+      'documentsWidth',
+      'documentsLibraryShare',
+      'filesOpen',
+      'window',
+    ]) {
+      expect(raw[gone]).toBeUndefined();
+    }
+    expect((raw['recall'] as Record<string, unknown>)['introSeen']).toBeUndefined();
+  });
+
   it('removes the commands switched off from a version 16 file', async () => {
     await writeFile(
       join(dir, 'settings.json'),
       JSON.stringify({
         version: 16,
-        sidebarWidth: 338,
+        expandedSections: ['Memory'],
         disabledCommands: ['learn'],
       }),
       'utf8',
     );
     const settings = await store.load();
-    expect(settings.sidebarWidth).toBe(338);
+    expect(settings.expandedSections).toEqual(['Memory']);
     const raw = JSON.parse(
       await readFile(join(dir, 'settings.json'), 'utf8'),
     ) as Record<string, unknown>;
-    expect(raw['version']).toBe(18);
+    expect(raw['version']).toBe(19);
     expect(raw['disabledCommands']).toBeUndefined();
   });
 
@@ -595,7 +649,7 @@ describe('SettingsStore', () => {
       join(dir, 'settings.json'),
       JSON.stringify({
         version: 6,
-        sidebarWidth: 336,
+        expandedSections: ['Memory'],
         speech: {
           enabled: true,
           voice: 'martha',
@@ -606,13 +660,13 @@ describe('SettingsStore', () => {
       'utf8',
     );
     const settings = await store.load();
-    expect(settings.sidebarWidth).toBe(336);
+    expect(settings.expandedSections).toEqual(['Memory']);
     expect(settings.speech.speed).toBe(1.3);
     expect(settings.listen).toEqual(defaultListenSettings());
     const raw = JSON.parse(
       await readFile(join(dir, 'settings.json'), 'utf8'),
     ) as Record<string, unknown>;
-    expect(raw['version']).toBe(18);
+    expect(raw['version']).toBe(19);
     expect(raw['listen']).toEqual(defaultListenSettings());
   });
 
@@ -621,13 +675,13 @@ describe('SettingsStore', () => {
       join(dir, 'settings.json'),
       JSON.stringify({
         version: 7,
-        sidebarWidth: 337,
+        expandedSections: ['Memory'],
         listen: {enabled: 'yes', deviceId: 42},
       }),
       'utf8',
     );
     const settings = await store.load();
-    expect(settings.sidebarWidth).toBe(337);
+    expect(settings.expandedSections).toEqual(['Memory']);
     expect(settings.listen).toEqual(defaultListenSettings());
   });
 

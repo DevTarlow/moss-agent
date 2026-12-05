@@ -36,7 +36,6 @@ import {
   defaultSpeechSettings,
   DEFAULT_MEMORY_REVIEW_EVENTS,
   DEFAULT_MEMORY_SOFT_LIMIT_BYTES,
-  defaultWindowState,
   listenSettingsSchema,
   MODEL_PROVIDER_IDS,
   modelServerSettingsSchema,
@@ -44,7 +43,6 @@ import {
   settingsPatchSchema,
   settingsSchema,
   speechSettingsSchema,
-  windowStateSchema,
 } from '@marimo/protocol';
 import type {
   Capabilities,
@@ -87,27 +85,9 @@ export function defaultStoredSettings(): StoredSettings {
     // microphone. A fresh install makes no microphone permission request on its
     // own; the device is the OS default until somebody chooses another.
     listen: defaultListenSettings(),
-    // Match the design tokens, so the first launch looks like the stylesheet says
-    // it should, and a later drag starts from wherever the user left it.
-    sidebarWidth: 272,
-    filesWidth: 320,
-    // The drawer's default, and the width the stylesheet uses before the stored
-    // preference has loaded. Wide enough for a markdown preview, narrow enough
-    // to leave the conversation most of a 1180px window.
-    documentsWidth: 420,
-    // How much of the drawer the file list keeps when a file is open, matching
-    // the stylesheet's first paint. The library is for finding a file; the
-    // editor is where the time goes, so the split starts in the editor's favour
-    // and the divider is what changes it.
-    documentsLibraryShare: 0.34,
-    // The file tree opens folded, like the notes: the to-do list is the rail a
-    // fresh install starts with, and it should not have to share the column.
-    filesOpen: false,
     // Nothing opened: every section of the dialog starts folded, so a fresh
-    // install opens on the list of headings rather than on eight cards.
+    // install opens on the list of headings rather than on the cards.
     expandedSections: [],
-    // The size the window opened at before it remembered one, placed by the OS.
-    window: defaultWindowState(),
     // Where the agent starts being told that memory.md is getting full. Well
     // under the hard cap, so the warning arrives while there is room to prune.
     memorySoftLimitBytes: DEFAULT_MEMORY_SOFT_LIMIT_BYTES,
@@ -154,11 +134,14 @@ export function defaultStoredSettings(): StoredSettings {
  * removes routing, the price list and the picture maker, and leaves the picture
  * reader as the block's only row. Version 17 removes the commands switched off:
  * every command the build carries is offered, and the Commands card is gone with
- * them. Version 18 adds the plugin switches, all off, and their plain config. A
- * settings file is still read leniently, but a newer version is refused so a
- * future build's file is not overwritten by this one.
+ * them. Version 18 adds the plugin switches, all off, and their plain config.
+ * Version 19 deletes the widths, the open file rail and the window geometry the
+ * deleted workbench owned, and the one-time Recall offer's `introSeen`; the two
+ * windows that remain keep their own geometry files. A settings file is still
+ * read leniently, but a newer version is refused so a future build's file is not
+ * overwritten by this one.
  */
-const SETTINGS_VERSION = 18;
+const SETTINGS_VERSION = 19;
 
 /**
  * The versions below this one, step by step.
@@ -512,6 +495,40 @@ const SETTINGS_MIGRATIONS: readonly DocumentMigration[] = [
       return {...document, plugins: defaultPluginsSettings()};
     },
   },
+  {
+    from: 18,
+    to: 19,
+    summary: 'removed the widths and the window the workbench owned',
+    migrate(document) {
+      const rest = {...document};
+      /*
+       * Deleted rather than defaulted. The rail, the document drawer and the
+       * window they were dragged in are gone, so these are not preferences any
+       * more: a field left behind would be one a hand-edited file could carry
+       * and nothing would read. The Settings window remembers its own geometry
+       * in `settings-window.json`, and the companion its position in
+       * `companion-state.json`.
+       */
+      delete rest['sidebarWidth'];
+      delete rest['filesWidth'];
+      delete rest['documentsWidth'];
+      delete rest['documentsLibraryShare'];
+      delete rest['filesOpen'];
+      delete rest['window'];
+      const recall = rest['recall'];
+      if (
+        recall !== null &&
+        typeof recall === 'object' &&
+        !Array.isArray(recall)
+      ) {
+        const block = {...(recall as Record<string, unknown>)};
+        // The one-time Recall offer went with the workbench's window.
+        delete block['introSeen'];
+        rest['recall'] = block;
+      }
+      return rest;
+    },
+  },
 ];
 
 /** One place for how the settings document is read and checked for writing. */
@@ -671,17 +688,6 @@ export class SettingsStore {
             appearanceSchema,
             defaults.appearance,
             rawObject['appearance'],
-          ),
-          /*
-           * The window block, filled the same way, for the same reason: a
-           * hand-edited bounds value must cost the user the position, not every
-           * other setting they have. It is also what a file written before the
-           * app remembered its window gets.
-           */
-          window: fillBlock(
-            windowStateSchema,
-            defaults.window,
-            rawObject['window'],
           ),
           /*
            * And recall, which has the same problem as the rest: it is a block, and

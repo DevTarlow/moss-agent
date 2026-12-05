@@ -1270,7 +1270,12 @@ the point: a field left behind would let a hand-edited file carry a setting
 nothing reads. **Version 17 deletes `disabledCommands`**, because every command
 the build carries is offered in the moss's `+` menu and there is no Commands
 card left to switch one off in; the menu offers `/learn` only when the profile
-has `save_skill`, since that command asks the model to call it.
+has `save_skill`, since that command asks the model to call it. Version 18 added
+the plugin block, off. **Version 19 deletes the widths, the open file rail and
+the window geometry the workbench owned**, and the one-time Recall offer's
+`introSeen`: the windows that remain keep their own geometry files, so a stored
+width or bounds value is a preference nothing reads. A version 18 file arrives
+without them rather than defaulted.
 
 ### Voice input is a second small model, on the CPU
 

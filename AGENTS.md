@@ -240,7 +240,7 @@ Each of these is silent when it breaks. That is the whole reason they are listed
     files only while speech is off. The text front end is the pure-TypeScript
     misaki port plus CMU and the rule fallback — **not espeak-ng**, which is
     GPLv3. This build speaks English (11 of the model's 118 voices); another
-    language is a frontend, not a label. Settings is version 17: version 6 added
+    language is a frontend, not a label. Settings is version 19: version 6 added
     `speed`, version 7 added the `listen` block for voice input, version 8 added
     hosted providers and one config per endpoint, version 11 added the
     computer-use switch, off, version 13 added the always-listening session, off,
@@ -254,7 +254,10 @@ Each of these is silent when it breaks. That is the whole reason they are listed
     every command the build carries is offered in the moss's `+` menu, with
     `/learn` only when the profile has `save_skill`. Version 18 adds the plugin
     block — three empty lists and their plain config — so a plugin is off until
-    somebody switches it on.
+    somebody switches it on. Version 19 deletes the widths, the open file rail
+    and the window geometry the deleted workbench owned, and the recall offer's
+    `introSeen`; the two remaining windows keep their own geometry files, so a
+    stored width or bounds value is not a setting any more.
 
 28. **Voice input is CPU-only, one surface owns the microphone, and the model is
     a verified download.** The five pinned graphs live under

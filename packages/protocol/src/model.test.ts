@@ -21,7 +21,6 @@ import {
   defaultModelServerSettings,
   defaultRecallSettings,
   defaultSpeechSettings,
-  defaultWindowState,
   recallSettingsSchema,
   settingsPatchSchema,
   settingsSchema,
@@ -180,7 +179,6 @@ describe('the recall settings', () => {
       conversations: true,
       media: false,
       codeQueries: false,
-      introSeen: false,
     });
   });
 
@@ -251,13 +249,7 @@ function settingsShape(): Record<string, unknown> {
     companion: defaultCompanionSettings(),
     speech: defaultSpeechSettings(),
     listen: defaultListenSettings(),
-    sidebarWidth: 272,
-    filesWidth: 320,
-    documentsWidth: 420,
-    documentsLibraryShare: 0.34,
-    filesOpen: false,
     expandedSections: [],
-    window: defaultWindowState(),
     memorySoftLimitBytes: DEFAULT_MEMORY_SOFT_LIMIT_BYTES,
     memoryReviewEvents: DEFAULT_MEMORY_REVIEW_EVENTS,
     recall: defaultRecallSettings(),
