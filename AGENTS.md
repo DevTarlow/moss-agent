@@ -900,6 +900,14 @@ pkill -f '^/.*electron/dist/electron'
 process behind it calls an unknown IPC method. Quit the old instance from the tray
 (or `pkill`) before starting `dev` again.
 
+**Ctrl+C in `dev` is a bounded stop.** The launcher asks the app to quit with
+SIGTERM — the app holds its quit while the agent stops — waits six seconds and
+then kills it, and a second Ctrl+C kills it at once. pnpm still prints
+`Command failed with signal "SIGINT"`: the shell that runs
+`tsc -b && tsx scripts/dev.ts` is the process the terminal interrupted, and that
+is what pnpm reports, not a crash. What matters is that the app is gone, which is
+the `ps` check below.
+
 `pnpm build` and `pnpm build:web` are not alternatives. The root `build` is
 `tsc -b` alone; the renderer bundle comes from the desktop package's build.
 
