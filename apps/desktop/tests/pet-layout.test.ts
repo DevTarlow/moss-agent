@@ -77,6 +77,18 @@ describe('the companion window', () => {
     expect(bar.slice(add, input)).toContain("aria-label=\"Add files or run a command\"");
   });
 
+  it('answers Ctrl+K by opening Search, not by searching here', async () => {
+    const file = await source();
+    /*
+     * Search is a panel in the Settings window. The moss's shortcut opens that
+     * window on Search rather than growing a second search box in a 340-pixel
+     * bubble — and it is window-scoped, because `Ctrl+K` belongs to every other
+     * application on the machine too.
+     */
+    expect(file).toContain("event.key.toLowerCase() === 'k'");
+    expect(file).toContain("companion.openSettings', {search: true}");
+  });
+
   it('opens the history drawer, with a new chat inside it', async () => {
     const file = await source();
     /*

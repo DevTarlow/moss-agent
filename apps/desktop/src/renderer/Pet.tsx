@@ -344,6 +344,25 @@ export function Pet(): React.JSX.Element {
   }, []);
 
   /*
+   * `Ctrl/Cmd+K` is the search shortcut everywhere in this app. It is
+   * window-scoped rather than a global hotkey, because an OS-wide `Ctrl+K`
+   * takes the key from every other application on the machine. The panel lives
+   * in the Settings window, so the moss's job is to open it on Search.
+   */
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent): void => {
+      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') {
+        event.preventDefault();
+        void window.marimo.call('companion.openSettings', {search: true});
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => {
+      window.removeEventListener('keydown', onKey);
+    };
+  }, []);
+
+  /*
    * Reports whether the pointer is over anything. `closest` rather than a
    * per-element handler, because the answer has to be right for everything
    * inside a bubble as well — a link, a code block, a copy button.
