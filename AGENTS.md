@@ -7,9 +7,9 @@ easy to get wrong and expensive to discover.
 
 ## What this is
 
-A standalone, always-on desktop agent. A chat window and a floating companion,
-an agent harness whose capabilities are opt-in, and a headless runner that keeps
-scheduled jobs going while the app is closed. By default it answers with **an
+A standalone, always-on desktop agent. A floating companion and a compact
+Settings window, an agent harness whose capabilities are opt-in, and a headless
+runner that keeps scheduled jobs going while the app is closed. By default it answers with **an
 OpenAI-compatible model server the person runs on the same computer** — llama.cpp
 on `127.0.0.1:8080`, or anything else that speaks the API. The app does not ship,
 download, start or stop that server; it probes it, discovers the model and window,
@@ -43,7 +43,8 @@ packages/runtime    The Electron-free half of the app proper: where files live,
                     tokenizer and five-graph engine, and the hardware advisor's
                     probe and tier rules. Re-exports the version machinery it
                     uses.
-apps/desktop        The Electron app: src/main (window, IPC, tray, adapters),
+apps/desktop        The Electron app: src/main (the moss, the Settings window,
+                    the splash, IPC, tray, adapters),
                     src/preload (the sandboxed bridge), src/runner (the headless
                     job runner), src/renderer (React), src/shared.
 ```
@@ -91,7 +92,7 @@ Each of these is silent when it breaks. That is the whole reason they are listed
     answers its own approval gate.
 12. **A newer document is never overwritten.** See "Documents" below.
 13. **The app and the runner resolve the same user-data directory.** When they do
-    not, nothing errors: the window writes one `jobs.json`, the service reads
+    not, nothing errors: the app writes one `jobs.json`, the service reads
     another, finds nothing due, and exits 0. Recall's model directory is the
     second half of the same fact and is resolved by the same `modelDir` helper:
     under `userData/model/`, or wherever `MARIMO_MODEL_DIR` points. The chat
@@ -142,11 +143,13 @@ Each of these is silent when it breaks. That is the whole reason they are listed
     A missing parent folder is never created, and a write over the read cap is
     refused.
 20. **A Space's documents are the folder's files, not a second copy.** The
-    library lists every regular file, hidden ones included, and every folder its
-    walk entered — an empty folder is what makes **New folder** a visible
-    result. The editor opens the UTF-8 text ones. A picture is opened in the
-    viewer through the same `marimo-asset://` URL the transcript uses: it is
-    shown, not read as text.
+    service lists every regular file, hidden ones included, and every folder its
+    walk entered — an empty folder is what makes a created folder a visible
+    result. The reader opens the UTF-8 text ones. A picture is opened through the
+    same `marimo-asset://` URL a bubble uses: it is shown, not read as text.
+    **No surface draws this in the current build** — the library and editor went
+    with the workbench — but the service, its calls and their tests remain, and
+    a future surface must use them rather than reading the folder another way.
     `.marimo/` and `.git/` are skipped. Any other file that is not UTF-8 text is
     listed and refused when opened, never decoded into a string and saved back as
     damage. `createFolder` is the one path that makes a directory, the levels its
@@ -177,7 +180,7 @@ Each of these is silent when it breaks. That is the whole reason they are listed
     backend it probed — `xdotool`, `ydotool` or `dotool` — for an approved
     action. A probe is a read: `resolve()` for the endpoint in settings,
     `resolvePair()` for the vision row's endpoint,
-    `status()` cached for the badge, and a watcher that emits only when
+    `status()` cached for the card, and a watcher that emits only when
     something the person can see changed. `poll()` refreshes a local server and
     returns the cached answer for a hosted one, so the app does not call a
     provider every twenty seconds for a status nobody requested. Speech is not a
@@ -194,10 +197,10 @@ Each of these is silent when it breaks. That is the whole reason they are listed
     one it did not start.** `--jinja` or a model whose own template renders
     `tool_calls` is the person's setup. The probe reads `/props.chat_template_caps`
     first and the template text only as a fallback, and reports `tools: false` as
-    a warning rather than a refusal: on the Model server card, at the first run
-    (where the button reads **Continue without tools**) and on the composer
-    badge, because a green dot over an assistant that cannot touch a file is the failure
-    this warning exists to prevent. The app's old template asset and
+    a warning rather than a refusal: on the Model server card, and at the first
+    run, where the button reads **Continue without tools**, because a green dot
+    over an assistant that cannot touch a file is the failure this warning exists
+    to prevent. The app's old template asset and
     `localModelArgs` are gone with the engine they configured. The warning is
     local-only: `/props` is llama.cpp's endpoint, and a hosted provider's tool
     support is the provider's and the model's. A turn that gets prose where a
@@ -215,8 +218,8 @@ Each of these is silent when it breaks. That is the whole reason they are listed
 27. **A spoken reply is made locally, and only the surface that asked hears it.**
     The voice model is a 92 MB opt-in download under `model/tts/`: the ONNX graph,
     the English voice pack, the vocabulary, the catalogue and the CMU fallback.
-    One ORT session in the main process serves both windows, serialised and
-    unloaded after five quiet minutes. A reply is split at sentence boundaries
+    One ORT session in the main process serves the companion and the Settings
+    window, serialised and unloaded after five quiet minutes. A reply is split at sentence boundaries
     and streamed as `speech.audio` chunks, so the first sentence plays while the
     next is synthesised; a stop cancels the utterance at the host and the
     renderer stops every scheduled source, and a decode in flight cannot leak a
@@ -231,8 +234,8 @@ Each of these is silent when it breaks. That is the whole reason they are listed
     identifiers, spells short acronyms, and falls back to a rule-based English G2P
     rather than dropping an unknown word. `speech.answerLength` defaults to
     `brief` and `speech.speed` is the model's speed tensor (0.5–2.0). There is
-    one voice and one speed for the install, because both windows speak with the
-    same model. `speech.speak` is one utterance; a message's Speak
+    one voice and one speed for the install, because the companion and the Settings
+    sample speak with the same model. `speech.speak` is one utterance; a message's Speak
     button works with auto-read off, and **Remove voice model…** deletes the
     files only while speech is off. The text front end is the pure-TypeScript
     misaki port plus CMU and the rule fallback — **not espeak-ng**, which is
@@ -248,7 +251,7 @@ Each of these is silent when it breaks. That is the whole reason they are listed
     Discord fields and `capabilities.image`, so a file from any of those
     versions arrives with `vision` as the block's only row and every deleted
     field gone rather than defaulted. Version 17 deletes `disabledCommands`:
-    every command the build carries is offered in the composer's `+` menu, with
+    every command the build carries is offered in the moss's `+` menu, with
     `/learn` only when the profile has `save_skill`. Version 18 adds the plugin
     block — three empty lists and their plain config — so a plugin is off until
     somebody switches it on.
@@ -262,7 +265,7 @@ Each of these is silent when it breaks. That is the whole reason they are listed
     cancel with a 70-second safety timer. The renderer resamples to 16 kHz mono,
     the runtime pads to the model's 80-sample frame and caps the clip at 60
     seconds, and every `MediaStreamTrack` is stopped when recording ends. A
-    transcript whose clip id is stale is dropped before it reaches a composer.
+    transcript whose clip id is stale is dropped before it reaches the moss.
     The model is English-only, MIT-licensed, and uses no GPU memory.
     **A session is the same lease with a different ending.** `beginSession` is
     granted only when `listen.alwaysListen` is on, and it is kept alive by a ping
@@ -472,8 +475,8 @@ update check and Reset. The areas stay open and a card inside one expands and
 collapses; a card's open state lives in `expandedSections` under its own title.
 That is layout, not the removed simple/power switch: every control is still on
 the one screen, and a new card belongs in the area whose question it answers.
-There is no Commands card; every command the build carries is in the composer's
-`+` menu.
+There is no Commands card; every command the build carries is in the moss's `+`
+menu.
 
 **There is one assistant, and it is edited in place.** The **Assistant** card
 holds its name, its Persona and its Role; **What it can do** holds the two access
@@ -503,7 +506,7 @@ explicitly choosing full control there; the gates that ask before a command and
 before a delete are unchanged.
 
 **The approval mode is a ceiling for one chat, and it is not a third grant.** The
-chooser beside the composer writes `permission` on the session index — `read-only`,
+approval-mode pill on the moss writes `permission` on the session index — `read-only`,
 `workspace-write` (stored as absence, the default) or `full-access`. `read-only`
 keeps the profile's grant whole in the spec — the ceiling may take a tool away
 from a turn, never from the profile — and removes `write_file`, `move_file`, `rename_file`,
@@ -595,7 +598,7 @@ says, so changing the recommendation is one commit across all of them.
 Settings → Model server owns the source, the address, the model, the fallback
 window, the key and its storage consent, **Test connection**, the hardware
 advisor and the cleanup list for the old Qwen, engine and LFM3 directories. The
-composer's badge reports the state and opens that card. The first run owns the
+Model server card reports the state. The first run owns the
 required connection: Continue waits for a test that answers, and its server step
 draws the compact advisor. Do not bring back a downloaded chat-model catalogue, a
 task picker, a download, a sleep button or an engine switch. The endpoint
@@ -726,11 +729,10 @@ What counts, and where it goes:
 as well as in the code. A quote is how a label change leaves a false sentence
 behind, and a claim the build cannot back is deleted rather than softened.
 
-`pnpm check:readme` is the guard behind that rule. It reads the drawer's **Keep
-this chat**, the Learn command's label, the three approval-mode labels, the five
-settings areas and the footer, the two global shortcuts, the moss menu's three
-items and the first run's buttons from the code that draws them, and checks that
-the guide quotes each one. A rename that leaves README.md behind fails CI before
+`pnpm check:readme` is the guard behind that rule. It reads the Learn command's
+label, the three approval-mode labels, the five settings areas and the footer,
+the two global shortcuts, the moss menu's items and the first run's buttons from
+the code that draws them, and checks that the guide quotes each one. A rename that leaves README.md behind fails CI before
 the build runs.
 
 **Credits are named in the guide.** _Where the ideas came from_ lists the
@@ -885,11 +887,12 @@ else does.
 
 - Unit and integration tests sit beside the code (`src/**/*.test.ts`) in packages,
   and in `apps/desktop/tests` for the app.
-- `scripts/smoke.mjs` boots a real window, attaches over the DevTools protocol and
-  asserts the bridge answers and React mounted — then screenshots it. It starts a
-  stand-in OpenAI-compatible server on an ephemeral loopback port and writes the
-  settings that point at it, so it never starts a real model. `--theme light`
-  checks the other token block.
+- `scripts/smoke.mjs` boots the app, finds the moss, clicks its Settings cog and
+  attaches to the Settings window that opens, then asserts the bridge answers,
+  React mounted, the cards drew, there is no "Back to chat", and the theme is the
+  one the settings file asked for — then screenshots it. It starts a stand-in
+  OpenAI-compatible server on an ephemeral loopback port and writes the settings
+  that point at it, so it never starts a real model.
 - Tests that touch the filesystem use `mkdtemp` under the working directory
   (`.marimo-*`, gitignored) rather than `/tmp`.
 - **Two tests load the real embedding model, and both are skipped unless asked

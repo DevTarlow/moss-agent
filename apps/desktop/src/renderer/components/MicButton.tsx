@@ -45,7 +45,7 @@ export function MicButton({
   const state = disabled ? 'disabled' : phase;
   const className = [
     'mic-button',
-    compact ? 'pet-mic is-compact' : 'composer-mic',
+    compact ? 'pet-mic is-compact' : 'mic-button',
     `is-${state}`,
   ]
     .filter(Boolean)

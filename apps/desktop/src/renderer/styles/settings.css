@@ -1,0 +1,1844 @@
+
+
+.button-danger {
+  background: var(--danger-soft);
+  border: 1px solid var(--danger);
+  color: var(--danger);
+}
+
+
+
+/*
+ * The theme preference, as three pills rather than a menu: there are three
+ * states and each one is a word, so a select would hide two of them. It lives
+ * in Settings → Appearance, where the rest of the app's own look lives.
+ */
+.theme-switch {
+  align-self: flex-start;
+  display: flex;
+  gap: var(--space-1);
+  padding: 2px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-pill);
+}
+
+
+
+.theme-button {
+  padding: 2px var(--space-3);
+  border-radius: var(--radius-pill);
+  color: var(--text-muted);
+  font-size: var(--text-xs);
+  text-transform: capitalize;
+  transition:
+    background var(--transition-fast),
+    color var(--transition-fast);
+}
+
+
+
+.theme-button:hover {
+  color: var(--text);
+}
+
+
+
+.theme-button[aria-pressed='true'] {
+  background: var(--accent);
+  color: var(--accent-contrast);
+}
+
+
+
+.error {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  margin: var(--space-3) var(--space-4) 0;
+  padding: var(--space-3);
+  background: var(--danger-soft);
+  border: 1px solid var(--danger);
+  border-radius: var(--radius);
+  font-size: var(--text-sm);
+}
+
+
+
+.error span {
+  flex: 1;
+  user-select: text;
+}
+
+
+
+/* --------------------------------------------------------------- buttons */
+
+.button {
+  padding: var(--space-2) var(--space-4);
+  border-radius: var(--radius);
+  font-size: var(--text-sm);
+  transition:
+    background var(--transition-fast),
+    color var(--transition-fast);
+}
+
+
+
+.button-small {
+  padding: var(--space-1) var(--space-3);
+}
+
+
+
+.button-primary {
+  background: var(--accent);
+  color: var(--accent-contrast);
+}
+
+
+
+.button-primary:hover:not(:disabled) {
+  background: var(--accent-hover);
+}
+
+
+
+/*
+ * A disabled primary action is a resting button, not a grey label on an accent
+ * fill. It gets the quiet button's surface and border instead of the accent, so
+ * the text keeps its contrast and the button still reads as unavailable rather
+ * than as an enabled one with odd colours. This rule carries two class-level
+ * selectors, which is what lets it beat the default disabled colour in
+ * `global.css`.
+ */
+.button-primary:disabled {
+  background: var(--surface-hover);
+  border: 1px solid var(--border-strong);
+  color: var(--text-muted);
+}
+
+
+
+.button-quiet {
+  background: var(--surface);
+  border: 1px solid var(--border-strong);
+  color: var(--text-muted);
+}
+
+
+
+.button-quiet:hover:not(:disabled) {
+  background: var(--surface-hover);
+  color: var(--text);
+}
+
+
+
+/*
+ * A warning, not an error: something is wrong and nothing has stopped working.
+ * Amber rather than red, and no dismiss button — a user who closes this has lost
+ * the only explanation they will ever get for a feature that quietly does
+ * nothing.
+ */
+.warning {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  margin: var(--space-3) var(--space-4) 0;
+  padding: var(--space-3);
+  background: var(--warning-soft);
+  border: 1px solid var(--warning);
+  border-radius: var(--radius);
+  font-size: var(--text-sm);
+  user-select: text;
+}
+
+
+
+/* ------------------------------------------------- jobs while the app is off */
+
+.keep-running {
+  border-top: 1px solid var(--border);
+  padding: var(--space-3);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+
+
+.keep-head {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+  font-size: var(--text-xs);
+  color: var(--text-muted);
+  cursor: pointer;
+}
+
+
+
+.keep-head input {
+  margin: 2px 0 0;
+  accent-color: var(--accent);
+  flex: none;
+}
+
+
+
+.keep-note {
+  margin: 0;
+  font-size: var(--text-xs);
+  color: var(--text-faint);
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+
+
+
+.keep-error {
+  color: var(--danger);
+}
+
+
+
+/* ---------------------------------------------------------------- settings */
+
+.settings {
+  height: 100%;
+  overflow-y: auto;
+  background: var(--bg);
+}
+
+
+
+/*
+ * The space scale ends at `--space-6`. A longer name is not a token, and one
+ * invalid value voids the whole padding shorthand — which is how this header
+ * ended up pressed against the window's title bar. The top space is the page's
+ * own because Settings replaces the chat rather than sitting under its header.
+ */
+.settings-inner {
+  width: 100%;
+  max-width: 760px;
+  margin: 0 auto;
+  padding: var(--space-6) var(--space-4) var(--space-6);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-5);
+}
+
+
+
+.settings-head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+
+
+.settings-head h2 {
+  flex: 1;
+  margin: 0;
+  font-size: var(--text-xl);
+}
+
+
+
+/*
+ * A named area of the settings screen.
+ *
+ * The title is an eyebrow rather than a second page heading: the screen's own
+ * heading is the only large one, and an area is a way of grouping cards, not a
+ * place somebody navigates to. The cards keep their own folds underneath.
+ */
+.settings-area {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+
+
+.settings-area-title {
+  flex: 1;
+  margin: 0;
+  color: var(--text-faint);
+  font-size: var(--text-xs);
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+
+
+.settings-area-blurb {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+}
+
+
+
+.settings-area-cards {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  margin-top: var(--space-1);
+}
+
+
+
+/*
+ * A card that folds.
+ *
+ * The card is a plain block and the spacing lives in the body, rather than the
+ * card being the flex column it used to be: `<details>` lays its summary out
+ * itself, and making the element a flex container puts a control the browser
+ * positions in the flow of a layout it did not ask for.
+ */
+.settings-section {
+  padding: var(--space-4);
+  background: var(--bg-elevated);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+
+
+
+/*
+ * The heading *is* the switch. A summary is what the keyboard stops on, so the
+ * words naming the panel have to be inside it — a chevron on its own is a
+ * control with nothing to announce.
+ */
+.settings-section-head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  cursor: pointer;
+  /* The browser's own triangle, dropped for the chevron the rail and the model
+     picker already use. */
+  list-style: none;
+}
+
+
+
+.settings-section-head::-webkit-details-marker {
+  display: none;
+}
+
+
+
+.settings-section-head h3 {
+  flex: 1;
+  margin: 0;
+  font-size: var(--text-base);
+}
+
+
+
+/* One em wide whatever the glyph, so opening a panel does not shift its title
+   sideways. The mark itself is drawn in the component, as the two characters
+   the rest of the app uses for the same pair of states. */
+.settings-section-chevron {
+  flex: none;
+  width: 1em;
+  color: var(--text-muted);
+}
+
+
+
+.settings-section-body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin-top: var(--space-2);
+}
+
+
+
+/*
+ * The one card whose subject is destruction.
+ *
+ * Its warning is inside the fold, so the heading is the only part visible to
+ * somebody scanning the page — and a warning nobody scrolls to is not a warning.
+ * The colour is deliberately unused elsewhere on this screen, so it means one
+ * thing here.
+ */
+.settings-section-danger {
+  border-color: var(--danger);
+}
+
+
+
+.settings-section-danger .settings-section-head h3,
+.settings-section-danger .settings-section-chevron {
+  color: var(--danger);
+}
+
+
+
+.settings-danger {
+  margin: 0;
+  color: var(--danger);
+  font-size: var(--text-sm);
+}
+
+
+
+.settings-reset-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  margin: 0;
+  padding-left: var(--space-4);
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+}
+
+
+
+/*
+ * A choice between whole answers, as cards rather than switches.
+ *
+ * The setup flow's three bot-creation cards, its two control choices and the
+ * same two choices in Settings all share this. A checkbox is the right control
+ * for "may it read my files", one capability at a time. It is the wrong one for
+ * choosing between whole answers, because checkboxes cannot say they are
+ * alternatives — each reads as its own question. A card that lights up says
+ * *this is the one*, which is what the choice actually is.
+ */
+.capability-cards {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin: var(--space-2) 0;
+}
+
+
+
+.capability-card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  padding: var(--space-3);
+  text-align: left;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  transition:
+    background var(--transition-fast),
+    border-color var(--transition-fast);
+}
+
+
+
+.capability-card:hover:not(:disabled) {
+  background: var(--surface-hover);
+}
+
+
+
+.capability-card:disabled {
+  /* A goal the current direction cannot offer is still readable, so the two
+     setup styles are comparable rather than one having a hidden card. */
+  opacity: 0.55;
+  cursor: default;
+}
+
+
+
+.capability-card[aria-pressed='true'] {
+  background: var(--accent-soft);
+  border-color: var(--accent-border);
+}
+
+
+
+.capability-label {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  color: var(--text);
+  font-size: var(--text-base);
+}
+
+
+
+.capability-tag {
+  padding: 1px var(--space-2);
+  background: var(--accent);
+  border-radius: var(--radius-pill);
+  color: var(--accent-contrast);
+  font-size: var(--text-xs);
+  font-style: normal;
+}
+
+
+
+.capability-blurb {
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+  font-style: normal;
+}
+
+
+
+.settings-group {
+  margin: var(--space-3) 0 0;
+  font-size: var(--text-xs);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--text-faint);
+}
+
+
+
+.settings-muted {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+
+
+
+/*
+ * A refused write or a failed model fetch, shown in the section that caused it.
+ * The dialog's own banner is at the top, and a message about a button halfway
+ * down the page is not attached to anything when it appears up there.
+ */
+.settings-problem {
+  margin: 0;
+  color: var(--danger);
+  font-size: var(--text-sm);
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+
+
+
+.settings-row {
+  display: flex;
+  gap: var(--space-2);
+}
+
+
+
+/*
+ * The audition and the progress bar are the two shapes in Settings that are not
+ * a field: a button beside the sentence it explains, and a download's width.
+ * They are here rather than in the components because every other setting uses
+ * the same tokens.
+ */
+.settings-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin: var(--space-2) 0 var(--space-4);
+}
+
+
+
+.settings-range {
+  width: 100%;
+  accent-color: var(--accent);
+}
+
+
+
+.settings-progress {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+
+
+.settings-progress-bar {
+  height: 6px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: var(--border);
+}
+
+
+
+.settings-progress-bar > span {
+  display: block;
+  height: 100%;
+  border-radius: 999px;
+  background: var(--accent);
+  transition: width 120ms linear;
+}
+
+
+
+/*
+ * The button keeps its own width; the field absorbs what is left. Without this
+ * a long label — "Fetch Models" beside a long model id — is squeezed onto two
+ * lines by the field's overflow instead of the field being clipped.
+ */
+.settings-row > .button {
+  flex: none;
+}
+
+
+
+.settings-input {
+  flex: 1;
+  /*
+   * A flex item's automatic minimum size is its min-content width, and a
+   * `<select>`'s min-content width is its *longest option*. A llama.cpp model
+   * id is an absolute path, so one long one made the select refuse to shrink
+   * below it and pushed itself and the button past the panel's edge. Zeroing
+   * the floor lets the field take the width the row gives it and clip the text
+   * the way the text inputs already do.
+   */
+  min-width: 0;
+  padding: var(--space-2) var(--space-3);
+  background: var(--surface);
+  color: var(--text);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+  font: inherit;
+}
+
+
+
+.settings-input:focus {
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: var(--focus-ring);
+}
+
+
+
+.settings-check {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-3);
+  padding: var(--space-2) 0;
+  cursor: pointer;
+}
+
+
+
+.settings-check input {
+  margin: 3px 0 0;
+  flex: none;
+  accent-color: var(--accent);
+}
+
+
+
+.settings-check > span {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+
+
+.settings-tool {
+  font-size: var(--text-sm);
+  color: var(--text);
+}
+
+
+
+/* The description is the whole reason a person can decide, so it is legible
+   rather than greyed into decoration. */
+.settings-why {
+  font-style: normal;
+  font-size: var(--text-xs);
+  line-height: 1.5;
+  color: var(--text-muted);
+}
+
+
+
+.settings-job {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  margin-top: var(--space-2);
+  padding: var(--space-3);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-left: 3px solid var(--border-strong);
+  border-radius: var(--radius);
+}
+
+
+
+.settings-job[data-tone='active'] {
+  border-left-color: var(--accent);
+}
+
+
+
+.settings-job[data-tone='waiting'] {
+  border-left-color: var(--warning);
+}
+
+
+
+.settings-job[data-tone='error'] {
+  border-left-color: var(--danger);
+}
+
+
+
+.settings-job-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+
+
+
+.settings-job-title {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+
+
+.settings-job-name {
+  color: var(--text);
+  font-size: var(--text-sm);
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+
+
+.settings-job-badge {
+  padding: 1px var(--space-2);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-pill);
+  color: var(--text-muted);
+  font-size: var(--text-xs);
+  white-space: nowrap;
+}
+
+
+
+.settings-job-badge[data-tone='active'] {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+
+
+.settings-job-badge[data-tone='waiting'] {
+  border-color: var(--warning);
+  color: var(--warning);
+}
+
+
+
+.settings-job-badge[data-tone='error'] {
+  border-color: var(--danger);
+  color: var(--danger);
+}
+
+
+
+.settings-job-when {
+  margin: 0;
+  color: var(--text);
+  font-size: var(--text-sm);
+  overflow-wrap: anywhere;
+}
+
+
+
+.settings-job-instruction {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+  line-height: 1.5;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+
+
+.settings-job-meta {
+  margin: 0;
+  color: var(--text-faint);
+  font-size: var(--text-xs);
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+
+
+.settings-job-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin-top: var(--space-1);
+}
+
+
+
+.settings-field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  margin-top: var(--space-3);
+}
+
+
+
+.settings-field > span {
+  font-size: var(--text-sm);
+  color: var(--text);
+}
+
+
+
+/*
+ * A textarea in a field, which is the one place the shared `flex: 1` is wrong.
+ *
+ * `.settings-field` is a column, so its main axis is the height — and
+ * `flex: 1` sets `flex-basis: 0%`, which beats the `height` property on that
+ * axis. The resize corner writes an inline height, so the handle worked and the
+ * box never moved: dragged 120px, stayed exactly where it was. Giving the basis
+ * back to the element is what makes the corner do what the pointer asked.
+ */
+.settings-field > textarea {
+  flex: 1 1 auto;
+}
+
+
+
+.settings-identity {
+  min-height: 120px;
+  resize: vertical;
+  font-family: var(--font-mono);
+  font-size: var(--text-sm);
+  line-height: 1.5;
+}
+
+
+
+/* Shorter than the identity above it: this is a few sentences the user wrote,
+   not a document they are reading. */
+.settings-preferences {
+  min-height: 72px;
+  resize: vertical;
+  line-height: 1.5;
+}
+
+
+
+/* ---------------------------------------------------------------- skills */
+
+.skills-card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+
+
+.skills-editor {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  padding: var(--space-3);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+}
+
+
+
+.skills-instructions {
+  min-height: 180px;
+  resize: vertical;
+  font-family: var(--font-mono);
+  font-size: var(--text-sm);
+  line-height: 1.5;
+}
+
+
+
+.skills-list {
+  display: flex;
+  flex-direction: column;
+}
+
+
+
+/*
+ * The switch gets the row; the two buttons keep their own width. Wrapping is
+ * deliberate — a long skill name and two buttons do not fit a narrow window,
+ * and a clipped Remove is worse than a second line.
+ */
+.skills-row {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-3);
+  padding: var(--space-2) 0;
+  border-top: 1px solid var(--border);
+}
+
+
+
+.skills-row > .settings-check {
+  flex: 1 1 16rem;
+  min-width: 0;
+}
+
+
+
+.skills-actions {
+  display: flex;
+  flex: none;
+  gap: var(--space-2);
+}
+
+
+
+/*
+ * A history panel belongs to the whole row, not the button column, so it takes
+ * the next line even when the row wrapped. The border is on the row above it;
+ * the panel only separates its own entries.
+ */
+.skills-history {
+  display: flex;
+  flex: 1 0 100%;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding-top: var(--space-2);
+  border-top: 1px dashed var(--border);
+}
+
+
+
+.skills-history-row {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+
+
+
+.skills-history-row > div {
+  min-width: 0;
+}
+
+
+
+.skills-history-row strong {
+  display: block;
+  font-size: var(--text-sm);
+  font-weight: 600;
+}
+
+
+
+/* -------------------------------------------------------------- connectors */
+
+.connector {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: var(--space-3);
+  margin-top: var(--space-2);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+
+
+
+.connector-editing {
+  border-color: var(--accent);
+}
+
+
+
+.connector-head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+
+
+/* The state is carried by colour *and* by the sentence beneath, because a dot
+   alone is not readable by somebody who cannot tell the colours apart. */
+.connector-dot {
+  width: 8px;
+  height: 8px;
+  flex: none;
+  border-radius: 50%;
+  background: var(--text-faint);
+}
+
+
+
+.connector-dot[data-state='online'] {
+  background: var(--accent);
+}
+
+
+
+.connector-dot[data-state='connecting'] {
+  background: var(--warning);
+}
+
+
+
+.connector-dot[data-state='error'] {
+  background: var(--danger);
+}
+
+
+
+.connector-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--text-sm);
+}
+
+
+
+.connector-transport {
+  color: var(--text-faint);
+  font-size: var(--text-xs);
+}
+
+
+
+.connector-detail {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: var(--text-xs);
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+
+
+
+.connector-error {
+  color: var(--danger);
+}
+
+
+
+.connector-actions {
+  display: flex;
+  gap: var(--space-2);
+  margin-top: var(--space-2);
+}
+
+
+
+.onboarding-lead {
+  margin: 0;
+  max-width: 46ch;
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+}
+
+
+
+.onboarding-note {
+  margin: var(--space-2) 0 0;
+  max-width: 46ch;
+  color: var(--text-faint);
+  font-size: var(--text-xs);
+  line-height: 1.6;
+}
+
+
+
+/* The first run's tools-off warning borrows the chat's warning strip, without
+ * the window-wide margins that strip is given above the transcript. */
+.setup-tools-warning {
+  margin: var(--space-3) 0 0;
+}
+
+
+
+/* The two buttons a first run offers, side by side rather than stacked. */
+.onboarding-actions {
+  display: flex;
+  gap: var(--space-2);
+  margin-top: var(--space-3);
+}
+
+
+
+.setup-body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  width: 100%;
+}
+
+
+
+/*
+ * The first run's review.
+ *
+ * A definition list because the left column is the label a person scans and the
+ * right column is the fact.
+ */
+.setup-summary {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: var(--space-1) var(--space-3);
+  margin: var(--space-3) 0;
+}
+
+
+
+.setup-summary-row {
+  /* The div is only a wrapper for a dt/dd pair; the grid is the parent. */
+  display: contents;
+}
+
+
+
+.setup-summary dt {
+  color: var(--text-faint);
+  font-size: var(--text-sm);
+}
+
+
+
+.setup-summary dd {
+  margin: 0;
+  color: var(--text);
+  font-size: var(--text-sm);
+}
+
+
+
+/* ------------------------------------------------------------ what it knows */
+
+/*
+ * The size control, above the queue it belongs to.
+ *
+ * A bar rather than only a number: "3.2 KB of 8 KB" is precise and still hard to
+ * feel, while a bar a third full is read at a glance. The two colours are two of
+ * the three states the section describes — room and over — and `over` is the same
+ * line the agent is warned at, so the colour means something specific rather
+ * than being decoration.
+ */
+.memory-meter {
+  height: 6px;
+  margin-top: var(--space-3);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-pill);
+  overflow: hidden;
+}
+
+
+
+.memory-meter-fill {
+  height: 100%;
+  background: var(--accent);
+  transition: width 120ms ease-out;
+}
+
+
+
+.memory-meter-over .memory-meter-fill {
+  background: var(--warning);
+}
+
+
+
+.memory-readout {
+  margin: var(--space-2) 0 0;
+  font-size: var(--text-sm);
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+
+
+.memory-limit {
+  display: block;
+  margin-top: var(--space-3);
+}
+
+
+
+.memory-limit-label {
+  display: block;
+  font-size: var(--text-sm);
+}
+
+
+
+.memory-limit-value {
+  font-variant-numeric: tabular-nums;
+}
+
+
+
+/*
+ * The range input is left mostly to the platform, with only its width and accent
+ * colour set. A hand-drawn track means hand-drawn thumbs for every platform the
+ * app ships on, and getting that wrong is how a control stops responding to the
+ * keyboard.
+ */
+.memory-limit input[type='range'] {
+  width: 100%;
+  margin: var(--space-2) 0 0;
+  accent-color: var(--accent);
+}
+
+
+
+.memory-limit-range {
+  display: flex;
+  justify-content: space-between;
+  font-size: var(--text-xs);
+  color: var(--text-faint);
+}
+
+
+
+.memory-proposals-heading {
+  margin: var(--space-5) 0 0;
+  font-size: var(--text-base);
+}
+
+
+
+/*
+ * When a bullet was written, ahead of the bullet.
+ *
+ * Faint and fixed-width-ish so the column of dates reads as a column and the eye
+ * can find the oldest thing without reading every line.
+ */
+.memory-age {
+  color: var(--text-faint);
+  font-size: var(--text-xs);
+  white-space: nowrap;
+}
+
+
+
+.memory-why {
+  font-size: var(--text-xs);
+  color: var(--text-faint);
+}
+
+
+
+.memory-why summary {
+  cursor: pointer;
+}
+
+
+
+.memory-why p {
+  margin: var(--space-1) 0 0;
+  line-height: 1.5;
+  user-select: text;
+}
+
+
+
+/*
+ * The facts the user turned down, inside the details element.
+ *
+ * Set as a list rather than as prose because these are quotations of the user's
+ * own answers — one per line, selectable, and readable without the surrounding
+ * sentence. The marker is kept: it is what makes a run of them scannable, and
+ * this list is meant to be skimmed rather than read.
+ */
+.memory-dismissed {
+  margin: var(--space-2) 0 0;
+  padding-left: var(--space-4);
+  line-height: 1.5;
+  user-select: text;
+}
+
+
+
+.memory-dismissed li {
+  margin-top: var(--space-1);
+}
+
+
+
+/*
+ * The cadence field sits under the size slider and belongs to the same panel, so
+ * it is spaced from it rather than from the section above.
+ */
+.memory-cadence {
+  margin-top: var(--space-4);
+}
+
+
+
+.memory-cadence .settings-input {
+  max-width: 8ch;
+}
+
+
+
+.memory-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin-top: var(--space-1);
+}
+
+
+
+.memory-search {
+  margin-top: var(--space-2);
+}
+
+
+
+/*
+ * One remembered line and its Forget button.
+ *
+ * The text takes the room and the button stays at the end rather than wrapping
+ * under it: a long fact would otherwise put the control somewhere different on
+ * every row, and the point of the list is that the last column is scannable.
+ */
+.memory-remembered-item {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-2);
+}
+
+
+
+.memory-remembered-text {
+  flex: 1;
+  min-width: 0;
+  user-select: text;
+}
+
+
+
+.memory-forget {
+  flex: none;
+}
+
+
+
+/* ------------------------------------------------------- connector secrets */
+
+/*
+ * Name, value, save, remove — one row each. The name is monospace because it is
+ * an environment variable or a header, which is to say a literal somebody typed
+ * into a server's documentation.
+ */
+.secret-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin-top: var(--space-2);
+}
+
+
+
+.secret-name {
+  flex: none;
+  max-width: 40%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text-muted);
+  font-size: var(--text-xs);
+}
+
+
+
+/* The model server's fields, its status dot and the command example. */
+.model-server-form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+
+
+/* Computer use: two availability lines, two buttons and the storage readout. */
+.computer-status {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+
+
+.computer-status-row {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+}
+
+
+
+.computer-dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  margin-top: 5px;
+  border-radius: 50%;
+  background: var(--text-faint);
+}
+
+
+
+.computer-dot.is-ok {
+  background: var(--success);
+}
+
+
+
+.computer-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+
+
+/*
+ * The provider cards of the first run, and the chips for the models an endpoint
+ * reports. A card is a whole answer where a select showed one line of it; a chip
+ * is a model, its window and its price where a datalist showed only names.
+ */
+.provider-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(15rem, 1fr));
+  gap: var(--space-2);
+}
+
+
+
+.provider-card {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+  color: var(--text-muted);
+  text-align: left;
+}
+
+
+
+.provider-card:hover:not(:disabled) {
+  border-color: var(--accent-border);
+  background: var(--surface-hover);
+}
+
+
+
+.provider-card[aria-checked='true'] {
+  border-color: var(--accent);
+  color: var(--text);
+}
+
+
+
+.provider-card-label {
+  color: var(--text);
+  font-size: var(--text-sm);
+}
+
+
+
+.provider-card-blurb {
+  font-size: var(--text-xs);
+  line-height: 1.4;
+}
+
+
+
+.model-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+}
+
+
+
+.model-chip {
+  display: inline-flex;
+  flex-direction: column;
+  gap: 1px;
+  padding: var(--space-1) var(--space-2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+  color: var(--text);
+  font-size: var(--text-xs);
+  text-align: left;
+}
+
+
+
+.model-chip em {
+  color: var(--text-muted);
+  font-style: normal;
+  font-size: var(--text-xs);
+}
+
+
+
+.model-chip[aria-pressed='true'] {
+  border-color: var(--accent);
+}
+
+
+
+.model-server-status {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+
+
+
+.model-server-dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  margin-top: 5px;
+  border-radius: 50%;
+  background: var(--text-faint);
+}
+
+
+
+.model-server-status.is-ready .model-server-dot {
+  background: var(--success);
+}
+
+
+
+.model-server-status.is-failed .model-server-dot {
+  background: var(--danger);
+}
+
+
+
+.model-server-command {
+  margin: 0;
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+  color: var(--text-muted);
+  font-size: var(--text-xs);
+  overflow-x: auto;
+  user-select: text;
+}
+
+
+
+.model-server-command code {
+  white-space: pre;
+}
+
+
+
+/*
+ * The hardware advisor.
+ *
+ * A panel inside the Model server card, quieter than the fields above it: the
+ * card's question is "where does the model answer", and this is the answer to
+ * "what do I run there". It is a bordered block rather than another fold,
+ * because a fold inside a fold is a panel nobody opens.
+ */
+.server-advisor {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: var(--space-3);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--bg);
+}
+
+
+
+.server-advisor-head {
+  margin: 0;
+  color: var(--text);
+  font-size: var(--text-sm);
+  font-weight: 600;
+}
+
+
+
+.server-advisor-facts {
+  margin: 0;
+  color: var(--text);
+  font-size: var(--text-sm);
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+
+
+
+/* The four tiers, as a comparison rather than a sentence about a card. */
+.server-advisor-tiers {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+
+
+.server-advisor-tier {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: var(--space-1) var(--space-3);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+  color: var(--text-muted);
+  font: inherit;
+  font-size: var(--text-sm);
+  text-align: left;
+  cursor: pointer;
+}
+
+
+
+.server-advisor-tier[aria-pressed='true'] {
+  border-color: var(--accent);
+  color: var(--text);
+}
+
+
+
+.server-advisor-tier em {
+  color: var(--text-faint);
+  font-size: var(--text-xs);
+  font-style: normal;
+}
+
+
+
+.server-advisor-body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+
+
+.server-advisor-title {
+  margin: 0;
+  color: var(--text);
+  font-size: var(--text-base);
+}
+
+
+
+.server-advisor-model {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  padding: var(--space-2);
+  border-radius: var(--radius);
+  background: var(--surface);
+}
+
+
+
+.server-advisor-model-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-2);
+}
+
+
+
+.server-advisor-actions {
+  display: flex;
+  justify-content: flex-end;
+}
+
+
+
+.server-advisor-apply {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-1);
+  padding-top: var(--space-2);
+  border-top: 1px solid var(--border);
+}
+
+
+
+/*
+ * Voice input's microphone, level bar and cancel. The button itself reuses
+ * `.mic-button`'s circle; these rules are the cluster that appears while a
+ * recording is open, and the Settings test's inline layout.
+ */
+.mic-cluster {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  flex: none;
+}
+
+
+
+.mic-level {
+  display: block;
+  width: 44px;
+  height: 4px;
+  overflow: hidden;
+  border-radius: var(--radius-pill);
+  background: var(--border);
+}
+
+
+
+.mic-level > span {
+  display: block;
+  height: 100%;
+  border-radius: var(--radius-pill);
+  background: var(--accent);
+}
+
+
+
+.mic-cancel {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  color: var(--text-faint);
+  font-size: var(--text-sm);
+  line-height: 1;
+}
+
+
+
+.mic-cancel:hover {
+  background: var(--danger-soft);
+  color: var(--danger);
+}
+
+
+
+.mic-elapsed {
+  color: var(--text-faint);
+  font-size: var(--text-xs);
+  font-variant-numeric: tabular-nums;
+}
+
+
+
+.mic-spinner {
+  display: block;
+  width: 11px;
+  height: 11px;
+  border: 2px solid var(--border-strong);
+  border-top-color: var(--accent);
+  border-radius: 50%;
+  animation: mic-spin 700ms linear infinite;
+}
+
+
+
+@keyframes mic-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+
+
+.settings-mic-test {
+  align-items: center;
+}
+
+
+
+.settings-note {
+  margin: 0;
+  color: var(--text);
+  font-size: var(--text-sm);
+}
+
+
+
+
+/*
+ * The welcome window.
+ *
+ * A document of its own, so these three rules are all it needs: the card styles
+ * the setup flow uses are the workspace's, and the splash only supplies the
+ * frame and the heading above them.
+ */
+.splash-body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-6);
+  height: 100vh;
+  overflow: auto;
+  padding: var(--space-6);
+  background: var(--surface);
+  color: var(--text);
+}
+
+
+
+.splash-head h1 {
+  margin: 0;
+  font-size: 1.6rem;
+  letter-spacing: -0.02em;
+}
+
+
+
+.splash-head p {
+  margin: var(--space-2) 0 0;
+  color: var(--text-muted);
+}

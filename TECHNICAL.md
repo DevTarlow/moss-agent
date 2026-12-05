@@ -68,8 +68,8 @@ pnpm build:web   # the renderer bundle — `build` alone leaves it stale
 | Done        | The Model server card recommends a setup for this computer: one read of the graphics driver and the memory the OS reports, a strict 1 GB of VRAM held back, and OpenBMB's MiniCPM catalogue with a copy-ready `llama-server` command. The first run shows the same setup inside its server step, and nothing is started, downloaded or stored |
 | Done        | Vision: an image attached to a message becomes an `image_url` part for the server, not a path the file tools would refuse, and the chat draws it as a thumbnail that opens larger. A picture reaches the model only when the server was started with an image projector                                                                                                                                                                                                                                                      |
 | Done        | The app downloads no chat model. The first run connects an endpoint — a local server or a hosted provider — tests it and names the model; Settings → Model server owns that connection and lists any Qwen, engine or LFM3 files an older install left behind for removal                                                                                                                                                                                                                                                    |
-| Done        | The chat: streamed answers rendered as markdown, tool calls that fold away, copy buttons, a rail of Spaces with the conversations filed under the one they work in, light and dark following the OS or chosen                                                                                                                                                                                                                                                                                                                |
-| Done        | Spaces: a folder that holds its own chats and its documents — the files in it, listed in a library and editable in the window when they are UTF-8 text, with a revision on every write so a stale tab cannot clobber what an agent wrote                                                                                                                                                                                                                                                                                    |
+| Done        | The chat is the moss: answers rendered as markdown and streamed above it, an approval card on it, a history drawer for the replies behind them, copy and correction controls, the Space and approval-mode pills, and light and dark following the OS or chosen. The companion is the app; there is no second chat window                                                                                                                                                                                                     |
+| Done        | Spaces: a folder that holds its own chats and its own memory and skills. A conversation remembers the folder it was started in, the moss's pill and the tray switch between them, and a scheduled job works in the folder its conversation named                                                                                                                                                                                                                                                                          |
 | Done        | One assistant: a name, a Role, a Persona, and a grant of tools and skills on a single profile. Profiles are a version 2 document — `{version: 2, profile, legacy?}`, one `profile` rather than a roster — and an older list migrates by keeping the one that was active, with its old folders carried in `legacy` until the workspaces store takes them                                                                                                                                                                           |
 | Done        | One settings screen: the cards grouped by the question they answer, with the model server card at the top and the one assistant edited in place                                                                                                                                                                                                                                                                                                                                                                              |
 | Done        | The agent core: every conversation runs on the v2 harness — a canonical append-only JSONL log, a frozen spec whose hash a turn records, one ADK adapter behind a boundary test, and a tool set whose availability follows the grant. The session index is a runtime-owned `FileSessionService`, so create/list/rename/move/delete and the transcript need no turn engine. The old `AgentHost` is deleted. See `docs/harness-v2.md` |
@@ -110,7 +110,7 @@ connectors; it matters now that a job may use the connectors its agent was grant
 enabled connector's secret is therefore stored readable only where the user says
 so, per connector, and a job whose secret is encrypted says so rather than
 dialling without it. What the runner also needs is the same
-user-data directory the window is using, which is why the service definition bakes
+user-data directory the app is using, which is why the service definition bakes
 that path in.
 
 ### What answers, and what stays running
@@ -197,7 +197,7 @@ nobody asked for — and probes only when the model name is blank. The key is re
 every turn, so a rotated key applies without a restart. `resolvePair` is the
 same probe over a pair a settings row named rather than the endpoint itself, and
 the capability row below is its one caller. `status()` is the other half: an
-eight-second cache for the card and the composer, refreshed by a twenty-second
+eight-second cache for the status the Model server card draws, refreshed by a twenty-second
 watcher via `poll()`, which refreshes a local server and returns the cached
 status for a provider.
 
@@ -206,16 +206,16 @@ status for a provider.
 model name never probes: its first sign of a refused key is the chat request
 itself. The transport therefore names the provider and the fix, and carries
 `turnCode: 'model-auth'`, which the turn log stores as the failure's `code`. The
-window draws **Update API key** from that code and opens the Model server card.
-The status alone does not say what to change, so `providerFailureKind` in
+moss shows that failure; the fix is the Model server card in Settings. The status
+alone does not say what to change, so `providerFailureKind` in
 `packages/protocol/src/provider-failure.ts` reads the body: a `402`, an
 `insufficient_quota` in a `429`, or a credit-balance sentence in a `400` is
-`model-billing` instead, and the window offers **Model settings** rather than a
-key field the person has already used correctly. A `403` that says nothing
+`model-billing` instead, and the failure says that rather than pointing at a key
+field the person has already used correctly. A `403` that says nothing
 about money stays `model-auth` and names the key or the account, because the
 provider did not say which. A background job records the sentence on the job and
 the runner's report prints failed jobs with it, because the timer's log is the
-only surface when the window is closed.
+only surface when nothing is on screen.
 Neither half starts a process.
 
 **A model is still a pair, and the live endpoint settles it.** `{provider, model}`
@@ -267,7 +267,7 @@ driver replays only the newest `look_at_screen` result in the history, as an
 `inlineData` part in the same ADK event as the function response, so the
 OpenAI mapping emits the tool message and then the picture; older results keep
 their text and dimensions. `marimo-asset://computer/<session>/<turn>/<file>`
-serves the thumbnail to the transcript, with the same resolved-path guard the
+serves the thumbnail to the companion, with the same resolved-path guard the
 Space pictures use. The conversation's delete removes its folder; **Clear
 screenshots** removes the tree; the Reset removes user data with everything
 else.
@@ -583,7 +583,7 @@ said. A fact can be replaced, a suggestion refused, a manner written down — bu
 "you had that wrong, it is like this" had nowhere to go, and that is the
 difference between a store of facts and something that improves.
 
-There is now a quiet **Not quite** under an answer, in the window and on the moss,
+There is now a quiet **Not quite** under an answer on the moss,
 which records an optional line about what was right instead. Nothing is written to
 memory and nothing is said back: the conversation log is left as it was, because a
 correction is a note _about_ a turn rather than a turn in it. What reads it is the
@@ -672,10 +672,10 @@ turn uses to decide where it works — and then through
 `resolveInsideWorkspace`, so `..`, an absolute path and a symlink that leaves the
 Space are one refusal. The handler serves only an image by extension, under the
 attachment cap, and everything it refuses is a 404 because the window's fallback
-is the same for all of them: draw the file's name. A picture is a thumbnail in
-the transcript and a dialog at up to the window's own size; that is also why the
-block's reader (`readAttachedFiles`) lives in `packages/protocol` beside the
-heading rather than in the composer that writes it.
+is the same for all of them: draw the file's name. A picture is a thumbnail in a
+bubble and a dialog at up to the window's own size; that is also why the block's
+reader (`readAttachedFiles`) lives in `packages/protocol` beside the heading
+rather than in the component that writes it.
 
 ### A skill is a file, and the prompt only advertises it
 
@@ -706,8 +706,8 @@ grants the name; the editor does not grant, because a list of switches is where
 the person makes that decision. A rename carries the grant with it, and a removal
 drops the grant with the file.
 
-**The composer's commands are not settings any more.** There is no Commands card:
-every command the build carries is in the `+` menu, and `/learn` appears only
+**The commands are not settings any more.** There is no Commands card: every
+command the build carries is in the moss's `+` menu, and `/learn` appears only
 when the profile has `save_skill`, because the command asks the model to call it.
 Version 17 of the settings document deleted the `disabledCommands` list with the
 card that wrote it.
@@ -853,9 +853,9 @@ migration, `adoptFormerUserDataDir`, and not a rename: a rename that moved the
 folder would look exactly like a fresh install that had lost everything.
 `userDataDirFor` in `apps/desktop/src/shared/product.ts` is the single rule both
 processes ask: the `MARIMO_USER_DATA_DIR` override, else the platform's
-application-data directory plus `USER_DATA_NAME`. The window then pins Electron to
+application-data directory plus `USER_DATA_NAME`. The app then pins Electron to
 that answer with `applyUserDataPath` rather than letting it derive one. If the two
-ever disagree, nothing errors: the window writes one `jobs.json`, the service
+ever disagree, nothing errors: the app writes one `jobs.json`, the service
 reads another, finds nothing due, and exits 0 — a background service that looks
 healthy and never does anything. `tests/product-name.test.ts` holds the two names
 apart and covers the move, `tests/paths.test.ts` covers the pin, and the app
@@ -895,7 +895,7 @@ about its id — the label moves, the id stays — and the schema carries a comm
 saying so, because a split like that reads as an oversight otherwise.
 
 **A Space is a place on the machine rather than a fact about who is talking**, so
-it belongs to the install: a chat, a scheduled job and the rail all resolve to
+it belongs to the install: a chat, a scheduled job and the moss's Space pill all resolve to
 the same folder, under the same confinement, with the same
 `<folder>/.marimo/<profile>/` memory.
 
@@ -951,13 +951,14 @@ live under `userData/checkpoints/<session>/<turn>/`, are capped at 8 MiB per fil
 turns of a conversation and a 256 MiB ceiling. Deleting a conversation deletes
 its copies, and **Reset Marimo Bot** erases them with the rest of the app's data.
 A store failure never fails a tool: the copy is best effort, and no Undo row is
-a smaller loss than refusing a write the person already approved. The transcript
-draws the row under the turn's last message, reads the same store through
-`checkpoints.list`, and undoes through `checkpoints.undo`, which is refused while
-that conversation has a turn in flight.
+a smaller loss than refusing a write the person already approved. The store is
+read through `checkpoints.list` and undone through `checkpoints.undo`, which is
+refused while that conversation has a turn in flight. No surface in this build
+draws the undo row yet: it went with the transcript, and the moss has no place
+for it.
 
 **A conversation can lower or raise the approval bar without changing the grant.**
-The chooser beside the composer writes `permission` on the session index, where
+The approval-mode pill on the moss writes `permission` on the session index, where
 absent is `workspace-write` — the behaviour every conversation had before the
 field. The mode is not a grant: `read-only` keeps `SPACE_MUTATING_TOOLS`
 (`write_file`, `move_file`, `rename_file`, `delete_file`, `run_shell`) in the
@@ -1010,21 +1011,23 @@ their only Space would be moved away from it again. The upgrade also applies to 
 moment for that install.
 
 **Which Space a new conversation lands in has two answers and one function.**
-`AgentRuntime.spaceFor` takes the space the _caller_ named — the rail's "new chat
-in this space" — else wherever the rail is. A candidate naming a space the
-document no longer holds is _skipped_ rather than stamped on, because that id
-files the chat under "Other chats" — the rule a conversation whose folder was
-removed already follows, and the reason it falls back rather than vanishing.
+`AgentRuntime.spaceFor` takes the space the _caller_ named — the moss's
+**Switch Folder (Space)…** or a new chat started under a pill's folder — else
+wherever the active Space is. A candidate naming a space the document no longer
+holds is _skipped_ rather than stamped on, because that id files the chat under
+the fallback folder — the rule a conversation whose folder was removed already
+follows, and the reason it falls back rather than vanishing.
 
 ### A conversation is filed under the folder it works in
 
 The folder is what the file tools and shell are confined to, and
 `memory.md` travels with it in `<folder>/.marimo/<profile>/`, so a project carries
-its own remembered facts. What the rail does with the list — load one, rename it,
-open it in your file manager, forget it — is the Space section above.
+its own remembered facts. What the moss's pill and the tray do with the list —
+load one, switch to it — is the Space section above; renaming and forgetting one
+is the first run's folder step and Settings' Reset, not a per-folder menu.
 
 The folder a turn runs in is resolved **from the conversation**, at the moment
-the turn starts, rather than from whichever folder the rail has current. That is
+the turn starts, rather than from whichever folder is the active Space. That is
 not a detail: opening a chat is a read, and a read that moved the working folder
 would abort an answer that is still streaming — so a turn that began in one
 project finishes there even if the user has since clicked around. The current
@@ -1032,19 +1035,16 @@ folder is only what a _new_ chat is filed under, and the fallback for a
 conversation whose folder has been forgotten.
 
 Forgetting a folder only forgets it. The directory, everything in it and every
-conversation file are untouched, and the chats filed under it stay reachable
-under "Other chats" until they are moved somewhere else. A conversation keeps the
+conversation file are untouched, and the chats filed under it fall back to the
+active folder rather than disappearing. A conversation keeps the
 `profileId` it was made under as history; the list is not filtered by it, because
 there is one assistant and a chat filed under any profile is still a chat.
 
-**The rail draws five conversations per group, and never hides the open one.**
-A space with a year of chats turned the rail into a scroll where the next space
-was never on screen, so `sliceSessions` in `workspace-groups.ts` shows the five
-newest and holds the rest behind one button that says how many. The rule that stops it from
-lying is the second half: the conversation on screen is pinned after the five
-when it is older than them, because a rail that hid the chat being read would
-look like the app had lost it. The flat "Other chats" group uses the same
-function, so the two places cannot disagree about what is visible.
+**The moss does not list conversations as a rail did.** The history drawer shows
+this conversation's replies, newest last; switching to another conversation is
+Search, or the job that named it. That is a deliberate loss: a rail of groups
+with pinned rows was a workbench feature, and the moss's fixed window has no
+room for a second column that has to be scrolled.
 
 ### A Role is seeded, and a Persona is the person's
 
@@ -1087,12 +1087,15 @@ never shipped, and look like the button working.
 
 ### A Space's documents are the files in it
 
-**There is no second store, and that is the feature.** `DocumentService` is built
+**There is no second store, and that is the feature.** The service — and the
+`docs.*` calls over it — remain, but this build has no surface that draws them:
+the library and the editor went with the workbench, and a future surface must
+reuse `DocumentService` rather than reading the folder another way. `DocumentService` is built
 over a root — the space's own folder, resolved from an id by the runtime — and its
 library is every regular file under it, hidden ones included, so a `write_file`
 `write_file` appears the moment the listing is re-read and what a person types in
 the editor is what the agent reads next. Every call names a _space_ rather than a
-path, so a window can only reach inside the folders the user loaded. What stays
+path, so a caller can only reach inside the folders the user loaded. What stays
 out is the agent walk's own `SKIPPED_DIRECTORIES`: `.marimo/` is the app's own
 `.marimo/<profile>/memory.md`, `.git/` is history, and the dependency and build
 folders are noise. A second list would be a second answer to which files are in
@@ -1107,30 +1110,7 @@ checks the bytes for a NUL and validates UTF-8 with a fatal decoder, preserving 
 leading BOM; a binary, non-UTF-8 or over-cap file is answered with a sentence and
 never becomes a string the next save could write back as damage. Markdown is the
 one format with a Preview — every other text file is edited as source, because
-rendering arbitrary HTML in the window would execute whatever the file says.
-
-**The drawer's width is layout, not a property of the Space.** It lives in
-`settings.json` with the rail widths, so moving between Spaces keeps the column
-where the person put it. A drag is applied to the live width and written once it
-settles; a settings round trip per pointer move would leave the edge behind the
-cursor. The bounds are in the settings schema rather than only in the drag, for
-the same reason the rails' are: a drag can end anywhere, including off-screen.
-
-**The split between the library and the editor is a share, not a height.** The
-drawer is as tall as the window, so a height dragged on a tall monitor would leave
-the editor with nothing on a shorter one; `documentsLibraryShare` is the fraction
-the library keeps, and resizing the window keeps the proportion. The two halves sit
-in a box of their own below the header, because the share is a share of the space
-they actually divide — counting the header into it would make the divider scale
-against rows it does not move. The bounds are in the schema for the width's reason,
-and the divider only exists while there are two halves to divide.
-
-**The left rail's width is the `sidebarWidth` the layout already carried.** The
-field was written before the rail could be dragged, and it was already the number
-the design token named, so the drag consumes it rather than growing a second width
-beside it. The handle sits in a strip the aside reserves on its right edge, outside
-the scroll container: a handle over the list's scrollbar would turn a drag that
-began on the thumb into a resize instead of a scroll.
+rendering arbitrary HTML would execute whatever the file says.
 
 **A revision guards every write, and the revision is size and modification time.**
 The question a write has to answer is "has this changed since I read it", and both
@@ -1143,11 +1123,11 @@ saw would let their next save overwrite the one they did not see.
 
 **A conflict is a value rather than an error, and nothing is written on that
 path.** A file changing underneath the editor is not a failure of anything: the
-person has a draft and the folder has a newer file, and the window has to offer a
+person has a draft and the folder has a newer file, so the caller has to offer a
 choice rather than an apology. So the write answers with the revision actually on
-disk, the drawer keeps the draft, and the two buttons are Reload (discards my
-draft) and Overwrite with my draft — the second re-reading the fresh revision
-first, so the force is not a race with whatever wrote it. A file that does not
+disk, the caller keeps the draft, and the choice is a reload that discards it or
+an overwrite with it — the second re-reading the fresh revision first, so the
+force is not a race with whatever wrote it. A file that does not
 exist is written only by a caller whose revision is the zero one, which is the
 statement "I believe this is new". The write itself goes beside the document and
 is renamed into place, so a crash leaves the original exactly as it was and a
@@ -1169,25 +1149,25 @@ with each message under its author's name, and the destination stays a markdown
 name, because the rendering is markdown. It
 refuses a name that is already taken, because saving a chat makes a document, the
 alternative is quietly replacing one the user wrote, and a conversation saved
-twice should be two files rather than one file with the first version gone. The
-window then opens the file it made, so the thing just saved is the thing that can
-be edited.
+twice should be two files rather than one file with the first version gone. It
+answers with the document it made; no surface in this build calls it — **Keep
+this chat** went with the workbench — but the rule stays with the service.
 
-### The companion shares the conversation, not the manner
+### The conversation is one thread, and the manner travels with the turn
 
-The floating moss ball is not a second agent. It reads and writes the same
-thread the window does, through the same profile, tools and grants — so asking it
-something and reading the answer in the window later is one conversation rather
-than two that drift apart. What it does _not_ share is how long the answer should
-be: a question asked over whatever you are working in wants the answer, and a
-bookmarklet-sized bubble cannot hold a survey.
+The moss is the conversation now: its bubbles, its history drawer and Search all
+read and write one thread through one profile, tools and grants. There is no
+second window holding a copy that could drift from it.
 
-So "answer briefly" travels with the turn instead of living on the conversation.
-The renderer says which surface asked, the runtime turns the settings into a
-sentence, and the v2 turn stores it on `turn.started` and appends it to the
-per-request prompt for that turn only — cleared on the way into the next one, so
-a question asked at the pet does not make the window terse as well. It is prompt
-text, like a skill, which is why changing it never aborts a turn in flight.
+What varies is how long the answer should be. A question typed at the moss wants
+an answer, and a spoken one wants a short sentence — a bookmarklet-sized bubble
+cannot hold a survey either way. So "answer briefly" travels with the turn
+instead of living on the conversation. The renderer says which kind of question
+it was (`pet` or `voice`), the runtime turns the settings into a sentence, and
+the v2 turn stores it on `turn.started` and appends it to the per-request prompt
+for that turn only — cleared on the way into the next one, so a spoken question
+does not make the next typed answer terse as well. It is prompt text, like a
+skill, which is why changing it never aborts a turn in flight.
 
 ### Spoken replies are a separate, small model
 
@@ -1209,7 +1189,8 @@ that hashes what is there and fetches only what changed.
 
 **The engine is one ONNX session in the main process.** `SpeechHost` loads
 `onnxruntime-node` lazily, creates one CPU session, feeds
-`input_ids`/`style`/`speed`, and joins what comes back. Both windows share it, so
+`input_ids`/`style`/`speed`, and joins what comes back. The companion and the
+Settings window share it, so
 two replies cannot load two copies of the graph; requests go through one queue,
 and the session is released after five quiet minutes. The renderer receives
 base64 WAV chunks (the Settings sample is a data URL, which is why `media-src`
@@ -1245,8 +1226,9 @@ and bundling it would change what this Apache-2.0 application can be. The
 `Phonemize` interface is where another language's front end would attach.
 
 **Only the surface that asked hears it.** `turn.completed` carries the origin, so
-a turn asked in the window is silent in the pet and a gate answered in the pet
-speaks there. A job has no origin and stays silent. The
+a spoken turn speaks at the moss and a gate answered there speaks there too. A
+job has no origin and stays silent; the `window` origin stays in the contract as
+history — no window sends it in this build — and speaks nowhere. The
 renderer's `toSpeech` strips markdown and summarises what cannot be heard —
 code, JSON, stack traces, tables — and shortens paths to their base names. A
 manual **Speak** on any stored answer starts the same utterance stream with
@@ -1286,7 +1268,7 @@ so a file from any of those versions arrives with `vision` as the capability
 block's only row and every deleted field gone rather than defaulted. Deleting is
 the point: a field left behind would let a hand-edited file carry a setting
 nothing reads. **Version 17 deletes `disabledCommands`**, because every command
-the build carries is offered in the composer's `+` menu and there is no Commands
+the build carries is offered in the moss's `+` menu and there is no Commands
 card left to switch one off in; the menu offers `/learn` only when the profile
 has `save_skill`, since that command asks the model to call it.
 
@@ -1366,14 +1348,17 @@ packages/runtime    Where files live, secrets, the stores, document versions,
                     model's pins/installer/front end/WAV engine, the OS service
                     plans, the model-server probe and the hardware advisor.
 apps/desktop
-  src/main          Window, IPC, tray, the OS service, path and secret adapters,
-                    the recall host, media decoding
+  src/main          The moss, the Settings window and the first-run splash, IPC,
+                    tray, the OS service, path and secret adapters, the recall
+                    host, media decoding
   src/preload       The sandboxed bridge — the window's entire reach
   src/runner        The headless job runner
-  src/renderer      The React UI, including the search panel, the documents
-                    drawer and the settings screen
+  src/renderer      The React UI: the moss (`Pet.tsx`), the Settings window
+                    (`SettingsWindow.tsx` and the cards), the first run, and the
+                    Recall search panel
   src/shared        Facts both entry points need, such as the product name
-  scripts/smoke.mjs Boots a real window and proves the bridge and the UI work
+  scripts/smoke.mjs Boots the app, opens Settings from the moss's cog, and
+                    proves the bridge, the cards and the theme
 ```
 
 ## Pictures
@@ -1440,7 +1425,7 @@ memory-proposals.json   how far the review has read, the refusals it keeps, and
                         any fact whose write failed or an older build queued
 feedback.json           answers the user said were wrong, each naming the turn it
                         was about: the next review reads the words
-window-state.json       where the main window was left
+settings-window.json    where the Settings window was left
 companion-state.json    where the moss was left
 recall.pid              the embedding engine, for the same reason
 recall/                 the search index, when a profile has no folder to keep it in
@@ -1506,7 +1491,7 @@ only ever enumerates the one path it was given. It sweeps twice, because a write
 can put a file back mid-sweep: a
 `settings.json` that comes back is read by the next launch as a current file, so
 the first-run screen never appears and the reset has undone itself invisibly. The
-app sweeps once more after the pause that lets the window paint, immediately
+app sweeps once more after the pause that lets the screen paint, immediately
 before the exit, which is the same rule from the other end — the process has to
 end, because every store reads its document once and keeps the answer.
 
@@ -1559,7 +1544,7 @@ verified, and where:
 
 | Target          | State                                                                                        |
 | --------------- | -------------------------------------------------------------------------------------------- |
-| Linux AppImage  | **Built and run.** Both windows open, the bridge answers, and the packaged runner exits 0.   |
+| Linux AppImage  | **Built and run.** The moss and the Settings window open, the bridge answers, and the packaged runner exits 0. |
 | Windows `--dir` | **Packages.** `marimo-agent.exe` and a converted `.ico`, built from Linux.                   |
 | Windows NSIS    | Not built. Needs Wine on Linux, macOS to sign. Config is written; the installer is unproven. |
 | macOS `.app`    | **Packages**, with a converted `.icns`, built from Linux.                                    |

@@ -14,7 +14,7 @@ import {SettingsWindow} from './SettingsWindow.js';
 
 import './styles/tokens.css';
 import './styles/global.css';
-import './styles/chat.css';
+import './styles/settings.css';
 
 /*
  * The roomier density, set before React mounts so the first paint is the size

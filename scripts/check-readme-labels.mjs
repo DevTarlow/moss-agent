@@ -49,7 +49,6 @@ function requireMatch(text, pattern, what, file) {
 
 const [
   readme,
-  documents,
   settings,
   protocol,
   permissionCopy,
@@ -59,7 +58,6 @@ const [
   setupServer,
 ] = await Promise.all([
   read('README.md'),
-  read('apps/desktop/src/renderer/components/Documents.tsx'),
   read('apps/desktop/src/renderer/components/Settings.tsx'),
   read('packages/protocol/src/index.ts'),
   read('apps/desktop/src/renderer/permission-copy.ts'),
@@ -68,53 +66,6 @@ const [
   read('apps/desktop/src/renderer/components/Setup.tsx'),
   read('apps/desktop/src/renderer/components/SetupModelServer.tsx'),
 ]);
-
-/* -------------------------------------------------------------------------- */
-/* Labels the window draws                                                     */
-/* -------------------------------------------------------------------------- */
-
-/*
- * "Keep this chat" in the drawer. The button's text is read from the markup
- * around the handler, so a rename cannot leave the guide pointing at a button
- * nobody can find.
- */
-const drawerHandler = documents.search(/beginNaming\([^)]*'chat'[^)]*\)/);
-let drawerTitle;
-if (drawerHandler < 0) {
-  fail(
-    "Could not find the drawer's save-chat call in Documents.tsx. This guard " +
-      'reads the button label from beginNaming(... chat); update the guard if ' +
-      'the call moved.',
-  );
-} else {
-  const buttonEnd = documents.indexOf('</button>', drawerHandler);
-  const tagEnd = documents.lastIndexOf('>', buttonEnd);
-  if (buttonEnd < 0 || tagEnd < drawerHandler) {
-    fail(
-      "Could not read the drawer's save-chat button in Documents.tsx. This " +
-        'guard reads the label from the button around beginNaming(... chat); ' +
-        'update the guard if the button moved.',
-    );
-  } else {
-    drawerTitle = normalizeSpace(documents.slice(tagEnd + 1, buttonEnd));
-  }
-}
-const readmeDrawer = requireMatch(
-  readme,
-  /\*\*([^*]+)\*\* in the drawer writes the conversation/,
-  'the sentence naming the drawer button',
-  'README.md',
-);
-if (
-  drawerTitle !== undefined &&
-  readmeDrawer !== undefined &&
-  drawerTitle !== readmeDrawer
-) {
-  fail(
-    `The drawer button says “${drawerTitle}”, but README.md says ` +
-      `“${readmeDrawer}”. Rename it in the guide.`,
-  );
-}
 
 const commandsAt = protocol.indexOf('export const COMMANDS');
 const learnAt = protocol.indexOf('\n  learn: {', commandsAt);

@@ -43,7 +43,6 @@ import type {
   Workspace,
 } from '@marimo/protocol';
 
-import {folderForSession} from '../workspace-groups.js';
 import {describe} from '../describe.js';
 
 /*
@@ -152,13 +151,6 @@ export interface AgentController {
   refresh: () => Promise<void>;
   /** Re-reads the agent and the conversation, after settings may have changed. */
   reload: () => Promise<void>;
-  /**
-   * Set when the tray has asked for Settings to open.
-   *
-   * A counter rather than a boolean: two presses in a row have to be two
-   * different values, or the second one opens nothing.
-   */
-  openSettings: number;
   /** The open error's code, when the window can offer a fix for it. */
   errorCode: string | null;
   /** The stored theme preference, kept in step with the settings file. */
@@ -200,14 +192,6 @@ export interface AgentController {
   /** The spaces every agent works in, and which one is current. */
   workspaces: Workspace[];
   activeWorkspaceId: string | null;
-  /**
-   * The directory of the space the open conversation works in, for the header.
-   *
-   * Not the same thing as the active workspace: a conversation remembers the
-   * space it was started in, and the two differ the moment the user selects
-   * another one.
-   */
-  activeFolder: string | null;
   /**
    * Loads a space.
    *
@@ -302,7 +286,6 @@ export function useAgent(
    * read aloud as if it were the reply just asked for.
    */
   const turnEpoch = useRef(0);
-  const [openSettings, setOpenSettings] = useState(0);
   const [themeMode, setThemeMode] = useState<ThemeMode>('system');
   const [workspaces, setWorkspaces] = useState<Workspace[]>([]);
   const [activeWorkspaceId, setActiveWorkspaceId] = useState<string | null>(
@@ -565,16 +548,6 @@ export function useAgent(
        * id at all and are drawn by whatever owns them. This listener is only the
        * conversation, so it stops here rather than guessing at a session.
        */
-      /*
-       * The tray asking for Settings, which is the one message that is not about
-       * a conversation. Handled before the filter below, because it has no
-       * session to be filtered by.
-       */
-      if (event.type === 'window.openSettings') {
-        setOpenSettings((count) => count + 1);
-        return;
-      }
-
       /*
        * The preference, which changes without this window asking — so it arrives
        * as an event rather than being something the window only notices when it
@@ -1139,17 +1112,6 @@ export function useAgent(
 
   const pending = useMemo(() => storedPending, [storedPending]);
 
-  const activeFolder = useMemo(
-    () =>
-      folderForSession({
-        workspaces,
-        sessions,
-        sessionId,
-        activeWorkspaceId,
-      }),
-    [workspaces, sessions, sessionId, activeWorkspaceId],
-  );
-
   /*
    * Waiting, from the moment the message is sent. `live` alone would leave the
    * gap between the send and the turn's first event unaccounted for, which is
@@ -1186,7 +1148,6 @@ export function useAgent(
     noteCorrection,
     open,
     refresh,
-    openSettings,
     themeMode,
     reload: boot,
     newSession,
@@ -1199,7 +1160,6 @@ export function useAgent(
     errorCode,
     workspaces,
     activeWorkspaceId,
-    activeFolder,
     loadWorkspace,
     selectWorkspace,
     renameWorkspace,

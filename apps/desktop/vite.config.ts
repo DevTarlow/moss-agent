@@ -87,14 +87,13 @@ export default defineConfig({
     sourcemap: true,
     rollupOptions: {
       /*
-       * Two windows, two documents. The companion is a separate entry rather
-       * than a route in the main window because it is a separate *window* — a
-       * frameless transparent one with a different policy about size, focus and
-       * the mouse — and giving it its own document is what keeps the main
-       * window's layout from having to know it exists.
+       * Three windows, three documents, and no fourth: the app is the moss, the
+       * Settings panel it opens, and the first run. Each is a separate entry
+       * rather than a route in one window because each is a separate *window*
+       * with its own size, focus and mouse policy — and a document of its own is
+       * what keeps one surface's layout from having to know the others exist.
        */
       input: {
-        index: resolve(appRoot, 'index.html'),
         companion: resolve(appRoot, 'companion.html'),
         splash: resolve(appRoot, 'splash.html'),
         settings: resolve(appRoot, 'settings.html'),

@@ -188,6 +188,9 @@ body.companion-body {
   margin-top: var(--space-1);
 }
 
+/* The approval card's two answers. One class for both so neither is more
+   inviting than the other by accident; the accent is on Allow and nowhere
+   else. */
 .pet-button {
   flex: 1;
   padding: var(--space-1) var(--space-2);
@@ -419,36 +422,6 @@ body.companion-body {
   color: var(--text);
 }
 
-/* A microphone or a stop, beside the ask bar. Smaller than the send arrow: it
-   adds to the message rather than ending it. */
-.pet-button {
-  flex: none;
-  width: 28px;
-  height: 28px;
-  border-radius: 50%;
-  border: 1px solid var(--border-strong);
-  background: color-mix(in srgb, var(--bg-elevated) 94%, transparent);
-  color: var(--text-muted);
-  font-size: var(--text-sm);
-  line-height: 1;
-}
-
-.pet-button:hover:not(:disabled) {
-  border-color: var(--accent-border);
-  color: var(--text);
-}
-
-.pet-button.pet-button-go {
-  background: var(--accent);
-  border-color: var(--accent);
-  color: var(--accent-contrast);
-}
-
-.pet-button:disabled {
-  color: var(--text-faint);
-  border-color: var(--border);
-}
-
 /*
  * The moss's microphone and the one line it says about voice input. The button
  * borrows the speak control's size and the accent only while recording, so the
@@ -523,4 +496,221 @@ body.companion-body {
   height: 7px;
   border-radius: 50%;
   background: var(--accent);
+}
+
+/* ------------------------------------------------------- menus and files */
+
+/*
+ * The popover primitive and the attached-file chips, moved here from the old
+ * window's stylesheet. The moss is the surface that opens a menu and the one
+ * that shows a picture somebody attached, so these rules belong to it now.
+ */
+
+
+
+/* ------------------------------------------------------------ rail menus */
+
+/*
+ * Anchored to the trigger's measured rectangle rather than to the DOM, so the
+ * menu escapes the bubble column's scroll container — and above everything
+ * else, because a menu drawn under the moss is not a menu.
+ */
+.popover {
+  position: fixed;
+  z-index: 30;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 200px;
+  max-width: 320px;
+  padding: var(--space-2);
+  background: var(--bg-elevated);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow);
+}
+
+
+
+.popover-item {
+  display: block;
+  width: 100%;
+  padding: var(--space-1) var(--space-2);
+  border-radius: var(--radius-sm);
+  text-align: left;
+  color: var(--text);
+  font-size: var(--text-sm);
+  transition: background var(--transition-fast);
+}
+
+
+
+.popover-item:hover:not(:disabled),
+.popover-item[data-active='true'] {
+  background: var(--surface-hover);
+}
+
+
+
+.popover-item:disabled {
+  color: var(--text-faint);
+}
+
+
+
+.popover-item.is-danger {
+  color: var(--danger);
+}
+
+
+
+/*
+ * The files a message names, under its words.
+ *
+ * A picture is drawn at a size a bubble can hold rather than at its own pixel
+ * size, and the whole thumbnail is the button that opens it larger: the max
+ * widths here are the display size, not a limit on what can be seen. The column
+ * is the moss's narrow one, so the sizes are smaller than the old chat
+ * window's.
+ */
+.message-files {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-start;
+  gap: var(--space-2);
+  max-width: 100%;
+}
+
+
+
+.message-image {
+  display: block;
+  padding: 0;
+  overflow: hidden;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  cursor: zoom-in;
+  line-height: 0;
+  transition: border-color var(--transition-fast);
+}
+
+
+
+.message-image:hover {
+  border-color: var(--border-strong);
+}
+
+
+
+.message-image img {
+  display: block;
+  width: auto;
+  height: auto;
+  max-width: min(220px, 60vw);
+  max-height: 160px;
+  object-fit: contain;
+}
+
+
+
+/* A file the bubble cannot draw: named as a chip, so a message with a text
+   file on it still says which one. */
+.message-file {
+  display: inline-flex;
+  align-items: center;
+  max-width: 100%;
+  padding: var(--space-1) var(--space-2);
+  overflow: hidden;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-pill);
+  color: var(--text-muted);
+  font-size: var(--text-xs);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+
+
+/*
+ * The larger view.
+ *
+ * Above everything else in the window, including the rail's menus: it is the
+ * one thing the person asked to look at. The dim fill rather than a solid one
+ * so the conversation is still recognisable behind it, and the picture is
+ * capped against the window rather than at its own size — a 4000-pixel
+ * photograph is exactly what this is for.
+ */
+.image-viewer {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: var(--space-5);
+  background: rgb(0 0 0 / 72%);
+}
+
+
+
+.image-viewer-figure {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-2);
+  max-width: 100%;
+  max-height: 100%;
+  margin: 0;
+}
+
+
+
+.image-viewer-image {
+  display: block;
+  width: auto;
+  height: auto;
+  max-width: 92vw;
+  max-height: 82vh;
+  object-fit: contain;
+  background: var(--surface);
+  border-radius: var(--radius);
+  box-shadow: 0 18px 48px rgb(0 0 0 / 45%);
+}
+
+
+
+.image-viewer-name {
+  max-width: 92vw;
+  overflow: hidden;
+  color: rgb(255 255 255 / 88%);
+  font-size: var(--text-xs);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+
+
+.image-viewer-close {
+  position: absolute;
+  top: var(--space-3);
+  right: var(--space-3);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  background: rgb(0 0 0 / 45%);
+  border: 1px solid rgb(255 255 255 / 25%);
+  border-radius: 50%;
+  color: #fff;
+  font-size: var(--text-sm);
+  line-height: 1;
+}
+
+
+
+.image-viewer-close:hover {
+  background: rgb(255 255 255 / 18%);
 }

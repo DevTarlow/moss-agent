@@ -17,7 +17,7 @@ import type {SetupSession} from './components/Setup.js';
 
 import './styles/tokens.css';
 import './styles/global.css';
-import './styles/chat.css';
+import './styles/settings.css';
 
 document.documentElement.dataset['density'] = 'comfortable';
 

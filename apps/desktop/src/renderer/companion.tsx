@@ -12,6 +12,7 @@ import {Pet} from './Pet.js';
 
 import './styles/tokens.css';
 import './styles/global.css';
+import './styles/markdown.css';
 import './styles/companion.css';
 
 const container = document.getElementById('root');
