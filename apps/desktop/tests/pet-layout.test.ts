@@ -21,9 +21,24 @@ import {describe, expect, it} from 'vitest';
 
 const appRoot = dirname(dirname(fileURLToPath(import.meta.url)));
 const pet = join(appRoot, 'src', 'renderer', 'Pet.tsx');
+const companionCss = join(
+  appRoot,
+  'src',
+  'renderer',
+  'styles',
+  'companion.css',
+);
 
 async function source(): Promise<string> {
   return await readFile(pet, 'utf8');
+}
+
+/** One rule from the companion's stylesheet, without its selector. */
+async function cssRule(selector: string): Promise<string> {
+  const css = await readFile(companionCss, 'utf8');
+  const start = css.indexOf(`\n${selector} {`);
+  expect(start).toBeGreaterThanOrEqual(0);
+  return css.slice(start, css.indexOf('\n}', start));
 }
 
 /** The markup from the root's class to the end, so comments cannot match first. */
@@ -74,7 +89,9 @@ describe('the companion window', () => {
     // Leading edge: the user asked for the left of the input, and a control that
     // ended up on the right is the send button twice.
     expect(input).toBeGreaterThan(add);
-    expect(bar.slice(add, input)).toContain("aria-label=\"Add files or run a command\"");
+    expect(bar.slice(add, input)).toContain(
+      "aria-label=\"Add files, run a command or start a new conversation\"",
+    );
   });
 
   it('answers Ctrl+K by opening Search, not by searching here', async () => {
@@ -99,11 +116,40 @@ describe('the companion window', () => {
     expect(file).toContain('className="pet-drawer"');
     expect(file).toContain('setHistoryOpen((open) => !open)');
     const drawer = file.slice(file.indexOf('className="pet-drawer"'));
-    const newChat = drawer.indexOf('New chat');
+    const newChat = drawer.indexOf('New conversation');
     expect(newChat).toBeGreaterThanOrEqual(0);
     expect(drawer.slice(0, newChat)).toContain('agent.newSession');
     // A new chat replaces the bubbles being read, so it waits for the turn.
     expect(drawer.slice(0, newChat)).toContain('disabled={busy');
+  });
+
+  it('offers a new conversation from the menu as well, last', async () => {
+    const markup = markupOf(await source());
+    const menu = markup.slice(markup.indexOf('anchor={addMenu}'));
+    const item = menu.indexOf('New conversation');
+    expect(item).toBeGreaterThanOrEqual(0);
+    // The menu focuses its first item, so Enter must not start one by accident.
+    expect(menu.indexOf('Add files…')).toBeLessThan(item);
+    expect(menu.indexOf('COMMANDS.learn.label')).toBeLessThan(item);
+    const opening = menu.slice(Math.max(0, item - 240), item);
+    expect(opening).toContain('agent.newSession');
+    expect(opening).toContain('disabled={busy');
+  });
+
+  it('keeps the menus and the picture out of the window drag region', async () => {
+    /*
+     * `.pet` is the drag handle, and a draggable area swallows pointer events:
+     * a surface that does not opt out paints perfectly and cannot be clicked.
+     * Every control in the bar says `no-drag`; the two drawn above everything
+     * are the ones that are easy to forget, and the `+` menu was dead because
+     * of it.
+     */
+    expect(await cssRule('.popover')).toContain(
+      '-webkit-app-region: no-drag',
+    );
+    expect(await cssRule('.image-viewer')).toContain(
+      '-webkit-app-region: no-drag',
+    );
   });
 
   it('puts a settings cog beside the box, and opens the Settings window', async () => {

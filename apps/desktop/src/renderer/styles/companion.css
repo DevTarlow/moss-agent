@@ -517,10 +517,17 @@ body.companion-body {
  * Anchored to the trigger's measured rectangle rather than to the DOM, so the
  * menu escapes the bubble column's scroll container — and above everything
  * else, because a menu drawn under the moss is not a menu.
+ *
+ * `no-drag` is what makes it a menu rather than a picture of one. `.pet` is the
+ * window's drag handle, and a draggable area swallows every pointer event in it
+ * — so a menu that did not opt out opened over the moss, painted perfectly, and
+ * could not be clicked. The bar's buttons already opt out; this is the surface
+ * drawn above them, and it has to do the same.
  */
 .popover {
   position: fixed;
   z-index: 30;
+  -webkit-app-region: no-drag;
   display: flex;
   flex-direction: column;
   gap: 2px;
@@ -649,6 +656,9 @@ body.companion-body {
   position: fixed;
   inset: 0;
   z-index: 50;
+  /* It covers the drag handle, so without this a picture's dim area and its
+     close button are swallowed and a click on the picture drags the moss. */
+  -webkit-app-region: no-drag;
   display: flex;
   align-items: center;
   justify-content: center;

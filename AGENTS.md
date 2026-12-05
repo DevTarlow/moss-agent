@@ -443,6 +443,12 @@ Each of these is silent when it breaks. That is the whole reason they are listed
     `CommandOrControl+Shift+,` in `shared/shortcuts.ts`, printed by About from
     the `AppInfo` the main process reports; `Ctrl/Cmd+K` is window-scoped in the
     moss and Settings, never an OS-wide hotkey.
+    **The moss is the drag handle, so anything drawn above it opts out.** A
+    draggable area swallows every pointer event in it, which is why `.pet-bar`,
+    the drawer and the chips say `-webkit-app-region: no-drag`. The popover and
+    the picture viewer did not: the `+` menu opened over the moss, painted
+    correctly, and swallowed every click on it. Both now opt out, and
+    `pet-layout.test.ts` reads the two rules so the next overlay cannot forget.
 
 36. **There is one folder, and the app owns it.** `~/Marimo` is created by
     `ensureAppFolder` at app boot and before the runner does any work; a failure
@@ -505,7 +511,8 @@ collapses; a card's open state lives in `expandedSections` under its own title.
 That is layout, not the removed simple/power switch: every control is still on
 the one screen, and a new card belongs in the area whose question it answers.
 There is no Commands card; every command the build carries is in the moss's `+`
-menu.
+menu, and so is **New conversation**, which is an action rather than a command
+and sits last so the menu's focused first item cannot start one by accident.
 
 **There is one assistant, and it is edited in place.** The **Assistant** card
 holds its name, its Persona and its Role; **What it can do** holds the two access

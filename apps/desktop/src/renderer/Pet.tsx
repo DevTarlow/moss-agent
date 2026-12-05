@@ -684,7 +684,7 @@ export function Pet(): React.JSX.Element {
                 setHistoryOpen(false);
               }}
             >
-              New chat
+              New conversation
             </button>
             <button
               type="button"
@@ -865,8 +865,8 @@ export function Pet(): React.JSX.Element {
         <button
           type="button"
           className="pet-add"
-          aria-label="Add files or run a command"
-          title="Add files or run a command"
+          aria-label="Add files, run a command or start a new conversation"
+          title="Add files, run a command or start a new conversation"
           disabled={agent.profile === undefined}
           onClick={(event) => {
             const anchor = anchorOf(event.currentTarget);
@@ -1033,7 +1033,7 @@ export function Pet(): React.JSX.Element {
       {addMenu !== null && (
         <Popover
           anchor={addMenu}
-          label="Add files or run a command"
+          label="Add files, run a command or start a new conversation"
           onClose={() => {
             setAddMenu(null);
           }}
@@ -1061,6 +1061,20 @@ export function Pet(): React.JSX.Element {
               {COMMANDS.learn.label}
             </PopoverItem>
           )}
+          {/*
+            The drawer has this too. It is here because the drawer is behind a
+            hover and a new conversation is not a thing to hunt for; it is last
+            so opening the menu and pressing Enter does not start one.
+          */}
+          <PopoverItem
+            disabled={busy || agent.profile === undefined}
+            onSelect={() => {
+              setAddMenu(null);
+              void agent.newSession();
+            }}
+          >
+            New conversation
+          </PopoverItem>
         </Popover>
       )}
 
