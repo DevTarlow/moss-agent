@@ -35,10 +35,10 @@ import {
   windowStateOf,
 } from './window-state.js';
 
-export const SETTINGS_WIDTH = 740;
-export const SETTINGS_HEIGHT = 680;
-export const SETTINGS_MIN_WIDTH = 620;
-export const SETTINGS_MIN_HEIGHT = 520;
+const SETTINGS_WIDTH = 740;
+const SETTINGS_HEIGHT = 680;
+const SETTINGS_MIN_WIDTH = 620;
+const SETTINGS_MIN_HEIGHT = 520;
 
 /**
  * How long a resize or move has to settle before the geometry is written.
@@ -123,13 +123,6 @@ export class SettingsWindow {
     if (window !== undefined && !window.isDestroyed()) {
       window.webContents.send(channel, payload);
     }
-  }
-
-  isVisible(): boolean {
-    const window = this.window;
-    return (
-      window !== undefined && !window.isDestroyed() && window.isVisible()
-    );
   }
 
   isFocused(): boolean {

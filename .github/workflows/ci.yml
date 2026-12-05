@@ -77,9 +77,10 @@ jobs:
           ONNXRUNTIME_NODE_INSTALL: skip
 
       # The guide quotes labels the window draws and the Harness card's restore
-      # promise. A rename in Settings or the drawer that does not move README.md
-      # is a false sentence, which no build step would catch. Cheap enough to
-      # run before the build, where it fails in seconds rather than minutes.
+      # promise. A rename in the moss's menu or in Settings that does not move
+      # README.md is a false sentence, which no build step would catch. Cheap
+      # enough to run before the build, where it fails in seconds rather than
+      # minutes.
       - name: README labels
         run: pnpm check:readme
 
@@ -92,10 +93,10 @@ jobs:
       - name: Test
         run: pnpm -r test
 
-      # Boots a real window over the DevTools protocol and asserts the bridge
-      # answers, React mounted, the conversation round-trips, the companion
-      # window is up and transparent, and a fresh install can reach the provider
-      # card rather than showing a chat that cannot answer.
+      # Boots the real app over the DevTools protocol: finds the moss, clicks
+      # its Settings cog, and asserts the bridge answers in both windows, the
+      # cards drew, there is no "Back to chat", the payload is connected and the
+      # theme applied.
       - name: Smoke
         run: xvfb-run --auto-servernum pnpm --filter @marimo/desktop smoke
         env:

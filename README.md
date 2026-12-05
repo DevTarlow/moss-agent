@@ -46,8 +46,6 @@ It can also look at this computer's graphics card and memory and tell you which 
 | API | The common way two programs talk. The endpoint has to speak the same API as OpenAI's chat service, whether it is a server on this computer or a hosted provider. |
 | MCP | The Model Context Protocol, the standard connectors use to describe their tools. |
 | GGUF | The model file format `llama.cpp` uses. |
-| UTF-8 | The common plain-text format. The editor opens these files. |
-| Markdown | A plain-text format for notes with headings, lists and links. The editor shows a Preview for these files. |
 
 ## What it does
 
