@@ -910,15 +910,17 @@ else does.
   the root or in a model's own subdirectory, engine in `engine/` — because that is
   where the supervisor takes the shared libraries from.
 
-- The chat model's live check is `scripts/e2e.mjs`: it boots an isolated window
-  against a server the person is running, drives the composer and the approval
-  cards the way a user does, and asserts each turn's tool calls, files and answer
-  from the harness log. It needs a real server (default
-  `http://127.0.0.1:8080/v1`) and is not in CI. **It still carries journeys from
-  before the single-assistant collapse** — a roster, a bot builder, participants —
-  so its setup and bot journeys no longer run; the composer and approval
-  journeys are the ones to trust until it is ported. A failing journey is an app
-  bug or a model limit to record, not a check to weaken.
+- The chat model's live check is `scripts/e2e.mjs`: it boots the app against a
+  server the person is running, types at the moss, answers the approval cards it
+  draws, opens the Settings window from the cog for the card journeys, and
+  asserts each turn's tool calls, files and answer from the harness log. It
+  needs a real server (default `http://127.0.0.1:8080/v1`) and is not in CI.
+  **It is ported to the moss-first shell but has not been run against a real
+  server since** — the workbench journeys (documents, the composer, the old
+  Settings screen) are gone, the roster and participant journeys are removed
+  with the features they tested, and the remaining ones need one live pass
+  before they are called green. A failing journey is an app bug or a model
+  limit to record, not a check to weaken.
 - The hosted-provider path has no live check, and it is not in CI. Its tests
   inject `fetch` and the key reader, so they prove the request's URL, header and
   stream-usage body, the absent/unreadable-key refusals, the key-versus-billing

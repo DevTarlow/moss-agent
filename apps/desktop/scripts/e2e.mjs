@@ -2,15 +2,15 @@
 /**
  * The live user journeys: does the app do what it says, with the real model?
  *
- * The smoke check proves the window and the wiring against a stand-in server;
+ * The smoke check proves the windows and the wiring against a stand-in server;
  * it cannot prove that the model, handed the tool list and a question, does the
- * thing. This script boots a real window against the server the person is
- * already running, drives the composer the way a person does, answers the
- * approval cards, and reads the turn back out of the harness log:
+ * thing. This script boots the app against the server the person is already
+ * running, types at the moss the way a person does, answers the approval cards
+ * it draws, and reads each turn back out of the harness log:
  *
  *   - the tool calls and their results, from `<userData>/harness/sessions/`;
  *   - the files they touched, from the temporary Space;
- *   - what the window drew, from the DOM.
+ *   - what the moss and the Settings window drew, from their own DOMs.
  *
  * It is isolated on purpose: `MARIMO_USER_DATA_DIR` and `HOME` point at a fresh
  * temporary directory, so the real profile, Space, memory and settings are not
@@ -79,12 +79,20 @@ let child;
 let socket;
 let client;
 let pageConsole = [];
+/*
+ * The Settings window's own socket.
+ *
+ * Settings is a separate document since the workbench went, and a DevTools
+ * session opened against the moss cannot evaluate in it. The companion socket
+ * stays `client`; this is the second one.
+ */
+let settingsSocket;
+let settingsClient;
 const appLog = [];
 const results = [];
 let shotDir;
 let shotCount = 0;
 let lead;
-let writer;
 let space;
 let preflight;
 let currentSession;
@@ -99,6 +107,16 @@ function check(condition, message) {
 /** An expression in the window, answered as a value. */
 async function evaluate(expression) {
   const {result} = await client.send('Runtime.evaluate', {
+    expression,
+    awaitPromise: true,
+    returnByValue: true,
+  });
+  return result?.value;
+}
+
+/** An expression in the Settings window, answered as a value. */
+async function settingsEvaluate(expression) {
+  const {result} = await settingsClient.send('Runtime.evaluate', {
     expression,
     awaitPromise: true,
     returnByValue: true,
@@ -131,11 +149,12 @@ async function freePort() {
 
 async function waitForApp() {
   await until(
-    'the chat window',
+    'the moss',
     async () =>
       (await evaluate(`(() => {
-        const input = document.querySelector('textarea.composer-input');
-        return input !== null && typeof window.marimo === 'object' &&
+        const input = document.querySelector('input.pet-input');
+        return input !== null && document.querySelector('.pet') !== null &&
+          typeof window.marimo === 'object' &&
           typeof window.marimo.call === 'function';
       })()`)) === true
         ? true
@@ -173,10 +192,10 @@ async function sessionEvents(sessionId) {
 
 async function approvalCard() {
   return await evaluate(`(() => {
-    const card = document.querySelector('.approval');
+    const card = document.querySelector('.pet-gate');
     if (card === null) return null;
     return {
-      heading: card.querySelector('.approval-head')?.textContent?.trim() ?? '',
+      heading: card.querySelector('strong')?.textContent?.trim() ?? '',
       buttons: [...card.querySelectorAll('button')].map((entry) =>
         entry.textContent?.trim() ?? '',
       ),
@@ -186,7 +205,7 @@ async function approvalCard() {
 
 async function decide(decision) {
   const clicked = await evaluate(`(() => {
-    const button = [...document.querySelectorAll('.approval-foot button')]
+    const button = [...document.querySelectorAll('.pet-gate button')]
       .find((entry) => entry.textContent?.trim() === ${JSON.stringify(decision)});
     if (button === undefined) return false;
     button.click();
@@ -273,8 +292,7 @@ async function waitOn(surface, sessionId, before, options) {
 /** The main window, as the wait loop sees a surface. */
 const mainSurface = {
   card: async () => await approvalCard(),
-  decide: async (decision) =>
-    await decide(decision === 'Allow' ? 'Approve' : decision),
+  decide: async (decision) => await decide(decision),
 };
 
 async function waitForTurn(sessionId, before, options) {
@@ -283,39 +301,39 @@ async function waitForTurn(sessionId, before, options) {
 
 async function typeAndSend(text) {
   await until(
-    'the composer',
+    'the message box',
     async () =>
       (await evaluate(
-        `document.querySelector('textarea.composer-input') !== null`,
+        `document.querySelector('input.pet-input') !== null`,
       )) === true
         ? true
         : undefined,
     {withinMs: 20_000},
   );
   const typed = await evaluate(`(() => {
-    const input = document.querySelector('textarea.composer-input');
+    const input = document.querySelector('input.pet-input');
     if (input === null) return false;
     const setter = Object.getOwnPropertyDescriptor(
-      window.HTMLTextAreaElement.prototype,
+      window.HTMLInputElement.prototype,
       'value',
     ).set;
     setter.call(input, ${JSON.stringify(text)});
     input.dispatchEvent(new Event('input', {bubbles: true}));
     return input.value.length > 0;
   })()`);
-  check(typed === true, 'the composer could not take the message');
+  check(typed === true, 'the moss could not take the message');
   await until(
     'the send button',
     async () =>
       (await evaluate(`(() => {
-        const button = document.querySelector('.composer-send');
+        const button = document.querySelector('.pet-send');
         return button !== null && button.disabled === false;
       })()`)) === true
         ? true
         : undefined,
     {withinMs: 20_000},
   );
-  await evaluate(`document.querySelector('.composer-send')?.click()`);
+  await evaluate(`document.querySelector('.pet-send')?.click()`);
 }
 
 async function runTurn(sessionId, text, options = {}) {
@@ -390,22 +408,43 @@ async function exists(path) {
   }
 }
 
+/**
+ * Opens the Settings window from the moss's cog, and attaches to it.
+ *
+ * One socket per document: the cog opens a real second window, and a DevTools
+ * session on the moss cannot evaluate in it.
+ */
 async function openSettings() {
-  await evaluate(`[...document.querySelectorAll('.head button')]
-    .find((entry) => entry.textContent?.trim() === 'Settings')?.click()`);
-  await until(
-    'the settings dialog',
-    async () =>
-      (await evaluate(`document.querySelector('.settings-head') !== null`)) ===
-      true
-        ? true
-        : undefined,
-    {withinMs: 20_000},
-  );
+  await evaluate(`document.querySelector('.pet-settings')?.click()`);
+  if (settingsClient !== undefined) {
+    return;
+  }
+  const page = await until('the Settings window', async () => {
+    const response = await fetch(
+      `http://127.0.0.1:${String(debugPort)}/json/list`,
+    );
+    const targets = await response.json();
+    return targets.find(
+      (entry) => entry.type === 'page' && entry.url.includes('settings.html'),
+    );
+  });
+  settingsSocket = new WebSocket(page.webSocketDebuggerUrl);
+  await new Promise((resolve, reject) => {
+    settingsSocket.addEventListener('open', resolve, {once: true});
+    settingsSocket.addEventListener(
+      'error',
+      () => {
+        reject(new Error('could not attach to the Settings window'));
+      },
+      {once: true},
+    );
+  });
+  settingsClient = await attach(settingsSocket);
+  await settingsClient.send('Page.enable');
   await until(
     'the settings cards',
     async () =>
-      (await evaluate(
+      (await settingsEvaluate(
         `document.querySelector('details.settings-section') !== null`,
       )) === true
         ? true
@@ -414,14 +453,21 @@ async function openSettings() {
   );
 }
 
+/** Closes the Settings window and forgets its socket. */
 async function closeSettings() {
-  await evaluate(`[...document.querySelectorAll('.settings-head button')]
-    .find((entry) => entry.textContent?.trim() === 'Back to chat')?.click()`);
+  if (settingsClient === undefined) {
+    return;
+  }
+  await settingsEvaluate('window.close()');
+  await pause(300);
+  settingsSocket?.close();
+  settingsSocket = undefined;
+  settingsClient = undefined;
   await waitForApp();
 }
 
 async function openSection(title) {
-  await evaluate(`(() => {
+  await settingsEvaluate(`(() => {
     const section = [...document.querySelectorAll('details.settings-section')]
       .find((entry) => entry.querySelector('h3')?.textContent === ${JSON.stringify(title)});
     if (section !== undefined && !section.open) {
@@ -431,7 +477,7 @@ async function openSection(title) {
   await until(
     `the ${title} section`,
     async () =>
-      (await evaluate(`(() => {
+      (await settingsEvaluate(`(() => {
         const section = [...document.querySelectorAll('details.settings-section')]
           .find((entry) => entry.querySelector('h3')?.textContent === ${JSON.stringify(title)});
         return section?.open === true;
@@ -440,20 +486,6 @@ async function openSection(title) {
         : undefined,
     {withinMs: 20_000},
   );
-}
-
-async function documentsOpen() {
-  return (
-    (await evaluate(`[...document.querySelectorAll('.head button')]
-      .find((entry) => entry.textContent?.trim() === 'Documents')
-      ?.getAttribute('aria-expanded') === 'true'`)) === true
-  );
-}
-
-async function toggleDocuments() {
-  await evaluate(`[...document.querySelectorAll('.head button')]
-    .find((entry) => entry.textContent?.trim() === 'Documents')?.click()`);
-  await pause(300);
 }
 
 async function shot(name) {
@@ -609,13 +641,13 @@ async function boot() {
     });
   }
 
-  const page = await until('the window', async () => {
+  const page = await until('the moss', async () => {
     const response = await fetch(
       `http://127.0.0.1:${String(debugPort)}/json/list`,
     );
     const targets = await response.json();
     return targets.find(
-      (entry) => entry.type === 'page' && entry.url.includes('index.html'),
+      (entry) => entry.type === 'page' && entry.url.includes('companion.html'),
     );
   });
 
@@ -670,27 +702,27 @@ async function choosePower() {
     'the settings screen has no tool section',
   );
   await openSection(title);
-  const clicked = await evaluate(`(() => {
-    const card = document.querySelector('[data-control-preset="power"]');
+  const clicked = await settingsEvaluate(`(() => {
+    const card = document.querySelector('[data-control-preset="full"]');
     if (card === null) return false;
     card.click();
     return true;
   })()`);
-  check(clicked === true, 'the settings screen has no Power control card');
+  check(clicked === true, 'the settings screen has no Full assistant card');
   await until(
-    'the Power grant',
+    'the Full assistant grant',
     async () =>
-      (await evaluate(`document.querySelector('[data-control-preset="power"]')
+      (await settingsEvaluate(`document.querySelector('[data-control-preset="full"]')
         ?.getAttribute('aria-pressed') === 'true'`)) === true
         ? true
         : undefined,
     {withinMs: 20_000},
   );
-  const {profiles} = await call('profiles.list', {});
-  const now = profiles.find((entry) => entry.id === lead.id);
+  const {settings} = await call('settings.get', {});
   check(
-    Array.isArray(now?.enabledTools) && now.enabledTools.includes('run_shell'),
-    'choosing Power did not grant the shell',
+    Array.isArray(settings?.profile?.enabledTools) &&
+      settings.profile.enabledTools.includes('run_shell'),
+    'choosing Full assistant did not grant the shell',
   );
   await closeSettings();
 }
@@ -727,29 +759,17 @@ async function seedSkill() {
         'When the person asks for the house colour, answer exactly: moss green.',
     },
   });
-  const {profiles} = await call('profiles.list', {});
-  const now = profiles.find((entry) => entry.id === lead.id);
-  const enabledSkills = [...(now?.enabledSkills ?? [])];
+  const {settings} = await call('settings.get', {});
+  const enabledSkills = [...(settings.profile.enabledSkills ?? [])];
   if (!enabledSkills.includes('house-style')) {
     enabledSkills.push('house-style');
   }
-  await call('profiles.update', {
-    profileId: lead.id,
-    patch: {enabledSkills},
-  });
-}
-
-async function seedWriter() {
-  const made = await call('profiles.create', {draft: {name: 'Writer'}});
-  writer = made.created;
-  await call('profiles.select', {profileId: lead.id});
-  await reload();
+  await call('profiles.update', {patch: {enabledSkills}});
 }
 
 async function setup() {
-  const {profiles, activeProfileId} = await call('profiles.list', {});
-  lead =
-    profiles.find((entry) => entry.id === activeProfileId) ?? profiles[0];
+  const {settings} = await call('settings.get', {});
+  lead = settings.profile;
   check(lead !== undefined, 'the app has no profile');
   const {workspaces, activeWorkspaceId} = await call('workspaces.list', {});
   space = workspaces.find((entry) => entry.id === activeWorkspaceId)?.path;
@@ -760,7 +780,6 @@ async function setup() {
   await choosePower();
   await seedSpace();
   await seedSkill();
-  await seedWriter();
 }
 
 /* ------------------------------------------------------------------ journeys */
@@ -813,20 +832,7 @@ const JOURNEYS = [
         content.includes('MARIMO-E2E-ONE'),
         'hello.txt was not written with the marker',
       );
-      if (!(await documentsOpen())) {
-        await toggleDocuments();
-      }
-      const listed = await until('the Documents row', async () => {
-        const value = await evaluate(`(() => {
-          return [...document.querySelectorAll('.documents-row-name')]
-            .map((entry) => entry.textContent?.trim() ?? '');
-        })()`);
-        return Array.isArray(value) && value.includes('hello.txt')
-          ? true
-          : undefined;
-      }).catch(() => undefined);
-      await toggleDocuments();
-      check(listed === true, 'the Documents panel does not list hello.txt');
+
     },
   },
   {
@@ -1070,64 +1076,6 @@ const JOURNEYS = [
     },
   },
   {
-    name: 'delegation',
-    async run() {
-      const turn = await runTurn(
-        await newSession(),
-        'Ask Writer to write a two-line poem about moss.',
-      );
-      expectCompleted(turn);
-      const ask = toolCalls(turn).find((entry) => entry.tool === 'ask_agent');
-      check(ask !== undefined, 'ask_agent was not called');
-      check(
-        JSON.stringify(ask.args ?? {}).includes('Writer'),
-        'the delegation did not name Writer',
-      );
-      const result = resultFor(turn, 'ask_agent');
-      check(
-        result.trim().length > 20,
-        `the helper's answer was empty: ${result}`,
-      );
-      check(
-        /moss/iu.test(result + assistantText(turn)),
-        'neither the helper nor the answer mentioned moss',
-      );
-      const drawn = await evaluate(
-        `[...document.querySelectorAll('.call-name')]
-          .some((entry) => entry.textContent?.trim() === 'ask_agent')`,
-      );
-      check(drawn === true, 'the window did not draw the delegation call');
-    },
-  },
-  {
-    name: 'mention',
-    async run() {
-      const session = await newSession();
-      await call('sessions.setParticipants', {
-        profileId: lead.id,
-        sessionId: session,
-        agentIds: [lead.id, writer.id],
-      });
-      await reload();
-      const turn = await runTurn(
-        session,
-        '@Writer Introduce yourself in one sentence.',
-      );
-      expectCompleted(turn);
-      const assistant = turn.events.find(
-        (entry) => entry.type === 'assistant.message',
-      );
-      check(
-        assistant?.author === 'Writer',
-        `the turn was answered by ${assistant?.author ?? 'nobody'}`,
-      );
-      check(
-        (assistant.text ?? '').trim().length > 0,
-        'Writer said nothing',
-      );
-    },
-  },
-  {
     name: 'web-search',
     skip: () =>
       noNetwork
@@ -1330,9 +1278,10 @@ function printSummary(failed) {
 
 async function cleanup() {
   try {
+    settingsSocket?.close();
     socket?.close();
   } catch {
-    // The socket is a courtesy; the process group is what matters.
+    // The sockets are a courtesy; the process group is what matters.
   }
   await stopApp();
   if (userData !== undefined) {
