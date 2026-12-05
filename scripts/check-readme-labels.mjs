@@ -195,10 +195,19 @@ for (const accelerator of accelerators) {
 }
 
 /*
- * And the moss menu's three items are named in the guide, because that menu is
- * the only way into the workspace when no window is up.
+ * And the moss menu's items are named in the guide, because that menu is the
+ * companion-first way into every control when no window is up. The toggle's two
+ * labels are both checked: the menu says what pressing it will do, and the guide
+ * has to print the words a person sees whichever state the moss is in.
  */
-for (const label of ['Open workspace', 'Settings…', 'Switch Space']) {
+for (const label of [
+  'Show Marimo',
+  'Hide Marimo',
+  'Switch Folder (Space)…',
+  'Search Memory & Files',
+  'Settings…',
+  'Start at login',
+]) {
   if (!companionMenu.includes(`'${label}'`)) {
     fail(
       `The moss menu no longer offers “${label}”. Update the guard and the guide.`,

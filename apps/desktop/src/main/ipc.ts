@@ -33,6 +33,7 @@ import type {
   AgentCallResults,
   AppInfo,
   PublicSettings,
+  SettingsRoute,
   ThemeMode,
 } from '@marimo/protocol';
 import type {AppPaths} from '@marimo/runtime';
@@ -42,6 +43,7 @@ import {PRODUCT_NAME} from '../shared/product.js';
 import {SHORTCUTS} from '../shared/shortcuts.js';
 
 import {attachableFiles} from './attach.js';
+import {pickSpaceFolder} from './folders.js';
 import type {PluginService} from './plugins.js';
 import type {AgentService} from './agent.js';
 import {settingsForWindow} from './public-settings.js';
@@ -109,8 +111,14 @@ export interface IpcDependencies {
   onFinishSetup?: () => Promise<void>;
   /** Opens the companion's own menu at the pointer. */
   onCompanionMenu?: () => void;
-  /** Opens Settings from the companion's cog, creating the window if needed. */
-  onOpenSettings?: () => void;
+  /**
+   * Opens Settings from the companion's cog, the tray or the shortcut.
+   *
+   * The route is the one thing the caller can say that the window does not
+   * know: which card sent the person there, or that they asked for search.
+   * Anything absent means "the screen, as it was".
+   */
+  onOpenSettings?: (route?: SettingsRoute) => void;
 }
 
 /** Every call this app answers, with its result type pinned to the protocol. */
@@ -186,18 +194,7 @@ export function registerIpcHandler(dependencies: IpcDependencies): void {
    * behind the window it was opened from.
    */
   async function pickFolder(): Promise<string | undefined> {
-    const options: OpenDialogOptions = {
-      title: 'Choose a space to work in',
-      buttonLabel: 'Use this space',
-      properties: ['openDirectory'],
-      defaultPath: await startFolder(),
-    };
-    const parent = BrowserWindow.getFocusedWindow();
-    const result =
-      parent === null
-        ? await dialog.showOpenDialog(options)
-        : await dialog.showOpenDialog(parent, options);
-    return result.canceled ? undefined : result.filePaths[0];
+    return await pickSpaceFolder(await startFolder());
   }
 
   /**
@@ -310,8 +307,8 @@ export function registerIpcHandler(dependencies: IpcDependencies): void {
       return {opened: true};
     },
 
-    'companion.openSettings': () => {
-      dependencies.onOpenSettings?.();
+    'companion.openSettings': (params) => {
+      dependencies.onOpenSettings?.(params);
       return {opened: true};
     },
 

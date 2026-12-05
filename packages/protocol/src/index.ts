@@ -2457,6 +2457,16 @@ export type AgentUiEvent =
    */
   | {type: 'window.openSettings'}
   /*
+   * The Settings window's own navigation.
+   *
+   * Sent only to that window, by the main process, after the window has loaded:
+   * `section` is a card to expand and reach, and `search` opens the Recall panel
+   * over the screen. The same fields travel as a query string on the first load,
+   * because an event sent before the renderer subscribes is an event nobody
+   * hears — which is the cold-start defect this window exists to fix.
+   */
+  | ({type: 'settings.route'} & SettingsRoute)
+  /*
    * The theme preference changed.
    *
    * An event as well as a field on `AppInfo`, because it changes without the
@@ -2663,6 +2673,24 @@ export interface AppInfo {
   /** Which way that resolved, right now. */
   theme: Theme;
 }
+
+/**
+ * Where the Settings window should look when it opens.
+ *
+ * `section` is a card title to expand and bring into view — the Model server
+ * card when the moss cannot answer, the Voice input card when the microphone
+ * needs setting up. `search` opens the Recall panel instead, which is what
+ * `Ctrl/Cmd+K` and the tray's **Search Memory & Files** both ask for.
+ *
+ * Both fields are optional so every existing entry point — the tray's
+ * **Settings…**, the moss's cog, the global shortcut — keeps meaning "the
+ * screen, wherever it was left".
+ */
+export const settingsRouteSchema = z.object({
+  section: z.string().min(1).optional(),
+  search: z.boolean().optional(),
+});
+export type SettingsRoute = z.infer<typeof settingsRouteSchema>;
 
 /**
  * The calls this app's window can make.
@@ -2923,7 +2951,7 @@ export const agentCallSchemas = {
   /* Opens the companion's own menu at the pointer. */
   'companion.menu': z.object({}),
   /* Opens Settings, from the cog beside the moss's message box. */
-  'companion.openSettings': z.object({}),
+  'companion.openSettings': settingsRouteSchema,
   'companion.setVisible': z.object({visible: z.boolean()}),
   /*
    * `enabled` is the user's click-through preference, reported by the window on

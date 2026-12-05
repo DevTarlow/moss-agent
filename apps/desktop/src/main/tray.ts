@@ -13,11 +13,14 @@
 import type {Job, McpStatus} from '@marimo/protocol';
 
 import {PRODUCT_NAME} from '../shared/product.js';
+import {companionMenu} from './companion-menu.js';
+import type {
+  CompanionMenuItem,
+  CompanionMenuSpace,
+} from './companion-menu.js';
 
 /** What the tray menu needs to know about the world. */
 export interface TrayState {
-  /** Whether the window is on screen right now. */
-  windowVisible: boolean;
   /** Whether the app will come back after a login. */
   startAtLogin: boolean;
   /** Scheduled jobs, for the summary line. */
@@ -28,17 +31,21 @@ export interface TrayState {
   connectors: Readonly<Record<string, McpStatus>>;
   /** Whether the floating companion is on screen. */
   companionVisible: boolean;
+  /** The folders the assistant can work in, for the switcher. */
+  spaces: readonly CompanionMenuSpace[];
+  /** Which of them is current. */
+  activeWorkspaceId: string | null;
 }
 
-/** One row of the menu. */
-export interface TrayItem {
-  /** Absent for a separator or a non-clickable line. */
-  id?: string;
-  label?: string;
-  type?: 'separator';
-  checked?: boolean;
-  enabled?: boolean;
-}
+/**
+ * One row of the menu.
+ *
+ * The same shape the moss's menu uses, including a submenu, because the tray's
+ * actions *are* the moss's actions: the two menus used to be written twice and
+ * drifted, and the workbench entry survived in both long after it should have
+ * gone. One list, two hosts.
+ */
+export type TrayItem = CompanionMenuItem;
 
 /**
  * The tray menu.
@@ -78,22 +85,18 @@ export function trayMenu(state: TrayState): TrayItem[] {
       enabled: false,
     },
     {type: 'separator'},
-    {id: 'toggle-window', label: state.windowVisible ? 'Hide window' : 'Show window'},
-    {
-      id: 'toggle-companion',
-      label: 'Desktop companion',
-      checked: state.companionVisible,
-    },
-    {id: 'settings', label: 'Settings…'},
-    {type: 'separator'},
-    {
-      id: 'start-at-login',
-      label: 'Start at login',
-      type: undefined,
-      checked: state.startAtLogin,
-    },
-    {type: 'separator'},
-    {id: 'quit', label: `Quit ${PRODUCT_NAME}`},
+    /*
+     * The companion's own actions, from the menu the moss draws. The tray used
+     * to have a second list — "Show window", "Desktop companion", "Settings…" —
+     * and a tray that offered a different vocabulary from the surface it was
+     * showing was the same fact written twice.
+     */
+    ...companionMenu({
+      spaces: state.spaces,
+      activeWorkspaceId: state.activeWorkspaceId,
+      visible: state.companionVisible,
+      startAtLogin: state.startAtLogin,
+    }),
   ];
 }
 

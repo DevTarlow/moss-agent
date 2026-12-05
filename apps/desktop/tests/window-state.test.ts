@@ -103,6 +103,30 @@ describe('restoreBounds', () => {
     expect(bounds.width).toBe(MIN_WINDOW_WIDTH);
     expect(bounds.height).toBe(MIN_WINDOW_HEIGHT);
   });
+
+  /*
+   * The Settings window is 740 × 680 and has its own floor. Calling
+   * `restoreBounds` without one would silently grow it to the old workspace's
+   * 900 × 560 minimum, which is the shape this window was introduced to leave.
+   */
+  it('clamps to the floors the window declares, not the workspace defaults', () => {
+    const floors = {width: 620, height: 520};
+    expect(restoreBounds(state({width: 400, height: 300}), [LAPTOP], floors)).toEqual(
+      {width: 620, height: 520},
+    );
+    expect(
+      restoreBounds(state({width: 740, height: 680}), [LAPTOP], floors).width,
+    ).toBe(740);
+  });
+
+  it('still keeps a position visible on a display with custom floors', () => {
+    const bounds = restoreBounds(
+      state({width: 740, height: 680, x: 100, y: 60}),
+      [LAPTOP],
+      {width: 620, height: 520},
+    );
+    expect(bounds).toEqual({width: 740, height: 680, x: 100, y: 60});
+  });
 });
 
 describe('windowStateOf', () => {

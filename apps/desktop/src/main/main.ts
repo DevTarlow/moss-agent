@@ -25,22 +25,23 @@ import {
   app,
   globalShortcut,
   nativeImage,
-  screen,
   session,
-  shell,
 } from 'electron';
 
-import {IPC_EVENT_CHANNEL, defaultWindowState} from '@marimo/protocol';
+import {IPC_EVENT_CHANNEL} from '@marimo/protocol';
 import {SHORTCUTS} from '../shared/shortcuts.js';
 import {SplashWindow, splashHtml} from './splash.js';
+import {SettingsWindow, settingsHtml} from './settings-window.js';
 import {companionMenu} from './companion-menu.js';
+import {ADD_SPACE_ID} from './companion-menu.js';
 import type {CompanionMenuItem} from './companion-menu.js';
+import {pickSpaceFolder} from './folders.js';
 import type {
   AgentUiEvent,
   ListenSettings,
+  SettingsRoute,
   SpeechSettings,
   ThemeMode,
-  WindowState,
 } from '@marimo/protocol';
 import {defaultStoredSettings, resetInstall} from '@marimo/runtime';
 
@@ -70,15 +71,6 @@ import {
   resolvePaths,
   userDataDisagreement,
 } from './paths.js';
-import {
-  loadWindowState,
-  MIN_WINDOW_HEIGHT,
-  MIN_WINDOW_WIDTH,
-  restoreBounds,
-  saveWindowState,
-  windowStateOf,
-} from './window-state.js';
-
 const moduleDir = dirname(fileURLToPath(import.meta.url));
 const devServerUrl = process.env['MARIMO_DEV_SERVER_URL'];
 
@@ -157,16 +149,6 @@ if (
 }
 
 /**
- * `MARIMO_OFFSCREEN=1` renders into CPU frames instead of a compositor surface.
- *
- * For a machine with no GPU, where showing a window either fails or paints
- * nothing. It is not how the app is checked — `scripts/smoke.mjs` drives a real
- * window over the DevTools protocol, which is the only way to see what was
- * actually rendered — but it keeps a headless run from needing a display.
- */
-const offscreen = process.env['MARIMO_OFFSCREEN'] === '1';
-
-/**
  * The mascot, for the window and taskbar icon.
  *
  * The renderer gets its copy of this through Vite; the main process needs a real
@@ -178,15 +160,6 @@ const offscreen = process.env['MARIMO_OFFSCREEN'] === '1';
 const windowIcon = join(moduleDir, '..', '..', 'assets', 'marimo-logo.png');
 
 /**
- * How long a resize or move has to settle before the new geometry is written.
- *
- * Short, because the alternative to waiting is a window that loses its last
- * adjustment: a drag fires an event per pixel, and people reach for the close
- * button a couple of hundred milliseconds after letting go of the edge.
- */
-const SETTLE_MS = 200;
-
-/**
  * How long the window has to paint "this is happening" before the process goes.
  *
  * A reset answers the call and then ends the app, and without a pause the reply
@@ -196,111 +169,21 @@ const SETTLE_MS = 200;
  */
 const RESET_EXIT_MS = 400;
 
-let mainWindow: BrowserWindow | undefined;
 let agent: AgentService | undefined;
 /** The plugins, while the app is open. */
 let pluginService: PluginService | undefined;
 
 /**
- * The geometry to open with.
- *
- * A constant for now: reading and writing it belongs with the settings store,
- * which lands with the rest of the preferences. The clamping below is already
- * real, because the default is still wrong on a small display.
- */
-/**
- * Where the window was left last time.
- *
- * Read once at startup and written whenever it settles. This was a constant for
- * a while — `windowStateOf` computed the geometry and the result was thrown
- * away — so the window opened in the default place on every launch while the
- * code to remember it sat beside it, tested and unused.
- */
-let rememberedGeometry: WindowState = defaultWindowState();
-
-/** Where the geometry is kept. */
-function windowStatePath(): string {
-  return join(resolvePaths().userData, 'window-state.json');
-}
-
-async function createWindow(): Promise<BrowserWindow> {
-  /*
-   * The stored geometry is the window manager's own numbers, so it can name a
-   * monitor that has since been unplugged — and a window restored entirely
-   * off-screen is an app that is running with nothing to click. `restoreBounds`
-   * drops the position in that case and clamps the size to the widest display
-   * attached now.
-   */
-  // Freshly read rather than taken from the constant above, which is the
-  // default until the async read in `bootstrap` has happened.
-  rememberedGeometry =
-    (await loadWindowState(windowStatePath())) ?? rememberedGeometry;
-
-  const bounds = restoreBounds(
-    rememberedGeometry,
-    screen.getAllDisplays().map((display) => display.workArea),
-  );
-
-  const window = new BrowserWindow({
-    ...bounds,
-    minWidth: MIN_WINDOW_WIDTH,
-    minHeight: MIN_WINDOW_HEIGHT,
-    // Matches the dark theme's page background, so the first paint is not a
-    // white flash before the renderer has decided its colours.
-    backgroundColor: '#0b0d10',
-    title: PRODUCT_NAME,
-    ...(existsSync(windowIcon) ? {icon: windowIcon} : {}),
-    show: false,
-    autoHideMenuBar: true,
-    webPreferences: {
-      preload: join(moduleDir, '..', 'preload', 'index.cjs'),
-      contextIsolation: true,
-      nodeIntegration: false,
-      sandbox: true,
-      spellcheck: false,
-      webSecurity: true,
-      ...(offscreen ? {offscreen: true} : {}),
-    },
-  });
-
-  // An offscreen window has no surface to show.
-  if (!offscreen) {
-    window.once('ready-to-show', () => {
-      window.show();
-    });
-  }
-
-  // A link in a rendered message must never navigate the app window: it opens in
-  // the user's browser or not at all.
-  window.webContents.setWindowOpenHandler(({url}) => {
-    if (url.startsWith('https://') || url.startsWith('http://')) {
-      void shell.openExternal(url);
-    }
-    return {action: 'deny'};
-  });
-
-  if (devServerUrl !== undefined && devServerUrl.length > 0) {
-    await window.loadURL(devServerUrl);
-  } else {
-    await window.loadFile(join(moduleDir, '..', 'renderer', 'index.html'));
-  }
-
-  return window;
-}
-
-/**
  * Broadcast to every window that can draw it.
  *
- * **Two windows, and the companion is not a decoration of the main one.** An
- * event that reaches only the main window is not merely late in the pet — the
- * pet is *built* from this stream. It has no transcript of its own to fall back
- * on: bubbles are drawn from `turn.started` and `text.delta`, and the few stored
- * messages above them are re-read when `turn.completed` arrives. A companion
- * that hears nothing therefore looks completely healthy and completely silent,
- * and the conversation it is sharing is visibly progressing in the other window
- * — which is exactly the report that found this. It went unnoticed because the
- * pet's *calls* all work: it can create a conversation, send a turn, and list
- * what was said. Only the answers were missing.
+ * **Two surfaces, and the companion is not a decoration of Settings.** An event
+ * that reaches only one of them is not merely late in the other. The moss is
+ * *built* from this stream: bubbles are drawn from `turn.started` and
+ * `text.delta`, and the stored messages above them are re-read when
+ * `turn.completed` arrives — a moss that hears nothing looks healthy and
+ * completely silent. The Settings window draws its download progress bars and
+ * its model-server status from the same stream, so a card that heard nothing
+ * would show a frozen download or a status from the last time it was opened.
  *
  * Also where the tray and the notifications learn what happened, because this is
  * the one place every event passes through: a job finishing, a connector coming
@@ -308,9 +191,9 @@ async function createWindow(): Promise<BrowserWindow> {
  * because somebody forgot to call a refresh somewhere.
  */
 export function broadcast(event: AgentUiEvent): void {
-  if (mainWindow !== undefined && !mainWindow.isDestroyed()) {
-    mainWindow.webContents.send(IPC_EVENT_CHANNEL, event);
-  }
+  // The Settings window is absent until somebody opens it, and its sender
+  // tolerates that.
+  settingsWindow?.send(IPC_EVENT_CHANNEL, event);
   // Through the companion's own sender, which is already how it is written to —
   // and which tolerates a pet that has not been created yet.
   companion?.send(IPC_EVENT_CHANNEL, event);
@@ -390,8 +273,14 @@ let tray: Tray | undefined;
 let companion: Companion | undefined;
 /** The first-run window, while it is up. */
 let splash: SplashWindow | undefined;
-/** The window-geometry debounce, shared by every width or height change. */
-let settle: NodeJS.Timeout | undefined;
+/**
+ * The Settings window, built on first use.
+ *
+ * Not at startup: most launches never open it, and a window that exists only to
+ * be focused is one more thing that can be left behind. The moss's cog, the
+ * tray, the shortcut and the search command all come through `openSettingsWindow`.
+ */
+let settingsWindow: SettingsWindow | undefined;
 
 /**
  * Pushes the companion's settings at the window that has to obey them.
@@ -476,15 +365,6 @@ async function refreshListenSettings(): Promise<void> {
     // known answer in place rather than guessing at a change.
   }
 }
-
-/**
- * Whether the user has been told that closing the window leaves the app
- * running.
- *
- * Said once. Repeating it is a notification people learn to dismiss, and the one
- * they then dismiss is an approval request.
- */
-let toldAboutTray = false;
 
 /**
  * Allowing the clipboard and the microphone, and nothing else.
@@ -574,14 +454,6 @@ async function bootstrap(): Promise<void> {
       agent === undefined ? defaultStoredSettings() : await agent.settings(),
   };
 
-  /*
-   * The debounced geometry write the window is holding, declared here rather
-   * than beside `remember` below because the reset has to cancel it: a resize
-   * 200 ms before the reset would otherwise write `window-state.json` back after
-   * the file had been deleted.
-   */
-  let settle: NodeJS.Timeout | undefined;
-
   /**
    * Erases this install and ends the app, so that opening it again is a first
    * run.
@@ -597,9 +469,10 @@ async function bootstrap(): Promise<void> {
    * 2. **The agent stops.** That is what releases the app lock, ends the MCP
    *    child processes and shuts the recall engine down; deleting files under a
    *    live engine leaves a child holding a directory that is gone.
-   * 3. **The window's own writes are cancelled.** Its `close` handler runs
-   *    `remember()` unconditionally and would write back the geometry this is
-   *    about to delete, and a recent drag may still be sitting on the debounce.
+   * 3. **The Settings window's own writes are cancelled.** Its close handler
+   *    writes the geometry back, and a recent drag may still be sitting on the
+   *    debounce, so destroying it without reporting the close is what keeps
+   *    `settings-window.json` from reappearing after the folder is emptied.
    * 4. **The folder is emptied** — see `resetInstall`, which is the part with a
    *    test.
    * 5. **The process ends, and does not come back.** `app.exit` rather than
@@ -633,11 +506,8 @@ async function bootstrap(): Promise<void> {
 
     await shutdown();
 
-    if (settle !== undefined) {
-      clearTimeout(settle);
-      settle = undefined;
-    }
-    mainWindow?.removeAllListeners('close');
+    settingsWindow?.destroy();
+    settingsWindow = undefined;
 
     await resetInstall(paths);
 
@@ -757,7 +627,9 @@ async function bootstrap(): Promise<void> {
     onCompanionMenu: () => {
       void showCompanionMenu();
     },
-    onOpenSettings: openSettingsWindow,
+    onOpenSettings: (route) => {
+      void openSettingsWindow(route);
+    },
   });
 
   /*
@@ -776,7 +648,9 @@ async function bootstrap(): Promise<void> {
     }
     refreshTray();
   });
-  globalShortcut.register(SHORTCUTS.openSettings, openSettingsWindow);
+  globalShortcut.register(SHORTCUTS.openSettings, () => {
+    void openSettingsWindow();
+  });
 
   /*
    * Opened hidden when the OS started this at login. A window in somebody's face
@@ -807,8 +681,8 @@ async function bootstrap(): Promise<void> {
   if (!setupSeen) {
     /*
      * First run: the splash, and nothing else. The moss would have nothing to
-     * say until a server answers, and the workspace is a transcript before there
-     * is anything to put in it.
+     * say until a server answers, and there is no window behind it to hold an
+     * empty conversation while the questions are asked.
      */
     splash = new SplashWindow({
       preload: join(moduleDir, '..', 'preload', 'index.cjs'),
@@ -830,18 +704,9 @@ async function bootstrap(): Promise<void> {
     await companion.show();
   }
 
-  /*
-   * The smoke check and a person testing a build both want the workspace up
-   * without waiting for the moss. It is the same `showWindow` every other entry
-   * point uses, so the window it opens is the ordinary one.
-   */
-  if (process.argv.includes('--open-workspace')) {
-    showWindow();
-  }
-
   await refreshJobs();
+  await refreshSpaces();
   await refreshThemeMode();
-
 }
 
 /**
@@ -892,16 +757,14 @@ function createTray(): void {
   );
   tray.setToolTip(PRODUCT_NAME);
   // A click on the icon is the gesture people try first; on Windows and Linux a
-  // menu on left-click is the convention, so both do the same thing here.
+  // menu on left-click is the convention, so both do the same thing here. What
+  // it does is show or hide the moss: the moss is the app, so a click on the app's
+  // own icon bringing back anything else would be the workbench by another route.
   tray.on('click', () => {
-    if (
-      mainWindow !== undefined &&
-      !mainWindow.isDestroyed() &&
-      mainWindow.isVisible()
-    ) {
-      mainWindow.hide();
+    if (companion?.isVisible() === true) {
+      companion.hide();
     } else {
-      showWindow();
+      void companion?.show();
     }
     refreshTray();
   });
@@ -914,34 +777,17 @@ function refreshTray(): void {
     return;
   }
   const items: TrayItem[] = trayMenu({
-    windowVisible:
-      mainWindow !== undefined &&
-      !mainWindow.isDestroyed() &&
-      mainWindow.isVisible(),
     startAtLogin: startAtLogin(),
     jobs: jobsForTray(),
     busy: agent?.isBusy() ?? false,
     connectors: agent?.mcpStatuses() ?? {},
     companionVisible: companion?.isVisible() ?? false,
+    spaces: traySpaces.spaces,
+    activeWorkspaceId: traySpaces.activeWorkspaceId,
   });
 
   tray.setContextMenu(
-    Menu.buildFromTemplate(
-      items.map((item) =>
-        item.type === 'separator'
-          ? {type: 'separator' as const}
-          : {
-              label: item.label ?? '',
-              ...(item.enabled === undefined ? {} : {enabled: item.enabled}),
-              ...(item.checked === undefined
-                ? {}
-                : {type: 'checkbox' as const, checked: item.checked}),
-              ...(item.id === undefined
-                ? {}
-                : {click: () => void onTrayCommand(item.id ?? '')}),
-            },
-      ),
-    ),
+    Menu.buildFromTemplate(menuTemplate(items, runCompanionAction)),
   );
 }
 
@@ -949,6 +795,45 @@ function refreshTray(): void {
 let trayJobs: Awaited<ReturnType<AgentService['jobs']>> = [];
 function jobsForTray(): typeof trayJobs {
   return trayJobs;
+}
+
+/**
+ * The Spaces the menus draw. Also cached, for the same reason: a menu is built
+ * synchronously and cannot wait for a store read.
+ */
+let traySpaces: {
+  spaces: {id: string; name: string}[];
+  activeWorkspaceId: string | null;
+} = {spaces: [], activeWorkspaceId: null};
+
+/**
+ * Re-reads the Spaces and rebuilds whichever menu is showing.
+ *
+ * Called when the app starts, after a switch made in the main process, and
+ * after a folder is loaded through the picker. A window that switches Space
+ * itself emits `scope.changed`, and the tray follows on its own read — this is
+ * the main-process half of the same fact.
+ */
+async function refreshSpaces(): Promise<void> {
+  if (agent === undefined) {
+    traySpaces = {spaces: [], activeWorkspaceId: null};
+    refreshTray();
+    return;
+  }
+  try {
+    const state = await agent.workspaces();
+    traySpaces = {
+      spaces: state.workspaces.map((space) => ({
+        id: space.id,
+        name: space.name,
+      })),
+      activeWorkspaceId: state.activeWorkspaceId,
+    };
+    refreshTray();
+  } catch {
+    // A Spaces file that cannot be read is reported in the window; a menu
+    // showing the last list is better than one that vanished.
+  }
 }
 
 /** Refreshes the cached summary the tray draws from. */
@@ -966,20 +851,33 @@ async function refreshJobs(): Promise<void> {
   }
 }
 
-async function onTrayCommand(id: string): Promise<void> {
+/**
+ * One command, from the tray or from the moss's menu.
+ *
+ * The two menus are drawn from one list of actions, so they are dispatched from
+ * one switch: a second dispatcher is how the tray and the moss came to offer the
+ * same commands under different names.
+ */
+async function runCompanionAction(id: string): Promise<void> {
+  if (id.startsWith('space:')) {
+    const workspaceId = id.slice('space:'.length);
+    try {
+      await agent?.selectWorkspace(workspaceId);
+    } catch (failure) {
+      console.error('[marimo] could not switch space:', failure);
+    }
+    /*
+     * Both windows draw the current Space — the moss's pill and the tray's
+     * submenu — and the switch happened in the main process, so neither asked.
+     * `scope.changed` is the event declared for exactly this and, until now,
+     * never emitted.
+     */
+    broadcast({type: 'scope.changed', scope: 'workspace'});
+    await refreshSpaces();
+    return;
+  }
+
   switch (id) {
-    case 'toggle-window':
-      if (
-        mainWindow !== undefined &&
-        !mainWindow.isDestroyed() &&
-        mainWindow.isVisible()
-      ) {
-        mainWindow.hide();
-      } else {
-        showWindow();
-      }
-      refreshTray();
-      return;
     case 'toggle-companion':
       if (companion?.isVisible() === true) {
         companion.hide();
@@ -988,13 +886,14 @@ async function onTrayCommand(id: string): Promise<void> {
       }
       refreshTray();
       return;
+    case ADD_SPACE_ID:
+      await addSpaceFromPicker();
+      return;
+    case 'search':
+      await openSettingsWindow({search: true});
+      return;
     case 'settings':
-      showWindow();
-      /*
-       * The window owns what it is looking at, so "open Settings" is a message
-       * to it rather than a navigation this process performs.
-       */
-      broadcast({type: 'window.openSettings'});
+      await openSettingsWindow();
       return;
     case 'start-at-login':
       setStartAtLogin(!startAtLogin());
@@ -1010,82 +909,104 @@ async function onTrayCommand(id: string): Promise<void> {
 }
 
 /**
- * Applies the handlers every workspace window needs.
+ * The native folder picker behind "Open another folder…".
  *
- * Its own function because the window is now created on demand — the app starts
- * as the moss — so the first one and the one rebuilt after a close have to be
- * the same window in every respect that matters.
+ * The same dialog the Space card and the first run use, so a folder loaded from
+ * the moss's menu is a Space in exactly the same sense as one loaded from the
+ * setup flow. A cancelled picker is an answer, not a failure.
  */
-function adoptWindow(window: BrowserWindow): void {
-  const remember = (): void => {
-    if (settle !== undefined) {
-      clearTimeout(settle);
-      settle = undefined;
-    }
-    if (mainWindow === undefined || mainWindow.isDestroyed()) {
-      return;
-    }
-    void saveWindowState(
-      windowStatePath(),
-      windowStateOf(mainWindow.getNormalBounds()),
-    );
-  };
-  window.on('resize', () => {
-    if (settle !== undefined) {
-      clearTimeout(settle);
-    }
-    settle = setTimeout(remember, SETTLE_MS);
-  });
-  window.on('close', (event) => {
-    remember();
-    /*
-     * The close button hides rather than quits, which is what a tray-resident
-     * app is. Held back only while there is a tray and the user has not actually
-     * asked to quit — and the user is told once, because an app that appears to
-     * ignore its own close button is one people kill from a task manager.
-     */
-    if (staysResident() && !quitting) {
-      event.preventDefault();
-      mainWindow?.hide();
-      explainResidency();
-      refreshTray();
-    }
-  });
-  window.on('closed', () => {
-    mainWindow = undefined;
-  });
-}
-
-/** Brings the window back, rebuilding it if it was closed. */
-function showWindow(): void {
-  if (mainWindow !== undefined && !mainWindow.isDestroyed()) {
-    if (mainWindow.isMinimized()) {
-      mainWindow.restore();
-    }
-    mainWindow.show();
-    mainWindow.focus();
+async function addSpaceFromPicker(): Promise<void> {
+  const service = agent;
+  if (service === undefined) {
     return;
   }
-  void createWindow()
-    .then((window) => {
-      mainWindow = window;
-      adoptWindow(window);
-      refreshTray();
-    })
-    .catch((error: unknown) => {
-      console.error('[marimo] the workspace window did not open:', error);
-    });
+  try {
+    const state = await service.workspaces();
+    const active = state.workspaces.find(
+      (space) => space.id === state.activeWorkspaceId,
+    );
+    const path = await pickSpaceFolder(
+      active?.path ?? resolvePaths().defaultWorkspace,
+    );
+    if (path === undefined) {
+      return;
+    }
+    await service.addWorkspace(path);
+    broadcast({type: 'scope.changed', scope: 'workspace'});
+    await refreshSpaces();
+  } catch (failure) {
+    console.error('[marimo] could not load a space:', failure);
+  }
 }
 
 /**
- * Opens Settings, creating the workspace window if there is none.
+ * The menu template, for the tray and for the moss.
  *
- * The moss, the tray and the global shortcut all mean the same thing by
- * "settings": open the window and tell it where to look.
+ * Radio for the Space list (one of them is current) and checkbox for a switch
+ * that is on or off (Start at login): Electron draws the two differently, and
+ * the distinction is the one the menu means.
  */
-function openSettingsWindow(): void {
-  showWindow();
-  broadcast({type: 'window.openSettings'});
+function menuTemplate(
+  items: readonly CompanionMenuItem[],
+  onCommand: (id: string) => void,
+): Electron.MenuItemConstructorOptions[] {
+  return items.map((item) => {
+    if (item.type === 'separator') {
+      return {type: 'separator' as const};
+    }
+    return {
+      ...(item.label === undefined ? {} : {label: item.label}),
+      ...(item.radio === true
+        ? {type: 'radio' as const, checked: item.checked === true}
+        : item.checked === undefined
+          ? {}
+          : {type: 'checkbox' as const, checked: item.checked}),
+      ...(item.enabled === undefined ? {} : {enabled: item.enabled}),
+      ...(item.submenu === undefined
+        ? {}
+        : {submenu: menuTemplate(item.submenu, onCommand)}),
+      ...(item.id === undefined
+        ? {}
+        : {click: () => onCommand(item.id as string)}),
+    };
+  });
+}
+
+/**
+ * Opens Settings, creating the window if there is none.
+ *
+ * The one path every entry point uses — the moss's cog, the tray, the global
+ * shortcut and the search command. `route` is the only thing a caller can say
+ * that the window does not know. The await is the cold-start fix: by the time
+ * this returns, the window exists and has the route.
+ */
+async function openSettingsWindow(route?: SettingsRoute): Promise<void> {
+  if (settingsWindow === undefined) {
+    settingsWindow = new SettingsWindow({
+      preload: join(moduleDir, '..', 'preload', 'index.cjs'),
+      htmlPath: settingsHtml(join(moduleDir, '..', 'renderer')),
+      ...(devServerUrl === undefined ? {} : {devServerUrl}),
+      ...(existsSync(windowIcon) ? {icon: windowIcon} : {}),
+      stateFile: join(resolvePaths().userData, 'settings-window.json'),
+      onOpened: () => {
+        /*
+         * The moss floats above ordinary windows, so leaving it on top while
+         * Settings is open would cover the controls the person just asked to
+         * use. The preference is untouched; the pause ends when this window
+         * closes.
+         */
+        companion?.suspendFloating(true);
+      },
+      onClosed: () => {
+        companion?.suspendFloating(false);
+      },
+    });
+  }
+  try {
+    await settingsWindow.open(route);
+  } catch (failure) {
+    console.error('[marimo] the Settings window did not open:', failure);
+  }
 }
 
 /**
@@ -1094,69 +1015,19 @@ function openSettingsWindow(): void {
  * Native rather than a popover in the companion's renderer: that window is
  * frameless and click-through, and a menu drawn inside it would be clipped to a
  * 340px rectangle and would keep the mouse over the desktop while it was open.
- * The items are the ones a floating assistant is asked for — where the
- * conversation lives, its settings, which Space it works in, and the way out.
+ * The actions are the ones a floating assistant is asked for — whether it is on
+ * screen, where it works, how to search it, how to configure it, and the way
+ * out.
  */
 async function showCompanionMenu(): Promise<void> {
-  const state = await agent?.workspaces().catch(() => undefined);
   const spec = companionMenu({
-    spaces:
-      state?.workspaces.map((space) => ({id: space.id, name: space.name})) ?? [],
-    activeWorkspaceId: state?.activeWorkspaceId ?? null,
+    spaces: traySpaces.spaces,
+    activeWorkspaceId: traySpaces.activeWorkspaceId,
+    visible: companion?.isVisible() ?? false,
+    startAtLogin: startAtLogin(),
   });
-  const menu = Menu.buildFromTemplate(
-    spec.map((item) => companionMenuItem(item)),
-  );
+  const menu = Menu.buildFromTemplate(menuTemplate(spec, runCompanionAction));
   menu.popup({window: BrowserWindow.getFocusedWindow() ?? undefined});
-}
-
-/** One menu entry, with the action its id names. */
-function companionMenuItem(
-  item: CompanionMenuItem,
-): Electron.MenuItemConstructorOptions {
-  if (item.type === 'separator') {
-    return {type: 'separator'};
-  }
-  return {
-    ...(item.label === undefined ? {} : {label: item.label}),
-    ...(item.checked === undefined
-      ? {}
-      : {type: 'radio' as const, checked: item.checked}),
-    ...(item.enabled === undefined ? {} : {enabled: item.enabled}),
-    ...(item.submenu === undefined
-      ? {}
-      : {submenu: item.submenu.map((child) => companionMenuItem(child))}),
-    ...(item.id === undefined ? {} : {click: () => companionMenuAction(item.id as string)}),
-  };
-}
-
-function companionMenuAction(id: string): void {
-  if (id.startsWith('space:')) {
-    const workspaceId = id.slice('space:'.length);
-    void agent?.selectWorkspace(workspaceId).then(() => {
-      refreshTray();
-    });
-    return;
-  }
-  if (id === 'workspace') {
-    showWindow();
-    return;
-  }
-  if (id === 'settings') {
-    openSettingsWindow();
-    return;
-  }
-  if (id === 'hide') {
-    void companion?.hide();
-    refreshTray();
-    return;
-  }
-  if (id === 'quit') {
-    quitting = true;
-    void shutdown().then(() => {
-      app.quit();
-    });
-  }
 }
 
 /**
@@ -1187,29 +1058,10 @@ async function handOverToCompanion(): Promise<void> {
   broadcast({
     type: 'companion.greeting',
     text: profile === undefined
-      ? 'I am here. Right-click me for the workspace, Settings, or a Space.'
-      : `I am ${profile.name}. Right-click me for the workspace, Settings, or a Space.`,
+      ? 'I am here. Right-click me for Settings, another folder, or search.'
+      : `I am ${profile.name}. Right-click me for Settings, another folder, or search.`,
   });
   refreshTray();
-}
-
-/**
- * Tells the user, once, that closing the window left the app running.
- *
- * Said once because a notification people learn to dismiss is one they will also
- * dismiss when it is an approval request. And said at all because the
- * alternative is an app that appears to ignore the close button — which is the
- * behaviour people describe as "it would not quit" and resolve by killing it.
- */
-function explainResidency(): void {
-  if (toldAboutTray || !Notification.isSupported()) {
-    return;
-  }
-  toldAboutTray = true;
-  new Notification({
-    title: `${PRODUCT_NAME} is still running`,
-    body: 'It keeps to its schedule in the background. Use the tray icon to bring it back, or to quit.',
-  }).show();
 }
 
 /**
@@ -1223,15 +1075,13 @@ function maybeNotify(event: AgentUiEvent): void {
     return;
   }
   /*
-   * Only when the window is not in front of them. A notification for something
+   * Only when neither surface is in front of them. A notification for something
    * already on screen is noise, and it is the noise that teaches people to
    * dismiss the ones that matter.
    */
   if (
-    mainWindow !== undefined &&
-    !mainWindow.isDestroyed() &&
-    mainWindow.isVisible() &&
-    mainWindow.isFocused()
+    (companion?.isVisible() === true && companion.isFocused()) ||
+    settingsWindow?.isFocused() === true
   ) {
     return;
   }
@@ -1241,7 +1091,11 @@ function maybeNotify(event: AgentUiEvent): void {
   }
   const shown = new Notification({title: notice.title, body: notice.body});
   shown.on('click', () => {
-    showWindow();
+    /*
+     * The moss is the app, so a notification brings back the moss — the surface
+     * that can show the approval card or the failed turn it is about.
+     */
+    void companion?.show();
   });
   shown.show();
 }
@@ -1276,6 +1130,8 @@ async function shutdown(): Promise<void> {
   shuttingDown = true;
   splash?.close();
   splash = undefined;
+  settingsWindow?.destroy();
+  settingsWindow = undefined;
   globalShortcut.unregisterAll();
   companion?.destroy();
   companion = undefined;
@@ -1315,17 +1171,15 @@ if (!hasLock) {
   registerAssetScheme();
 
   /*
-   * Launching the app again brings the window back.
+   * Launching the app again brings the moss back.
    *
-   * `showWindow` rather than focusing what is there, because with a tray the
-   * window may have been *closed* — `mainWindow` is then undefined, and the
-   * version of this that only focused an existing window did nothing at all.
-   * That is the most likely way somebody tries to get back to a resident app:
-   * they click the launcher again, and an app that appears not to start is one
-   * they conclude is broken.
+   * The moss rather than the Settings window, because relaunching is how
+   * somebody asks for the app, and the app is the moss. It may have been hidden
+   * from the tray, so this shows it rather than only focusing a visible one — an
+   * app that appears not to start is one people conclude is broken.
    */
   app.on('second-instance', () => {
-    showWindow();
+    void companion?.show();
     refreshTray();
   });
 

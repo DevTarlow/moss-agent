@@ -89,6 +89,19 @@ export class Companion {
   private settings: CompanionSettings = defaultCompanionSettings();
   /** What the window currently is, so a no-op does not become an IPC call. */
   private onTop = true;
+  /**
+   * Whether floating has been paused for another window to be reachable.
+   *
+   * Kept apart from `settings.alwaysOnTop` on purpose. The Settings window is a
+   * normal window and the moss floats above ordinary windows, so leaving it on
+   * top while Settings is open covers the controls the person just asked to
+   * use. Writing `alwaysOnTop: false` would be the wrong repair: it is a stored
+   * preference, and the next settings write would read it back and leave the
+   * moss flat over everything for good. This flag is applied as
+   * `settings.alwaysOnTop && !suspended`, so the preference survives being
+   * paused.
+   */
+  private suspended = false;
 
   constructor(private readonly options: CompanionOptions) {}
 
@@ -98,6 +111,27 @@ export class Companion {
       !this.window.isDestroyed() &&
       this.window.isVisible()
     );
+  }
+
+  /** Whether the moss itself has the keyboard focus. */
+  isFocused(): boolean {
+    return (
+      this.window !== undefined &&
+      !this.window.isDestroyed() &&
+      this.window.isFocused()
+    );
+  }
+
+  /**
+   * Stops the moss floating while another window has to be reachable.
+   *
+   * Called by the Settings window's open and close, not by a setting: the
+   * preference is the person's, and pausing it is the app's business for as long
+   * as the panel is up.
+   */
+  suspendFloating(suspended: boolean): void {
+    this.suspended = suspended;
+    this.applyTopmost();
   }
 
   /** The settings as this window is applying them, for the event that carries them. */
@@ -121,17 +155,7 @@ export class Companion {
     if (window === undefined || window.isDestroyed()) {
       return;
     }
-    if (this.onTop !== settings.alwaysOnTop) {
-      this.onTop = settings.alwaysOnTop;
-      /*
-       * `floating` rather than plain always-on-top, so it sits above ordinary
-       * windows without fighting full-screen ones and system dialogs.
-       */
-      window.setAlwaysOnTop(settings.alwaysOnTop, 'floating');
-      window.setVisibleOnAllWorkspaces(settings.alwaysOnTop, {
-        visibleOnFullScreen: false,
-      });
-    }
+    this.applyTopmost();
     /*
      * Off means the window accepts the mouse everywhere, which is the state the
      * user asked for — so the click-through flag is dropped with it. Leaving it
@@ -185,6 +209,28 @@ export class Companion {
     this.window.setIgnoreMouseEvents(ignore, {forward: true});
   }
 
+  /**
+   * Applies the preference and the pause together.
+   *
+   * `floating` rather than plain always-on-top, so the moss sits above ordinary
+   * windows without fighting full-screen ones and system dialogs, and follows
+   * the person across workspaces: a moss that stopped floating but still turned
+   * up on every desktop would be the wrong half of the preference.
+   */
+  private applyTopmost(): void {
+    const window = this.window;
+    if (window === undefined || window.isDestroyed()) {
+      return;
+    }
+    const top = this.settings.alwaysOnTop && !this.suspended;
+    if (this.onTop === top) {
+      return;
+    }
+    this.onTop = top;
+    window.setAlwaysOnTop(top, 'floating');
+    window.setVisibleOnAllWorkspaces(top, {visibleOnFullScreen: false});
+  }
+
   /** Sends an event to the companion, when it is up. */
   send(channel: string, payload: unknown): void {
     if (this.window !== undefined && !this.window.isDestroyed()) {
@@ -226,25 +272,17 @@ export class Companion {
     });
 
     /*
-     * `floating` rather than plain always-on-top, so it sits above ordinary
-     * windows without fighting full-screen ones and system dialogs. And visible
-     * on every workspace: a companion that disappears when the user switches
-     * desktop is one they have to go and find.
-     */
-    /*
-     * `floating` rather than plain always-on-top, so it sits above ordinary
-     * windows without fighting full-screen ones and system dialogs. And visible
-     * on every workspace: a companion that disappears when the user switches
-     * desktop is one they have to go and find.
-     *
      * Whether it floats at all is a preference rather than a constant — it is
      * turned off by a user who is presenting, or watching something full-screen.
-     * `this.settings` is whatever the last `applySettings` was given, so a window
-     * built after a settings change is built the way the user asked.
+     * `this.settings` is whatever the last `applySettings` was given, and
+     * `this.suspended` is the Settings window being up, so a window built while
+     * either is true is built the way the moment asks.
      */
-    this.onTop = this.settings.alwaysOnTop;
+    this.onTop = this.settings.alwaysOnTop && !this.suspended;
     window.setAlwaysOnTop(this.onTop, 'floating');
-    window.setVisibleOnAllWorkspaces(true, {visibleOnFullScreen: false});
+    window.setVisibleOnAllWorkspaces(this.onTop, {
+      visibleOnFullScreen: false,
+    });
 
     window.once('ready-to-show', () => {
       window.showInactive();

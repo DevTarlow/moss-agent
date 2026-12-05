@@ -28,12 +28,13 @@ function job(overrides: Partial<Job> = {}): Job {
 
 function state(overrides: Partial<TrayState> = {}): TrayState {
   return {
-    windowVisible: true,
     startAtLogin: false,
     jobs: [],
     busy: false,
     connectors: {},
     companionVisible: false,
+    spaces: [],
+    activeWorkspaceId: null,
     ...overrides,
   };
 }
@@ -52,15 +53,31 @@ describe('the tray menu', () => {
     expect(ids[ids.length - 1]).toBe('quit');
   });
 
-  it('offers to hide when the window is up, and show when it is not', () => {
+  /*
+   * The moss is the app, so the first command is about the moss. The tray used
+   * to lead with "Show window"/"Hide window", which materialised the workbench —
+   * the surface this build deleted.
+   */
+  it('offers to hide the moss when it is up, and show it when it is not', () => {
     expect(
-      trayMenu(state({windowVisible: true})).find((i) => i.id === 'toggle-window')
+      trayMenu(state({companionVisible: true})).find(
+        (i) => i.id === 'toggle-companion',
+      )
         ?.label,
-    ).toBe('Hide window');
+    ).toBe('Hide Marimo');
     expect(
-      trayMenu(state({windowVisible: false})).find((i) => i.id === 'toggle-window')
+      trayMenu(state({companionVisible: false})).find(
+        (i) => i.id === 'toggle-companion',
+      )
         ?.label,
-    ).toBe('Show window');
+    ).toBe('Show Marimo');
+  });
+
+  it('offers no workbench entry at all', () => {
+    const items = trayMenu(state());
+    expect(items.some((i) => i.id === 'toggle-window')).toBe(false);
+    expect(items.some((i) => i.label === 'Show window')).toBe(false);
+    expect(items.some((i) => i.label === 'Open workspace')).toBe(false);
   });
 
   /*
@@ -120,14 +137,28 @@ describe('the tray menu', () => {
     expect(trayMenu(state())[2]?.label).toBe('No connectors online');
   });
 
-  it('offers the companion as a switch, not a command', () => {
-    // A command would have to say "show" or "hide" and would be wrong half the
-    // time; a tick says what is true.
-    expect(
-      trayMenu(state({companionVisible: true})).find(
-        (i) => i.id === 'toggle-companion',
-      )?.checked,
-    ).toBe(true);
+  it('offers the folders it can work in, with the current one ticked', () => {
+    const items = trayMenu(
+      state({
+        spaces: [
+          {id: 'a', name: 'project'},
+          {id: 'b', name: 'notes'},
+        ],
+        activeWorkspaceId: 'b',
+      }),
+    );
+    const switcher = items.find((i) => i.label === 'Switch Folder (Space)…');
+    expect(switcher?.submenu?.map((i) => i.label)).toEqual([
+      'project',
+      'notes',
+      'Open another folder…',
+    ]);
+    expect(switcher?.submenu?.find((i) => i.label === 'notes')?.checked).toBe(
+      true,
+    );
+    expect(switcher?.submenu?.find((i) => i.label === 'project')?.checked).toBe(
+      false,
+    );
   });
 
   it('shows the login setting as a tick', () => {

@@ -1,15 +1,14 @@
 #!/usr/bin/env node
 /**
- * The smoke check: does the app actually open, and does the window actually
- * work?
+ * The smoke check: does the app actually open, and do its windows actually work?
  *
- * It launches a real Electron window against a throwaway user-data directory,
- * attaches to it over the DevTools protocol, and asks the renderer to prove
- * itself: the preload bridge is there, the agent behind it started, a
- * conversation can be created and read back, the five settings areas draw, and
- * a screenshot can be taken. The app now starts as the moss, so the check passes
- * `--open-workspace`, which is the flag every other entry point (the tray, the
- * moss's menu, the shortcut) goes through as well.
+ * It launches a real Electron app against a throwaway user-data directory,
+ * attaches to a window over the DevTools protocol, and asks the renderer to
+ * prove itself. The app starts as the moss, so the check finds the companion
+ * first, clicks its cog, and attaches to the Settings window that opens — which
+ * is the same route a person takes and the one that used to be broken on a cold
+ * start. Then it proves the bridge, the settings payload, the five areas, the
+ * shortcuts, the theme and a clean shutdown.
  *
  * Three things are deliberate:
  *
@@ -124,15 +123,15 @@ async function startModelServer() {
  *
  * Built from the app's own defaults rather than hand-written, so a block that
  * gains a field does not quietly make this file invalid and send the check back
- * to `127.0.0.1:8080`. The stand-in server is then the active endpoint, which is
- * what makes the badge say connected.
+ * to `127.0.0.1:8080`. The version is the defaults' own, for the same reason.
+ * The stand-in server is then the active endpoint, which is what makes the card
+ * say connected.
  */
 async function writeSettings(userData, url) {
   const defaults = defaultStoredSettings();
   const local = defaults.modelServer.configs.local;
   const settings = {
     ...defaults,
-    version: 18,
     setupSeen: true,
     appearance: {theme: wantedTheme ?? 'system'},
     modelServer: {
@@ -151,6 +150,145 @@ async function writeSettings(userData, url) {
   );
 }
 
+/** The open page whose URL contains `match`. */
+async function findPage(match) {
+  const response = await fetch(`http://127.0.0.1:${DEBUG_PORT}/json/list`);
+  const targets = await response.json();
+  return targets.find(
+    (entry) => entry.type === 'page' && entry.url.includes(match),
+  );
+}
+
+/**
+ * Waits for a page, attaches to it, and returns the pieces the probes use.
+ *
+ * One socket per window: the companion and the Settings window are separate
+ * documents, and a socket opened against one cannot evaluate in the other.
+ */
+async function openWindow(match, what) {
+  const page = await until(what, () => findPage(match));
+  const socket = new WebSocket(page.webSocketDebuggerUrl);
+  await new Promise((resolve, reject) => {
+    socket.addEventListener('open', resolve, {once: true});
+    socket.addEventListener(
+      'error',
+      () => {
+        reject(new Error(`could not attach to ${what}`));
+      },
+      {once: true},
+    );
+  });
+  const {send} = await attach(socket);
+  await send('Page.enable');
+  const evaluate = async (expression) => {
+    const {result} = await send('Runtime.evaluate', {
+      expression,
+      awaitPromise: true,
+      returnByValue: true,
+    });
+    return result?.value;
+  };
+  return {socket, send, evaluate, page};
+}
+
+/**
+ * The moss itself.
+ *
+ * The mount, the asking controls, and the bridge underneath them — the three
+ * things whose absence makes the app look like a picture of a moss.
+ */
+async function probeCompanion(evaluate) {
+  return await until('the companion to mount', async () => {
+    const value = await evaluate(`(async () => {
+      const result = {
+        hasBridge: typeof window.marimo === 'object' && window.marimo !== null,
+        mounted: document.getElementById('root')?.childElementCount > 0,
+        title: document.title,
+        hasMoss: document.querySelector('.pet-moss') !== null,
+        hasInput: document.querySelector('.pet-input') !== null,
+        hasCog: document.querySelector('.pet-settings') !== null,
+      };
+      if (!result.hasBridge) {
+        return result;
+      }
+      try {
+        const info = await window.marimo.call('app.info', {});
+        result.product = info.name;
+        result.version = info.version;
+        result.shortcuts = info.shortcuts;
+
+        const {settings} = await window.marimo.call('settings.get', {});
+        result.profile = settings.profile.name;
+        result.setupSeen = settings.setupSeen;
+        result.modelReady = settings.modelReady;
+
+        const {session} = await window.marimo.call('sessions.create', {
+          profileId: settings.profile.id,
+        });
+        result.sessionId = session.id;
+        const {sessions} = await window.marimo.call('sessions.list', {});
+        result.listed = sessions.some((entry) => entry.id === session.id);
+
+        const catalog = await window.marimo.call('profiles.catalog', {});
+        result.tools = catalog.tools.length;
+        result.hasRoleSeed = typeof catalog.roleSeed === 'string';
+
+        const plugins = await window.marimo.call('plugins.list', {});
+        result.pluginCount = plugins.plugins.length;
+      } catch (error) {
+        result.problem = String(error);
+      }
+      return result;
+    })()`);
+    return value?.mounted === true && value?.problem === undefined
+      ? value
+      : undefined;
+  });
+}
+
+/**
+ * The Settings window, as the person meets it.
+ *
+ * The five areas, the absence of a "Back to chat" control, the payload behind
+ * the cards, and the theme the window is actually painting in.
+ */
+async function probeSettings(evaluate) {
+  return await until('the Settings cards to draw', async () => {
+    const value = await evaluate(`(async () => {
+      const result = {
+        hasBridge: typeof window.marimo === 'object' && window.marimo !== null,
+        hasHead: document.querySelector('.settings-head') !== null,
+        areas: document.querySelectorAll('.settings-area').length,
+        sections: document.querySelectorAll('details.settings-section').length,
+        backToChat: (document.body.textContent ?? '').includes('Back to chat'),
+        theme: document.documentElement.dataset.theme ?? null,
+      };
+      if (!result.hasBridge) {
+        return result;
+      }
+      try {
+        const info = await window.marimo.call('app.info', {});
+        result.product = info.name;
+        result.version = info.version;
+        result.shortcuts = info.shortcuts;
+        const {settings} = await window.marimo.call('settings.get', {});
+        result.profile = settings.profile.name;
+        result.modelReady = settings.modelReady;
+        result.tools = (await window.marimo.call('profiles.catalog', {})).tools
+          .length;
+        result.plugins = (await window.marimo.call('plugins.list', {})).plugins
+          .length;
+      } catch (error) {
+        result.problem = String(error);
+      }
+      return result;
+    })()`);
+    return value?.hasHead === true && value?.problem === undefined
+      ? value
+      : undefined;
+  });
+}
+
 async function main() {
   const userData = await mkdtemp(join(tmpdir(), 'marimo-smoke-'));
   const home = join(userData, 'home');
@@ -158,11 +296,12 @@ async function main() {
   const modelServer = await startModelServer();
   await writeSettings(userData, modelServer.url);
 
-  const args = [
-    appRoot,
-    '--open-workspace',
-    `--remote-debugging-port=${DEBUG_PORT}`,
-  ];
+  /*
+   * No `--open-workspace`: the app starts as the moss, and the Settings window
+   * is reached the way a person reaches it, by clicking the cog. A check that
+   * needed a flag to make a window appear would be checking a flag.
+   */
+  const args = [appRoot, `--remote-debugging-port=${DEBUG_PORT}`];
   if (process.env['MARIMO_NO_SANDBOX'] === '1') {
     args.push('--no-sandbox');
   }
@@ -182,86 +321,24 @@ async function main() {
     stream.on('data', (chunk) => log.push(chunk));
   }
 
-  let socket;
+  let companion;
+  let settings;
   try {
-    const page = await until('the workspace window to appear', async () => {
-      const response = await fetch(`http://127.0.0.1:${DEBUG_PORT}/json/list`);
-      const targets = await response.json();
-      return targets.find(
-        (entry) => entry.type === 'page' && entry.url.includes('index.html'),
-      );
-    });
+    companion = await openWindow('companion.html', 'the moss window to appear');
+    const probe = await probeCompanion(companion.evaluate);
 
-    socket = new WebSocket(page.webSocketDebuggerUrl);
-    await new Promise((resolve, reject) => {
-      socket.addEventListener('open', resolve, {once: true});
-      socket.addEventListener(
-        'error',
-        () => {
-          reject(new Error('could not attach to the window'));
-        },
-        {once: true},
-      );
-    });
-    const {send} = await attach(socket);
-    await send('Runtime.enable');
-    await send('Page.enable');
-
-    const evaluate = async (expression) => {
-      const {result} = await send('Runtime.evaluate', {
-        expression,
-        awaitPromise: true,
-        returnByValue: true,
-      });
-      return result?.value;
-    };
-
-    const probe = await until('the renderer to mount', async () => {
-      const value = await evaluate(`(async () => {
-        const result = {
-          hasBridge: typeof window.marimo === 'object' && window.marimo !== null,
-          mounted: document.getElementById('root')?.childElementCount > 0,
-          title: document.title,
-        };
-        if (!result.hasBridge) {
-          return result;
-        }
-        try {
-          const info = await window.marimo.call('app.info', {});
-          result.product = info.name;
-          result.version = info.version;
-          result.shortcuts = info.shortcuts;
-
-          const {settings} = await window.marimo.call('settings.get', {});
-          result.profile = settings.profile.name;
-          result.setupSeen = settings.setupSeen;
-          result.modelReady = settings.modelReady;
-
-          const {session} = await window.marimo.call('sessions.create', {
-            profileId: settings.profile.id,
-          });
-          result.sessionId = session.id;
-          const {sessions} = await window.marimo.call('sessions.list', {});
-          result.listed = sessions.some((entry) => entry.id === session.id);
-
-          const catalog = await window.marimo.call('profiles.catalog', {});
-          result.tools = catalog.tools.length;
-          result.hasRoleSeed = typeof catalog.roleSeed === 'string';
-
-          const plugins = await window.marimo.call('plugins.list', {});
-          result.pluginCount = plugins.plugins.length;
-        } catch (error) {
-          result.problem = String(error);
-        }
-        return result;
-      })()`);
-      return value?.mounted === true && value?.problem === undefined
-        ? value
-        : undefined;
-    });
-
-    ok(`the workspace opened (${probe.title})`);
+    ok(`the moss opened (${probe.title})`);
     ok(`the preload bridge answered: ${probe.product} ${probe.version}`);
+    if (probe.hasMoss !== true || probe.hasInput !== true) {
+      fail('the moss window drew without its moss or its input');
+    } else {
+      ok('the moss ball and its message box are on screen');
+    }
+    if (probe.hasCog !== true) {
+      fail('the moss has no Settings cog');
+    } else {
+      ok('the Settings cog is beside the message box');
+    }
     ok(`the assistant is "${probe.profile}" and setup is done`);
     if (probe.modelReady !== true) {
       fail('the stand-in model server is not reported as ready');
@@ -279,8 +356,72 @@ async function main() {
       ok('the shortcuts are in AppInfo, as About prints them');
     }
 
+    /*
+     * The cold-start route: click the cog and wait for a window. This is the
+     * path that used to open the old workbench on its default screen.
+     */
+    const clicked = await companion.evaluate(
+      `(() => {
+        const cog = document.querySelector('.pet-settings');
+        if (cog === null) return false;
+        cog.click();
+        return true;
+      })()`,
+    );
+    if (clicked !== true) {
+      throw new Error('the Settings cog could not be clicked');
+    }
+
+    settings = await openWindow('settings.html', 'the Settings window to appear');
+    const checked = await probeSettings(settings.evaluate);
+
+    ok(`Settings opened from the cog (${checked.product} ${checked.version})`);
+    if (checked.hasBridge !== true) {
+      fail('the Settings window has no preload bridge');
+    } else {
+      ok('the preload bridge answered in Settings');
+    }
+    if (checked.sections < 5) {
+      fail(
+        `Settings drew ${String(checked.sections)} cards; the one screen has ` +
+          'at least five',
+      );
+    } else {
+      ok(`the Settings cards drew (${String(checked.sections)} cards)`);
+    }
+    if (checked.backToChat === true) {
+      fail('Settings still offers "Back to chat"; it is a window of its own');
+    } else {
+      ok('Settings has no "Back to chat" control');
+    }
+    if (checked.modelReady !== true) {
+      fail('the settings payload does not report the stand-in server as ready');
+    } else {
+      ok('the settings payload is connected to the stand-in server');
+    }
+    if (
+      checked.shortcuts?.toggleCompanion !== 'CommandOrControl+Shift+Space' ||
+      checked.shortcuts?.openSettings !== 'CommandOrControl+Shift+,'
+    ) {
+      fail('the Settings window reports the wrong shortcuts');
+    } else {
+      ok('the Settings window reports the shortcuts About prints');
+    }
+    if (wantedTheme === 'light' || wantedTheme === 'dark') {
+      if (checked.theme !== wantedTheme) {
+        fail(
+          `the Settings window is painting "${String(checked.theme)}", not ` +
+            `"${wantedTheme}"`,
+        );
+      } else {
+        ok(`the Settings window applied the ${wantedTheme} theme`);
+      }
+    }
+
     if (shotFile !== undefined) {
-      const {data} = await send('Page.captureScreenshot', {format: 'png'});
+      const {data} = await settings.send('Page.captureScreenshot', {
+        format: 'png',
+      });
       await writeFile(shotFile, Buffer.from(data, 'base64'));
       ok(`screenshot written to ${shotFile}`);
     }
@@ -290,7 +431,8 @@ async function main() {
       console.error(log.join('').slice(-4_000));
     }
   } finally {
-    socket?.close();
+    companion?.socket.close();
+    settings?.socket.close();
     await stopApp();
     modelServer.server.close();
     await rm(userData, {recursive: true, force: true});

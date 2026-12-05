@@ -3,9 +3,8 @@
  *
  * Settings grew a card at a time and reached twenty-two headings; folding each
  * card put its shape back on one screen, but a flat list of twenty-two folds is
- * still a list nobody can scan. These two components are the answer: the four
- * everyday areas are titled sections that hold their cards, and the power-user
- * cards live behind one **Advanced / Harness** fold.
+ * still a list nobody can scan. These two components are the answer: five
+ * always-open areas hold the cards, and a card folds under its own title.
  *
  * **This is layout, not a mode.** Nothing here decides which controls exist —
  * every card is still on the one screen, and the fold is one click away. That

@@ -398,21 +398,30 @@ Each of these is silent when it breaks. That is the whole reason they are listed
     is `plugin:<name>:<key>` in the same encrypted store as a provider's key,
     never returned to the window, and the runner never starts a plugin.
 
-35. **The app starts as the moss, and the workspace is a window on demand.**
-    Launching creates the companion and the tray, never the workspace; the
-    first run opens `SplashWindow` instead, because a transcript before an
-    endpoint answers is a screen with nothing in it. `showWindow()` creates and
-    adopts the window when the tray, the moss's menu, a global shortcut or a
-    second launch asks for it, and it attaches the same close-to-hide and
-    geometry handlers the launch path used to. `app.finishSetup` records
+35. **The app is three windows, and the moss is the app.** Launching creates the
+    companion (`Companion` → `companion.html` → `Pet.tsx`) and the tray; the
+    first run opens `SplashWindow` instead, because there is nothing to show
+    before an endpoint answers. The third is the Settings window
+    (`SettingsWindow` → `settings.html` → `SettingsWindow.tsx` → `Settings.tsx`),
+    compact, framed and created on demand — there is no chat/rail/documents
+    window to open. `openSettingsWindow()` **awaits** the window's load and
+    passes the route as the load URL's query string; an already-open window
+    receives a `settings.route` event instead, and a route that arrives mid-load
+    is replayed. That await is the fix for the cold-start defect where the cog
+    opened the workspace on its default screen. `app.finishSetup` records
     `setupSeen`, closes the splash and shows the moss with one greeting; closing
-    the splash without finishing quits. The moss's menu is data
-    (`companionMenu` in `main/companion-menu.ts`). Settings is also a cog beside
-    the moss's message box, because a menu nobody opens is not a route, and the
-    send button beside it is the only round accent control. The two shortcuts
-    are `CommandOrControl+Shift+Space` and `CommandOrControl+Shift+,` in
-    `shared/shortcuts.ts`, printed by About from the `AppInfo` the main process
-    reports.
+    the splash without finishing quits. While Settings is open the companion
+    stops floating (`suspendFloating`) without writing the preference, so the
+    moss never covers the controls; the effect is recomputed as
+    `alwaysOnTop && !suspended`. The moss's menu is data
+    (`companionMenu` in `main/companion-menu.ts`) and the tray draws the same
+    actions: Show/Hide Marimo, Switch Folder (Space)…, Search Memory & Files,
+    Settings…, Start at login, Quit. There is no "Open workspace" or "Show
+    window". A second launch and a notification click reveal the moss. The two
+    shortcuts are `CommandOrControl+Shift+Space` and
+    `CommandOrControl+Shift+,` in `shared/shortcuts.ts`, printed by About from
+    the `AppInfo` the main process reports; `Ctrl/Cmd+K` is window-scoped in the
+    moss and Settings, never an OS-wide hotkey.
 
 ## Documents
 

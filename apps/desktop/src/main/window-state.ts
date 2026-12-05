@@ -45,6 +45,25 @@ export interface WindowBounds {
 }
 
 /**
+ * The smallest a window may be, per window.
+ *
+ * The floor used to be a constant because there was one resizable window. There
+ * are two now — the compact Settings window and the first-run splash — and a
+ * single 900×560 floor would either refuse to open Settings at its own size or
+ * silently grow it to a workbench. A caller that has no opinion gets the old
+ * default.
+ */
+export interface WindowFloors {
+  width: number;
+  height: number;
+}
+
+const DEFAULT_FLOORS: WindowFloors = {
+  width: MIN_WINDOW_WIDTH,
+  height: MIN_WINDOW_HEIGHT,
+};
+
+/**
  * The bounds to open with.
  *
  * The size is clamped into the range the window can actually be: never below its
@@ -57,6 +76,7 @@ export interface WindowBounds {
 export function restoreBounds(
   state: WindowState,
   workAreas: readonly WorkArea[],
+  floors: WindowFloors = DEFAULT_FLOORS,
 ): WindowBounds {
   const widest = workAreas.reduce(
     (most, area) => Math.max(most, area.width),
@@ -69,16 +89,16 @@ export function restoreBounds(
 
   const width = clamp(
     state.width,
-    MIN_WINDOW_WIDTH,
+    floors.width,
     // With no displays known — which should not happen once the app is ready,
     // but must not become a zero-width window if it does — the size is left
     // alone rather than clamped to nothing.
-    widest > 0 ? Math.max(widest, MIN_WINDOW_WIDTH) : state.width,
+    widest > 0 ? Math.max(widest, floors.width) : state.width,
   );
   const height = clamp(
     state.height,
-    MIN_WINDOW_HEIGHT,
-    tallest > 0 ? Math.max(tallest, MIN_WINDOW_HEIGHT) : state.height,
+    floors.height,
+    tallest > 0 ? Math.max(tallest, floors.height) : state.height,
   );
 
   if (state.x === null || state.y === null) {

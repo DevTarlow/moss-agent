@@ -11,14 +11,16 @@
  * Every
  * capability is still a switch, and every switch is here.
  *
- * **Four areas, and the plumbing under one fold.** Screening twenty-two cards
- * in a row is still a list nobody can scan, so the screen opens on what somebody
- * configures in a week — Model server, Capabilities & computer use, Companion,
- * voice & recall, and Assistant & memory — and the harness cards (Harness, Usage,
- * Learning, Custom routing, Connectors and Commands)
- * fold under **Advanced / Harness** at the bottom. That is layout, not a mode:
- * every control is still on this one screen, and the fold is one click away.
- * `SettingsArea` is the shape that draws it.
+ * **Five areas that stay open, and cards that fold inside them.** Every area has
+ * its own card group, and each card folds under its own title: one screen where
+ * every control lives, and headings to scan rather than twenty cards in a row.
+ * `SettingsArea` draws the area and `SettingsSection` the card.
+ *
+ * The screen has a window of its own now. It used to be a view inside the app's
+ * chat window, with a **Back to chat** button that closed it and a first-run
+ * fallback that could replace it; the app is the moss ball, so this is a compact
+ * Settings window opened from the moss's cog, the tray or a shortcut, and the
+ * window frame is the way out.
  *
  * The repair that matters most is first in spirit. The app carries no model, so
  * a fresh install cannot answer until its server is connected — and the card
@@ -57,7 +59,6 @@ import type {
   CatalogTool,
   CompanionAnswerLength,
   McpStatus,
-  JobSummary,
   ProfileCatalog,
   PublicSettings,
   SkillDraft,
@@ -112,22 +113,8 @@ interface Loaded {
 }
 
 export function Settings({
-  onClose,
   openSection,
-  userDataFolder,
-  onOpenJobConversation,
 }: {
-  onClose: () => void;
-  /**
-   * Opens a job's conversation and leaves Settings for it.
-   *
-   * The App owns the transcript and the card, so it is the layer that can leave
-   * Settings for the conversation. Absent in a window that cannot navigate; the
-   * card then leaves the button off.
-   */
-  onOpenJobConversation?: (
-    entry: JobSummary,
-  ) => Promise<{ok: boolean; problem?: string}>;
   /**
    * A card to open on the first read, for a caller that sent the user here.
    *
@@ -135,15 +122,6 @@ export function Settings({
    * is somebody arriving with one question, not somebody rearranging the page.
    */
   openSection?: string;
-  /**
-   * The folder the reset card names as the place everything it erases lives.
-   *
-   * Passed in rather than read here, for the reason the window reads `app.info`
-   * once: it is a fact about this install, and a second read from inside one
-   * card would be a second answer that could disagree with the first. Absent
-   * until that read has landed, and the card draws without it.
-   */
-  userDataFolder?: string;
 }): React.JSX.Element {
   const [loaded, setLoaded] = useState<Loaded | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
@@ -226,6 +204,78 @@ export function Settings({
   useEffect(() => {
     void load();
   }, []);
+
+  /*
+   * The model server is started and stopped outside this window, so the card's
+   * status is a live fact rather than a copy of the last settings read. The old
+   * window folded these events into the payload it passed down; there is one
+   * window now, so the screen itself listens.
+   */
+  useEffect(() => {
+    const off = window.marimo.onEvent((event) => {
+      if (event.type !== 'model.status') {
+        return;
+      }
+      setLoaded((current) => {
+        if (current === null) {
+          return current;
+        }
+        const ready = event.status.state === 'ready';
+        const next: PublicSettings = {
+          ...current.settings,
+          modelServerStatus: event.status,
+          modelReady: ready,
+        };
+        if (ready) {
+          delete next.modelProblem;
+        } else {
+          next.modelProblem =
+            event.status.detail ??
+            'The model server is not answering. Open Settings → Model server.';
+        }
+        return {...current, settings: next};
+      });
+    });
+    return off;
+  }, []);
+
+  /*
+   * A card named by the caller — the moss's cog sends the Model server card
+   * when the app cannot answer, and the tray sends Memory or Jobs — is merged
+   * into what is already open, then scrolled into view.
+   *
+   * Merged only once the stored list has been read, because the first visit's
+   * seed is `load`'s job: doing it here would replace the persisted fold state
+   * with this one card.
+   */
+  useEffect(() => {
+    if (openSection === undefined) {
+      return;
+    }
+    setOpenSections((current) =>
+      current === null || current.includes(openSection)
+        ? current
+        : [...current, openSection],
+    );
+    /*
+     * After the frame that opens the card, so the element exists and is at its
+     * open height when it is scrolled to. A targeted card low on the screen
+     * would otherwise open off-screen and look ignored.
+     */
+    const frame = window.requestAnimationFrame(() => {
+      const cards = document.querySelectorAll('details.settings-section');
+      for (const card of cards) {
+        if (card.querySelector('h3')?.textContent !== openSection) {
+          continue;
+        }
+        card.scrollIntoView({block: 'center'});
+        return;
+      }
+    });
+    return () => {
+      window.cancelAnimationFrame(frame);
+    };
+  }, [openSection]);
 
   /**
    * Runs a change, and says so when it fails rather than pretending.
@@ -345,13 +395,6 @@ export function Settings({
           <p className="settings-muted">
             {problem ?? 'Reading your settings…'}
           </p>
-          <button
-            type="button"
-            className="button button-quiet"
-            onClick={onClose}
-          >
-            Back
-          </button>
         </div>
       </div>
     );
@@ -399,13 +442,6 @@ export function Settings({
       <div className="settings-inner">
         <header className="settings-head">
           <h2>Settings</h2>
-          <button
-            type="button"
-            className="button button-quiet"
-            onClick={onClose}
-          >
-            Back to chat
-          </button>
         </header>
 
         {problem !== null && (
@@ -1010,9 +1046,6 @@ export function Settings({
           <Jobs
             opened={opened}
             onToggle={fold}
-            {...(onOpenJobConversation === undefined
-              ? {}
-              : {onOpenConversation: onOpenJobConversation})}
           />
 
           <Memory
@@ -1080,7 +1113,7 @@ export function Settings({
             opened={opened}
             onToggle={fold}
             disabled={saving}
-            {...(userDataFolder === undefined ? {} : {folder: userDataFolder})}
+            folder={loaded.info.userData}
           />
         </SettingsArea>
       </div>
@@ -1503,6 +1536,18 @@ function Updates({
 
   return (
     <SettingsSection title="About" opened={opened} onToggle={onToggle}>
+      {/*
+        The install-level warning, kept on screen rather than only in the log.
+        It is the one message whose only other symptom is a feature quietly not
+        doing anything — the app and the job runner resolving different
+        user-data directories is the case it exists for — and the old window
+        drew it in a banner the Settings window no longer has.
+      */}
+      {info.warning === undefined ? null : (
+        <p className="warning" role="alert">
+          {info.warning}
+        </p>
+      )}
       <p className="settings-muted">
         {info.name} {info.version} · Electron {info.electron} · Chromium{' '}
         {info.chrome} · Node {info.node}

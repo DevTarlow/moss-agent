@@ -789,36 +789,51 @@ and the live probe rather than the answers, so a server that is not answering is
 reported as such. Each step reads what already exists rather than creating a
 second copy of it.
 
-**The app launches as the moss, and the first run gets its own window.** The
-workspace is a window somebody opens, not a window they are given: the tray, the
-moss's menu, `CommandOrControl+Shift+Space` and the second launch of the app all
-go through `showWindow`, which creates and adopts the window on demand. The
-first run cannot happen inside it, because there is no transcript worth showing
-before an endpoint answers; `SplashWindow` in
-`apps/desktop/src/main/splash.ts` is a fixed, frameless window that loads
-`splash.html`, whose renderer mounts the same `Setup` component with a narrow
-`SetupSession` (the Spaces and a way to add one) instead of the whole agent.
+**The app launches as the moss, and there are exactly three windows.** The
+companion is the app: `Companion` in `apps/desktop/src/main/companion.ts` builds
+the frameless, transparent, always-on-top `companion.html`, whose renderer is
+`Pet.tsx`. It owns the answers, the approval cards, the Space and approval-mode
+controls, the attachments and the cog.
+
+**Settings is a window of its own, and opening it is awaited.** The old shell
+rendered Settings inside the chat window, and the entry point called
+`showWindow()` and broadcast "open Settings" in the same tick — `showWindow` did
+not await creation, so the message reached only the companion and the new window
+opened on its default screen. `SettingsWindow` in
+`apps/desktop/src/main/settings-window.ts` replaces that path: `open()` awaits
+the load, the route (`{section?, search?}`) travels as the load URL's query
+string, and a window that is already open receives a `settings.route` event
+instead. A route that arrives while the document is still loading is held and
+replayed, so a second press of the cog during a slow start is not lost. The
+window is 740 × 680, framed, remembers its geometry in
+`userData/settings-window.json`, and closing it destroys it — the moss is what is
+left, not a hidden workbench. Its renderer (`settings.html` →
+`SettingsWindow.tsx` → the existing `Settings.tsx`) applies the theme, hosts the
+Recall search panel behind `Ctrl/Cmd+K`, and folds a model-server status event
+into the card that draws it.
+
+**The moss yields to Settings.** The companion floats above ordinary windows, so
+`Companion.suspendFloating(true)` is applied while the Settings window is open:
+the stored `alwaysOnTop` preference is untouched, and `applyTopmost` applies
+`settings.alwaysOnTop && !suspended`, so a settings write during the pause cannot
+leave the moss permanently flat or permanently floating.
+
+**The first run cannot happen in either, because there is nothing to show before
+an endpoint answers.** `SplashWindow` in `apps/desktop/src/main/splash.ts` is a
+fixed, frameless window that loads `splash.html`, whose renderer mounts the same
+`Setup` component with a narrow `SetupSession` (the Spaces and a way to add one).
 `app.finishSetup` records `setupSeen`, closes the splash and shows the moss,
 which draws one short greeting bubble — the handoff is one line, not an empty
 desktop with a window to find. Closing the splash without finishing quits: an
 install that can be postponed forever is one nobody finishes, and the moss would
-have nothing to answer with.
+have nothing to answer with. On the splash, **Start chatting** and **Set this up
+later** both hand over to the moss; the difference is only whether a server was
+proved first.
 
-The workspace path still finishes into a chat when it is reachable — an install
-that opened the window from the tray before the flow closed — and `closeSetup`
-keeps landing in the Space the person chose. On the splash, **Start chatting**
-and **Set this up later** both hand over to the moss; the difference is only
-whether a server was proved first.
-
-Which screen a launch gets is `firstRunScreen` in
-`apps/desktop/src/renderer/first-run.ts` — three answers (`waiting`, `setup`,
-`app`) from three facts — and it lives outside `App.tsx` because this package has
-no DOM test environment: the arithmetic is worth testing, and two of its rules are
-about moments rather than states. Nothing loaded is not a
-state to draw, or every launch flashes a wizard at somebody whose app works. And
-the flow is _sticky_ once it is up, because its own server test is what turns
-`modelReady` true and a screen recomputed from settings alone would vanish between
-the test and the sentence saying it worked.
+`setupSeen` is the only thing the launch path asks: false opens the splash, true
+shows the moss unless the process was started with `--hidden`. The moss is the
+entire app the rest of the time, and a second launch, a notification click, the
+tray's own icon and its actions all reveal it rather than any other window.
 
 `setupSeen` is what makes the flow a first run rather than a screen that returns
 whenever the app cannot answer. It is set when the flow closes either way — a

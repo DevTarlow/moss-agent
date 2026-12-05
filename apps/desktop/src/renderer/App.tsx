@@ -580,47 +580,14 @@ export function App(): React.JSX.Element {
   }
 
   if (showSettings) {
+    /*
+     * The screen is a window of its own now. This branch is what is left of the
+     * old in-window route and is removed with the rest of the workbench; it
+     * still draws the component so the two milestones can land separately.
+     */
     return (
       <Settings
-        onClose={() => {
-          setShowSettings(false);
-          // Cleared with the dialog: the next visit is the user's own, and a
-          // section opened for them once must not keep opening itself.
-          setSettingsSection(null);
-          /*
-           * The pane is re-read on the way back. A grant changed in Settings is
-           * not visible in the conversation, and coming back to a window built
-           * from settings that no longer apply is how a change looks like it did
-           * not take.
-           */
-          void agent.reload();
-          loadSettings();
-        }}
         {...(settingsSection === null ? {} : {openSection: settingsSection})}
-        onOpenJobConversation={async (entry) => {
-          if (entry.job.sessionId === null) {
-            return {
-              ok: false,
-              problem:
-                'That job has no conversation yet. The next run will start one.',
-            };
-          }
-          const outcome = await agent.openConversation(entry.job.sessionId);
-          if (outcome.ok) {
-            /*
-             * Leaving the dialog is part of opening the conversation: the
-             * person asked to see the chat, and a panel that stayed over it
-             * would make them close it themselves to read the answer. The
-             * window's copy of settings is read again so the pane's own state
-             * follows anything the card changed along the way.
-             */
-            setShowSettings(false);
-            setSettingsSection(null);
-            void loadSettings();
-          }
-          return outcome;
-        }}
-        {...(info === null ? {} : {userDataFolder: info.userData})}
       />
     );
   }
