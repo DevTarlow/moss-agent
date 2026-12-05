@@ -13,7 +13,7 @@
  * forget a line. Forgetting also records a refusal, because a fact removed now
  * must not be quietly written back the next time the subject comes up.
  *
- * The refusal list stays here rather than in Learning: it is memory's own
+ * The refusal list stays here rather than in a card of its own: it is memory's own
  * history, and it is what stops the reviewer bringing a rejected fact back.
  */
 import {useEffect, useState} from 'react';
@@ -345,11 +345,10 @@ export function Memory({
       )}
 
       <p className="settings-muted">
-        The bot writes a fact it decides is worth keeping straight into memory;
-        there is nothing to approve. What it wants to change about how it works
-        still waits in Learning, above. Here you can see what it carries, search
-        it, forget a line, and set how large memory is kept and how often a
-        conversation is read back.
+        The assistant writes a fact it decides is worth keeping straight into
+        memory; there is nothing to approve. Here you can see what it carries,
+        search it, forget a line, and set how large memory is kept and how often
+        a conversation is read back.
       </p>
 
       {/*
@@ -361,10 +360,10 @@ export function Memory({
         <>
           <h4 className="memory-proposals-heading">{dismissals.heading}</h4>
           <p className="settings-muted">
-            Facts you turned down or forgot, so the bot does not bring them up
-            again. It learns from the refusal only: a fact you remove here is
-            still stored the moment you state it yourself, and this list never
-            reaches the bot's own prompt.
+            Facts you turned down or forgot, so the assistant does not bring
+            them up again. It learns from the refusal only: a fact you remove
+            here is still stored the moment you state it yourself, and this list
+            never reaches the assistant's own prompt.
           </p>
           <p className="settings-why">{dismissals.count}</p>
           <details className="memory-why">

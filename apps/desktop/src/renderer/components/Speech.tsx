@@ -186,7 +186,7 @@ export function Speech({
   return (
     <SettingsSection title="Spoken replies" opened={opened} onToggle={onToggle}>
       <p className="settings-muted">
-        Read answers aloud in the main window and at the moss. The voice model
+        Read answers aloud at the moss. The voice model
         is downloaded once and runs on this computer; nothing about a reply is
         sent anywhere.
       </p>

@@ -111,8 +111,8 @@ export function Computer({
       </label>
       <em className="settings-why">
         This is only the install’s permission. The two tools still have to be
-        switched on for a bot in Your bots → Tools, and a Read Only chat may
-        look but never act.
+        switched on under What it can do, and a Read Only chat may look but
+        never act.
       </em>
 
       {status !== null && (

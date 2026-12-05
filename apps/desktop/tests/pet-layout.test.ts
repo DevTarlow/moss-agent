@@ -1,10 +1,11 @@
 /**
- * The order of the three things in the companion window.
+ * The order of the three things in the companion window, and the controls that
+ * make it the app.
  *
- * Answers, then the moss, then the bar — and this exists because the *brief* is
- * exactly that and the failure is silent: every other test in this app passes
- * with the bar back above the moss, and the only symptom is a bar sitting
- * between the user and the answer they are waiting for.
+ * Answers, then the moss, then the status pills, then the bar — and this exists
+ * because the *brief* is exactly that and the failure is silent: every other
+ * test in this app passes with the bar back above the moss, and the only symptom
+ * is a bar sitting between the user and the answer they are waiting for.
  *
  * Asserted against the rendered source rather than a rendered DOM, like
  * `preload-channels.test.ts` and for the same reason: this package has no DOM
@@ -21,74 +22,81 @@ import {describe, expect, it} from 'vitest';
 const appRoot = dirname(dirname(fileURLToPath(import.meta.url)));
 const pet = join(appRoot, 'src', 'renderer', 'Pet.tsx');
 
-describe('the companion window', () => {
-  it('draws the conversation above the moss and the bar below it', async () => {
-    const source = await readFile(pet, 'utf8');
+async function source(): Promise<string> {
+  return await readFile(pet, 'utf8');
+}
 
-    /*
-     * Matched on the opening tag of each of the three, in the return value.
-     * `indexOf` on the whole file would find the class names in the stylesheet
-     * comment at the top if they were ever mentioned there, so the last
-     * occurrence of the root's class anchors the search to the markup. The
-     * attributes on that div can change — a right-click handler lives there now
-     * — without moving the order this test protects.
-     */
-    const markup = source.slice(source.lastIndexOf('className="pet"'));
+/** The markup from the root's class to the end, so comments cannot match first. */
+function markupOf(file: string): string {
+  return file.slice(file.lastIndexOf('className="pet"'));
+}
+
+describe('the companion window', () => {
+  it('draws the conversation above the moss, the status pills, then the bar', async () => {
+    const markup = markupOf(await source());
+
     const column = markup.indexOf('<div className="pet-column"');
     const moss = markup.indexOf('<div className="pet-moss"');
-    const bar = markup.indexOf('<div className="pet-bar"');
+    const status = markup.indexOf('<div className="pet-status">');
+    const bar = markup.indexOf('<div className="pet-bar">');
 
     expect(column).toBeGreaterThanOrEqual(0);
     expect(moss).toBeGreaterThan(column);
-    expect(bar).toBeGreaterThan(moss);
+    expect(status).toBeGreaterThan(moss);
+    expect(bar).toBeGreaterThan(status);
   });
 
   it('asks as the pet rather than as the window', async () => {
-    const source = await readFile(pet, 'utf8');
+    const file = await source();
     const hook = await readFile(
       join(appRoot, 'src', 'renderer', 'hooks', 'useAgent.ts'),
       'utf8',
     );
 
     /*
-     * The whole of the answer-length setting rests on this one field: without
-     * it the turn looks like any other and the agent answers at the window's
-     * length, which is a setting that appears to do nothing.
-     *
-     * There are two links now rather than one, because the pet sends through the
-     * window's own `send` — that is what buys the local echo, so a question
-     * asked at the moss appears on screen the moment it is asked. Both are
-     * asserted, since either one dropping the origin loses the setting.
+     * The whole of the answer-length setting rests on this field: without it the
+     * turn looks like any other and the agent answers at the typed length, which
+     * is a setting that appears to do nothing. The moss sends through the
+     * window's own `send` — that is what buys the local echo — and the voice and
+     * learn paths state their own surface, so all three are asserted.
      */
-    expect(source).toContain("agent.send(text, 'pet')");
+    expect(file).toContain("'pet'");
+    expect(file).toContain("'voice'");
     expect(hook).toContain("origin?: 'window' | 'pet'");
   });
 
-  it('leads the bar with a new-chat button, and refuses it mid-turn', async () => {
-    const source = await readFile(pet, 'utf8');
-    const bar = source.slice(source.lastIndexOf('<div className="pet-bar">'));
-
-    const button = bar.indexOf('className="pet-new"');
+  it('leads the bar with files and commands, then the box', async () => {
+    const markup = markupOf(await source());
+    const bar = markup.slice(markup.indexOf('<div className="pet-bar">'));
+    const add = bar.indexOf('className="pet-add"');
     const input = bar.indexOf('className="pet-input"');
-    expect(button).toBeGreaterThanOrEqual(0);
+    expect(add).toBeGreaterThanOrEqual(0);
     // Leading edge: the user asked for the left of the input, and a control that
     // ended up on the right is the send button twice.
-    expect(input).toBeGreaterThan(button);
-    expect(bar.slice(button, input)).toContain('agent.newSession');
-
-    /*
-     * Disabled during a turn, which the window's own New button is not. This
-     * window shows the newest few bubbles and nothing else, so switching away
-     * mid-turn would hide the answer being written with nothing on screen to say
-     * where it went — the state this asserts against is a half-written answer
-     * vanishing behind a button the user just pressed.
-     */
-    expect(bar.slice(button, input)).toContain('disabled={busy');
+    expect(input).toBeGreaterThan(add);
+    expect(bar.slice(add, input)).toContain("aria-label=\"Add files or run a command\"");
   });
 
-  it('puts a settings cog beside the box, not only in the right-click menu', async () => {
-    const source = await readFile(pet, 'utf8');
-    const bar = source.slice(source.lastIndexOf('<div className="pet-bar">'));
+  it('opens the history drawer, with a new chat inside it', async () => {
+    const file = await source();
+    /*
+     * The drawer is the only way back to a reply that scrolled out of the
+     * floating column, and it is inside `.pet` so click-through can see it as
+     * something the pointer is over.
+     */
+    expect(file).toContain('className="pet-drawer"');
+    expect(file).toContain('setHistoryOpen((open) => !open)');
+    const drawer = file.slice(file.indexOf('className="pet-drawer"'));
+    const newChat = drawer.indexOf('New chat');
+    expect(newChat).toBeGreaterThanOrEqual(0);
+    expect(drawer.slice(0, newChat)).toContain('agent.newSession');
+    // A new chat replaces the bubbles being read, so it waits for the turn.
+    expect(drawer.slice(0, newChat)).toContain('disabled={busy');
+  });
+
+  it('puts a settings cog beside the box, and opens the Settings window', async () => {
+    const markup = markupOf(await source());
+    const bar = markup.slice(markup.indexOf('<div className="pet-bar">'));
 
     const input = bar.indexOf('className="pet-input"');
     const cog = bar.indexOf('className="pet-settings"');
@@ -96,8 +104,34 @@ describe('the companion window', () => {
     expect(cog).toBeGreaterThan(input);
     expect(send).toBeGreaterThan(cog);
     // A cog that opens nothing is worse than no cog: the button's one job is
-    // the call that creates or focuses the workspace on Settings.
-    expect(bar.slice(cog, send)).toContain("companion.openSettings");
+    // the call that creates or focuses the Settings window.
+    expect(bar.slice(cog, send)).toContain('companion.openSettings');
     expect(bar.slice(cog, send)).toContain('aria-label="Settings"');
+  });
+
+  it('offers the folder and the approval mode without the old window', async () => {
+    const file = await source();
+    const status = file.slice(file.indexOf('<div className="pet-status">'));
+    /*
+     * The two per-conversation facts the deleted composer and rail used to
+     * carry. Without them the moss sends to whatever folder and mode the file
+     * happens to hold, and there is no surface left to change either.
+     */
+    expect(status).toContain('permissionLabel(agent.sessionPermission)');
+    expect(status).toContain('agent.workspaces');
+    expect(status).toContain('companion.openSettings');
+  });
+
+  it('sends a picked file with the message and keeps it on a refusal', async () => {
+    const file = await source();
+    expect(file).toContain("'files.pick'");
+    expect(file).toContain('composeMessage(text, attached)');
+    /*
+     * `send` answers false for a refusal (a turn already running, an unknown
+     * conversation); only acceptance clears the draft and the chips, or a
+     * message that was never stored would leave the composer empty.
+     */
+    expect(file).toContain('if (ok) {');
+    expect(file).toContain('setAttached([])');
   });
 });

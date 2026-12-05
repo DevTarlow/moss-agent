@@ -8,9 +8,9 @@
  * knows what is about to be lost. That decides three things about it.
  *
  * **It lists what goes, one line each, and says what stays.** "This will erase
- * your data" is the kind of sentence people read past. A list naming bots, their
- * conversations, what they remembered, jobs, keys, the model server setting and the
- * service timer is one somebody can check against what they have, and the
+ * your data" is the kind of sentence people read past. A list naming the
+ * assistant, its conversations, what it remembered, jobs, keys, the model server
+ * setting and the service timer is one somebody can check against what they have, and the
  * counterpart — that the folders they loaded are never touched — is the fact
  * that makes the decision possible at all.
  *
@@ -103,12 +103,12 @@ export function ResetMarimo({
       <h4 className="settings-group">What goes, for good</h4>
       <ul className="settings-reset-list">
         <li>
-          Every bot: its identity, its abilities, and its conversations —
+          The assistant: its identity, its abilities, and its conversations —
           including this one.
         </li>
         <li>
-          Everything the bots remembered, what they worked out about you, and
-          every note saying an answer was wrong.
+          Everything the assistant remembered, what it worked out about you,
+          and every note saying an answer was wrong.
         </li>
         <li>Scheduled jobs, and the record of how their last run went.</li>
         <li>The list of folders you loaded.</li>

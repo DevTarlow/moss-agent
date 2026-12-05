@@ -1,5 +1,5 @@
 /**
- * The microphone control, shared by the composer, the moss bar and the Settings
+ * The microphone control, shared by the moss bar and the Settings microphone
  * test.
  *
  * One button changes meaning with the phase: a dimmed microphone when voice
@@ -193,7 +193,7 @@ function surfaceName(surface: ListenSurface | null): string {
       return 'Settings test';
     case 'window':
     default:
-      return 'main window';
+      return 'other window';
   }
 }
 

@@ -1,15 +1,15 @@
 /**
  * The little menu a control opens.
  *
- * One primitive for the conversation menu, the space menu and the composer's
- * `+`, because the hard parts are not the items: the rail is a scroll container,
- * so a menu positioned inside a row would be clipped at the container's edge,
- * and one opened near the bottom would be cut off entirely. `position: fixed`
+ * One primitive for the moss's folder menu, its approval-mode menu and its `+`,
+ * because the hard parts are not the items: the bubble column is a scroll
+ * container, so a menu positioned inside it would be clipped at its edge, and
+ * one opened near the bottom would be cut off entirely. `position: fixed`
  * escapes that, at the price of having to decide the place from the trigger's
  * measured rectangle — which is what this does, flipping above the trigger when
- * there is no room below. That flip is the whole reason the composer can use it:
- * the composer sits at the bottom of the window, so its menu always opens
- * upwards, without knowing anything about being at the bottom.
+ * there is no room below. That flip is the whole reason the bar can use it: the
+ * bar sits at the bottom of the window, so its menus always open upwards,
+ * without knowing anything about being at the bottom.
  *
  * It closes on the four things that mean "not this any more": a click outside,
  * Escape, a resize, and a scroll of whatever it is anchored over. The last one is
@@ -135,9 +135,8 @@ export function PopoverItem({
    * Whether this is the item the keyboard is on.
    *
    * A menu opened by a button does not need this: focus is on the item, and the
-   * browser draws that. A menu that opens under a text box does — the composer's
-   * `@`, where focus has to stay where the typing is — so the item the next Enter
-   * would choose is marked some other way.
+   * browser draws that. A menu that has to leave focus where it was does, so the
+   * item that is current is marked some other way.
    */
   active?: boolean;
   children: React.ReactNode;

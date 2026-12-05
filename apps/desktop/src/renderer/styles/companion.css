@@ -26,6 +26,9 @@ body.companion-body {
  * inch of is one that ends up wherever it landed.
  */
 .pet {
+  /* The history drawer is an overlay inside this box rather than a second
+     window, so it is positioned against it. */
+  position: relative;
   display: flex;
   flex-direction: column;
   justify-content: flex-end;
@@ -223,11 +226,11 @@ body.companion-body {
   -webkit-app-region: no-drag;
 }
 
-/* Leading edge of the bar, so the row reads: new conversation, what you are
-   going to say, then send. Neutral rather than accent-coloured — it is not the
-   action the bar is for, and two blue circles at either end of the input would
-   leave the eye nowhere to land. */
-.pet-new {
+/* Leading edge of the bar, so the row reads: what you are bringing to the
+   message, what you are going to say, then send. Neutral rather than
+   accent-coloured — it is not the action the bar is for, and two blue circles at
+   either end of the input would leave the eye nowhere to land. */
+.pet-add {
   flex: none;
   width: 32px;
   height: 32px;
@@ -247,12 +250,12 @@ body.companion-body {
     border-color var(--transition-fast);
 }
 
-.pet-new:hover:not(:disabled) {
+.pet-add:hover:not(:disabled) {
   color: var(--text);
   border-color: var(--accent);
 }
 
-.pet-new:disabled {
+.pet-add:disabled {
   opacity: 0.4;
 }
 
@@ -713,4 +716,200 @@ body.companion-body {
 
 .image-viewer-close:hover {
   background: rgb(255 255 255 / 18%);
+}
+
+/* -------------------------------------------------- status, drawer and picks */
+
+/*
+ * The two facts a message needs that are not its words: the folder the
+ * assistant works in, and how much it may do without asking. Between the moss
+ * and the bar, where they are read before the box, and small — they are
+ * context, not the thing the window is for.
+ */
+.pet-status {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+  align-items: center;
+  -webkit-app-region: no-drag;
+}
+
+.pet-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  max-width: 48%;
+  padding: 2px var(--space-2);
+  overflow: hidden;
+  background: color-mix(in srgb, var(--bg-elevated) 88%, transparent);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-pill);
+  color: var(--text-muted);
+  font-size: var(--text-xs);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pet-pill:hover:not(:disabled) {
+  border-color: var(--accent-border);
+  color: var(--text);
+}
+
+.pet-pill:disabled {
+  color: var(--text-faint);
+  border-color: var(--border);
+}
+
+.pet-pill-chevron {
+  color: var(--text-faint);
+  font-size: 9px;
+}
+
+/* The one pill that is a call to action: the app cannot answer, and this is the
+   card that fixes it. */
+.pet-pill-go {
+  max-width: 100%;
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--accent-contrast);
+}
+
+.pet-pill-go:hover:not(:disabled) {
+  color: var(--accent-contrast);
+  border-color: var(--accent-hover);
+}
+
+/*
+ * The history drawer.
+ *
+ * An overlay inside the moss window rather than a window of its own: the whole
+ * point of the companion is that the reply is where the question was asked. It
+ * covers the bubbles, the moss and the bar while it is open, and closes back to
+ * them — the column underneath is untouched, so nothing has to be rebuilt.
+ */
+.pet-drawer {
+  position: absolute;
+  inset: var(--space-1);
+  z-index: 20;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  background: color-mix(in srgb, var(--bg) 96%, transparent);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow);
+  -webkit-app-region: no-drag;
+}
+
+.pet-drawer-head {
+  display: flex;
+  gap: var(--space-2);
+  align-items: center;
+  padding: var(--space-2);
+  border-bottom: 1px solid var(--border);
+  font-size: var(--text-sm);
+}
+
+.pet-drawer-head strong {
+  flex: 1;
+  font-weight: 600;
+}
+
+.pet-drawer-action {
+  padding: 2px var(--space-2);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  color: var(--text-muted);
+  font-size: var(--text-xs);
+}
+
+.pet-drawer-action:hover:not(:disabled) {
+  border-color: var(--accent-border);
+  color: var(--text);
+}
+
+.pet-drawer-action:disabled {
+  color: var(--text-faint);
+  border-color: var(--border);
+}
+
+.pet-drawer-body {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: var(--space-2);
+  overflow-y: auto;
+}
+
+.pet-drawer-body::-webkit-scrollbar {
+  width: 6px;
+}
+
+.pet-drawer-empty {
+  color: var(--text-faint);
+  font-size: var(--text-xs);
+  text-align: center;
+}
+
+/* The files picked for the next message, above the bar. */
+.pet-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+  -webkit-app-region: no-drag;
+}
+
+.pet-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  max-width: 100%;
+  padding: 0 var(--space-1) 0 var(--space-2);
+  background: color-mix(in srgb, var(--bg-elevated) 92%, transparent);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-pill);
+  color: var(--text-muted);
+  font-size: var(--text-xs);
+}
+
+.pet-chip-name {
+  max-width: 180px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pet-chip-remove {
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  color: var(--text-faint);
+  font-size: var(--text-xs);
+  line-height: 1;
+}
+
+.pet-chip-remove:hover {
+  background: var(--surface-hover);
+  color: var(--text);
+}
+
+/* A stored message's own failure, inside its bubble. */
+.pet-bubble-error {
+  margin-top: var(--space-1);
+  color: var(--warning);
+  font-size: var(--text-xs);
+}
+
+/* One line about a pick, a refusal or a command that did nothing. */
+.pet-note-line {
+  padding: 0 var(--space-1);
+  color: var(--text-muted);
+  font-size: var(--text-xs);
+  -webkit-app-region: no-drag;
+}
+
+.pet-note-line.is-failed {
+  color: var(--warning);
 }

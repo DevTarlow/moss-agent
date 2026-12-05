@@ -573,9 +573,9 @@ export function Settings({
 
             <h4 className="settings-group">How it answers</h4>
             <p className="settings-muted">
-              How long the answers are when you ask at the moss. This travels with
-              the question rather than with the conversation, so asking here does
-              not make the main window terse as well.
+              How long the answers are when you ask at the moss. This travels
+              with the question rather than with the conversation, so a spoken
+              question does not make the next typed answer terse as well.
             </p>
             <select
               className="settings-input"
@@ -603,7 +603,7 @@ export function Settings({
               <span>
                 Messages above the moss
                 <em className="settings-why">
-                  Older ones are always in the main window. Fewer keeps the pet to
+                  Older ones are in the moss's History. Fewer keeps the pet to
                   the answer that just arrived.
                 </em>
               </span>

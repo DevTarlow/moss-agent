@@ -558,6 +558,20 @@ export function useAgent(
         return;
       }
 
+      /*
+       * The active folder changed somewhere this window did not see: the moss's
+       * native menu and the tray both switch Space in the main process. The
+       * event says so, and re-listing is what keeps the pill and the answering
+       * folder one fact rather than two that disagree.
+       */
+      if (event.type === 'scope.changed' && event.scope === 'workspace') {
+        void window.marimo
+          .call('workspaces.list', {})
+          .then(applyWorkspaceState)
+          .catch(() => undefined);
+        return;
+      }
+
       if (!('sessionId' in event)) {
         return;
       }
