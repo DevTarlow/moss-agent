@@ -595,7 +595,9 @@ export function VoiceInput({
             />
             <em className="settings-why">
               After an answer, “and the other one” is a new turn without saying
-              the phrase again. Zero means every turn names the app.
+              the phrase again. The seconds start once the answer has finished —
+              a turn working or a reply being read aloud does not spend them —
+              and zero means every turn names the app.
             </em>
           </label>
 

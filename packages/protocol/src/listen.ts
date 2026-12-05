@@ -119,7 +119,9 @@ export const listenSettingsSchema = z.object({
    * How long after an answer the phrase may be left out.
    *
    * The follow-up window is what makes this a conversation: "and the other one"
-   * is a second turn, not a second press. Zero means every turn names the app.
+   * is a second turn, not a second press. The seconds are time the app is quiet
+   * — a turn working and a reply being read aloud do not spend them — so they
+   * start when the answer has been heard. Zero means every turn names the app.
    */
   followUpSeconds: z.number().int().min(0).max(120),
 });

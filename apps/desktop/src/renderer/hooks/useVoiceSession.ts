@@ -8,6 +8,8 @@
  *
  * - **A transcript is a turn only if it names the app**, or if it arrives inside
  *   the follow-up window a previous answer opened. Everything else is the room.
+ *   The window counts the time the app is quiet, not the thinking and not the
+ *   answer being read out, so it is still open when the answer has been heard.
  * - **Speech stops the reply before it is transcribed.** Waiting for the
  *   transcript would mean the app talks over the person for a second and a half
  *   and then hears its own voice.
@@ -20,6 +22,7 @@ import {LISTEN_SEGMENT_MAX_SECONDS} from '@marimo/protocol';
 import type {ListenSettings} from '@marimo/protocol';
 
 import {describe} from '../describe.js';
+import {FollowUpWindow} from '../follow-up.js';
 import {
   downsampleLinear,
   int16Base64,
@@ -78,8 +81,15 @@ export function useVoiceSession(options: UseVoiceSessionOptions): VoiceSession {
   const segmenter = useRef<VoiceSegmenter | undefined>(undefined);
   /** The capture node's rate, needed to resample the segment it produced. */
   const sourceRate = useRef(16_000);
-  /** When the follow-up window closes, in epoch milliseconds. */
-  const armedUntil = useRef(0);
+  /**
+   * The follow-up window, on a clock that stops while the app has the floor.
+   *
+   * Wall-clock seconds were the defect: the window was armed when the person
+   * stopped speaking, so a turn that thought for a moment and an answer read out
+   * for half a minute spent it before the answer had been heard, and the one
+   * sentence the window exists for arrived after it had closed.
+   */
+  const [followUp] = useState(() => new FollowUpWindow(Date.now()));
   /** Segments are decoded one at a time, in the order they were spoken. */
   const queue = useRef<Promise<void>>(Promise.resolve());
   /** The stream callback runs before the queue exists, so it goes through here. */
@@ -164,7 +174,7 @@ export function useVoiceSession(options: UseVoiceSessionOptions): VoiceSession {
          * follow-up window is the whole of it: the next sentence has to name
          * the app, which is what being woken up means.
          */
-        armedUntil.current = 0;
+        followUp.close();
         setNote(
           `Listening. Say “${settings.current.wakePhrase}” to start again.`,
         );
@@ -172,7 +182,7 @@ export function useVoiceSession(options: UseVoiceSessionOptions): VoiceSession {
       }
       const current = settings.current;
       const match = parseWake(text, current.wakePhrase, {
-        followUp: Date.now() < armedUntil.current,
+        followUp: followUp.isOpen(Date.now()),
       });
       if (!match.matched) {
         return;
@@ -189,7 +199,7 @@ export function useVoiceSession(options: UseVoiceSessionOptions): VoiceSession {
        * The name on its own arms the next sentence rather than sending an empty
        * turn: "Hey Marimo." … "add a task" is one request in two breaths.
        */
-      armedUntil.current = Date.now() + current.followUpSeconds * 1000;
+      followUp.arm(Date.now(), current.followUpSeconds);
       if (match.text.length === 0) {
         setNote('Listening.');
         return;
@@ -207,7 +217,7 @@ export function useVoiceSession(options: UseVoiceSessionOptions): VoiceSession {
       setNote(null);
       onTranscript.current(match.text);
     },
-    [voice],
+    [followUp, voice],
   );
 
   const transcribe = useCallback(
@@ -264,13 +274,13 @@ export function useVoiceSession(options: UseVoiceSessionOptions): VoiceSession {
     setStarting(true);
     setNote(null);
     segmenter.current = undefined;
-    armedUntil.current = 0;
+    followUp.close();
     try {
       await voice.start();
     } finally {
       setStarting(false);
     }
-  }, [voice]);
+  }, [followUp, voice]);
 
   /**
    * Closes the session, keeping the sentence in hand.
@@ -282,14 +292,32 @@ export function useVoiceSession(options: UseVoiceSessionOptions): VoiceSession {
   const stop = useCallback(async (): Promise<void> => {
     const state = segmenter.current;
     segmenter.current = undefined;
-    armedUntil.current = 0;
+    followUp.close();
     const segment = state?.flush() ?? null;
     if (segment !== null) {
       await queue.current;
       await transcribe(segment);
     }
     voice.cancel();
-  }, [transcribe, voice]);
+  }, [followUp, transcribe, voice]);
+
+  /*
+   * The window does not run while the app has the floor.
+   *
+   * A turn is thinking, or a reply is being read out, and the microphone is
+   * either muted or holding the sentence for the next turn: either way those
+   * seconds are not the person's to use. The clock resumes when the app goes
+   * quiet, so the window a question opened is still open once the answer has
+   * been heard — which is the only moment it can be answered in.
+   */
+  useEffect(() => {
+    const now = Date.now();
+    if (options.busy || options.muted) {
+      followUp.hold(now);
+    } else {
+      followUp.resume(now);
+    }
+  }, [followUp, options.busy, options.muted]);
 
   /*
    * One held transcript per finished turn.
@@ -317,9 +345,9 @@ export function useVoiceSession(options: UseVoiceSessionOptions): VoiceSession {
   useEffect(() => {
     return () => {
       segmenter.current = undefined;
-      armedUntil.current = 0;
+      followUp.close();
     };
-  }, []);
+  }, [followUp]);
 
   return {
     listening: voice.recording,

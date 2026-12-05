@@ -292,6 +292,12 @@ Each of these is silent when it breaks. That is the whole reason they are listed
     microphone and the switch stay on and the next sentence has to name the app.
     Cancelling the session or writing `listen.alwaysListen: false` both make the
     person do by hand what "say the phrase again" already means.
+    **The follow-up window is measured in quiet time.** `FollowUpWindow` in
+    `follow-up.ts` stops while a turn is running or a reply is being read aloud
+    and resumes when the app goes quiet: a wall-clock deadline armed when the
+    person stopped talking spent itself on the thinking and on the answer, so the
+    follow-up the window exists for arrived after it had closed. The seconds a
+    spoken answer takes are the person's, not the window's.
     **Half-duplex against the reply, and a floor on what counts as speech.**
     There is no echo cancellation, so the session is muted — blocks dropped and
     the utterance in hand abandoned — while a *reply is read aloud*, which is the
