@@ -297,9 +297,9 @@ async function main() {
   await writeSettings(userData, modelServer.url);
 
   /*
-   * No `--open-workspace`: the app starts as the moss, and the Settings window
-   * is reached the way a person reaches it, by clicking the cog. A check that
-   * needed a flag to make a window appear would be checking a flag.
+   * The app starts as the moss, and the Settings window is reached the way a
+   * person reaches it, by clicking the cog. A check that needed a flag to make
+   * a window appear would be checking a flag rather than the app.
    */
   const args = [appRoot, `--remote-debugging-port=${DEBUG_PORT}`];
   if (process.env['MARIMO_NO_SANDBOX'] === '1') {

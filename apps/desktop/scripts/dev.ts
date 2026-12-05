@@ -7,8 +7,8 @@
  * fails in a way that looks like a renderer bug, and a main process started
  * before Vite is ready opens a window that never paints.
  *
- * The environment is passed through deliberately, so `MARIMO_USER_DATA_DIR` and
- * `MARIMO_OFFSCREEN` work here exactly as they do everywhere else.
+ * The environment is passed through deliberately, so `MARIMO_USER_DATA_DIR`
+ * works here exactly as it does everywhere else.
  */
 import {spawn} from 'node:child_process';
 import {dirname, join} from 'node:path';
