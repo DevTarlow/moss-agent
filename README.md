@@ -7,7 +7,7 @@
 <p align="center">A local-first desktop AI assistant that lives in its own folder.</p>
 
 > [!WARNING]
-> Marimo Bot is still in active development. Things change often and updates may break existing setups. Keep backups of anything important.
+> MAJOR REWORK IN PROGRESS: Marimo Bot is still in active development. Things change often and updates may break existing setups. Keep backups of anything important.
 
 Marimo Bot runs on your desktop and works inside one folder of its own: `Marimo`, in your home directory. It can read and edit the files there, remember what matters, search the web, and look at your screen when you allow it.
 
