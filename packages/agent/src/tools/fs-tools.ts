@@ -240,7 +240,7 @@ export function createWriteFileTool(context: FileToolContext) {
  *
  * The gate is the destination, not the source: a move that lands on a file
  * already there destroys it, and a move to a free name destroys nothing. The
- * predicate resolves both paths so a destination outside the Space counts as
+ * predicate resolves both paths so a destination outside the folder counts as
  * "no gate" and the tool refuses in `execute` with a readable sentence.
  */
 export function createMoveFileTool(context: FileToolContext) {

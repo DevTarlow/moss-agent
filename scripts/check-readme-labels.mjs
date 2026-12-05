@@ -154,7 +154,6 @@ for (const accelerator of accelerators) {
 for (const label of [
   'Show Marimo',
   'Hide Marimo',
-  'Switch Folder (Space)…',
   'Search Memory & Files',
   'Settings…',
   'Start at login',
@@ -169,7 +168,7 @@ for (const label of [
 }
 
 /* The first run's own labels, read from the flow that draws them. */
-for (const label of ['Choose a folder…', 'Start chatting', 'Set this up later']) {
+for (const label of ['Start chatting', 'Set this up later']) {
   if (!setup.includes(label) && !setupServer.includes(label)) {
     fail(`The first run no longer draws “${label}”. Update the guide.`);
   } else if (!readme.includes(`**${label}**`)) {

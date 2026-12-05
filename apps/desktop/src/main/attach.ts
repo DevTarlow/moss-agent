@@ -1,5 +1,5 @@
 /**
- * Which of the picked files this conversation may attach.
+ * Which of the picked files this app may attach.
  *
  * Separated from the dialog that asks for them, because the interesting half is
  * not the picker: it is the judgement, and a judgement buried inside an IPC
@@ -64,7 +64,7 @@ export async function attachableFiles(
       }
       /*
        * An image is the one binary this app sends: the vision model takes the
-       * bytes, and the file tools cannot read them. It is still the space's
+       * bytes, and the file tools cannot read them. It is still the folder's
        * file — the guard above resolved it — and the size cap is the same one
        * the driver enforces, so a file this accepts is not one the request will
        * later refuse.
@@ -105,7 +105,7 @@ export async function attachableFiles(
         name,
         reason:
           error instanceof PathOutsideWorkspaceError
-            ? `Outside the space this conversation works in (${root}).`
+            ? `Outside the folder Marimo Bot works in (${root}).`
             : 'That file could not be read.',
       });
     }

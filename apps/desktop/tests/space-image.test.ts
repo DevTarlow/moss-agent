@@ -5,7 +5,7 @@
  * back into the conversation and path the window meant — an id that decodes to
  * a separator is the one shape that could name another file, and the parser
  * refuses it rather than leaving that to a later step. The read is a file
- * inside the conversation's Space or a refusal: a path outside it, a link that
+ * inside the working folder or a refusal: a path outside it, a link that
  * leaves it, a file that is not an image and one over the cap are all one
  * answer, because the window's fallback is the same for every one of them.
  */

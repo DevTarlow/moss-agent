@@ -16,9 +16,10 @@ download, start or stop that server; it probes it, discovers the model and windo
 and sends each turn there. Settings → Model server can instead point a turn at a
 **hosted provider** with an API key, and then that provider receives the
 conversation; the local setup remains the default and the one with no account.
-The folder it works in is what the user calls a **Space**. Marimo Bot is the
-assistant the person talks to — there is one of it, with a name, a Role, a
-Persona and a grant of tools and skills on one profile. Recall downloads its own
+It works in one folder of its own — `Marimo`, in the person's home directory —
+and that folder is not a choice the user makes. Marimo Bot is the assistant the
+person talks to — there is one of it, with a name, a Role, a Persona and a grant
+of tools and skills on one profile. Recall downloads its own
 small embedding model, spoken replies download a small voice model, and voice
 input downloads a small speech-to-text model; nothing else does.
 
@@ -35,8 +36,9 @@ packages/agent      Everything ADK: the OpenAI-compatible client, tool set,
                     and the document-version machinery. No Electron.
 packages/runtime    The Electron-free half of the app proper: where files live,
                     secrets with the cipher injected, the jobs/profiles/
-                    workspaces/settings/skills/memory-proposal stores, the
-                    documents service, the plugin host, the model-server probe,
+                    settings/skills/memory-proposal stores, the one working
+                    folder, the documents service, the plugin host, the
+                    model-server probe,
                     the recall supervisor,
                     installer and pins, the voice model's pins, installer,
                     front end and WAV engine, and voice input's pins, installer,
@@ -142,7 +144,7 @@ Each of these is silent when it breaks. That is the whole reason they are listed
     time — and a mismatch writes _nothing_ and answers with what is on disk now.
     A missing parent folder is never created, and a write over the read cap is
     refused.
-20. **A Space's documents are the folder's files, not a second copy.** The
+20. **The working folder's documents are the files in it, not a second copy.** The
     service lists every regular file, hidden ones included, and every folder its
     walk entered — an empty folder is what makes a created folder a visible
     result. The reader opens the UTF-8 text ones. A picture is opened through the
@@ -159,7 +161,7 @@ Each of these is silent when it breaks. That is the whole reason they are listed
 21. **A prompt must not advertise a capability the profile does not have.** The
     tool list and the prompt agree, or the model narrates a capability it was
     never given. The `# Tools you have` block is built from the definitions the
-    driver actually wraps, not from `tools.grants`, so a grant with no Space or
+    driver actually wraps, not from `tools.grants`, so a grant with no folder or
     service behind it is absent from both. `DEFAULT_AGENT_ROLE` /
     `DEFAULT_AGENT_PERSONA` are the assistant's seed, and the Role names no
     tool; the capability skills follow the grant.
@@ -429,13 +431,23 @@ Each of these is silent when it breaks. That is the whole reason they are listed
     moss never covers the controls; the effect is recomputed as
     `alwaysOnTop && !suspended`. The moss's menu is data
     (`companionMenu` in `main/companion-menu.ts`) and the tray draws the same
-    actions: Show/Hide Marimo, Switch Folder (Space)…, Search Memory & Files,
-    Settings…, Start at login, Quit. There is no "Open workspace" or "Show
-    window". A second launch and a notification click reveal the moss. The two
+    actions: Show/Hide Marimo, Search Memory & Files, Settings…, Start at
+    login, Quit. There is no folder command, "Open workspace" or "Show window". A second launch and a notification click reveal the moss. The two
     shortcuts are `CommandOrControl+Shift+Space` and
     `CommandOrControl+Shift+,` in `shared/shortcuts.ts`, printed by About from
     the `AppInfo` the main process reports; `Ctrl/Cmd+K` is window-scoped in the
     moss and Settings, never an OS-wide hotkey.
+
+36. **There is one folder, and the app owns it.** `~/Marimo` is created by
+    `ensureAppFolder` at app boot and before the runner does any work; a failure
+    is reported rather than replaced by the home directory. There is no picker,
+    no list and no per-conversation folder, and `workspaces.json` is never read
+    or written again. The stored names stay because they are file formats or
+    historical wire names, not because a Space still exists: `workspaceRoot`
+    path parameters, the harness's `spaceContext`, the memory scope
+    `'workspace'`, `recall.workspace`, the `marimo-asset://space/` URL, and the
+    old-log fields `session.created.spaceId` and `session.moved`. The approval
+    value `workspace-write` is stored as-is and shown as **Ask First**.
 
 ## Documents
 
@@ -463,9 +475,9 @@ unguarded write meant a corrupt index became an empty one on the very next
 message — every conversation gone from the sidebar. When you add a store, add it
 to that list.
 
-**A Space's documents are the other kind of file, and the guard points the other
-way.** A document in a Space is the user's own file that the app only visits, so
-it carries no version and is never migrated — what the write path carries instead
+**The working folder's documents are the other kind of file, and the guard points
+the other way.** A document in the working folder is the user's own file that the
+app only visits, so it carries no version and is never migrated — what the write path carries instead
 is the revision it read, and a mismatch is a refusal rather than a repair
 (invariant 19). `documents.ts` owns no second path checker: every path arrives
 through `resolveInsideWorkspace`, the guard the agent's own file tools use.
@@ -727,7 +739,7 @@ What counts, and where it goes:
   Removing one removes it from all of them, and from _Current limitations_ if it
   was listed there.
 - **A first-run step, a Settings card or a button** is quoted by name in the
-  README (`Standard`, `Full assistant`, `Choose a folder…`, `Start chatting`,
+  README (`Standard`, `Full assistant`, `Start chatting`,
   `Keep jobs running when the app is closed`), so renaming one is a README
   change.
 - **Where data lives, or what leaves the machine** goes in _Privacy and control_

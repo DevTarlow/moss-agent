@@ -31,9 +31,9 @@ const {ProfileStore, resolveAppPaths} = await import(
 
 const dir = await mkdtemp(join(tmpdir(), 'marimo-jobs-'));
 /*
- * A home of the check's own. The runner seeds — and creates — the starting Space
- * under the home directory when it makes the job's conversation, so leaving HOME
- * alone would put a `Marimo` folder in the real home of whoever ran the check.
+ * A home of the check's own. The runner creates the working folder under the
+ * home directory before it runs anything, so leaving HOME alone would put a
+ * `Marimo` folder in the real home of whoever ran the check.
  */
 const home = join(dir, 'home');
 await mkdir(home, {recursive: true});
@@ -41,13 +41,13 @@ const paths = resolveAppPaths(dir);
 
 const profiles = new ProfileStore({
   file: paths.profiles,
-  defaultRole: 'Help the person with the work in their Space.',
+  defaultRole: 'Help the person with the work in their folder.',
   defaultPersona: 'Dry and direct.',
   defaultTools: [],
   defaultSkills: [],
 });
 await profiles.load();
-const profile = await profiles.activeProfile();
+const profile = await profiles.profile();
 console.log('profile:', profile.id);
 
 const dueAt = new Date(Date.now() - 5 * 60_000).toISOString();

@@ -18,7 +18,7 @@ import type {AgentUiEvent, PermissionMode} from '@marimo/protocol';
 
 import {ProfileStore} from '../profiles.js';
 import {SettingsStore} from '../settings.js';
-import {WorkspaceStore} from '../workspaces.js';
+import {ensureAppFolder} from '../app-folder.js';
 import {HarnessRuntime, turnToolPorts} from './harness-runtime.js';
 import {MemoryProposalStore} from '../memory-proposals.js';
 
@@ -105,7 +105,6 @@ interface RuntimeDeps {
   paths: ReturnType<typeof import('../paths.js').resolveAppPaths>;
   settings: SettingsStore;
   profiles: ProfileStore;
-  workspaces: WorkspaceStore;
   store: MemoryEventStore;
   now: () => Date;
   createId: () => string;
@@ -113,7 +112,8 @@ interface RuntimeDeps {
 
 async function setup(): Promise<{deps: RuntimeDeps; profileId: string}> {
   const dir = await root();
-  const paths = (await import('../paths.js')).resolveAppPaths(dir);
+  const paths = (await import('../paths.js')).resolveAppPaths(dir, {home: dir});
+  await ensureAppFolder(paths.appFolder);
   const settings = new SettingsStore(paths.settings);
   const profiles = new ProfileStore({
     file: paths.profiles,
@@ -123,18 +123,12 @@ async function setup(): Promise<{deps: RuntimeDeps; profileId: string}> {
     defaultSkills: [],
   });
   const profileFile = await profiles.load();
-  const workspaces = new WorkspaceStore({
-    file: paths.workspaces,
-    defaultWorkspaceRoot: join(dir, 'space'),
-  });
-  await workspaces.load();
   let counter = 0;
   return {
     deps: {
       paths,
       settings,
       profiles,
-      workspaces,
       store: new MemoryEventStore(),
       now: () => new Date('2026-01-01T00:00:00.000Z'),
       createId: () => `id-${(counter += 1)}`,
@@ -526,12 +520,8 @@ describe('HarnessRuntime', () => {
     expect(found.remembered).toBe(1);
     expect(found.waiting).toEqual([]);
 
-    const active = await deps.workspaces.active();
-    if (active === undefined) {
-      throw new Error('expected a workspace');
-    }
     const memory = new MemoryStore({
-      workspaceRoot: active.path,
+      workspaceRoot: deps.paths.appFolder,
       personMemoryRoot: deps.paths.personMemoryDir,
       profileId,
     });
@@ -855,12 +845,8 @@ describe('HarnessRuntime', () => {
     const waiting = await runtime.memoryProposals(profileId);
     expect(waiting).toEqual([]);
 
-    const active = await deps.workspaces.active();
-    if (active === undefined) {
-      throw new Error('expected a workspace');
-    }
     const memory = new MemoryStore({
-      workspaceRoot: active.path,
+      workspaceRoot: deps.paths.appFolder,
       personMemoryRoot: deps.paths.personMemoryDir,
       profileId,
     });

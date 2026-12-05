@@ -2,7 +2,7 @@
  * Reading the attachment block out of a message.
  *
  * A message with files on it is one string: what the person typed, then a
- * heading and a bulleted list of paths relative to the Space. That string is
+ * heading and a bulleted list of paths relative to the working folder. That string is
  * what is stored and what the model is sent, so it is also the only thing the
  * window can draw from — the transcript holds no second copy of the
  * attachments.
@@ -21,7 +21,7 @@ import {z} from 'zod';
 /**
  * A file handed to the model as bytes rather than as a path.
  *
- * The path is relative to the conversation's Space and is resolved again by the
+ * The path is relative to the working folder and is resolved again by the
  * process that reads it, so a renderer that invents a path gets the same refusal
  * a tool would. Only images exist today: text files still travel as a path in
  * the message, because the agent's own reader is the one that opens them.
@@ -94,7 +94,7 @@ export function composeMessage(
  *
  * Split by hand rather than with `node:path`: this module is shared with the
  * renderer, and both separators are recognised because a path that came from a
- * Windows Space arrives with backslashes in the message.
+ * Windows folder arrives with backslashes in the message.
  */
 function extensionOf(path: string): string {
   const cut = Math.max(path.lastIndexOf('/'), path.lastIndexOf('\\'));
@@ -122,7 +122,7 @@ export function isImagePath(path: string): boolean {
 
 /** One file a message names, as the message spells it. */
 export interface AttachedFile {
-  /** The path relative to the conversation's Space, exactly as written. */
+  /** The path relative to the working folder, exactly as written. */
   path: string;
   /**
    * The file's own name, for a chip or a caption.

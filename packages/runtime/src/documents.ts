@@ -1,8 +1,8 @@
 /**
- * A Space's documents: the files in the folder it points at.
+ * The working folder's documents: the files inside `~/Marimo`.
  *
- * A space is a folder the user loaded and this app does not own, so a document
- * is an ordinary file — no version field, no manifest, no copy inside user data.
+ * The folder is the app's, but its contents are the person's, so a document is
+ * an ordinary file — no version field, no manifest, no copy inside user data.
  * The library lists every regular file in the folder, hidden ones included,
  * except the agent's own skip list, and the folders its walk entered so one that
  * holds no file yet is still a folder the drawer can draw; the editor opens the
@@ -14,12 +14,11 @@
  *
  * Every path arrives as text from a window and becomes a path inside the root
  * through `resolveInsideWorkspace` — the same guard the agent's own file tools
- * use — so `..`, an absolute path and a symlink that leaves the space are one
+ * use — so `..`, an absolute path and a symlink that leaves the folder are one
  * refusal with one sentence. This module deliberately owns no second checker.
  *
- * The service is over a *root* rather than over an id: the runtime resolves the
- * id through the workspaces document, which keeps "which folder is this"
- * answered in one place.
+ * The service is over a *root* rather than over an id: the runtime passes the
+ * app's one folder, which keeps "which folder is this" answered in one place.
  */
 import {randomUUID} from 'node:crypto';
 import {
@@ -116,7 +115,7 @@ export interface ChatDocument {
 }
 
 export interface DocumentServiceOptions {
-  /** The space's own folder, as the workspaces document resolved it. */
+  /** The working folder, as the app resolved it. */
   root: string;
 }
 
@@ -124,7 +123,7 @@ export class DocumentService {
   constructor(private readonly options: DocumentServiceOptions) {}
 
   /**
-   * Every regular file in the space, sorted by path, and the folders among them.
+   * Every regular file in the folder, sorted by path, and the folders among them.
    *
    * Hidden files and directories are included: a person who opens this drawer
    * is looking at their own folder, and `.env` or `.github` is as much a file of
@@ -151,13 +150,13 @@ export class DocumentService {
       } catch (error) {
         /*
          * A folder that has been moved or deleted is a thing the user did, and
-         * the space's own root failing to list has to say so rather than answer
+         * the folder's own root failing to list has to say so rather than answer
          * an empty library. A *sub*directory that cannot be listed is raced with
-         * their file manager, and losing the rest of the space to that is worse.
+         * their file manager, and losing the rest of the folder to that is worse.
          */
         if (directory === base) {
           throw new Error(
-            `The folder this space points at could not be read: ${describe(error)}`,
+            `The working folder could not be read: ${describe(error)}`,
           );
         }
         return;
@@ -180,7 +179,7 @@ export class DocumentService {
         /*
          * Symlinks are not documents, for the reason the agent's walk skips
          * them: one that points at a parent is a walk that never ends, and one
-         * that leaves the space is a file `read` would refuse anyway.
+         * that leaves the folder is a file `read` would refuse anyway.
          */
         if (!entry.isFile() || isScratchFile(entry.name)) {
           continue;
@@ -212,12 +211,12 @@ export class DocumentService {
     const notes: string[] = [];
     if (moreFiles) {
       notes.push(
-        `Showing the first ${MAX_DOCUMENTS} files in this space, and there are more.`,
+        `Showing the first ${MAX_DOCUMENTS} files in this folder, and there are more.`,
       );
     }
     if (deeperFolders) {
       notes.push(
-        `Folders more than ${MAX_DOCUMENT_DEPTH} levels below this space were not opened, so any files in them are not listed.`,
+        `Folders more than ${MAX_DOCUMENT_DEPTH} levels below this folder were not opened, so any files in them are not listed.`,
       );
     }
     return {files, folders, notes};
@@ -242,7 +241,7 @@ export class DocumentService {
     const target = await this.documentPath(base, path);
     const handle = await open(target, 'r').catch((error: unknown) => {
       if (isNotFound(error)) {
-        throw new Error(`There is no document at "${path}" in this space.`);
+        throw new Error(`There is no document at "${path}" in this folder.`);
       }
       throw error;
     });
@@ -372,7 +371,7 @@ export class DocumentService {
       target,
       path,
       '',
-      `"${path}" already exists in this space. Open it, or choose another name.`,
+      `"${path}" already exists in this folder. Open it, or choose another name.`,
     );
   }
 
@@ -394,14 +393,14 @@ export class DocumentService {
     const target = await resolveInsideWorkspace(base, path.trim());
     const relativePath = relativeToRoot(base, target);
     if (relativePath.length === 0) {
-      throw new Error('That is the space itself, not a folder inside it.');
+      throw new Error('That is the working folder itself, not one inside it.');
     }
     const existing = await stat(target).catch(() => undefined);
     if (existing !== undefined) {
       throw new Error(
         existing.isDirectory()
-          ? `"${relativePath}" already exists in this space.`
-          : `"${relativePath}" is a file in this space, not a folder.`,
+          ? `"${relativePath}" already exists in this folder.`
+          : `"${relativePath}" is a file in this folder, not a directory.`,
       );
     }
     try {
@@ -415,7 +414,7 @@ export class DocumentService {
   }
 
   /**
-   * A conversation, written into the space as a document.
+   * A conversation, written into the folder as a document.
    *
    * Refuses a name that is already taken, and that is not tidiness: saving a
    * chat makes a document, the alternative is quietly replacing one the user
@@ -443,7 +442,7 @@ export class DocumentService {
       target,
       relativePath,
       text,
-      `"${relativePath}" already exists in this space, and saving a conversation never overwrites a document. Choose another name.`,
+      `"${relativePath}" already exists in this folder, and saving a conversation never overwrites a document. Choose another name.`,
     );
   }
 
@@ -469,7 +468,7 @@ export class DocumentService {
    * A refusal rather than `mkdir -p`: a write that invents a directory hides a
    * mistyped or stale path behind a new tree in somebody's project, and the
    * folder is the user's. The root itself is the one folder this never asks
-   * about, because it is the space.
+   * about, because it is the working folder.
    */
   private async requireFolder(
     base: string,
@@ -483,7 +482,7 @@ export class DocumentService {
     const info = await stat(parent).catch(() => undefined);
     if (info?.isDirectory() !== true) {
       throw new Error(
-        `"${path}" cannot be written: this space has no folder "${relativeToRoot(base, parent)}".`,
+        `"${path}" cannot be written: this folder has no directory "${relativeToRoot(base, parent)}".`,
       );
     }
   }
@@ -602,7 +601,7 @@ function folderPathProblem(path: string): string | undefined {
     return 'Name the folder.';
   }
   if (trimmed.startsWith('/')) {
-    return `"${path}" is an absolute path. Name a folder inside this space.`;
+    return `"${path}" is an absolute path. Name a folder inside this working folder.`;
   }
   if (trimmed.includes('\u0000') || trimmed.includes('\\')) {
     return `"${path}" is not a folder name.`;
@@ -618,7 +617,7 @@ function folderPathProblem(path: string): string | undefined {
     }
   }
   if (parts.length > MAX_DOCUMENT_DEPTH) {
-    return `That folder would be more than ${MAX_DOCUMENT_DEPTH} levels below this space, where the library does not look.`;
+    return `That folder would be more than ${MAX_DOCUMENT_DEPTH} levels below this working folder, where the library does not look.`;
   }
   return undefined;
 }

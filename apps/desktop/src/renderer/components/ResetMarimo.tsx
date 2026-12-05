@@ -10,9 +10,9 @@
  * **It lists what goes, one line each, and says what stays.** "This will erase
  * your data" is the kind of sentence people read past. A list naming the
  * assistant, its conversations, what it remembered, jobs, keys, the model server
- * setting and the service timer is one somebody can check against what they have, and the
- * counterpart — that the folders they loaded are never touched — is the fact
- * that makes the decision possible at all.
+ * setting and the service timer is one somebody can check against what they
+ * have, and the counterpart — that the folder it works in is never touched — is
+ * the fact that makes the decision possible at all.
  *
  * **The button is armed by typing the phrase, not by a dialog.** A confirmation
  * is a click people learn to make; see `reset-phrase.ts`, which owns the words
@@ -95,8 +95,8 @@ export function ResetMarimo({
       </p>
       {folder !== undefined && (
         <p className="settings-muted">
-          All of it is inside {folder}. Your own folders are not in there and
-          are not touched.
+          All of it is inside {folder}. The folder Marimo Bot works in, and the
+          files in it, are not there and are not touched.
         </p>
       )}
 
@@ -111,7 +111,6 @@ export function ResetMarimo({
           and every note saying an answer was wrong.
         </li>
         <li>Scheduled jobs, and the record of how their last run went.</li>
-        <li>The list of folders you loaded.</li>
         <li>
           Every connector you added and every secret it holds — the ones you let
           the background runner read included. They cannot be recovered, and you
@@ -143,9 +142,9 @@ export function ResetMarimo({
 
       <h4 className="settings-group">What stays</h4>
       <p className="settings-muted">
-        Your files and folders, exactly where they are. Marimo Bot never deletes
-        anything inside a space: not your documents, and not the notes a bot
-        kept there. If a bot is mid-answer right now, that answer is lost.
+        The folder Marimo Bot works in, exactly where it is. It never deletes
+        anything in there: not your documents, and not the notes it keeps about
+        the folder. If it is mid-answer right now, that answer is lost.
       </p>
       <p className="settings-muted">
         Marimo Bot closes when it is done, and does not come back on its own. Open

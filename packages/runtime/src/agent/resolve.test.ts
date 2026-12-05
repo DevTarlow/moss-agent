@@ -4,9 +4,8 @@
  * This layer used to decide which provider answered and whether its key was
  * readable. That decision is the probe's again; what arrives here is a resolved
  * endpoint and, when it is hosted, a key already decrypted by the process that
- * owns the keychain. What is left is the shape the agent receives, the transport
- * choice that travels with the provider, and the one refusal that is still its
- * own: a profile with no folder for its file tools to work in.
+ * owns the keychain. What is left is the shape the agent receives and the
+ * transport choice that travels with the provider.
  *
  * The model, address and key are tested as *pass-through* rather than
  * re-derived: they are the endpoint's current answer, and a copy stored here
@@ -80,15 +79,6 @@ describe('resolveAgentConfig', () => {
     expect(result.config.apiKey).toBe('AIza-secret');
     // Gemini's compatibility layer may reject the usage field.
     expect(result.config.streamUsage).toBe(false);
-  });
-
-  it('refuses a profile with no Space to work in', async () => {
-    const result = await resolve({workspaceRoot: undefined});
-    expect(result.ok).toBe(false);
-    if (result.ok) {
-      return;
-    }
-    expect(result.problem).toMatch(/no space to work in/iu);
   });
 
   it('carries the Role, Persona and grants the turn will use', async () => {

@@ -40,6 +40,7 @@ import type {McpServer, ModelProviderId} from '@marimo/protocol';
 import {
   AgentRuntime,
   createJobRunner,
+  ensureAppFolder,
   FileSecretStore,
   holdProcessLock,
   isProcessHeld,
@@ -203,6 +204,15 @@ export async function runDue(options: {
       ran: [],
     };
   }
+
+  /*
+   * The timer can be the first thing to run after an upgrade, when nobody has
+   * opened the window and no turn has created the folder yet. A failure here is
+   * "this process cannot do its job", which is the one reason the runner exits
+   * non-zero. After the lock check: a run that hands over to a live app must not
+   * make a folder in a home the app is not using.
+   */
+  await ensureAppFolder(paths.appFolder);
 
   const jobs = new JobStore({file: paths.jobs});
   const {problem} = await jobs.loadChecked();

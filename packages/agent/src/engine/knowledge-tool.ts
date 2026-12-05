@@ -1,5 +1,5 @@
 /**
- * Literal search over the Space, as a v2 tool.
+ * Literal search over the working folder, as a v2 tool.
  *
  * The walk is the same one recall indexes, so a file the agent can recall is a
  * file it can also quote. Matching is a substring test, not a regex: the query is

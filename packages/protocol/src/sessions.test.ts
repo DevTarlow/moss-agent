@@ -1,18 +1,16 @@
 /**
- * The calls that file conversations and manage folders.
+ * The calls that create, rename and delete conversations.
  *
  * The shapes the main process checks every inbound call against, tested where
- * the parsing happens rather than through a window: a `null` that the schema
- * refuses is a move that fails with "Invalid parameters" instead of unfiling the
- * conversation, and a whole document that fails its version check is a rail with
- * no folders in it.
+ * the parsing happens rather than through a window: a blank title is refused
+ * here rather than written, and a call that names no conversation cannot reach
+ * the store.
  */
 import {describe, expect, it} from 'vitest';
 
 import {
   agentCallSchemas,
   agentProfileSchema,
-  workspacesFileSchema,
 } from './index.js';
 
 describe('the profile schema', () => {
@@ -97,150 +95,21 @@ describe('the profile schema', () => {
 
 });
 
-describe('the workspaces document', () => {
-  it('round-trips folders and the current one', () => {
-    const parsed = workspacesFileSchema.parse({
-      version: 2,
-      workspaces: [{id: 'ws', name: 'project', path: '/home/someone/project'}],
-      activeWorkspaceId: 'ws',
-    });
-    expect(parsed.activeWorkspaceId).toBe('ws');
-    expect(parsed.workspaces).toHaveLength(1);
-  });
-
-  it('allows no current folder, which is an install with none', () => {
-    const parsed = workspacesFileSchema.parse({
-      version: 2,
-      workspaces: [],
-      activeWorkspaceId: null,
-    });
-    expect(parsed.activeWorkspaceId).toBeNull();
-  });
-
-  /*
-   * The schema knows only the shape this build writes. Version 1 is the same
-   * shape under the previous marker, so accepting it here would let a v1 file be
-   * read without the seed move ever being considered; the store is where the
-   * upgrade belongs.
-   */
-  it('refuses the version the store upgrades before parsing', () => {
-    expect(
-      workspacesFileSchema.safeParse({
-        version: 1,
-        workspaces: [],
-        activeWorkspaceId: null,
-      }).success,
-    ).toBe(false);
-  });
-
-  it('refuses a version this build does not know', () => {
-    expect(
-      workspacesFileSchema.safeParse({
-        version: 3,
-        workspaces: [],
-        activeWorkspaceId: null,
-      }).success,
-    ).toBe(false);
-  });
-
-  it('refuses a blank folder name rather than persisting one', () => {
-    expect(
-      workspacesFileSchema.safeParse({
-        version: 2,
-        workspaces: [{id: 'ws', name: '   ', path: '/tmp/x'}],
-        activeWorkspaceId: 'ws',
-      }).success,
-    ).toBe(false);
-  });
-});
-
-describe('the workspace calls', () => {
-  it('accepts a folder named by path, and none at all for the picker', () => {
-    expect(agentCallSchemas['workspaces.add'].safeParse({}).success).toBe(true);
-    expect(
-      agentCallSchemas['workspaces.add'].safeParse({path: '/home/someone/p'})
-        .success,
-    ).toBe(true);
-    expect(
-      agentCallSchemas['workspaces.add'].safeParse({path: ''}).success,
-    ).toBe(false);
-  });
-
-  it('refuses a blank id on every call that names a folder', () => {
-    for (const method of [
-      'workspaces.select',
-      'workspaces.rename',
-      'workspaces.remove',
-      'workspaces.open',
-    ] as const) {
-      expect(
-        agentCallSchemas[method].safeParse({workspaceId: ''}).success,
-      ).toBe(false);
-    }
-  });
-
-  it('trims a new folder name and refuses a blank one', () => {
-    const parsed = agentCallSchemas['workspaces.rename'].parse({
-      workspaceId: 'ws',
-      name: '  Client work  ',
-    });
-    expect(parsed.name).toBe('Client work');
-    expect(
-      agentCallSchemas['workspaces.rename'].safeParse({
-        workspaceId: 'ws',
-        name: '   ',
-      }).success,
-    ).toBe(false);
-  });
-});
-
-describe('the filing calls', () => {
-  it('starts a conversation in a named space, or with none named', () => {
-    const named = agentCallSchemas['sessions.create'].parse({
-      profileId: 'p',
-      spaceId: 'ws-website',
-    });
-    expect(named.spaceId).toBe('ws-website');
-
-    // Absent is the common case, and it is not "no space": the runtime resolves
-    // it to the agent's own or to the rail's, which is why nothing here may
-    // turn it into a value.
-    expect(
-      agentCallSchemas['sessions.create'].parse({profileId: 'p'}).spaceId,
-    ).toBeUndefined();
+describe('the conversation calls', () => {
+  it('starts a conversation in the app folder, with no folder named', () => {
+    const parsed = agentCallSchemas['sessions.create'].parse({profileId: 'p'});
+    expect(parsed.profileId).toBe('p');
+    /*
+     * A window from before this build sent a `spaceId`; the schema strips the
+     * unknown field rather than refusing the call, because there is one folder
+     * and the id no longer decides anything.
+     */
     expect(
       agentCallSchemas['sessions.create'].safeParse({
         profileId: 'p',
-        spaceId: '',
+        spaceId: 'ws-website',
       }).success,
-    ).toBe(false);
-  });
-
-  it('accepts an id to move to, and null to unfile', () => {
-    const toFolder = agentCallSchemas['sessions.move'].parse({
-      profileId: 'p',
-      sessionId: 's',
-      workspaceId: 'ws',
-    });
-    expect(toFolder.workspaceId).toBe('ws');
-
-    const unfiled = agentCallSchemas['sessions.move'].parse({
-      profileId: 'p',
-      sessionId: 's',
-      workspaceId: null,
-    });
-    expect(unfiled.workspaceId).toBeNull();
-  });
-
-  it('requires an explicit filing rather than treating an absent one as unfiling', () => {
-    // `undefined` would be a move that silently unfiled a conversation for a
-    // caller that forgot to send the field.
-    expect(
-      agentCallSchemas['sessions.move'].safeParse({
-        profileId: 'p',
-        sessionId: 's',
-      }).success,
-    ).toBe(false);
+    ).toBe(true);
   });
 
   it('trims a new title and refuses a blank one', () => {

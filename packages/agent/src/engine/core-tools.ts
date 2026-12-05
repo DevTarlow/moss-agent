@@ -7,7 +7,7 @@
  * memory, skill, job, recall and connector tools follow with their stores.
  *
  * Every file path goes through `resolveInsideWorkspace`, the same guard the v1
- * tools used, so `..`, an absolute path and a symlink that leaves the Space are
+ * tools used, so `..`, an absolute path and a symlink that leaves the folder are
  * one refusal with one sentence.
  */
 import {exec} from 'node:child_process';
@@ -584,7 +584,7 @@ export const CORE_TOOLS: readonly AnyToolDefinition[] = [
 /**
  * The tools this harness may actually offer.
  *
- * The grant is the switch, and a workspace tool without a Space is not offered
+ * The grant is the switch, and a folder tool without a folder is not offered
  * at all: a tool that would fail on every call is a promise the model makes and
  * cannot keep.
  */

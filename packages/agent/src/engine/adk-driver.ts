@@ -417,7 +417,7 @@ export class AdkDriver implements TurnDriver {
   }
 
   /**
-   * The images each replayed user message carried, read from the Space.
+   * The images each replayed user message carried, read from the working folder.
    *
    * A missing or oversized file is a text note rather than a failed turn: the
    * conversation still has its words, and an attachment the user has since
@@ -516,7 +516,7 @@ export class AdkDriver implements TurnDriver {
     if (harness.workspaceRoot === undefined) {
       return [
         {
-          text: '[An image was attached, but this turn has no Space to read it from.]',
+          text: '[An image was attached, but this turn has no folder to read it from.]',
         },
       ];
     }
@@ -800,7 +800,7 @@ export class AdkDriver implements TurnDriver {
   /**
    * The definitions this turn may actually call, before ADK wraps them.
    *
-   * The grant is not the offer: a workspace tool without a Space, a memory tool
+   * The grant is not the offer: a folder tool without a folder, a memory tool
    * without a store and a connector tool without a connection are all absent
    * here. The prompt's tool list is built from this array, so the two cannot
    * disagree.

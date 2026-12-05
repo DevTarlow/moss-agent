@@ -186,9 +186,9 @@ export const harnessSpecSchema = z.object({
   /**
    * The folder file and shell tools are confined to.
    *
-   * Absent means this turn has no Space: file tools are not offered. The root
-   * is part of the frozen spec because a turn must not move folders halfway
-   * through, and because two turns in different Spaces are different work.
+   * Always the app's one folder. The root is part of the frozen spec because a
+   * turn must not move folders halfway through, and because a turn's hash has to
+   * answer where it ran.
    */
   workspaceRoot: z.string().min(1).optional(),
   context: contextSchema,

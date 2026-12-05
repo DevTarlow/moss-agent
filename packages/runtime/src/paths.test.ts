@@ -3,7 +3,7 @@ import {isAbsolute, join, relative} from 'node:path';
 import {describe, expect, it} from 'vitest';
 
 import {
-  DEFAULT_SPACE_FOLDER,
+  APP_FOLDER_NAME,
   modelSecretFile,
   resolveAppPaths,
   secretFile,
@@ -31,31 +31,23 @@ describe('resolveAppPaths', () => {
 
   /*
    * The one folder that is deliberately not under user data. A reset erases the
-   * app's directory and must leave a Space alone, because a Space's files are the
-   * person's — so the starting folder being derived from home rather than from
+   * app's directory and must leave the working folder alone, because its files
+   * are the person's — so the folder being derived from home rather than from
    * `userData` is a safety property, not a layout preference.
    */
-  it('puts the starting folder in the home directory, not in its data folder', () => {
-    expect(paths.defaultWorkspace).toBe(
-      join('/home/someone', DEFAULT_SPACE_FOLDER),
+  it('puts the working folder in the home directory, not in its data folder', () => {
+    expect(paths.appFolder).toBe(join('/home/someone', APP_FOLDER_NAME));
+    expect(paths.appFolder).not.toBe('/home/someone');
+    expect(relative(paths.userData, paths.appFolder).startsWith('..')).toBe(
+      true,
     );
-    expect(paths.defaultWorkspace).not.toBe('/home/someone');
-    expect(
-      relative(paths.userData, paths.defaultWorkspace).startsWith('..'),
-    ).toBe(true);
-  });
-
-  it('remembers the folder a fresh install used to be seeded with', () => {
-    // The old default was the home directory itself; the upgrade reads this to
-    // recognise the folder an older build wrote.
-    expect(paths.formerDefaultWorkspace).toBe('/home/someone');
   });
 
   /*
-   * The person half of memory lives under user data rather than under a
-   * workspace, and that is the point of the split: it has to still be there when
-   * the user points the app at another folder. Asserting the name keeps a later
-   * tidy-up from folding it back in beside `jobs.json`.
+   * The person half of memory lives under user data rather than under the
+   * working folder, and that is the point of the split: it has to survive the
+   * folder being emptied. Asserting the name keeps a later tidy-up from folding
+   * it back in beside `jobs.json`.
    */
   it('puts the person-level memory under user data, not in a folder', () => {
     expect(paths.personMemoryDir).toBe(join('/data/marimo-agent', 'memory'));

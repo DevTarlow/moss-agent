@@ -2,14 +2,14 @@
  * The pictures a message names, attached before the turn.
  *
  * The agent's file tools are text-only, so a question about a picture in the
- * Space used to end with "I have no vision": the server could see an image, but
- * only one that travelled as an `image_url` part, and only the composer's `+`
- * made those. A person who names an image and asks about it has asked for it to
- * be looked at, so the turn now carries it.
+ * working folder used to end with "I have no vision": the server could see an
+ * image, but only one that travelled as an `image_url` part, and only the
+ * composer's `+` made those. A person who names an image and asks about it has
+ * asked for it to be looked at, so the turn now carries it.
  *
  * The rules are deliberately narrow. An image extension has to be in the text,
  * the message has to ask about it (a question or a picture verb), and the path
- * has to resolve inside the Space. Attaching every file a message happens to
+ * has to resolve inside the folder. Attaching every file a message happens to
  * mention would spend context on a delete or a rename that never needed the
  * bytes, and a narrower trigger is easier to explain when it does not fire. An
  * explicit attachment turns it off: the composer already knows what the person
@@ -101,7 +101,7 @@ export async function attachNamedImages(
 }
 
 /**
- * The name as the Space spells it, or undefined when there is no such image.
+ * The name as the folder spells it, or undefined when there is no such image.
  *
  * The literal path is tried first, which is what a person pasting a filename
  * gets. The fallback is case-insensitive within the same folder, because a
@@ -144,7 +144,7 @@ async function resolveNamedImage(
   return undefined;
 }
 
-/** Whether the Space has an image at this relative path that the app can send. */
+/** Whether the folder has an image at this relative path that the app can send. */
 async function isImageAt(
   workspaceRoot: string,
   relative: string,

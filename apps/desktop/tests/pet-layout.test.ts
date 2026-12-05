@@ -121,17 +121,19 @@ describe('the companion window', () => {
     expect(bar.slice(cog, send)).toContain('aria-label="Settings"');
   });
 
-  it('offers the folder and the approval mode without the old window', async () => {
+  it('offers the approval mode, and no folder control, without the old window', async () => {
     const file = await source();
     const status = file.slice(file.indexOf('<div className="pet-status">'));
     /*
-     * The two per-conversation facts the deleted composer and rail used to
-     * carry. Without them the moss sends to whatever folder and mode the file
-     * happens to hold, and there is no surface left to change either.
+     * The one per-conversation fact the deleted composer and rail used to carry.
+     * Without it the moss sends under whatever mode the file happens to hold,
+     * and there is no surface left to change it. The folder is the app's own and
+     * is deliberately not a control.
      */
     expect(status).toContain('permissionLabel(agent.sessionPermission)');
-    expect(status).toContain('agent.workspaces');
     expect(status).toContain('companion.openSettings');
+    expect(status).not.toContain('agent.workspaces');
+    expect(file).not.toContain('workspaces.list');
   });
 
   it('sends a picked file with the message and keeps it on a refusal', async () => {

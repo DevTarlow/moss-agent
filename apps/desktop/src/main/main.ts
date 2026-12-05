@@ -33,9 +33,7 @@ import {SHORTCUTS} from '../shared/shortcuts.js';
 import {SplashWindow, splashHtml} from './splash.js';
 import {SettingsWindow, settingsHtml} from './settings-window.js';
 import {companionMenu} from './companion-menu.js';
-import {ADD_SPACE_ID} from './companion-menu.js';
 import type {CompanionMenuItem} from './companion-menu.js';
-import {pickSpaceFolder} from './folders.js';
 import type {
   AgentUiEvent,
   ListenSettings,
@@ -43,7 +41,11 @@ import type {
   SpeechSettings,
   ThemeMode,
 } from '@marimo/protocol';
-import {defaultStoredSettings, resetInstall} from '@marimo/runtime';
+import {
+  defaultStoredSettings,
+  ensureAppFolder,
+  resetInstall,
+} from '@marimo/runtime';
 
 import {adoptFormerUserDataDir, PRODUCT_NAME} from '../shared/product.js';
 import {
@@ -411,6 +413,20 @@ function installSessionPermissions(): void {
 async function bootstrap(): Promise<void> {
   const paths = resolvePaths();
 
+  /*
+   * The one folder the app works in. Created before anything can ask a tool to
+   * read or write there; a failure is shown in Settings rather than ending the
+   * app, because the person can still fix their home directory and the rest of
+   * the app still works without a turn.
+   */
+  try {
+    await ensureAppFolder(paths.appFolder);
+  } catch (failure) {
+    const detail = failure instanceof Error ? failure.message : String(failure);
+    console.error('[marimo] could not create the working folder:', detail);
+    startupWarning ??= detail;
+  }
+
   installSessionPermissions();
 
   /*
@@ -419,15 +435,12 @@ async function bootstrap(): Promise<void> {
    * loads, because a scheme with no handler answers every request with a failure
    * rather than waiting for one to appear.
    *
-   * The conversation lookup is a closure over the agent, which starts below:
-   * resolving a chat to its Space is the runtime's rule, and by the time a
-   * picture is asked for the agent is either there or the request is answered
-   * with a 404 like every other one that cannot be served.
+   * The folder is the app's one working folder, so the handler needs no agent:
+   * the URL's conversation ids are part of the stored message, not a lookup.
    */
   installAssetHandler({
     computerRoot: paths.computer,
-    conversationRoot: async (profileId, sessionId) =>
-      await agent?.conversationFolder(profileId, sessionId),
+    folder: paths.appFolder,
   });
 
   /*
@@ -705,7 +718,6 @@ async function bootstrap(): Promise<void> {
   }
 
   await refreshJobs();
-  await refreshSpaces();
   await refreshThemeMode();
 }
 
@@ -782,8 +794,6 @@ function refreshTray(): void {
     busy: agent?.isBusy() ?? false,
     connectors: agent?.mcpStatuses() ?? {},
     companionVisible: companion?.isVisible() ?? false,
-    spaces: traySpaces.spaces,
-    activeWorkspaceId: traySpaces.activeWorkspaceId,
   });
 
   tray.setContextMenu(
@@ -795,45 +805,6 @@ function refreshTray(): void {
 let trayJobs: Awaited<ReturnType<AgentService['jobs']>> = [];
 function jobsForTray(): typeof trayJobs {
   return trayJobs;
-}
-
-/**
- * The Spaces the menus draw. Also cached, for the same reason: a menu is built
- * synchronously and cannot wait for a store read.
- */
-let traySpaces: {
-  spaces: {id: string; name: string}[];
-  activeWorkspaceId: string | null;
-} = {spaces: [], activeWorkspaceId: null};
-
-/**
- * Re-reads the Spaces and rebuilds whichever menu is showing.
- *
- * Called when the app starts, after a switch made in the main process, and
- * after a folder is loaded through the picker. A window that switches Space
- * itself emits `scope.changed`, and the tray follows on its own read — this is
- * the main-process half of the same fact.
- */
-async function refreshSpaces(): Promise<void> {
-  if (agent === undefined) {
-    traySpaces = {spaces: [], activeWorkspaceId: null};
-    refreshTray();
-    return;
-  }
-  try {
-    const state = await agent.workspaces();
-    traySpaces = {
-      spaces: state.workspaces.map((space) => ({
-        id: space.id,
-        name: space.name,
-      })),
-      activeWorkspaceId: state.activeWorkspaceId,
-    };
-    refreshTray();
-  } catch {
-    // A Spaces file that cannot be read is reported in the window; a menu
-    // showing the last list is better than one that vanished.
-  }
 }
 
 /** Refreshes the cached summary the tray draws from. */
@@ -859,24 +830,6 @@ async function refreshJobs(): Promise<void> {
  * same commands under different names.
  */
 async function runCompanionAction(id: string): Promise<void> {
-  if (id.startsWith('space:')) {
-    const workspaceId = id.slice('space:'.length);
-    try {
-      await agent?.selectWorkspace(workspaceId);
-    } catch (failure) {
-      console.error('[marimo] could not switch space:', failure);
-    }
-    /*
-     * Both windows draw the current Space — the moss's pill and the tray's
-     * submenu — and the switch happened in the main process, so neither asked.
-     * `scope.changed` is the event declared for exactly this and, until now,
-     * never emitted.
-     */
-    broadcast({type: 'scope.changed', scope: 'workspace'});
-    await refreshSpaces();
-    return;
-  }
-
   switch (id) {
     case 'toggle-companion':
       if (companion?.isVisible() === true) {
@@ -885,9 +838,6 @@ async function runCompanionAction(id: string): Promise<void> {
         await companion?.show();
       }
       refreshTray();
-      return;
-    case ADD_SPACE_ID:
-      await addSpaceFromPicker();
       return;
     case 'search':
       await openSettingsWindow({search: true});
@@ -909,42 +859,10 @@ async function runCompanionAction(id: string): Promise<void> {
 }
 
 /**
- * The native folder picker behind "Open another folder…".
- *
- * The same dialog the Space card and the first run use, so a folder loaded from
- * the moss's menu is a Space in exactly the same sense as one loaded from the
- * setup flow. A cancelled picker is an answer, not a failure.
- */
-async function addSpaceFromPicker(): Promise<void> {
-  const service = agent;
-  if (service === undefined) {
-    return;
-  }
-  try {
-    const state = await service.workspaces();
-    const active = state.workspaces.find(
-      (space) => space.id === state.activeWorkspaceId,
-    );
-    const path = await pickSpaceFolder(
-      active?.path ?? resolvePaths().defaultWorkspace,
-    );
-    if (path === undefined) {
-      return;
-    }
-    await service.addWorkspace(path);
-    broadcast({type: 'scope.changed', scope: 'workspace'});
-    await refreshSpaces();
-  } catch (failure) {
-    console.error('[marimo] could not load a space:', failure);
-  }
-}
-
-/**
  * The menu template, for the tray and for the moss.
  *
- * Radio for the Space list (one of them is current) and checkbox for a switch
- * that is on or off (Start at login): Electron draws the two differently, and
- * the distinction is the one the menu means.
+ * Checkbox for a switch that is on or off (Start at login); everything else is
+ * an ordinary item or a separator.
  */
 function menuTemplate(
   items: readonly CompanionMenuItem[],
@@ -956,11 +874,9 @@ function menuTemplate(
     }
     return {
       ...(item.label === undefined ? {} : {label: item.label}),
-      ...(item.radio === true
-        ? {type: 'radio' as const, checked: item.checked === true}
-        : item.checked === undefined
-          ? {}
-          : {type: 'checkbox' as const, checked: item.checked}),
+      ...(item.checked === undefined
+        ? {}
+        : {type: 'checkbox' as const, checked: item.checked}),
       ...(item.enabled === undefined ? {} : {enabled: item.enabled}),
       ...(item.submenu === undefined
         ? {}
@@ -1016,13 +932,10 @@ async function openSettingsWindow(route?: SettingsRoute): Promise<void> {
  * frameless and click-through, and a menu drawn inside it would be clipped to a
  * 340px rectangle and would keep the mouse over the desktop while it was open.
  * The actions are the ones a floating assistant is asked for — whether it is on
- * screen, where it works, how to search it, how to configure it, and the way
- * out.
+ * screen, how to search it, how to configure it, and the way out.
  */
 async function showCompanionMenu(): Promise<void> {
   const spec = companionMenu({
-    spaces: traySpaces.spaces,
-    activeWorkspaceId: traySpaces.activeWorkspaceId,
     visible: companion?.isVisible() ?? false,
     startAtLogin: startAtLogin(),
   });
@@ -1058,8 +971,8 @@ async function handOverToCompanion(): Promise<void> {
   broadcast({
     type: 'companion.greeting',
     text: profile === undefined
-      ? 'I am here. Right-click me for Settings, another folder, or search.'
-      : `I am ${profile.name}. Right-click me for Settings, another folder, or search.`,
+      ? 'I am here. Right-click me for Settings, search, or to quit.'
+      : `I am ${profile.name}. Right-click me for Settings, search, or to quit.`,
   });
   refreshTray();
 }

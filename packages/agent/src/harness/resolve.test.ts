@@ -94,19 +94,10 @@ describe('resolveHarness', () => {
     expect(spec.tools.guidance).toEqual([]);
   });
 
-  it('keeps the person half of memory and adds the Space half only with a Space', () => {
-    const noSpace = resolveHarness({profile: profile(), app, version: 1});
-    expect(noSpace.context.memory.scopes).toEqual(['person']);
-    expect(noSpace.context.spaceContext).toBe(false);
-
-    const withSpace = resolveHarness({
-      profile: profile(),
-      app,
-      version: 1,
-      hasSpace: true,
-    });
-    expect(withSpace.context.memory.scopes).toEqual(['person', 'space']);
-    expect(withSpace.context.spaceContext).toBe(true);
+  it('keeps both memory halves and the folder context', () => {
+    const spec = resolveHarness({profile: profile(), app, version: 1});
+    expect(spec.context.memory.scopes).toEqual(['person', 'space']);
+    expect(spec.context.spaceContext).toBe(true);
 
     const rooted = resolveHarness({
       profile: profile(),
@@ -117,7 +108,6 @@ describe('resolveHarness', () => {
     expect(rooted.workspaceRoot).toBe('/tmp/space');
     expect(rooted.context.memory.scopes).toEqual(['person', 'space']);
     expect(rooted.context.spaceContext).toBe(true);
-    expect(noSpace.workspaceRoot).toBeUndefined();
   });
 
   it('lets a profile narrow private-network access but never widen it', () => {
@@ -197,7 +187,6 @@ describe('resolveHarness', () => {
       profile: profile(),
       app,
       version: 1,
-      hasSpace: true,
       conversation: {
         harness: {
           context: {
@@ -212,7 +201,7 @@ describe('resolveHarness', () => {
     expect(spec.tools.grants).toEqual(['read_file', 'write_file']);
   });
 
-  it('defaults an unchosen conversation to Space Write', () => {
+  it('defaults an unchosen conversation to Ask First', () => {
     const spec = resolveHarness({profile: profile(), app, version: 1});
     expect(spec.permission).toBe('workspace-write');
     expect(spec.tools.grants).toEqual(['read_file', 'write_file']);
@@ -224,7 +213,7 @@ describe('resolveHarness', () => {
    * has to follow the same list, or the prompt would advertise a write tool the
    * turn cannot call.
    */
-  it('removes the tools that change a Space in a read-only chat', () => {
+  it('removes the tools that change files in a read-only chat', () => {
     const spec = resolveHarness({
       profile: profile({
         enabledTools: [

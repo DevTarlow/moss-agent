@@ -144,7 +144,7 @@ describe('CheckpointStore', () => {
     );
   });
 
-  it('swallows a path that leaves the Space rather than failing the tool', async () => {
+  it('swallows a path that leaves the folder rather than failing the tool', async () => {
     const checkpoints = store();
     await writer(checkpoints).capture({action: 'delete', path: '../outside.md'});
 

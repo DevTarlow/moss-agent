@@ -3,8 +3,8 @@
  *
  * The whole point of this test is the second half of that sentence. The first
  * half is easy and is asserted by emptying a directory; the second is the one a
- * user cannot undo, because a reset that reached into a Space — or into the home
- * directory behind `defaultWorkspace` — has deleted somebody's work rather than
+ * user cannot undo, because a reset that reached into the working folder — or into the home
+ * directory behind `appFolder` — has deleted somebody's work rather than
  * the app's own records.
  *
  * It is also the test that stops the reset from becoming a hand-kept list. The
@@ -94,9 +94,9 @@ describe('resetInstall', () => {
 
   it('leaves everything outside it alone', async () => {
     /*
-     * Three things that must survive, each for its own reason: a Space with the
-     * bot's own notes in it, the weights a checkout keeps elsewhere, and the
-     * folder `defaultWorkspace` points at — now the app's starting Space, whose
+     * Three things that must survive, each for its own reason: the working folder with
+     * the bot's own notes in it, the weights a checkout keeps elsewhere, and the
+     * folder `appFolder` points at — the app's working folder, whose
      * files are the person's rather than the app's.
      */
     const space = await mkdtemp(join(process.cwd(), '.marimo-reset-space-'));
@@ -114,7 +114,7 @@ describe('resetInstall', () => {
       await writeFile(join(home, 'notes.md'), 'mine', 'utf8');
 
       await fill(dir);
-      const report = await resetInstall({...paths, defaultWorkspace: home});
+      const report = await resetInstall({...paths, appFolder: home});
 
       expect(report.failures).toEqual([]);
       expect((await readdir(space)).sort()).toEqual(['.marimo', 'essay.md']);

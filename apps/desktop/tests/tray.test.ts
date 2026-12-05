@@ -33,8 +33,6 @@ function state(overrides: Partial<TrayState> = {}): TrayState {
     busy: false,
     connectors: {},
     companionVisible: false,
-    spaces: [],
-    activeWorkspaceId: null,
     ...overrides,
   };
 }
@@ -135,30 +133,6 @@ describe('the tray menu', () => {
 
   it('says so when none are', () => {
     expect(trayMenu(state())[2]?.label).toBe('No connectors online');
-  });
-
-  it('offers the folders it can work in, with the current one ticked', () => {
-    const items = trayMenu(
-      state({
-        spaces: [
-          {id: 'a', name: 'project'},
-          {id: 'b', name: 'notes'},
-        ],
-        activeWorkspaceId: 'b',
-      }),
-    );
-    const switcher = items.find((i) => i.label === 'Switch Folder (Space)…');
-    expect(switcher?.submenu?.map((i) => i.label)).toEqual([
-      'project',
-      'notes',
-      'Open another folder…',
-    ]);
-    expect(switcher?.submenu?.find((i) => i.label === 'notes')?.checked).toBe(
-      true,
-    );
-    expect(switcher?.submenu?.find((i) => i.label === 'project')?.checked).toBe(
-      false,
-    );
   });
 
   it('shows the login setting as a tick', () => {

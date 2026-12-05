@@ -65,16 +65,6 @@ export interface SessionIndexEntry {
    */
   profileId?: string;
   /**
-   * Workspace the conversation was started in, captured at creation so the
-   * sidebar can nest it under that folder.
-   *
-   * Stored as a plain id rather than a path: renaming or re-adding a folder
-   * keeps the same workspace id, and a folder that is later removed simply
-   * leaves this pointing at nothing, which the sidebar renders as "Other
-   * chats" instead of losing the conversation.
-   */
-  workspaceId?: string;
-  /**
    * How this conversation asks before a tool changes something.
    *
    * Absent is `workspace-write`, the mode every conversation had before the
@@ -106,7 +96,6 @@ const sessionIndexEntrySchema = z
     appName: z.string(),
     userId: z.string(),
     profileId: z.string().optional(),
-    workspaceId: z.string().optional(),
     /*
      * A mode this build does not know is dropped rather than refused: the schema
      * is checked once for the whole index, and an enum that rejected a value
@@ -183,36 +172,6 @@ export class FileSessionService extends BaseSessionService {
   }
 
   /**
-   * Re-files a conversation under another folder, or under none at all.
-   *
-   * `updatedAt` is deliberately left alone: it is what the sidebar sorts on and
-   * what "3h ago" reports, and both mean *when the conversation last had
-   * something happen in it*. Moving a chat is filing, not activity, and
-   * stamping it would both reorder the list and misreport the time.
-   */
-  async setSessionWorkspace(
-    sessionId: string,
-    workspaceId: string | undefined,
-  ): Promise<SessionIndexEntry | undefined> {
-    return await this.withLock(async () => {
-      const index = await this.readIndex();
-      const entry = index.sessions[sessionId];
-      if (!entry) {
-        return undefined;
-      }
-      if (workspaceId === undefined) {
-        // Removed rather than set to a sentinel: an absent id is what a
-        // conversation that predates folders has, so both render the same way.
-        delete entry.workspaceId;
-      } else {
-        entry.workspaceId = workspaceId;
-      }
-      await this.writeIndex(index);
-      return entry;
-    });
-  }
-
-  /**
    * Sets one conversation's approval mode.
    *
    * The default is written as absence, exactly like an empty participant list:
@@ -246,9 +205,9 @@ export class FileSessionService extends BaseSessionService {
   /**
    * Gives a conversation a name of its own.
    *
-   * `updatedAt` is left alone, for the reason `setSessionWorkspace` leaves it
-   * alone: the sidebar sorts on it and reports it as when the conversation last
-   * had something happen *in* it. Naming a chat is not a turn.
+   * `updatedAt` is left alone: the sidebar sorts on it and reports it as when
+   * the conversation last had something happen *in* it. Naming a chat is not a
+   * turn.
    *
    * The derived title is only ever applied while the title is still the
    * untitled placeholder, so renaming a chat before its first message is what
@@ -279,7 +238,6 @@ export class FileSessionService extends BaseSessionService {
     await this.withLock(async () => {
       const index = await this.readIndex();
       const profileId = readString(request.state, 'profileId');
-      const workspaceId = readString(request.state, 'workspaceId');
       index.sessions[id] ??= {
         id,
         title: generateTitle(request.state),
@@ -289,7 +247,6 @@ export class FileSessionService extends BaseSessionService {
         appName: request.appName,
         userId: request.userId ?? '',
         ...(profileId ? {profileId} : {}),
-        ...(workspaceId ? {workspaceId} : {}),
       };
       await this.writeIndex(index);
     });

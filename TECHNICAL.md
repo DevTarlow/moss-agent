@@ -68,11 +68,11 @@ pnpm build:web   # the renderer bundle — `build` alone leaves it stale
 | Done        | The Model server card recommends a setup for this computer: one read of the graphics driver and the memory the OS reports, a strict 1 GB of VRAM held back, and OpenBMB's MiniCPM catalogue with a copy-ready `llama-server` command. The first run shows the same setup inside its server step, and nothing is started, downloaded or stored |
 | Done        | Vision: an image attached to a message becomes an `image_url` part for the server, not a path the file tools would refuse, and the chat draws it as a thumbnail that opens larger. A picture reaches the model only when the server was started with an image projector                                                                                                                                                                                                                                                      |
 | Done        | The app downloads no chat model. The first run connects an endpoint — a local server or a hosted provider — tests it and names the model; Settings → Model server owns that connection and lists any Qwen, engine or LFM3 files an older install left behind for removal                                                                                                                                                                                                                                                    |
-| Done        | The chat is the moss: answers rendered as markdown and streamed above it, an approval card on it, a history drawer for the replies behind them, copy and correction controls, the Space and approval-mode pills, and light and dark following the OS or chosen. The companion is the app; there is no second chat window                                                                                                                                                                                                     |
-| Done        | Spaces: a folder that holds its own chats and its own memory and skills. A conversation remembers the folder it was started in, the moss's pill and the tray switch between them, and a scheduled job works in the folder its conversation named                                                                                                                                                                                                                                                                          |
-| Done        | One assistant: a name, a Role, a Persona, and a grant of tools and skills on a single profile. Profiles are a version 2 document — `{version: 2, profile, legacy?}`, one `profile` rather than a roster — and an older list migrates by keeping the one that was active, with its old folders carried in `legacy` until the workspaces store takes them                                                                                                                                                                           |
+| Done        | The chat is the moss: answers rendered as markdown and streamed above it, an approval card on it, a history drawer for the replies behind them, copy and correction controls, the approval-mode pill, and light and dark following the OS or chosen. The companion is the app; there is no second chat window                                                                                                                                                                                                                |
+| Done        | One working folder: the app keeps `<home>/Marimo`, and every chat and scheduled job works there. There is no picker and no per-conversation folder, and the first run does not ask.                                                                                                                                                                                                                                                                                                                                       |
+| Done        | One assistant: a name, a Role, a Persona, and a grant of tools and skills on a single profile. Profiles are a version 2 document — `{version: 2, profile}`, one `profile` rather than a roster — and an older list migrates by keeping the one that was active and dropping the folder fields it used to carry                                                                                                                                                                                                                    |
 | Done        | One settings screen: the cards grouped by the question they answer, with the model server card at the top and the one assistant edited in place                                                                                                                                                                                                                                                                                                                                                                              |
-| Done        | The agent core: every conversation runs on the v2 harness — a canonical append-only JSONL log, a frozen spec whose hash a turn records, one ADK adapter behind a boundary test, and a tool set whose availability follows the grant. The session index is a runtime-owned `FileSessionService`, so create/list/rename/move/delete and the transcript need no turn engine. The old `AgentHost` is deleted. See `docs/harness-v2.md` |
+| Done        | The agent core: every conversation runs on the v2 harness — a canonical append-only JSONL log, a frozen spec whose hash a turn records, one ADK adapter behind a boundary test, and a tool set whose availability follows the grant. The session index is a runtime-owned `FileSessionService`, so create/list/rename/delete and the transcript need no turn engine. The old `AgentHost` is deleted. See `docs/harness-v2.md`      |
 | Done        | Approvals that survive a restart, because a pending call is derived from the stored conversation rather than held in memory                                                                                                                                                                                                                                                                                                                                                                                                  |
 | Done        | MCP connectors: add one in Settings, test it from the same form, and choose whether to trust it — untrusted servers ask before every call. The assistant uses the ones that are switched on, and a scheduled job dials them too                                                                                                                                                                                                                                                                                               |
 | Done        | Per-assistant capabilities: every tool is a switch, and a tool that is off is not offered to the model at all                                                                                                                                                                                                                                                                                                                                                                                                                |
@@ -80,11 +80,11 @@ pnpm build:web   # the renderer bundle — `build` alone leaves it stale
 | Done        | Secrets: one file per connector secret and per hosted provider key, encrypted in the OS keychain, stored readable only when the user asks for that one to be readable by the background runner, and a machine with no keychain told so rather than written to in the clear. The local endpoint needs no key                                                                                                                                                                                                                  |
 | Done        | Scheduled jobs while the app is open, and a headless runner plus an OS service that keeps them going while it is closed                                                                                                                                                                                                                                                                                                                                                                                                      |
 | Done        | The desktop companion: a frameless, transparent, click-through moss ball that answers in bubbles above itself, with its own chat bar underneath and its own settings for how long it answers, how much it shows, and whether it floats                                                                                                                                                                                                                                                                                       |
-| Done        | A first run in three questions: a model server that answers, a Space, and how much access — **Standard** or **Full assistant**. Continue on the server step waits for a test that answers, and one flag makes it a first run rather than a screen that comes back                                                                                                                                                                                                                                                            |
+| Done        | A first run in two questions: a model server that answers, and how much access — **Standard** or **Full assistant**. Continue on the server step waits for a test that answers, and one flag makes it a first run rather than a screen that comes back                                                                                                                                                                                                                                                                       |
 | Done        | A memory review: after a conversation goes quiet the agent writes down what is worth remembering, checking each fact against a quote from the conversation — reading a long session in stretches rather than only once it ends, and keeping the facts you removed or turned down from coming back                                                                                                                                                                                                                            |
-| Done        | Memory in two halves: who the user is, which follows them between projects, and what this folder is, which does not — with a correction able to replace an old fact rather than sit beside it, and every bullet dated                                                                                                                                                                                                                                                                                                        |
+| Done        | Memory in two halves: who the user is, which outlives the folder, and what this folder is, which does not — with a correction able to replace an old fact rather than sit beside it, and every bullet dated                                                                                                                                                                                                                                                                                                                  |
 | Done        | A way to say an answer was wrong. It is recorded, never written straight into memory, and the next review reads it                                                                                                                                                                                                                                                                                                                                                                                                           |
-| Done        | Recall: find things by what they mean rather than by the words they use, across the folder you loaded, memory, your own conversations and — with one more download — images, audio and video, from a search box or the agent's own tool                                                                                                                                                                                                                                                                                      |
+| Done        | Recall: find things by what they mean rather than by the words they use, across the working folder, memory, your own conversations and — with one more download — images, audio and video, from a search box or the agent's own tool                                                                                                                                                                                                                                                                                         |
 | In progress | Windows and macOS installers (the config is written and both package; the installers are unbuilt — see [Building a release](#building-a-release))                                                                                                                                                                                                                                                                                                                                                                            |
 
 ## Why it is built this way
@@ -93,8 +93,9 @@ pnpm build:web   # the renderer bundle — `build` alone leaves it stale
 
 `@marimo/protocol` is the typed contract — every IPC call, every event, the
 profile and job documents. `@marimo/agent` is the agent itself. `@marimo/runtime`
-is where files live, how the app's own documents are versioned, what a Space's
-files are read and written through, and where the recall engine is supervised.
+is where files live, how the app's own documents are versioned, what the one
+working folder's files are read and written through, and where the recall
+engine is supervised.
 
 None of them import Electron, and that is load-bearing rather than tidy. The
 background service that keeps scheduled jobs running while the app is closed is
@@ -268,7 +269,7 @@ driver replays only the newest `look_at_screen` result in the history, as an
 OpenAI mapping emits the tool message and then the picture; older results keep
 their text and dimensions. `marimo-asset://computer/<session>/<turn>/<file>`
 serves the thumbnail to the companion, with the same resolved-path guard the
-Space pictures use. The conversation's delete removes its folder; **Clear
+attachment pictures use. The conversation's delete removes its folder; **Clear
 screenshots** removes the tree; the Reset removes user data with everything
 else.
 
@@ -490,9 +491,9 @@ longer runs a chat model at all — and the choice stands on its own. This model
 card warns that its activations exceed float16's range and return NaN in it, while
 the CPU backend accumulates in f32; an embedding is a single pass over at most 8K
 tokens, which is the other half of why a GPU buys less here than it did for a
-conversation. The index sits in `<folder>/.marimo/<profile>/recall/` beside memory,
-so a project that moves takes its index with it; a profile with no folder loaded
-gets one under user data instead.
+conversation. The index sits in `<folder>/.marimo/<profile>/recall/` beside memory
+while the folder corpus is switched on, and under user data when it is off
+(`recall.workspace` is the stored switch).
 
 **Two ways in, one service behind them.** The window has a search box on `Ctrl+K`
 that returns the same hits, scores and staleness claims the tool does — somebody
@@ -512,28 +513,28 @@ worse answer.
 Memory is markdown, and there are two of them. `memory/<profile>/memory.md` under
 user data holds the facts about the _person_ — who they are, how they want to be
 talked to, what they have asked never to happen. `<folder>/.marimo/<profile>/`
-holds the facts about _this workspace_ — its conventions, its paths, one pointer
-per project to wherever it keeps its state.
+holds the facts about _this folder_ — its conventions, its paths, and where it
+keeps its state.
 
 The split is by **layer**, and the vocabulary already knew which was which: the
 canonical sections in `sections.ts` carry a `scope`, separate from the `always`
 flag. It had to be separate. `Environment and conventions` rides along whole in
-every prompt _and_ is a fact about one repository, so collapsing the two axes
-would have put one project's rules in every other project's prompt.
+every prompt _and_ is a fact about the folder, so collapsing the two axes would
+have put the folder's rules in the half that is about the person.
 
 Both files are read as one document, so everything above this — the prompt block,
 the recall index, the staleness hash, the block that narrows memory per question —
 never learned there are two. Only the write path knows, and it routes by section:
 a canonical name answers its own scope, and a heading the app never named stays in
-the workspace file, which is where it already is. That default is the careful
+the folder's file, which is where it already is. That default is the careful
 half — nothing a user typed by hand moves on upgrade.
 
-The move itself happens once, on the first read after upgrading, and it is the
-same shape as the folders' adoption: data moving between two documents cannot be
-a migration, which is a pure function of one. Person-level sections are copied out
-of the workspace file and then removed from it, in that order, because the other
-order loses them if it throws in between. The merged read de-duplicates bullets,
-so the transient state where a fact is in both is invisible rather than doubled.
+The move itself happens once, on the first read after upgrading: data moving
+between two documents cannot be a migration, which is a pure function of one.
+Person-level sections are copied out of the folder's file and then removed from
+it, in that order, because the other order loses them if it throws in between.
+The merged read de-duplicates bullets, so the transient state where a fact is in
+both is invisible rather than doubled.
 
 Two things this deliberately does not do. A prune that never mentions the person
 leaves that half exactly as it was and says so in the tool result: the document
@@ -673,13 +674,15 @@ name, its Persona and its Role; **What it can do** holds the **Standard** and
 **Memory & jobs** holds the Memory and Jobs cards. There is no roster and no
 icon: one profile, edited in place.
 
-**The `marimo-asset` scheme draws an attached picture, and it names a conversation rather
-than a folder.** A message's text spells the files it carries, relative to the
-Space, so the window has a path and no file: `marimo-asset://space/<ids>?path=…`
-is resolved by the main process through `conversationFolder` — the same rule a
-turn uses to decide where it works — and then through
-`resolveInsideWorkspace`, so `..`, an absolute path and a symlink that leaves the
-Space are one refusal. The handler serves only an image by extension, under the
+**The `marimo-asset` scheme draws an attached picture from the one working
+folder, though its URL still names a conversation.** A message's text spells the
+files it carries, relative to the folder, so the window has a path and no file:
+`marimo-asset://space/<ids>?path=…` is resolved by the main process against
+`paths.appFolder` and then through `resolveInsideWorkspace`, so `..`, an absolute
+path and a symlink that leaves the folder are one refusal. The `space` segment
+and the conversation ids stay in the URL because stored messages already carry
+them that way; the handler reads the path from the folder and ignores the ids.
+The handler serves only an image by extension, under the
 attachment cap, and everything it refuses is a 404 because the window's fallback
 is the same for all of them: draw the file's name. A picture is a thumbnail in a
 bubble and a dialog at up to the window's own size; that is also why the block's
@@ -765,14 +768,14 @@ returns the reason too, but the turn continues with the full history rather than
 failing, because the question the person just asked is not the summary's hostage.
 A pending approval is never compacted in either path.
 
-**The first run asks three questions, and one flag decides whether it is offered.**
+**The first run asks two questions, and one flag decides whether it is offered.**
 A fresh install is missing the things the app cannot invent — a model that
-answers, a folder to work in, and how much the assistant may do — so the flow
-asks exactly those and closes. `Setup` in
-`apps/desktop/src/renderer/components/Setup.tsx` is the whole of it: the server
-step reuses Settings' own form, the Space step keeps the starter folder or loads
-another, the access step draws the **Standard** and **Full assistant** cards, and
-a review reads the settings and the live probe back.
+answers, and how much the assistant may do — so the flow asks exactly those and
+closes; the folder it works in is the app's own, so it is not a question.
+`Setup` in `apps/desktop/src/renderer/components/Setup.tsx` is the whole of it,
+with the stages `server | access | finish`: the server step reuses Settings' own
+form, the access step draws the **Standard** and **Full assistant** cards, and a
+review reads the settings and the live probe back.
 
 The access step writes `enabledTools` through `profiles.update`, exactly as the
 switches under **What it can do** do, and the lit card is derived by comparing
@@ -801,8 +804,8 @@ second copy of it.
 **The app launches as the moss, and there are exactly three windows.** The
 companion is the app: `Companion` in `apps/desktop/src/main/companion.ts` builds
 the frameless, transparent, always-on-top `companion.html`, whose renderer is
-`Pet.tsx`. It owns the answers, the approval cards, the Space and approval-mode
-controls, the attachments and the cog.
+`Pet.tsx`. It owns the answers, the approval cards, the approval-mode pill, the
+attachments and the cog.
 
 **Settings is a window of its own, and opening it is awaited.** The old shell
 rendered Settings inside the chat window, and the entry point called
@@ -830,7 +833,7 @@ leave the moss permanently flat or permanently floating.
 **The first run cannot happen in either, because there is nothing to show before
 an endpoint answers.** `SplashWindow` in `apps/desktop/src/main/splash.ts` is a
 fixed, frameless window that loads `splash.html`, whose renderer mounts the same
-`Setup` component with a narrow `SetupSession` (the Spaces and a way to add one).
+`Setup` component, supplying the settings and the two endings it offers.
 `app.finishSetup` records `setupSeen`, closes the splash and shows the moss,
 which draws one short greeting bubble — the handoff is one line, not an empty
 desktop with a window to find. Closing the splash without finishing quits: an
@@ -842,7 +845,10 @@ proved first.
 `setupSeen` is the only thing the launch path asks: false opens the splash, true
 shows the moss unless the process was started with `--hidden`. The moss is the
 entire app the rest of the time, and a second launch, a notification click, the
-tray's own icon and its actions all reveal it rather than any other window.
+tray's own icon and its actions all reveal it rather than any other window. Its
+menu and the tray carry Show/Hide Marimo, Search Memory & Files, Settings…, Start
+at login and Quit Marimo Bot; the folder switcher is gone with the list it
+switched.
 
 `setupSeen` is what makes the flow a first run rather than a screen that returns
 whenever the app cannot answer. It is set when the flow closes either way — a
@@ -884,29 +890,43 @@ strictly so it can exit non-zero, which is the only signal a timer gets. And the
 write path refuses a file from a newer build, or moves a corrupt one aside,
 rather than storing an empty document over it.
 
-Everything above is about a file the app _owns_, and the word is doing work. A
-Space's documents are the other kind — the user's files, whose format this app has
-no say in — so they carry no version and are never migrated; what guards a write
-to one is the revision rule in the sections below, where a mismatch is a refusal
-rather than a repair.
+Everything above is about a file the app _owns_, and the word is doing work. The
+working folder's documents are the other kind — the user's files, whose format
+this app has no say in — so they carry no version and are never migrated; what
+guards a write to one is the revision rule in the sections below, where a
+mismatch is a refusal rather than a repair.
 
-### A Space is a folder, and the code keeps the older word
+### There is one folder, and the code keeps the older names
 
-**What a person reads says Space; what a reader of `workspaces.json` sees says
-`workspace`, and that split is deliberate.** A Space is more than the path it
-points at: it is what its chats are filed under, what its documents are, and what
-the assistant can be pointed at to work in. That is what made a name worth having. What
-did not follow is the vocabulary of the file: `workspaces.json`, `Workspace` and
-`workspaceId` are what the document, every session index entry and every migration
-already name, so renaming them would mean a data migration to reach a word the
-user reads the same either way. It is the argument `PROVIDERS.llamacpp` makes
-about its id — the label moves, the id stays — and the schema carries a comment
-saying so, because a split like that reads as an oversight otherwise.
+**The app owns exactly one working folder, `<home>/Marimo`, and it is not a
+choice.** `ensureAppFolder` in `packages/runtime/src/app-folder.ts` creates it,
+called by `bootstrap()` at boot and by `runDue()` before the headless runner does
+any work; a failure is a sentence rather than a fallback to the home directory,
+because the file tools are confined to this folder and the home directory would
+confine them to everything. There is no picker, no folder list and no
+per-conversation folder — the `workspaces.*` calls are gone with the store that
+answered them — and the folder belongs to the install rather than to a profile: a
+chat and a scheduled job both work here, under the same confinement, with the
+same `<folder>/.marimo/<profile>/` memory. An older build's
+`workspaces.json` is never read or written and is left where it is, and nothing
+from the folder it named — its `memory.md`, recall index, checkpoints or attached
+pictures — is migrated, because nothing selects it any more. Sessions no longer
+carry `workspaceId`, and `sessions.move` and `setSessionWorkspace` are deleted
+with the filing they moved. A `profiles.json` has no `legacy` list any more, and
+its v1 → v2 migration drops the per-profile folder fields rather than handing
+them to a store that is gone.
 
-**A Space is a place on the machine rather than a fact about who is talking**, so
-it belongs to the install: a chat, a scheduled job and the moss's Space pill all resolve to
-the same folder, under the same confinement, with the same
-`<folder>/.marimo/<profile>/` memory.
+**The stored names stay because they are file formats and historical wire
+names.** `workspaceRoot` path parameters, the harness's `spaceContext`, the
+memory scope `'workspace'`, `recall.workspace`, the `marimo-asset://space/` URL,
+a checkpoint manifest's `workspaceRoot`, the old-log fields
+`session.created.spaceId` and `session.moved` — read back from old logs and never
+written — and the approval value `workspace-write` are what files already say.
+Renaming them would mean a data migration to reach a word the person reads the
+same either way; it is the argument `PROVIDERS.llamacpp` makes about its id — the
+label moves, the id stays. The session index is still version 1 and needs no
+migration: its entries pass unknown fields through, so an old `workspaceId` is
+harmless history.
 
 **The file tools are six, and the ones that destroy something ask every time.**
 `read_file`, `list_dir` and `write_file` cover the ordinary work; `write_file` asks
@@ -924,7 +944,7 @@ cards that ask nothing train the person to click through the one that asks about
 folder and no recursion, and it asks on every call: there is no bin to restore
 from, so the turn takes a copy before the call and its answer offers the undo
 (see "A turn can be undone"). Both refusals are made after
-resolution like every other path (`..`, outside the Space, a symlink that leaves
+resolution like every other path (`..`, outside the folder, a symlink that leaves
 it), and both refuse a directory rather than emptying one. `delete_file` is
 off in **Standard** and on in **Full assistant**, like `run_shell`, and there is
 no request tool that could talk its way past the switch: only the person turns
@@ -941,7 +961,7 @@ before the rename, `delete_file` before the `unlink`. `run_shell` cannot be
 seen, so it only records that a command ran, and the turn's row says so. The
 store is `CheckpointStore` in `packages/runtime/src/checkpoints.ts`, and it is
 injected into the tools' context by `HarnessRuntime.driverFor` with the session,
-the turn and the Space already known.
+the turn and the working folder already known.
 
 **The manifest remembers the state undo must find.** For each entry it keeps the
 copy, the hash the tool left (or "absent" for a delete), and for a write whether
@@ -951,10 +971,10 @@ than overwriting work the turn never touched. A move that replaced a destination
 keeps that destination's copy too and restores it after the rename back. Every
 write goes through a temporary file and a rename, so an interrupted undo cannot
 leave half a file; every path is resolved through `resolveInsideWorkspace` with
-the Space's own guard, and a Space that has moved since the turn refuses the
+the folder's own guard, and a folder that has moved since the turn refuses the
 whole undo.
 
-**Copies are a cache with a lifetime, not a second copy of the Space.** They
+**Copies are a cache with a lifetime, not a second copy of the folder.** They
 live under `userData/checkpoints/<session>/<turn>/`, are capped at 8 MiB per file
 (larger files are listed but not restorable), and the store keeps the last 20
 turns of a conversation and a 256 MiB ceiling. Deleting a conversation deletes
@@ -968,8 +988,10 @@ for it.
 
 **A conversation can lower or raise the approval bar without changing the grant.**
 The approval-mode pill on the moss writes `permission` on the session index, where
-absent is `workspace-write` — the behaviour every conversation had before the
-field. The mode is not a grant: `read-only` keeps `SPACE_MUTATING_TOOLS`
+absent is `workspace-write`, which the pill draws as **Ask First** — the
+behaviour every conversation had before the field, and the stored value is kept
+because sessions, harness specs and turn hashes already record it. The mode is
+not a grant: `read-only` keeps `MUTATING_TOOLS`
 (`write_file`, `move_file`, `rename_file`, `delete_file`, `run_shell`) in the
 recorded grant and removes them from what the turn is offered. `guidanceForTools`
 reads the offered list rather than the grant, so the prompt and the tool list
@@ -1000,54 +1022,27 @@ live: the running turn already resolved its tools, and a mode changed underneath
 a pending card would answer a question nobody asked.
 
 **A fresh install starts in a folder the app made, not in the home directory.**
-`defaultWorkspace` is `<home>/Marimo`, and `WorkspaceStore` creates it when it
-seeds the document. The old default was the home directory itself, and the failure
-was not cosmetic: the file tools are confined to the folder a Space points at, so
-an install that never chose one was confined to everything the person owned, and
-the header showed that as if it were a project. The starting folder is still
-outside the user-data directory, so a reset leaves it standing — it holds the
-person's files, not the app's — and the picker opens there rather than at home.
+`paths.appFolder` is `<home>/Marimo` (`APP_FOLDER_NAME`), and `ensureAppFolder`
+creates it at boot — before a window can ask a tool to read or write — and again
+before the runner does any work. The old default was the home directory itself,
+and the failure was not cosmetic: the file tools are confined to this folder, so
+an install that never had one of its own was confined to everything the person
+owned, and the header showed that as if it were a project. The folder is outside
+the user-data directory, so a reset leaves it standing — it holds the person's
+files, not the app's. A folder that cannot be created is a `startupWarning` on the
+Settings screen and a failed run in the runner, never a quiet fallback to home.
 
-**The document is version 2 because the move must not happen twice.** A v1
-document with exactly one folder whose path is the former home root is the app's
-own seed, so the upgrade moves it to the starting folder **keeping the id**: the
-session index files conversations by id, and replacing the entry would move every
-chat to "Other chats". A label the person typed is kept; a list with more than one
-folder, or a folder somebody chose, is untouched and only stamped. If the move had
-no version marker it would run on every read, so a user who later re-added home as
-their only Space would be moved away from it again. The upgrade also applies to a
-`profiles.json` that predates `workspaces.json`, because adoption is the same
-moment for that install.
+### A conversation works in the app's folder
 
-**Which Space a new conversation lands in has two answers and one function.**
-`AgentRuntime.spaceFor` takes the space the _caller_ named — the moss's
-**Switch Folder (Space)…** or a new chat started under a pill's folder — else
-wherever the active Space is. A candidate naming a space the document no longer
-holds is _skipped_ rather than stamped on, because that id files the chat under
-the fallback folder — the rule a conversation whose folder was removed already
-follows, and the reason it falls back rather than vanishing.
+The folder is what the file tools and shell are confined to, and `memory.md`
+travels with it in `<folder>/.marimo/<profile>/`. Nothing files a conversation
+under a folder any more: there is one, so `sessions.create` takes no folder,
+`sessions.move` is gone with the filing it moved, and a turn takes the folder
+from `paths.appFolder` rather than from anything the conversation remembers.
 
-### A conversation is filed under the folder it works in
-
-The folder is what the file tools and shell are confined to, and
-`memory.md` travels with it in `<folder>/.marimo/<profile>/`, so a project carries
-its own remembered facts. What the moss's pill and the tray do with the list —
-load one, switch to it — is the Space section above; renaming and forgetting one
-is the first run's folder step and Settings' Reset, not a per-folder menu.
-
-The folder a turn runs in is resolved **from the conversation**, at the moment
-the turn starts, rather than from whichever folder is the active Space. That is
-not a detail: opening a chat is a read, and a read that moved the working folder
-would abort an answer that is still streaming — so a turn that began in one
-project finishes there even if the user has since clicked around. The current
-folder is only what a _new_ chat is filed under, and the fallback for a
-conversation whose folder has been forgotten.
-
-Forgetting a folder only forgets it. The directory, everything in it and every
-conversation file are untouched, and the chats filed under it fall back to the
-active folder rather than disappearing. A conversation keeps the
-`profileId` it was made under as history; the list is not filtered by it, because
-there is one assistant and a chat filed under any profile is still a chat.
+A conversation keeps the `profileId` it was made under as history; the list is
+not filtered by it, because there is one assistant and a chat filed under any
+profile is still a chat.
 
 **The moss does not list conversations as a rail did.** The history drawer shows
 this conversation's replies, newest last; switching to another conversation is
@@ -1059,9 +1054,10 @@ room for a second column that has to be scrolled.
 
 **The stored field is still `identity`, and the window calls it Role.** Renaming it
 would be a document migration for a word the person never reads, and every existing
-file already uses this one — the same decision `workspace`/Space makes. The Role is
-the app's brief: what the assistant is for, what it may claim, and the contract
-every turn carries. `composeInstruction` puts it first. Blank is not a neutral default
+file already uses this one — the same decision that keeps `workspaceRoot` and
+`spaceContext` under their old names. The Role is the app's brief: what the
+assistant is for, what it may claim, and the contract every turn carries.
+`composeInstruction` puts it first. Blank is not a neutral default
 and was never the answer: an assistant with nothing said about whom it is for narrates
 itself from whatever is left, and the person has no text to edit back to. So
 `ProfileStore` seeds a new profile, and the Role's reset is that same seed put back.
@@ -1094,24 +1090,24 @@ Persona's starter text replaces words only the person wrote. The renderer holds
 neither: a window with its own copy could reset the Role to something the app
 never shipped, and look like the button working.
 
-### A Space's documents are the files in it
+### The working folder's documents are the files in it
 
 **There is no second store, and that is the feature.** The service — and the
 `docs.*` calls over it — remain, but this build has no surface that draws them:
 the library and the editor went with the workbench, and a future surface must
-reuse `DocumentService` rather than reading the folder another way. `DocumentService` is built
-over a root — the space's own folder, resolved from an id by the runtime — and its
-library is every regular file under it, hidden ones included, so a `write_file`
-`write_file` appears the moment the listing is re-read and what a person types in
-the editor is what the agent reads next. Every call names a _space_ rather than a
-path, so a caller can only reach inside the folders the user loaded. What stays
+reuse `DocumentService` rather than reading the folder another way.
+`DocumentService` is built over a root — the app's one folder, supplied by the
+runtime — and its library is every regular file under it, hidden ones included,
+so a `write_file` appears the moment the listing is re-read and what a person
+types in the editor is what the agent reads next. No call names a folder or a
+`spaceId`: every `docs.*` request reads or writes `paths.appFolder`. What stays
 out is the agent walk's own `SKIPPED_DIRECTORIES`: `.marimo/` is the app's own
 `.marimo/<profile>/memory.md`, `.git/` is history, and the dependency and build
 folders are noise. A second list would be a second answer to which files are in
 this folder, and the disagreement shows up as a document the agent cannot mention.
 Symlinks are skipped for the reason the agent's walk skips them, and every path
 arrives through that same `resolveInsideWorkspace`, so this module owns no second
-checker and `..`, an absolute path and a symlink that leaves the space are one
+checker and `..`, an absolute path and a symlink that leaves the folder are one
 refusal.
 
 **The editor opens text, and refuses the rest rather than guessing.** A read
@@ -1151,7 +1147,7 @@ cap is refused, because a document the editor cannot reopen is one this feature
 produced and then lost. The listing's own caps — 500 files, eight levels — speak
 when they stop rather than answering as if the folder ended there, which is
 invariant 7 in a place where the alternative is a library that quietly lies about
-what a Space holds.
+what the folder holds.
 
 **Saving a conversation writes a document too.** The chat is rendered as markdown
 with each message under its author's name, and the destination stays a markdown
@@ -1358,9 +1354,10 @@ packages/protocol   The typed contract. No Node, no Electron, no React.
 packages/agent      The agent: ADK, the OpenAI-compatible client, tools, skills,
                     memory, sessions.
 packages/runtime    Where files live, secrets, the stores, document versions,
-                    the documents a Space holds, the recall engine, the voice
-                    model's pins/installer/front end/WAV engine, the OS service
-                    plans, the model-server probe and the hardware advisor.
+                    the working folder's documents, the recall engine, the
+                    voice model's pins/installer/front end/WAV engine, the OS
+                    service plans, the model-server probe and the hardware
+                    advisor.
 apps/desktop
   src/main          The moss, the Settings window and the first-run splash, IPC,
                     tray, the OS service, path and secret adapters, the recall
@@ -1428,10 +1425,7 @@ memory/<profile>/       the half of memory that is about the *person*, plus the
                         dates of every remembered bullet — it lives under user
                         data because it has to outlive the folder
 profiles.json           the assistant: identity and capabilities — version 2,
-                        one profile and any folders an older roster left behind
-workspaces.json         the folders the assistant can work in, and the current one
-                        — version 2, the marker that the seeded home folder was
-                        moved to the app's starting folder
+                        one profile
 jobs.json               scheduled jobs and how their last run went
 settings.json           preferences and connectors
 skills/<name>/SKILL.md  a procedure you wrote or copied in
@@ -1442,23 +1436,26 @@ feedback.json           answers the user said were wrong, each naming the turn i
 settings-window.json    where the Settings window was left
 companion-state.json    where the moss was left
 recall.pid              the embedding engine, for the same reason
-recall/                 the search index, when a profile has no folder to keep it in
+recall/                 the search index, when the folder corpus is switched off
 app.lock                the running app, so the headless runner leaves the jobs alone
 model/recall/           Recall's engine and weights, unless MARIMO_MODEL_DIR says otherwise
 model/tts/              the voice model, unless MARIMO_MODEL_DIR says otherwise
 model/listen/small/     the voice-input model, unless MARIMO_MODEL_DIR says otherwise
 ```
 
-The other half of memory is the project's, and it is not here: it is
-`<folder>/.marimo/<profile>/memory.md`, so a folder you put on a stick takes its
-own remembered conventions with it and none of your personal facts.
+The other half of memory is the folder's, and it is not here: it is
+`<folder>/.marimo/<profile>/memory.md`, so the folder keeps its own remembered
+conventions and none of your personal facts. With one folder that path is always
+`<home>/Marimo/.marimo/<profile>/memory.md`, and the folder is outside the
+user-data directory above, which is why a reset leaves it standing.
 
-A Space's documents are not in there either, and that is the point rather than an
-omission. A document _is_ a file in the folder the user loaded, so the library and
-the editor are two views of their own directory: nothing is copied into user data,
-and the only thing the app keeps about a file is the revision a caller read — size
-and modification time — long enough to refuse a write based on a version that is
-no longer there.
+The folder's documents are not in there either, and that is the point rather than
+an omission. A document _is_ a file in `<home>/Marimo`, so the library and the
+editor would be two views of the person's own directory: nothing is copied into
+user data, and the only thing the app keeps about a file is the revision a caller
+read — size and modification time — long enough to refuse a write based on a
+version that is no longer there. No surface in this build draws either view; the
+service remains.
 
 The recall model is in there too, under `model/recall/`: its engine, its weights
 and a marker naming the engine asset they were unpacked from, so a build that
@@ -1486,21 +1483,22 @@ that has no task rows at all. A file written by a build with a model catalogue, 
 provider block, routing or plugins still loads: the fields this build no longer
 knows are deleted on the way through, and every preference beside them survives.
 
-**Reset Marimo Bot erases this folder, and the folder is the unit.** The card at the
-bottom of Settings — behind a typed phrase, because it cannot be undone — stops
-the agent, takes the OS timer and the start-at-login switch down, empties the
-user-data directory and quits. It does not start the app again: everything it
-deleted would otherwise be written back out of the memories of the running
-process, and a fresh install left sitting in the tray reads as a reset that never
-happened. The person opens Marimo Bot again and meets the first-run screen.
+**Reset Marimo Bot erases this directory, and the directory is the unit.** The
+card at the bottom of Settings — behind a typed phrase, because it cannot be
+undone — stops the agent, takes the OS timer and the start-at-login switch
+down, empties the user-data directory and quits. It does not start the app again:
+everything it deleted would otherwise be written back out of the memories of the
+running process, and a fresh install left sitting in the tray reads as a reset
+that never happened. The person opens Marimo Bot again and meets the first-run
+screen.
 `resetInstall` enumerates that directory's contents rather than naming a list of
 documents, and that is the design: a list would have to be kept true as stores are
 added, and the way a stale one fails is one file surviving a factory reset, in
 silence. Two things are therefore safe by construction instead of by care — the
-folders the user loaded, and the weights `MARIMO_MODEL_DIR` points elsewhere —
-because neither is under that directory; the starting folder is `<home>/Marimo`,
-outside it too, because its files are the person's and a factory reset that took
-them would be worse than one that left the app's own cache behind. The function
+working folder, and the weights `MARIMO_MODEL_DIR` points elsewhere — because
+neither is under that directory. The working folder is `<home>/Marimo`, outside
+it too, because its files are the person's and a factory reset that took them
+would be worse than one that left the app's own cache behind. The function
 only ever enumerates the one path it was given. It sweeps twice, because a writer
 can put a file back mid-sweep: a
 `settings.json` that comes back is read by the next launch as a current file, so

@@ -6,13 +6,13 @@
  * memories and conversations; that is gone, and this document is now a single
  * `profile` rather than a list with an active pointer.
  *
- * The folders are deliberately *not* here. They used to be, one list per agent,
- * and that made two agents unable to share a project; they live in
- * `workspaces.ts` now, once for the install. A v1 file may still carry the old
- * per-profile folders, so the migration hands them forward to that store.
+ * The folder is deliberately *not* here. The app owns one folder for the whole
+ * install, and a profile is a fact about the assistant rather than about where
+ * the files are. A v1 file may still carry old per-profile folder fields; the
+ * migration drops them, because the folder is no longer a choice.
  *
  * Memory is the exception and stays where the user asked for it:
- * `<workspaceRoot>/.marimo/<profileId>/memory.md`.
+ * `~/Marimo/.marimo/<profileId>/memory.md`.
  */
 import {randomUUID} from 'node:crypto';
 import {mkdir, rename, writeFile} from 'node:fs/promises';
@@ -28,13 +28,11 @@ import type {ReadVersionedOptions} from '@marimo/agent';
 import {
   agentProfileSchema,
   profilePatchSchema,
-  workspaceSchema,
 } from '@marimo/protocol';
-import type {AgentProfile, ProfilePatch, Workspace} from '@marimo/protocol';
+import type {AgentProfile, ProfilePatch} from '@marimo/protocol';
 
 /** Legacy values from `settings.json`, from before profiles existed. */
 export interface ProfileSeed {
-  workspaceRoot?: string;
   systemPrompt?: string;
 }
 
@@ -50,27 +48,10 @@ export interface ProfileStoreOptions {
   defaultSkills: string[];
 }
 
-/**
- * The folders the one profile carried, from before they were an install-wide
- * document.
- *
- * Kept beside the profile rather than on `AgentProfile` because it is another
- * document's data: it is handed to the workspaces store, and it stays on disk
- * until that store has written it. A profile edit in between therefore cannot
- * drop it.
- */
-export interface LegacyWorkspaces {
-  profileId: string;
-  workspaces: Workspace[];
-  activeWorkspaceId: string | null;
-}
-
 /** The on-disk shape: the profile plus a format version. */
 export interface ProfileFile {
   version: 2;
   profile: AgentProfile;
-  /** Absent once there is nothing left to migrate. Never written as such. */
-  legacy?: LegacyWorkspaces[];
 }
 
 const PROFILE_VERSION = 2;
@@ -93,8 +74,8 @@ export class ProfileStore {
 
   /**
    * Reads the profile file, seeding one on first run or when the file cannot be
-   * understood. `seed` carries the legacy settings values so an upgrade keeps
-   * the workspace and the prompt the user already had.
+   * understood. `seed` carries the legacy settings prompt so an upgrade keeps
+   * the text the user already had.
    */
   async load(seed?: ProfileSeed): Promise<ProfileFile> {
     if (this.cache) {
@@ -198,35 +179,6 @@ export class ProfileStore {
     });
   }
 
-  /**
-   * The folders a pre-workspaces file held, waiting to be adopted.
-   *
-   * Answers nothing once there is nothing to migrate.
-   */
-  async legacyWorkspaces(): Promise<LegacyWorkspaces[] | undefined> {
-    const file = await this.load();
-    return file.legacy === undefined || file.legacy.length === 0
-      ? undefined
-      : file.legacy;
-  }
-
-  /**
-   * Drops the legacy fields from the file.
-   *
-   * Called only after the workspaces store has written them into its own
-   * document. Until then they are preserved on every write.
-   */
-  async clearLegacy(): Promise<void> {
-    await this.withLock(async () => {
-      const file = await this.load();
-      if (file.legacy === undefined) {
-        return;
-      }
-      const {legacy: _dropped, ...rest} = file;
-      await this.writeFile(rest);
-    });
-  }
-
   private freshFile(seed?: ProfileSeed): ProfileFile {
     return {
       version: PROFILE_VERSION,
@@ -276,7 +228,7 @@ export class ProfileStore {
  * to; the rest are left in the quarantined original rather than deleted, and
  * their conversations and jobs are still on disk. Dropped fields are the ones
  * that belonged to a roster: the icon, the template it was made from, the draft
- * card, the connector grant, the per-agent Space and the per-agent voice.
+ * card, the connector grant, the per-agent folder and the per-agent voice.
  */
 const PROFILE_MIGRATIONS = [
   {
@@ -309,17 +261,9 @@ const PROFILE_MIGRATIONS = [
         ...rest,
         ...(persona === undefined ? {} : {persona}),
       };
-      const entry = entries.find(
-        (candidate) =>
-          candidate !== null &&
-          typeof candidate === 'object' &&
-          (candidate as {id?: unknown}).id === profile.id,
-      );
-      const legacy = legacyFrom(entry, profile.id);
       return {
         version: 2,
         profile,
-        ...(legacy === undefined ? {} : {legacy: [legacy]}),
       };
     },
   },
@@ -341,7 +285,7 @@ function parseFile(raw: unknown): ProfileFile | undefined {
   if (!raw || typeof raw !== 'object') {
     return undefined;
   }
-  const candidate = raw as {profile?: unknown; legacy?: unknown};
+  const candidate = raw as {profile?: unknown};
   if (candidate.profile === undefined) {
     return undefined;
   }
@@ -351,64 +295,13 @@ function parseFile(raw: unknown): ProfileFile | undefined {
   }
   const {preferences, ...rest} = parsed.data;
   const persona = adoptPersona(rest.persona, preferences);
-  const legacy = Array.isArray(candidate.legacy)
-    ? candidate.legacy.flatMap((entry) => {
-        const carried = readLegacy(entry);
-        return carried === undefined ? [] : [carried];
-      })
-    : [];
   return {
     version: PROFILE_VERSION,
     profile: {
       ...rest,
       ...(persona === undefined ? {} : {persona}),
     },
-    ...(legacy.length === 0 ? {} : {legacy}),
   };
-}
-
-/** The folders a profile used to carry, read off the raw entry. */
-function legacyFrom(
-  raw: unknown,
-  profileId: string,
-): LegacyWorkspaces | undefined {
-  if (!raw || typeof raw !== 'object') {
-    return undefined;
-  }
-  const entry = raw as {workspaces?: unknown; activeWorkspaceId?: unknown};
-  if (entry.workspaces === undefined && entry.activeWorkspaceId === undefined) {
-    return undefined;
-  }
-  const workspaces: Workspace[] = [];
-  if (Array.isArray(entry.workspaces)) {
-    for (const candidate of entry.workspaces) {
-      const parsed = workspaceSchema.safeParse(candidate);
-      if (parsed.success) {
-        workspaces.push(parsed.data);
-      }
-    }
-  }
-  return {
-    profileId,
-    workspaces,
-    activeWorkspaceId:
-      typeof entry.activeWorkspaceId === 'string'
-        ? entry.activeWorkspaceId
-        : null,
-  };
-}
-
-function readLegacy(raw: unknown): LegacyWorkspaces | undefined {
-  if (!raw || typeof raw !== 'object') {
-    return undefined;
-  }
-  const entry = raw as {profileId?: unknown};
-  const profileId =
-    typeof entry.profileId === 'string' ? entry.profileId : undefined;
-  if (profileId === undefined) {
-    return undefined;
-  }
-  return legacyFrom(raw, profileId);
 }
 
 /**
@@ -439,8 +332,5 @@ function toDocument(file: ProfileFile): Record<string, unknown> {
   return {
     version: PROFILE_VERSION,
     profile: file.profile,
-    ...(file.legacy === undefined || file.legacy.length === 0
-      ? {}
-      : {legacy: file.legacy}),
   };
 }

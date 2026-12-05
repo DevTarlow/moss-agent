@@ -1,8 +1,8 @@
 /**
- * A Space's documents.
+ * The working folder's documents.
  *
  * What is worth testing here is not the CRUD. It is the three shapes a path can
- * leave a space in and the one refusal they share with the agent's file tools;
+ * leave the folder in and the one refusal they share with the agent's file tools;
  * the conflict a write has to answer instead of overwriting, which is the case
  * the whole revision exists for; and the caps that make a listing say what it
  * could not show. Each of those has a plausible wrong behaviour — a second path
@@ -10,8 +10,8 @@
  * quietly stops at five hundred files — which is why they are asserted at that
  * level rather than through the shapes of the objects.
  *
- * The second half is the runtime's own wiring: a space id resolved through the
- * workspaces document, and a saved conversation with every agent named.
+ * The second half is the runtime's own wiring: the app's one folder, and a
+ * saved conversation with every agent named.
  */
 import {randomUUID} from 'node:crypto';
 import {
@@ -38,6 +38,7 @@ import {
   renderChatDocument,
 } from './documents.js';
 import type {ChatDocument} from './documents.js';
+import {ensureAppFolder} from './app-folder.js';
 import {resolveAppPaths} from './paths.js';
 import type {AppPaths} from './paths.js';
 import {AgentRuntime} from './agent/runtime.js';
@@ -176,7 +177,7 @@ describe('DocumentService', () => {
 
     expect(files).toHaveLength(MAX_DOCUMENTS);
     expect(notes).toEqual([
-      `Showing the first ${MAX_DOCUMENTS} files in this space, and there are more.`,
+      `Showing the first ${MAX_DOCUMENTS} files in this folder, and there are more.`,
     ]);
   });
 
@@ -209,7 +210,7 @@ describe('DocumentService', () => {
       `${levels.join('/')}/found.md`,
     ]);
     expect(notes).toEqual([
-      `Folders more than ${MAX_DOCUMENT_DEPTH} levels below this space were not opened, so any files in them are not listed.`,
+      `Folders more than ${MAX_DOCUMENT_DEPTH} levels below this folder were not opened, so any files in them are not listed.`,
     ]);
   });
 
@@ -482,9 +483,9 @@ describe('DocumentService', () => {
   it('refuses to write into a folder the space does not have', async () => {
     await expect(
       documents.write('notes/today.md', 'x\n', {bytes: 0, modifiedAtMs: 0}),
-    ).rejects.toThrow(/has no folder "notes"/u);
+    ).rejects.toThrow(/has no directory "notes"/u);
     await expect(documents.create('notes', 'today.md')).rejects.toThrow(
-      /has no folder "notes"/u,
+      /has no directory "notes"/u,
     );
   });
 
@@ -538,7 +539,7 @@ describe('DocumentService', () => {
       /already exists/u,
     );
     await expect(documents.createFolder('taken.md')).rejects.toThrow(
-      /is a file in this space/u,
+      /is a file in this folder/u,
     );
     await expect(documents.createFolder('two//levels')).rejects.toThrow(
       /empty folder name/u,
@@ -551,7 +552,7 @@ describe('DocumentService', () => {
     );
     await expect(
       documents.createFolder(Array.from({length: 9}, () => 'x').join('/')),
-    ).rejects.toThrow(/levels below this space/u);
+    ).rejects.toThrow(/levels below this working folder/u);
   });
 
   it('renders a conversation under each author, and skips an empty turn', () => {
@@ -637,17 +638,9 @@ describe('AgentRuntime documents', () => {
 
   beforeEach(async () => {
     dir = await mkdtemp(join(process.cwd(), '.marimo-docs-runtime-'));
-    paths = resolveAppPaths(dir);
-    await mkdir(join(dir, 'chats'), {recursive: true});
-    await writeFile(
-      paths.workspaces,
-      `${JSON.stringify({
-        version: 1,
-        workspaces: [{id: 'space', name: 'space', path: dir}],
-        activeWorkspaceId: 'space',
-      })}\n`,
-      'utf8',
-    );
+    paths = resolveAppPaths(dir, {home: dir});
+    await ensureAppFolder(paths.appFolder);
+    await mkdir(join(paths.appFolder, 'chats'), {recursive: true});
     await writeFile(
       paths.profiles,
       `${JSON.stringify({
@@ -715,26 +708,21 @@ describe('AgentRuntime documents', () => {
     });
   });
 
-  it('refuses a space nobody has, in a sentence', async () => {
-    await expect(runtime.documentsFor('gone')).rejects.toThrow(
-      'There is no space called "gone". It may have been removed from the list.',
-    );
-  });
+  it('reads and writes a document in the working folder', async () => {
+    await writeFile(join(paths.appFolder, 'notes.md'), 'hello\n', 'utf8');
 
-  it('reads and writes a document by space id', async () => {
-    await writeFile(join(dir, 'notes.md'), 'hello\n', 'utf8');
-
-    const read = await runtime.readDocument('space', 'notes.md');
+    const read = await runtime.readDocument('notes.md');
     expect(read.text).toBe('hello\n');
 
     const answer = await runtime.writeDocument(
-      'space',
       'notes.md',
       'changed\n',
       read.revision,
     );
     expect(answer.ok).toBe(true);
-    expect(await readFile(join(dir, 'notes.md'), 'utf8')).toBe('changed\n');
+    expect(await readFile(join(paths.appFolder, 'notes.md'), 'utf8')).toBe(
+      'changed\n',
+    );
   });
 
   /*
@@ -747,13 +735,12 @@ describe('AgentRuntime documents', () => {
     const saved = await runtime.saveChatAsDocument(
       'marimo',
       sessionId,
-      'space',
       'chats/parser-output.md',
     );
 
     expect(saved.path).toBe('chats/parser-output.md');
     const markdown = await readFile(
-      join(dir, 'chats', 'parser-output.md'),
+      join(paths.appFolder, 'chats', 'parser-output.md'),
       'utf8',
     );
     expect(markdown).toContain('# Parser output');
@@ -771,12 +758,11 @@ describe('AgentRuntime documents', () => {
     await runtime.saveChatAsDocument(
       'marimo',
       sessionId,
-      'space',
       'chats/one.md',
     );
 
     await expect(
-      runtime.saveChatAsDocument('marimo', sessionId, 'space', 'chats/one.md'),
+      runtime.saveChatAsDocument('marimo', sessionId, 'chats/one.md'),
     ).rejects.toThrow(/already exists/u);
   });
 
@@ -785,7 +771,6 @@ describe('AgentRuntime documents', () => {
       runtime.saveChatAsDocument(
         'marimo',
         'no-such-chat',
-        'space',
         'chats/x.md',
       ),
     ).rejects.toThrow(/no conversation called "no-such-chat"/u);

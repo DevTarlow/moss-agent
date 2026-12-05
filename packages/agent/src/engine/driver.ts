@@ -26,7 +26,7 @@ export interface DriverRun {
   history: readonly SessionEvent[];
   /** Prompt text for this turn only, when the surface that asked has any. */
   instruction?: string;
-  /** Images this message carries, as paths relative to the Space. */
+  /** Images this message carries, as paths relative to the working folder. */
   attachments?: readonly Attachment[];
   signal: AbortSignal;
 }

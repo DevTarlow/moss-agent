@@ -6,7 +6,7 @@
  * file, and reaches the runtime operation that answers it. The service's own
  * rules — the caps, the conflict, the refusals — are asserted beside it in
  * `packages/runtime/src/documents.test.ts`; what cannot be asserted there is
- * that a window asking for a space's documents ends up in that code at all.
+ * that a window asking for a document ends up in that code at all.
  *
  * Electron is mocked because it has to be: `ipcMain.handle` is where the
  * dispatcher is registered, and capturing it is how a test calls the same
@@ -58,7 +58,7 @@ import type {
   AgentCallParams,
   AgentCallResults,
 } from '@marimo/protocol';
-import {resolveAppPaths} from '@marimo/runtime';
+import {ensureAppFolder, resolveAppPaths} from '@marimo/runtime';
 import type {AppPaths} from '@marimo/runtime';
 
 import {AgentService} from '../src/main/agent.js';
@@ -105,28 +105,13 @@ describe('the docs.* calls', () => {
   beforeEach(async () => {
     dir = await mkdtemp(join(process.cwd(), '.marimo-docs-ipc-'));
     /*
-     * The Space is a folder inside the throwaway user data, not the user data
-     * root: an install's stores (`profiles.json`, `sessions/`) are files too
-     * now, and they are not documents of the Space.
+     * The working folder is the app's own, derived from a home of this test's
+     * own so a run never touches the real one. It is created the way the app
+     * creates it.
      */
-    spaceDir = join(dir, 'space');
-    await mkdir(spaceDir, {recursive: true});
-    paths = resolveAppPaths(dir);
-    /*
-     * The documents and the conversation are seeded as files rather than through
-     * the app, so `docs.saveChat` reads the same shape a real install writes —
-     * and the space is seeded the same way, because a fresh workspaces document
-     * would point at the tester's home directory.
-     */
-    await writeFile(
-      paths.workspaces,
-      `${JSON.stringify({
-        version: 1,
-        workspaces: [{id: 'space', name: 'space', path: spaceDir}],
-        activeWorkspaceId: 'space',
-      })}\n`,
-      'utf8',
-    );
+    paths = resolveAppPaths(dir, {home: dir});
+    spaceDir = paths.appFolder;
+    await ensureAppFolder(spaceDir);
     await writeFile(
       paths.profiles,
       `${JSON.stringify({
@@ -192,7 +177,7 @@ describe('the docs.* calls', () => {
     await writeFile(join(spaceDir, 'notes.md'), 'first\n', 'utf8');
     await writeFile(join(spaceDir, 'page.html'), '<h1>first</h1>\n', 'utf8');
 
-    const listed = await call('docs.list', {spaceId: 'space'});
+    const listed = await call('docs.list', {});
     expect(listed.files.map((entry) => entry.path)).toEqual([
       'notes.md',
       'page.html',
@@ -200,11 +185,10 @@ describe('the docs.* calls', () => {
     expect(listed.folders).toEqual([]);
     expect(listed.notes).toEqual([]);
 
-    const read = await call('docs.read', {spaceId: 'space', path: 'notes.md'});
+    const read = await call('docs.read', {path: 'notes.md'});
     expect(read.text).toBe('first\n');
 
     const written = await call('docs.write', {
-      spaceId: 'space',
       path: 'notes.md',
       text: 'second\n',
       revision: read.revision,
@@ -214,12 +198,10 @@ describe('the docs.* calls', () => {
 
     // The extension rule is gone end to end, not only in the service.
     const html = await call('docs.read', {
-      spaceId: 'space',
       path: 'page.html',
     });
     expect(html.text).toBe('<h1>first</h1>\n');
     const htmlWritten = await call('docs.write', {
-      spaceId: 'space',
       path: 'page.html',
       text: '<h1>second</h1>\n',
       revision: html.revision,
@@ -230,28 +212,25 @@ describe('the docs.* calls', () => {
     );
 
     const created = await call('docs.create', {
-      spaceId: 'space',
       name: 'new.md',
     });
     expect(created).toMatchObject({path: 'new.md', text: ''});
     expect(await readFile(join(spaceDir, 'new.md'), 'utf8')).toBe('');
 
     const createdHtml = await call('docs.create', {
-      spaceId: 'space',
       name: 'another.html',
     });
     expect(createdHtml).toMatchObject({path: 'another.html', text: ''});
 
     // A new folder is a second call, and the empty one it makes is listed.
     const folder = await call('docs.createFolder', {
-      spaceId: 'space',
       path: 'notes/2026',
     });
     expect(folder).toEqual({path: 'notes/2026'});
     expect((await stat(join(spaceDir, 'notes', '2026'))).isDirectory()).toBe(
       true,
     );
-    const relisted = await call('docs.list', {spaceId: 'space'});
+    const relisted = await call('docs.list', {});
     expect(relisted.folders).toEqual(['notes', 'notes/2026']);
 
     /*
@@ -265,7 +244,6 @@ describe('the docs.* calls', () => {
       'utf8',
     );
     const conflict = await call('docs.write', {
-      spaceId: 'space',
       path: 'notes.md',
       text: 'mine\n',
       revision: read.revision,
@@ -280,7 +258,6 @@ describe('the docs.* calls', () => {
     const saved = await call('docs.saveChat', {
       profileId: 'marimo',
       sessionId: SESSION_ID,
-      spaceId: 'space',
       path: 'from-chat.md',
     });
 
@@ -291,18 +268,15 @@ describe('the docs.* calls', () => {
     expect(markdown).toContain('## Marimo Bot\n\nHere it is.');
   });
 
-  it('refuses an unknown space and a path that leaves it', async () => {
-    await expect(call('docs.list', {spaceId: 'gone'})).rejects.toThrow(
-      /There is no space called "gone"/u,
-    );
+  it('refuses a path that leaves the folder', async () => {
     await expect(
-      call('docs.read', {spaceId: 'space', path: '../outside.md'}),
+      call('docs.read', {path: '../outside.md'}),
     ).rejects.toThrow(/is outside the workspace root/u);
   });
 
   it('refuses a malformed call before it reaches a file', async () => {
     await expect(
-      call('docs.read', {spaceId: 'space', path: ''}),
+      call('docs.read', {path: ''}),
     ).rejects.toThrow(/Invalid parameters for docs.read/u);
   });
 });

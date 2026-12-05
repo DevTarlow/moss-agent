@@ -43,12 +43,12 @@ export interface RunParams {
   harness: HarnessSpec;
   /** Prompt text that belongs to this turn, not to the bot. */
   instruction?: string;
-  /** Images this message carries, as paths relative to the Space. */
+  /** Images this message carries, as paths relative to the working folder. */
   attachments?: readonly Attachment[];
   /** A run nobody was watching: a scheduled job, today. */
   unattended?: boolean;
   /** Session metadata, when this turn is the first in a new conversation. */
-  session?: {title: string; spaceId?: string};
+  session?: {title: string};
 }
 
 export interface ApproveParams {
@@ -208,9 +208,6 @@ export class TurnEngine {
           type: 'session.created',
           profileId: params.profileId,
           title: params.session?.title ?? titleFor(params.text),
-          ...(params.session?.spaceId === undefined
-            ? {}
-            : {spaceId: params.session.spaceId}),
         });
       }
       opening.push(

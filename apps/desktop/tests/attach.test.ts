@@ -52,7 +52,7 @@ describe('attaching files to a message', () => {
     ]);
   });
 
-  it('refuses a file outside the space, and says which space', async () => {
+  it('refuses a file outside the folder, and says which folder', async () => {
     await writeFile(join(dir, 'elsewhere', 'notes.md'), 'private\n');
 
     const {files, skipped} = await attachableFiles(root, [
@@ -62,7 +62,7 @@ describe('attaching files to a message', () => {
     expect(files).toEqual([]);
     expect(skipped).toHaveLength(1);
     /*
-     * The reason names the space rather than saying "outside". The user chose
+     * The reason names the folder rather than saying "outside". The user chose
      * the file in a dialog that let them go anywhere; the sentence that helps is
      * the one that says what the boundary was.
      */
@@ -70,7 +70,7 @@ describe('attaching files to a message', () => {
     expect(skipped[0]?.name).toBe('notes.md');
   });
 
-  it('refuses a link that points out of the space', async () => {
+  it('refuses a link that points out of the folder', async () => {
     await writeFile(join(dir, 'elsewhere', 'secret.txt'), 'not yours\n');
     await symlink(join(dir, 'elsewhere', 'secret.txt'), join(root, 'link.txt'));
 
@@ -79,7 +79,7 @@ describe('attaching files to a message', () => {
     ]);
 
     expect(files).toEqual([]);
-    expect(skipped[0]?.reason).toContain('Outside the space');
+    expect(skipped[0]?.reason).toContain('Outside the folder');
   });
 
   it('accepts an image, because the vision model takes bytes', async () => {

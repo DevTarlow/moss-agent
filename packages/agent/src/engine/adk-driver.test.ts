@@ -853,7 +853,7 @@ describe('AdkDriver', () => {
     expect(first).toContain('omitted from the prompt');
   });
 
-  it('refuses a path that leaves the Space without asking the user', async () => {
+  it('refuses a path that leaves the folder without asking the user', async () => {
     const dir = await workDir();
     const model = new ScriptedLlm([
       [call('read_file', {path: '../outside.txt'})],

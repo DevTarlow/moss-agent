@@ -45,9 +45,9 @@ export const APP_CONTRACT: readonly string[] = [
 /**
  * The built-in harness.
  *
- * `memory.scopes` carries both layers by default. A profile that has no Space
- * still gets the person half, and the resolver never invents a Space scope for a
- * turn that does not have a folder.
+ * `memory.scopes` carries both layers by default — the person's half and the
+ * working folder's — because the app always has one folder to read the second
+ * from.
  */
 export const DEFAULT_HARNESS: HarnessBuiltin = {
   contract: APP_CONTRACT,

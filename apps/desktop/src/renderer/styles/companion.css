@@ -721,10 +721,9 @@ body.companion-body {
 /* -------------------------------------------------- status, drawer and picks */
 
 /*
- * The two facts a message needs that are not its words: the folder the
- * assistant works in, and how much it may do without asking. Between the moss
- * and the bar, where they are read before the box, and small — they are
- * context, not the thing the window is for.
+ * The one fact a message needs that is not its words: how much the assistant
+ * may do without asking. Between the moss and the bar, where it is read before
+ * the box, and small — it is context, not the thing the window is for.
  */
 .pet-status {
   display: flex;
@@ -738,7 +737,7 @@ body.companion-body {
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  max-width: 48%;
+  max-width: 100%;
   padding: 2px var(--space-2);
   overflow: hidden;
   background: color-mix(in srgb, var(--bg-elevated) 88%, transparent);

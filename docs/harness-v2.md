@@ -45,7 +45,7 @@ invariants have a named test in the new engine. See
 | Learning: traces, proposals, versions, rollback                     | New                                                  |
 | OpenAI-compatible transport, local server or hosted provider          | Ported                                               |
 | MCP client and wire format                                          | Ported                                               |
-| Profiles, Spaces, documents, jobs, text recall, secrets, OS service | Kept, adapted                                        |
+| Profiles, folder, documents, jobs, text recall, secrets, OS service | Kept, adapted                                        |
 | Electron shell, preload, tray, companion window                     | Kept                                                 |
 | Renderer shell and visual language                                  | Kept; pages added and replaced                       |
 | Dream-RSI (standalone)                                              | Removed; the trace recorder idea moves into learning |
@@ -57,8 +57,8 @@ invariants have a named test in the new engine. See
 
 ```
 apps/desktop        Electron shell, IPC, tray, companion, renderer
-packages/runtime    Node-side services: profiles, Spaces, documents, jobs,
-                    recall, secrets, service plans, v2 stores
+packages/runtime    Node-side services: profiles, the folder, documents,
+                    jobs, recall, secrets, service plans, v2 stores
 packages/agent      The clean-room core: harness, engine, context, policy,
                     tools, collab, learning, memory, skills, model gateway
 packages/protocol   The typed contract; zod schemas only
@@ -131,8 +131,8 @@ Rollback is selecting the parent.
 `permission` is the conversation's approval mode rather than a profile field.
 It is optional so a record written before the field keeps the hash it was
 recorded under; absent means `workspace-write`. `read-only` removes the tools
-that change a Space from what the turn offers, and `full-access` turns every
-gate to `never` in the driver, including a tool definition's own.
+that change the working folder from what the turn offers, and `full-access`
+turns every gate to `never` in the driver, including a tool definition's own.
 
 The eight Harness² components map as follows:
 
@@ -158,7 +158,7 @@ The prompt is assembled in one place, in this order:
 1. the app contract (unconditional, versioned with the app)
 2. the Role
 3. the Persona
-4. Space context (folder, documents index)
+4. the working folder's context (its path, the documents index)
 5. memory: rules whole, facts selected by relevance when the file is large
 6. the skills index (name and one line, never the body)
 7. the tools this turn can actually call, by name and one line, from the same
@@ -171,7 +171,7 @@ combined hash. A prompt that changes without a harness version changing is a
 bug the trace will show.
 
 Role, Persona and starter-role text name no tool. The tool list follows the
-_offer_, not the grant: a capability with no Space, store or connection behind it
+_offer_, not the grant: a capability with no store or connection behind it
 is absent from the definitions, so it is absent from the prompt too. That is what
 keeps a small model from being told about a tool the turn cannot call.
 
@@ -268,8 +268,8 @@ routes a message to a participant. Every event names its author.
 - `ask_agent` stays synchronous and depth-1, inside the parent turn, with the
   parent gate routing to the helper's unanswered call.
 - `delegate_task` is asynchronous: it returns a task id, runs in a task session
-  with the same Space and pinned harness, and posts a completion event with a
-  summary back to the origin conversation.
+  with the same working folder and pinned harness, and posts a completion event
+  with a summary back to the origin conversation.
 - A handoff note carries the task, constraints, what was tried, relevant files
   and acceptance criteria. A helper does not silently inherit the parent's whole
   conversation.
@@ -287,7 +287,6 @@ model. Recall's engine and weights live outside this migration, under
 
 ```
 profiles.json                          v2 profile + harness overrides
-workspaces.json                        folders and the current folder
 settings.json                          one v2 settings document
 harness/versions/<profile>/<n>.json    resolved specs, parent and hash
 learning/traces/<session>.jsonl        only when learning is on
@@ -296,7 +295,7 @@ learning/lessons.json
 learning/signals.json
 skills/<name>/SKILL.md                 versioned skills
 memory/<profile>/memory.md             person-scope memory + index
-<space>/.marimo/<profile>/memory.md    space-scope memory
+~/Marimo/.marimo/<profile>/memory.md   the folder's memory
 harness/sessions/<id>.jsonl            canonical event log (v2)
 sessions/<id>.jsonl                    the v1 ADK log, read until cutover
 tasks.json
@@ -331,12 +330,12 @@ refused with a sentence rather than run under a different policy: the turn was
 started with one contract and cannot finish under another. A new turn is the way
 forward.
 
-What the v2 path now has: memory, the user's skills, recall, literal workspace
-search, web search and fetch, jobs, bot drafting, direct @ addressing,
-`ask_agent`, `start_task` with posted results, the app-wide model server and a
-per-conversation Space,
-rename/delete, compaction, and the companion's turn instruction. Documents are
-the runtime's own service on both engines.
+What the v2 path now has: memory, the user's skills, recall, literal search of
+the working folder, web search and fetch, jobs, bot drafting, direct @
+addressing, `ask_agent`, `start_task` with posted results, the app-wide model
+server and one app-owned working folder, rename/delete, compaction, and the
+companion's turn instruction. Documents are the runtime's own service on both
+engines.
 
 A v1 conversation is brought forward when it is opened or on its next
 unaddressed send, provided it has no waiting card: its visible words are written
@@ -347,14 +346,15 @@ the original call, confirmation id, tool and arguments, so it can be answered on
 v2. There is no environment escape left for an ordinary conversation.
 
 The session index is a shared runtime service, so creating, listing, renaming,
-moving, deleting and reading a chat needs no turn engine at all.
+deleting and reading a chat needs no turn engine at all.
 
 `ask_agent` is now a real helper: the target bot runs as an ADK agent in the
 parent's session, with the tools its profile grants but without `ask_agent`
 (depth is one). A tool it gates raises a card on the parent's `ask_agent` call;
 the approval wakes the helper on the exact call it stopped on, through the parked
-ADK session kept for that parent conversation. The target's own memory, Space and
-model are resolved the same way a normal turn resolves them.
+ADK session kept for that parent conversation. The target's own memory and model
+are resolved the same way a normal turn resolves them, and every turn works in
+the one folder.
 
 V2 also caps the replayed history at a hard ceiling and says when it did; that
 remains a safety net behind the explicit summary.
@@ -367,7 +367,7 @@ answer.
 **Memory** is read into the prompt and written through `read_memory`,
 `update_memory` and `prune_memory`. The files are the same two-scope markdown
 files v1 uses (`memory/<profile>/memory.md` and
-`<space>/.marimo/<profile>/memory.md`), so a fact the person can read is a fact
+`~/Marimo/.marimo/<profile>/memory.md`), so a fact the person can read is a fact
 both engines know. The prompt is rebuilt per request, so a write lands in the
 very next request of the turn that made it, not only the next turn.
 
@@ -407,9 +407,9 @@ usage was not recorded rather than showing zeros.
 
 The card lists the recorded versions and can put one back. A restore applies the
 snapshot's name, Role, Persona, tool grants, skill grants, connector grant and
-model pair; the Space, the icon and the memory files are deliberately left
-alone, because they are not the harness. It asks for a second click and reloads
-the bot. The next turn records a new version, so the restore is itself
+model pair; the working folder, the icon and the memory files are deliberately
+left alone, because they are not the harness. It asks for a second click and
+reloads the bot. The next turn records a new version, so the restore is itself
 reversible.
 
 The same card carries the learning totals: memory writes still queued, reviews
@@ -492,7 +492,8 @@ from the old index. The tool still creates nothing; the person's Create click is
 the only path to a profile.
 
 Documents remain on the runtime's own service, which the agent does not need to
-replace: the file tools and the editor are two doors to the same Space files.
+replace: the file tools and the editor are two doors to the same working
+folder's files.
 
 ## Updates
 

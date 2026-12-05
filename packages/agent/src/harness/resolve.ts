@@ -42,9 +42,7 @@ export interface ResolveHarnessInput {
   app: HarnessAppDefaults;
   /** A version is assigned by the store, not invented here. */
   version: number;
-  /** Whether this turn has a Space to work in. */
-  hasSpace?: boolean;
-  /** The folder this turn is confined to, when it has one. */
+  /** The folder this turn is confined to. */
   workspaceRoot?: string;
   /** Whether any connector is actually connected, not merely granted. */
   hasConnectors?: boolean;
@@ -83,16 +81,14 @@ function mergeContext(
   profile: HarnessOverrides['context'],
   conversation: HarnessOverrides['context'],
   options: {
-    hasSpace: boolean;
     memorySoftLimitBytes?: number;
     contextLimit?: number;
   },
 ): HarnessContext {
-  const scopes = (
+  const scopes =
     conversation?.memory?.scopes ??
     profile?.memory?.scopes ??
-    builtin.memory.scopes
-  ).filter((scope) => options.hasSpace || scope !== 'space');
+    builtin.memory.scopes;
 
   const softLimit =
     profile?.memory?.softLimit ??
@@ -129,10 +125,9 @@ function mergeContext(
             ),
           },
     spaceContext:
-      options.hasSpace &&
-      (conversation?.spaceContext ??
-        profile?.spaceContext ??
-        builtin.spaceContext),
+      conversation?.spaceContext ??
+      profile?.spaceContext ??
+      builtin.spaceContext,
   };
 }
 
@@ -173,7 +168,6 @@ export function resolveHarness(input: ResolveHarnessInput): HarnessSpec {
   const profileOverrides = input.profile.harness;
   const conversationOverrides = input.conversation?.harness;
 
-  const hasSpace = input.hasSpace ?? input.workspaceRoot !== undefined;
   const hasConnectors = input.hasConnectors ?? false;
 
   /*
@@ -204,7 +198,6 @@ export function resolveHarness(input: ResolveHarnessInput): HarnessSpec {
     profileOverrides?.context,
     conversationOverrides?.context,
     {
-      hasSpace,
       ...(input.app.memorySoftLimitBytes === undefined
         ? {}
         : {memorySoftLimitBytes: input.app.memorySoftLimitBytes}),

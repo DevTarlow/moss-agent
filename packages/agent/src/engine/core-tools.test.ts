@@ -83,14 +83,14 @@ describe('toolsFor', () => {
     ).toEqual(['current_time']);
   });
 
-  it('does not offer a workspace tool when there is no Space', () => {
+  it('does not offer a folder tool when there is no folder', () => {
     const names = toolsFor(
       harness(undefined, ['current_time', 'read_file']),
     ).map((tool) => tool.name);
     expect(names).toEqual(['current_time']);
   });
 
-  it('offers a workspace tool when there is a Space', () => {
+  it('offers a folder tool when there is a folder', () => {
     expect(
       toolsFor(harness('/tmp/space', ['current_time', 'read_file'])).map(
         (tool) => tool.name,
@@ -102,7 +102,7 @@ describe('toolsFor', () => {
    * The grant is the profile's and stays whole so a ledger restore does not
    * take tools away; the mode decides what this turn is offered.
    */
-  it('does not offer the tools that change a Space in a read-only chat', () => {
+  it('does not offer the tools that change files in a read-only chat', () => {
     const spec = harness('/tmp/space', undefined, 'read-only');
     const names = toolsFor(spec).map((entry) => entry.name);
     expect(names).toEqual(['current_time', 'read_file', 'list_dir']);
@@ -323,7 +323,7 @@ describe('the core tools', () => {
     expect(commands).toEqual(['true']);
   });
 
-  it('refuses a path that leaves the Space', async () => {
+  it('refuses a path that leaves the folder', async () => {
     const dir = await workDir();
     const result = await tool('read_file').execute(
       {path: '../outside.txt'},
@@ -377,7 +377,7 @@ describe('the core tools', () => {
     expect((await stat(join(dir, 'notes'))).isDirectory()).toBe(true);
   });
 
-  it('refuses to delete a path that leaves the Space', async () => {
+  it('refuses to delete a path that leaves the folder', async () => {
     const dir = await workDir();
     const result = await tool('delete_file').execute(
       {path: '../outside.txt'},
@@ -448,7 +448,7 @@ describe('the core tools', () => {
     expect(String(result.result)).toContain('folder');
   });
 
-  it('refuses a move that leaves the Space', async () => {
+  it('refuses a move that leaves the folder', async () => {
     const dir = await workDir();
     await writeFile(join(dir, 'file.txt'), 'x', 'utf8');
     const result = await tool('move_file').execute(
@@ -537,7 +537,7 @@ describe('the core tools', () => {
     expect(String(result.result)).toContain('no such file');
   });
 
-  it('refuses a rename that leaves the Space', async () => {
+  it('refuses a rename that leaves the folder', async () => {
     const dir = await workDir();
     const result = await tool('rename_file').execute(
       {path: '../outside.md', name: 'inside.md'},
@@ -569,7 +569,7 @@ describe('the core tools', () => {
 });
 
 /*
- * The tools that reach outside the Space.
+ * The tools that reach outside the folder.
  *
  * They share a rule: the port is the switch. A tree with no accessibility
  * session is absent rather than offered and refused, because a model that is
@@ -590,7 +590,7 @@ describe('the reach tools', () => {
     expect(tool('desktop_tree').gate).toBe('always');
   });
 
-  it('lets a Read Only chat act on nothing outside the Space', () => {
+  it('lets a Read Only chat act on nothing outside the folder', () => {
     const spec = harness('/tmp/space', grants, 'read-only');
     expect(
       toolsFor(spec, {a11y: true}).map((entry) => entry.name),

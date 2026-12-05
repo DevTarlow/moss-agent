@@ -88,8 +88,6 @@ import type {
   SpokenAudio,
   StoredSkill,
   TranscriptMessage,
-  Workspace,
-  WorkspaceState,
 } from '@marimo/protocol';
 import type {AnyToolDefinition, JobService} from '@marimo/agent';
 
@@ -835,16 +833,12 @@ export class AgentService {
 
   private async recallScope(): Promise<{
     profileId: string;
-    workspaceRoot?: string;
+    workspaceRoot: string;
   }> {
     const profile = await this.runtime.profile();
-    const state = await this.runtime.workspaces();
-    const active = state.workspaces.find(
-      (entry) => entry.id === state.activeWorkspaceId,
-    );
     return {
       profileId: profile.id,
-      ...(active === undefined ? {} : {workspaceRoot: active.path}),
+      workspaceRoot: this.options.paths.appFolder,
     };
   }
 
@@ -915,14 +909,7 @@ export class AgentService {
      * happens to be showing, because that is the index the turn's own tools
      * read and wrote.
      */
-    void this.runtime
-      .conversationFolder(profileId, sessionId)
-      .then((workspaceRoot) => {
-        this.recall.refreshSoon(profileId, workspaceRoot);
-      })
-      .catch(() => {
-        // The index catches up on the next turn, or on a search.
-      });
+    this.recall.refreshSoon(profileId, this.options.paths.appFolder);
 
     this.idleReview = this.clearIdle(this.idleReview);
     /*
@@ -1489,118 +1476,49 @@ export class AgentService {
   }
 
   /**
-   * The folders this install works in.
+   * The working folder's documents.
    *
-   * Every mutation answers with the whole list, so the window never merges a
-   * single entry into a copy of its own.
+   * The service refuses anything that leaves the folder, so the five `docs.*`
+   * calls cannot reach a file outside it.
    */
-  async workspaces(): Promise<WorkspaceState> {
-    return await this.runtime.workspaces();
-  }
-
-  async addWorkspace(path: string): Promise<WorkspaceState> {
-    return await this.runtime.addWorkspace(path);
-  }
-
-  async selectWorkspace(workspaceId: string): Promise<WorkspaceState> {
-    return await this.runtime.selectWorkspace(workspaceId);
-  }
-
-  async renameWorkspace(
-    workspaceId: string,
-    name: string,
-  ): Promise<WorkspaceState> {
-    return await this.runtime.renameWorkspace(workspaceId, name);
-  }
-
-  async removeWorkspace(workspaceId: string): Promise<WorkspaceState> {
-    return await this.runtime.removeWorkspace(workspaceId);
-  }
-
-  /** One folder, for the caller that opens it in the file manager. */
-  async workspace(workspaceId: string): Promise<Workspace> {
-    const workspace = await this.runtime.workspaceById(workspaceId);
-    if (workspace === undefined) {
-      throw new Error(`Unknown workspace: ${workspaceId}`);
-    }
-    return workspace;
-  }
-
-  /**
-   * A space's documents.
-   *
-   * The window names a space and never a path: the runtime resolves the id and
-   * the service refuses anything that leaves the folder, so the five `docs.*`
-   * calls cannot reach a file the user did not load.
-   */
-  async documentsFor(spaceId: string): Promise<DocumentService> {
-    return await this.runtime.documentsFor(spaceId);
+  async documentsFor(): Promise<DocumentService> {
+    return await this.runtime.documentsFor();
   }
 
   /** One document's text, and the revision a write has to be based on. */
-  async readDocument(spaceId: string, path: string): Promise<DocumentRead> {
-    return await this.runtime.readDocument(spaceId, path);
+  async readDocument(path: string): Promise<DocumentRead> {
+    return await this.runtime.readDocument(path);
   }
 
   /** Writes a document, or answers that it moved on since it was read. */
   async writeDocument(
-    spaceId: string,
     path: string,
     text: string,
     revision: DocumentRevision,
   ): Promise<DocumentWrite> {
-    return await this.runtime.writeDocument(spaceId, path, text, revision);
+    return await this.runtime.writeDocument(path, text, revision);
   }
 
-  /** A new, empty document in one of a space's folders. */
+  /** A new, empty document in one of the folder's directories. */
   async createDocument(
-    spaceId: string,
     dir: string | undefined,
     name: string,
   ): Promise<DocumentRead> {
-    return await this.runtime.createDocument(spaceId, dir, name);
+    return await this.runtime.createDocument(dir, name);
   }
 
   /** A new folder, with any levels above it that the path names. */
-  async createDocumentFolder(
-    spaceId: string,
-    path: string,
-  ): Promise<{path: string}> {
-    return await this.runtime.createDocumentFolder(spaceId, path);
+  async createDocumentFolder(path: string): Promise<{path: string}> {
+    return await this.runtime.createDocumentFolder(path);
   }
 
-  /** A conversation written into a space as a document. */
+  /** A conversation written into the folder as a document. */
   async saveChatAsDocument(
     profileId: string,
     sessionId: string,
-    spaceId: string,
     path: string,
   ): Promise<DocumentRead> {
-    return await this.runtime.saveChatAsDocument(
-      profileId,
-      sessionId,
-      spaceId,
-      path,
-    );
-  }
-
-  /** Re-files a conversation, or unfiles it with `null`. */
-  async moveSession(
-    profileId: string,
-    sessionId: string,
-    workspaceId: string | null,
-  ): Promise<SessionSummary> {
-    const session = await this.runtime.setSessionWorkspace(
-      profileId,
-      sessionId,
-      workspaceId,
-    );
-    if (await this.harnessHasLog(sessionId)) {
-      await this.runtime
-        .harness()
-        .moveSession(profileId, sessionId, workspaceId);
-    }
-    return session;
+    return await this.runtime.saveChatAsDocument(profileId, sessionId, path);
   }
 
   async renameSession(
@@ -1638,14 +1556,6 @@ export class AgentService {
       sessionId,
       permission,
     );
-  }
-
-    /** The folder a conversation works in, for judging an attached file. */
-  async conversationFolder(
-    profileId: string,
-    sessionId: string,
-  ): Promise<string | undefined> {
-    return await this.runtime.conversationFolder(profileId, sessionId);
   }
 
   /** Replaces the older part of a conversation with a summary. */
@@ -1707,8 +1617,7 @@ export class AgentService {
     const title = `Plugin: ${plugin}`;
     const sessions = await this.listSessions();
     const existing = sessions.find((session) => session.title === title);
-    const session =
-      existing ?? (await this.createSession(profile.id, undefined, title));
+    const session = existing ?? (await this.createSession(profile.id, title));
     const harness = this.runtime.harness();
     if (harness.isRunning(session.id)) {
       return {
@@ -1879,7 +1788,6 @@ export class AgentService {
 
   async createSession(
     profileId: string,
-    spaceId?: string,
     title?: string,
   ): Promise<SessionSummary> {
     /*
@@ -1887,11 +1795,7 @@ export class AgentService {
      * thing said in it. A plugin's conversation is the exception — it is
      * created empty and titled so the person can find it again.
      */
-    const session = await this.runtime.createSession(
-      profileId,
-      title,
-      spaceId,
-    );
+    const session = await this.runtime.createSession(profileId, title);
     if (session === undefined) {
       throw new Error('There is no assistant by that id.');
     }

@@ -6,7 +6,7 @@
  * store copies what the tool is about to lose into the app's own data directory,
  * keyed by conversation and turn, so the turn's message can offer to put it
  * back. It is not a trash can: it keeps the last few turns and then forgets,
- * because a checkpoint nobody will undo is a second copy of the Space growing
+ * because a checkpoint nobody will undo is a second copy of the folder growing
  * forever.
  *
  * **Nothing here can fail a tool.** Every write is best effort and swallowed:
@@ -20,8 +20,8 @@
  * (or "absent" for a delete), and the undo refuses a file that no longer
  * matches with a sentence naming it.
  *
- * The store lives under user data, never inside the Space: it must survive the
- * Space being moved, and `Reset Marimo Bot` must be able to erase it with the
+ * The store lives under user data, never inside the working folder: it is the
+ * app's own record, and `Reset Marimo Bot` must be able to erase it with the
  * rest of the app's data.
  */
 import {createHash, randomUUID} from 'node:crypto';
@@ -207,7 +207,7 @@ export class CheckpointStore {
     }
     if (manifest.workspaceRoot !== workspaceRoot) {
       throw new Error(
-        'This chat’s Space has changed since that turn, so its files can no longer be put back here.',
+        'This chat’s working folder has changed since that turn, so its files can no longer be put back here.',
       );
     }
 

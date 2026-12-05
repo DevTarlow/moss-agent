@@ -32,7 +32,7 @@ export interface HarnessPromptContext {
    * The tools this turn can actually call, by name and one line.
    *
    * Supplied by the adapter from the definitions it wraps, not read from
-   * `harness.tools.grants`: a grant the turn cannot use (no Space, no service)
+   * `harness.tools.grants`: a grant the turn cannot use (no folder, no service)
    * is not offered, and a prompt that named it would advertise a capability the
    * turn does not have. Each description is already bounded by the caller.
    */
@@ -121,7 +121,7 @@ export function composeHarnessInstruction(
   } else if (permission === 'read-only') {
     sections.push(
       '# Approvals\n\n' +
-        'This chat is set to Read Only: the tools that change this Space or ' +
+        'This chat is set to Read Only: the tools that change files or ' +
         'run a command are not available here. Do not offer to use them; say ' +
         'what is switched off and that the approval mode can be changed ' +
         'beside the message box.',

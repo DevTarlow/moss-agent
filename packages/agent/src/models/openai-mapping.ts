@@ -242,7 +242,7 @@ export function toOpenAiMessages(contents: Content[]): OpenAiMessage[] {
     messages.push(...toolResults);
     /*
      * An image arrives as ADK `inlineData` and leaves as an OpenAI `image_url`
-     * data URL. The bytes are read by the driver from the Space at request time;
+     * data URL. The bytes are read by the driver from the folder at request time;
      * a missing or unreadable file has already been turned into a text note, so
      * there is nothing here to refuse.
      */

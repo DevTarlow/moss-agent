@@ -1,13 +1,13 @@
 /**
  * What a turn changed, and what it takes to put it back.
  *
- * A checkpoint is not a trash can and not a second copy of the Space: it is the
+ * A checkpoint is not a trash can and not a second copy of the folder: it is the
  * bytes a turn's file tools were about to destroy, kept so that the turn can be
  * undone from its own message while it is recent. The document is app-owned and
  * lives under user data, never inside the folder it is about.
  *
  * The store itself is in `@marimo/runtime`; these are the shapes that cross IPC
- * to the window, and they name paths relative to the Space so a card cannot be
+ * to the window, and they name paths relative to the working folder so a card cannot be
  * handed an absolute path outside it.
  */
 
@@ -16,7 +16,7 @@ export type CheckpointAction = 'write' | 'move' | 'rename' | 'delete';
 
 /** One file a turn changed, as the transcript's Undo row names it. */
 export interface CheckpointFile {
-  /** Path relative to the Space, as the tool received it. */
+  /** Path relative to the working folder, as the tool received it. */
   path: string;
   action: CheckpointAction;
   /** Whether this file can actually be restored (a large one may not be). */

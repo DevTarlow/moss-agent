@@ -107,7 +107,7 @@ describe('the web and knowledge tools', () => {
     expect(String(result.result)).toContain('Retries');
   });
 
-  it('finds a literal phrase in the Space', async () => {
+  it('finds a literal phrase in the folder', async () => {
     const dir = await workDir();
     await writeFile(join(dir, 'notes.md'), 'first line\nthe deploy runs at noon\n', 'utf8');
     const result = await tool('search_knowledge_base').execute(

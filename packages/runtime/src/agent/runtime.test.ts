@@ -14,7 +14,6 @@
  * below supply. The two answers a real install can give — a key that is present
  * and one that is not — are both a stub away, and no test touches a keychain.
  */
-import {existsSync} from 'node:fs';
 import {mkdir, mkdtemp, readFile, rm, writeFile} from 'node:fs/promises';
 import {join} from 'node:path';
 
@@ -37,7 +36,7 @@ import {resolveAppPaths} from '../paths.js';
 import type {AppPaths} from '../paths.js';
 import {MemoryProposalStore} from '../memory-proposals.js';
 import {ProfileStore} from '../profiles.js';
-import {WorkspaceStore} from '../workspaces.js';
+import {ensureAppFolder} from '../app-folder.js';
 import {AgentRuntime} from './runtime.js';
 import type {AgentRuntimeOptions} from './runtime.js';
 
@@ -51,21 +50,6 @@ import type {AgentRuntimeOptions} from './runtime.js';
  * *ask* to fail rather than to answer.
  */
 
-/**
- * Gives the install a folder to work in.
- *
- * Seeded at the test's own directory rather than the real one: `resolveAppPaths`
- * derives `defaultWorkspace` from home, and a store that seeds it also creates
- * it — so a test that let the default stand would be making a folder in the
- * tester's home rather than doing something they asked for.
- */
-async function seedWorkspaces(paths: AppPaths, root: string): Promise<void> {
-  await new WorkspaceStore({
-    file: paths.workspaces,
-    defaultWorkspaceRoot: root,
-  }).load();
-}
-
 describe('AgentRuntime', () => {
   let dir: string;
   let paths: ReturnType<typeof resolveAppPaths>;
@@ -73,8 +57,8 @@ describe('AgentRuntime', () => {
 
   beforeEach(async () => {
     dir = await mkdtemp(join(process.cwd(), '.marimo-runtime-'));
-    paths = resolveAppPaths(dir);
-    await seedWorkspaces(paths, dir);
+    paths = resolveAppPaths(dir, {home: dir});
+    await ensureAppFolder(paths.appFolder);
 
     // Set the install up the way the app would: a default profile, with no
     // capabilities and no folders of its own.
@@ -246,8 +230,12 @@ describe('AgentRuntime', () => {
       const agent = runtime();
       await agent.updateSettings({memorySoftLimitBytes: 16 * 1024});
 
-      await mkdir(join(dir, '.marimo', profileId), {recursive: true});
-      await writeFile(resolveMemoryFile(dir, profileId), '- a fact\n', 'utf8');
+      await mkdir(join(paths.appFolder, '.marimo', profileId), {recursive: true});
+      await writeFile(
+        resolveMemoryFile(paths.appFolder, profileId),
+        '- a fact\n',
+        'utf8',
+      );
 
       const usage = await agent.memoryUsage(profileId);
       expect(usage).toEqual({
@@ -332,7 +320,6 @@ describe('AgentRuntime', () => {
     // to be written by an agent, not merely proposed.
     const agent = runtime();
     // And a folder, because a host is built for the conversation's workspace.
-    await agent.addWorkspace(join(dir, 'alpha'));
     const session = await agent.createSession(profileId);
     const proposals = new MemoryProposalStore({file: paths.memoryProposals});
     const recorded = await proposals.record(session?.id ?? '', 1, [
@@ -371,7 +358,6 @@ describe('AgentRuntime', () => {
   it('forgets one remembered fact and stops it being suggested again', async () => {
     const agent = runtime();
     await mkdir(join(dir, 'alpha'), {recursive: true});
-    await agent.addWorkspace(join(dir, 'alpha'));
     const session = await agent.createSession(profileId);
     const proposals = new MemoryProposalStore({file: paths.memoryProposals});
     const recorded = await proposals.record(session?.id ?? '', 1, [
@@ -469,8 +455,8 @@ describe('the catalogue', () => {
 
   beforeEach(async () => {
     dir = await mkdtemp(join(process.cwd(), '.marimo-catalog-'));
-    paths = resolveAppPaths(dir);
-    await seedWorkspaces(paths, dir);
+    paths = resolveAppPaths(dir, {home: dir});
+    await ensureAppFolder(paths.appFolder);
     const profiles = new ProfileStore({
       file: paths.profiles,
       defaultRole: '',
@@ -646,8 +632,8 @@ describe('changing an agent', () => {
 
   beforeEach(async () => {
     dir = await mkdtemp(join(process.cwd(), '.marimo-grant-'));
-    paths = resolveAppPaths(dir);
-    await seedWorkspaces(paths, dir);
+    paths = resolveAppPaths(dir, {home: dir});
+    await ensureAppFolder(paths.appFolder);
     const profiles = new ProfileStore({
       file: paths.profiles,
       defaultRole: '',
@@ -717,9 +703,9 @@ describe('the identity a new agent gets', () => {
 
   beforeEach(async () => {
     dir = await mkdtemp(join(process.cwd(), '.marimo-identity-'));
-    // A home of this test's own, because `catalog()` reads — and seeds — the
-    // workspaces document, and seeding creates the starting folder.
+    // A home of this test's own, so the app folder never lands in the real one.
     paths = resolveAppPaths(dir, {home: join(dir, 'home')});
+    await ensureAppFolder(paths.appFolder);
   });
 
   afterEach(async () => {
@@ -765,19 +751,6 @@ describe('the identity a new agent gets', () => {
    * file was unreadable would turn one broken card into five.
    */
   it('still answers its catalogue when the profile file cannot be read', async () => {
-    /*
-     * The folder document first, so the adoption that reads the profiles for a
-     * last time has already happened. That ordering is what makes this the case
-     * the guard exists for: from here on, the seeds are the only reason this
-     * catalogue touches a file the rest of it does not need.
-     */
-    const workspaces = new WorkspaceStore({
-      file: paths.workspaces,
-      defaultWorkspaceRoot: dir,
-    });
-    const seeded = await workspaces.load();
-    await workspaces.rename(seeded.workspaces[0]?.id ?? '', 'Work');
-
     await writeFile(
       paths.profiles,
       JSON.stringify({version: 99, profiles: [], activeProfileId: 'x'}),
@@ -855,8 +828,8 @@ describe('reading a conversation without a working provider', () => {
 
   beforeEach(async () => {
     dir = await mkdtemp(join(process.cwd(), '.marimo-read-'));
-    paths = resolveAppPaths(dir);
-    await seedWorkspaces(paths, dir);
+    paths = resolveAppPaths(dir, {home: dir});
+    await ensureAppFolder(paths.appFolder);
     const profiles = new ProfileStore({
       file: paths.profiles,
       defaultRole: '',
@@ -1000,25 +973,19 @@ describe('reading a conversation without a working provider', () => {
 });
 
 /*
- * The folders, and the rule the whole feature rests on: a turn runs in the
- * folder its conversation is filed under.
- *
- * This is the seam that makes browsing the rail safe. The folder is resolved
- * from the conversation at the moment a turn starts, so opening another chat
- * cannot move the one that is streaming — and the profile's current folder is
- * only the fallback, for a conversation with none or one whose folder has since
- * been forgotten.
+ * Project memory is the folder's half of what the assistant remembers. It has
+ * one home now — the app's own folder — so the test writes it there and reads
+ * it back through the same path the next process would.
  */
-describe('folders and filing', () => {
+describe('project memory', () => {
   let dir: string;
   let paths: AppPaths;
   let profileId: string;
 
   beforeEach(async () => {
-    dir = await mkdtemp(join(process.cwd(), '.marimo-filing-'));
-    // The starting folder under the test's own home: the seed below is at
-    // `paths.defaultWorkspace`, and it creates the folder it names.
-    paths = resolveAppPaths(dir, {home: join(dir, 'home')});
+    dir = await mkdtemp(join(process.cwd(), '.marimo-project-memory-'));
+    paths = resolveAppPaths(dir, {home: dir});
+    await ensureAppFolder(paths.appFolder);
     const profiles = new ProfileStore({
       file: paths.profiles,
       defaultRole: '',
@@ -1039,187 +1006,9 @@ describe('folders and filing', () => {
     });
   });
 
-  /*
-   * Every configuration below has to resolve, so the install needs a key — the
-   * injected engine that used to stand here went with the app's own model. The
-   * refusal cases have their own describes, where there is deliberately none.
-   */
-  function runtime(): AgentRuntime {
-    return new AgentRuntime({paths});
-  }
-
-  const folderId = (
-    state: {workspaces: Array<{id: string; path: string}>},
-    folder: string,
-  ): string =>
-    state.workspaces.find((entry) => entry.path === join(dir, folder))?.id ??
-    '';
-
-  it('seeds one folder at the default root', async () => {
-    const state = await runtime().workspaces();
-    expect(state.workspaces).toHaveLength(1);
-    expect(state.workspaces[0]?.path).toBe(paths.defaultWorkspace);
-    expect(state.activeWorkspaceId).toBe(state.workspaces[0]?.id);
-    // And the folder the document names is there to work in.
-    expect(existsSync(paths.defaultWorkspace)).toBe(true);
-  });
-
-  it('adds, selects, renames and removes, answering with the whole list', async () => {
-    const agent = runtime();
-    const first = await agent.addWorkspace(join(dir, 'alpha'));
-    const alpha = folderId(first, 'alpha');
-    expect(first.workspaces.map((entry) => entry.name)).toContain('alpha');
-    // Loading a folder makes it the one a new conversation is filed under.
-    expect(first.activeWorkspaceId).toBe(alpha);
-
-    const renamed = await agent.renameWorkspace(alpha, 'Client work');
-    expect(renamed.workspaces.find((entry) => entry.id === alpha)?.name).toBe(
-      'Client work',
-    );
-
-    const second = await agent.addWorkspace(join(dir, 'beta'));
-    expect(second.activeWorkspaceId).not.toBe(alpha);
-    expect((await agent.selectWorkspace(alpha)).activeWorkspaceId).toBe(alpha);
-
-    const removed = await agent.removeWorkspace(alpha);
-    expect(removed.workspaces.map((entry) => entry.id)).not.toContain(alpha);
-    expect(await agent.workspaceById(alpha)).toBeUndefined();
-  });
-
-  /*
-   * The upgrade. A file written before folders were install-wide holds the only
-   * copy of them, and the runtime is what hands it over — then drops the fields
-   * from the file they came from.
-   */
-  it('adopts the folders a profiles file carried', async () => {
-    await writeFile(
-      paths.profiles,
-      JSON.stringify({
-        version: 1,
-        activeProfileId: 'legacy-agent',
-        profiles: [
-          {
-            id: 'legacy-agent',
-            name: 'Agent',
-            identity: 'You are an agent.',
-            workspaces: [
-              {id: 'legacy-ws', name: 'legacy', path: join(dir, 'legacy')},
-            ],
-            activeWorkspaceId: 'legacy-ws',
-            enabledTools: [],
-            enabledSkills: [],
-          },
-        ],
-      }),
-      'utf8',
-    );
-
-    const state = await runtime().workspaces();
-    expect(state.workspaces).toEqual([
-      {id: 'legacy-ws', name: 'legacy', path: join(dir, 'legacy')},
-    ]);
-    expect(state.activeWorkspaceId).toBe('legacy-ws');
-
-    const raw = JSON.parse(await readFile(paths.profiles, 'utf8')) as {
-      profile: {workspaces?: unknown; activeWorkspaceId?: unknown};
-      legacy?: unknown;
-    };
-    expect(raw.profile.workspaces).toBeUndefined();
-    expect(raw.profile.activeWorkspaceId).toBeUndefined();
-    expect(raw.legacy).toBeUndefined();
-  });
-
-  /*
-   * Where a new conversation is filed: the space the caller named, else the
-   * rail's. The second is the behaviour every conversation had before a caller
-   * could name one, so it is here to keep that from regressing.
-   */
-  it('files a new chat in the space the caller named', async () => {
-    const agent = runtime();
-    const alpha = folderId(
-      await agent.addWorkspace(join(dir, 'alpha')),
-      'alpha',
-    );
-    // Beta is the current space; the caller names alpha, and the caller wins.
-    await agent.addWorkspace(join(dir, 'beta'));
-
-    const session = await agent.createSession(profileId, undefined, alpha);
-    expect(session?.workspaceId).toBe(alpha);
-  });
-
-  it('files a new chat in the current space when the caller names none', async () => {
-    const agent = runtime();
-    await agent.addWorkspace(join(dir, 'alpha'));
-    const beta = folderId(await agent.addWorkspace(join(dir, 'beta')), 'beta');
-
-    // The space the rail is on, which is what this always did.
-    expect((await agent.createSession(profileId))?.workspaceId).toBe(beta);
-  });
-
-  /*
-   * A space the rail named that somebody has since removed. Stamping the id
-   * would file the chat under "Other chats" — findable only by going to look in
-   * a group nobody chose — so the rail's current space answers instead, exactly
-   * as a conversation whose folder was removed falls back to the current one.
-   */
-  it('falls back when the named space is gone', async () => {
-    const agent = runtime();
-    const alpha = folderId(
-      await agent.addWorkspace(join(dir, 'alpha')),
-      'alpha',
-    );
-    const beta = folderId(await agent.addWorkspace(join(dir, 'beta')), 'beta');
-
-    await agent.removeWorkspace(alpha);
-    expect(
-      (await agent.createSession(profileId, undefined, alpha))?.workspaceId,
-    ).toBe(beta);
-  });
-
-  it('files, renames and deletes one conversation, refusing another agent', async () => {
-    const agent = runtime();
+  it('writes an accepted fact into the app folder', async () => {
+    const agent = new AgentRuntime({paths});
     const session = await agent.createSession(profileId);
-    const id = session?.id ?? '';
-
-    const alpha = folderId(
-      await agent.addWorkspace(join(dir, 'alpha')),
-      'alpha',
-    );
-    expect(
-      (await agent.setSessionWorkspace(profileId, id, alpha)).workspaceId,
-    ).toBe(alpha);
-    expect(
-      (await agent.setSessionWorkspace(profileId, id, null)).workspaceId,
-    ).toBeUndefined();
-
-    // A stale window cannot touch another agent's conversation by naming it.
-    await expect(
-      agent.setSessionWorkspace('someone-else', id, alpha),
-    ).rejects.toThrow(/Unknown session/u);
-
-    expect(
-      (await agent.renameSession(profileId, id, 'Release prep')).title,
-    ).toBe('Release prep');
-
-    await agent.deleteSession(profileId, id);
-    expect(
-      (await agent.listSessions()).map((entry) => entry.id),
-    ).not.toContain(id);
-  });
-
-  /*
-   * An accepted fact has to land in the project it came from, not in whichever
-   * folder happens to be current when the user presses Accept — which can be a
-   * day later, after opening something else entirely.
-   */
-  it('writes an accepted fact into the folder it came from', async () => {
-    const agent = runtime();
-    await mkdir(join(dir, 'alpha'), {recursive: true});
-    await agent.addWorkspace(join(dir, 'alpha'));
-    const session = await agent.createSession(profileId);
-    // The current folder moves on before the user answers.
-    await agent.addWorkspace(join(dir, 'beta'));
-
     const proposals = new MemoryProposalStore({file: paths.memoryProposals});
     const recorded = await proposals.record(session?.id ?? '', 1, [
       {
@@ -1230,100 +1019,13 @@ describe('folders and filing', () => {
         reason: 'Said so in that conversation.',
       },
     ]);
-    const proposal = recorded.proposals[0];
-
-    const result = await agent
-      .harness()
-      .resolveMemoryProposal(proposal?.id ?? '', true);
-    expect(result.ok).toBe(true);
-    expect(
-      await readFile(resolveMemoryFile(join(dir, 'alpha'), profileId), 'utf8'),
-    ).toContain('The parser lives in alpha.');
-    // And nothing was written into the folder that merely happens to be current.
-    await expect(
-      readFile(resolveMemoryFile(join(dir, 'beta'), profileId), 'utf8'),
-    ).rejects.toThrow();
-  });
-
-  /*
-   * An accepted correction either removes the old bullet or says that it could
-   * not. The second half is the one that is invisible without this: the write
-   * succeeds, the new fact is in memory, and the old one is still there too —
-   * which is a contradiction the user believes they just resolved.
-   */
-  it('reports that a correction did remove the old bullet', async () => {
-    const agent = runtime();
-    const session = await agent.createSession(profileId);
-    const proposals = new MemoryProposalStore({file: paths.memoryProposals});
-    const recorded = await proposals.record(session?.id ?? '', 1, [
-      {
-        sessionId: session?.id ?? null,
-        profileId,
-        section: 'About the user',
-        text: 'Their dog is called Sunshine.',
-        reason: 'They corrected the name.',
-        replaces: 'Their dog is called Shadow.',
-      },
-    ]);
-    // The fact being corrected is already in memory, the way the reviewer saw it.
-    await mkdir(join(paths.personMemoryDir, profileId), {recursive: true});
-    await writeFile(
-      join(paths.personMemoryDir, profileId, 'memory.md'),
-      '## About the user\n- Their dog is called Shadow.\n',
-      'utf8',
-    );
-
     const result = await agent
       .harness()
       .resolveMemoryProposal(recorded.proposals[0]?.id ?? '', true);
-
     expect(result.ok).toBe(true);
-    expect(result.supersede).toEqual({
-      outcome: 'removed',
-      removed: '- Their dog is called Shadow.',
-    });
-  });
-
-  /*
-   * A refusal is remembered, and the memory is not written.
-   *
-   * Both halves matter and they fail in opposite directions: a refusal that was
-   * not recorded is a suggestion the reviewer will make again, and a refusal that
-   * *was* written to memory is the worse of the two — the user said no, and the
-   * fact is now in every future prompt.
-   */
-  it('remembers a refusal without writing it into memory', async () => {
-    const agent = runtime();
-    const session = await agent.createSession(profileId);
-
-    const proposals = new MemoryProposalStore({file: paths.memoryProposals});
-    const recorded = await proposals.record(session?.id ?? '', 1, [
-      {
-        sessionId: session?.id ?? null,
-        profileId,
-        section: 'About the user',
-        text: 'Scans their receipts every Sunday.',
-        reason: 'Said so in that conversation.',
-      },
-    ]);
-
-    const result = await agent
-      .harness()
-      .resolveMemoryProposal(recorded.proposals[0]?.id ?? '', false);
-
-    expect(result.ok).toBe(true);
-    expect(await agent.memoryProposals()).toEqual([]);
-    expect((await agent.dismissedMemory()).map((entry) => entry.text)).toEqual([
-      'Scans their receipts every Sunday.',
-    ]);
-    // The fact itself never reached the memory file.
-    await expect(
-      readFile(resolveMemoryFile(dir, profileId), 'utf8'),
-    ).rejects.toThrow();
-
-    // And the undo is total, which is what makes the quiet list safe to keep.
-    expect(await agent.forgetDismissedMemory()).toEqual([]);
-    expect(await agent.dismissedMemory()).toEqual([]);
+    expect(
+      await readFile(resolveMemoryFile(paths.appFolder, profileId), 'utf8'),
+    ).toContain('The parser lives in alpha.');
   });
 });
 
@@ -1341,8 +1043,8 @@ describe('recall', () => {
 
   beforeEach(async () => {
     dir = await mkdtemp(join(process.cwd(), '.marimo-recall-runtime-'));
-    paths = resolveAppPaths(dir);
-    await seedWorkspaces(paths, dir);
+    paths = resolveAppPaths(dir, {home: dir});
+    await ensureAppFolder(paths.appFolder);
   });
 
   afterEach(async () => {

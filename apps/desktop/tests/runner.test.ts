@@ -22,7 +22,7 @@ import {
   mcpSecretFile,
   ProfileStore,
   SettingsStore,
-  WorkspaceStore,
+  ensureAppFolder,
   resolveAppPaths,
 } from '@marimo/runtime';
 import type {AppPaths} from '@marimo/runtime';
@@ -62,7 +62,7 @@ describe('runDue', () => {
 
   beforeEach(async () => {
     dir = await mkdtemp(join(process.cwd(), '.marimo-runner-'));
-    paths = resolveAppPaths(dir);
+    paths = resolveAppPaths(dir, {home: dir});
     /*
      * A model-server address nothing is listening on. The default is llama.cpp's
      * 8080, and a developer running llama.cpp while the suite runs would turn
@@ -93,14 +93,8 @@ describe('runDue', () => {
 
   /** A profile and a job that came due five minutes ago. */
   async function seedDueJob(): Promise<void> {
-    /*
-     * A folder for the install, seeded at the test's own directory rather than
-     * the real home `resolveAppPaths` would otherwise point at.
-     */
-    await new WorkspaceStore({
-      file: paths.workspaces,
-      defaultWorkspaceRoot: dir,
-    }).load();
+    // The app folder, created the way the runner creates it.
+    await ensureAppFolder(paths.appFolder);
 
     const profiles = new ProfileStore({
       file: paths.profiles,
@@ -387,7 +381,7 @@ describe('the connector secrets the runner reads', () => {
 
   beforeEach(async () => {
     dir = await mkdtemp(join(process.cwd(), '.marimo-runner-secrets-'));
-    paths = resolveAppPaths(dir);
+    paths = resolveAppPaths(dir, {home: dir});
   });
 
   afterEach(async () => {

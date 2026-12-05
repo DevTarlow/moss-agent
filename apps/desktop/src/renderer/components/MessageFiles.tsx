@@ -3,9 +3,8 @@
  *
  * A user's message is one string, and the files on it are paths in that string
  * — the transcript holds no second copy to draw from. So a picture is fetched
- * through `marimo-asset://` from the conversation's own Space: the main process
- * resolves the conversation's folder and refuses anything outside it, with the
- * same guard the agent's file tools use.
+ * through `marimo-asset://` from the app's working folder: the main process
+ * refuses anything outside it, with the same guard the agent's file tools use.
  *
  * The thumbnail is deliberately smaller than the message column and capped in
  * both directions: a 4000-pixel photograph drawn at its own size turns one
@@ -29,15 +28,15 @@ export interface PreviewTarget {
   name: string;
 }
 
-/** The Space a transcript's pictures come from. */
-export interface MessageSpace {
+/** The conversation whose pictures a transcript draws. */
+export interface ConversationRef {
   profileId: string;
   sessionId: string;
 }
 
 export function MessageFiles({
   files,
-  space,
+  conversation,
   onPreview,
 }: {
   files: readonly AttachedFile[];
@@ -47,7 +46,7 @@ export function MessageFiles({
    * Null draws the files' names: there is no URL to ask for without a
    * conversation, and a picture that is certain to fail is worse than its name.
    */
-  space: MessageSpace | null;
+  conversation: ConversationRef | null;
   onPreview: (target: PreviewTarget) => void;
 }): React.JSX.Element | null {
   if (files.length === 0) {
@@ -56,11 +55,11 @@ export function MessageFiles({
   return (
     <div className="message-files">
       {files.map((file, index) =>
-        space !== null && isImagePath(file.path) ? (
+        conversation !== null && isImagePath(file.path) ? (
           <AttachedImage
             key={`${String(index)}:${file.path}`}
             file={file}
-            space={space}
+            conversation={conversation}
             onPreview={onPreview}
           />
         ) : (
@@ -74,18 +73,22 @@ export function MessageFiles({
 /** One picture, small enough to sit in a message and a button to see it larger. */
 function AttachedImage({
   file,
-  space,
+  conversation,
   onPreview,
 }: {
   file: AttachedFile;
-  space: MessageSpace;
+  conversation: ConversationRef;
   onPreview: (target: PreviewTarget) => void;
 }): React.JSX.Element {
   const [broken, setBroken] = useState(false);
   if (broken) {
     return <FileChip file={file} />;
   }
-  const source = spaceImageUrl(space.profileId, space.sessionId, file.path);
+  const source = spaceImageUrl(
+    conversation.profileId,
+    conversation.sessionId,
+    file.path,
+  );
   return (
     <button
       type="button"

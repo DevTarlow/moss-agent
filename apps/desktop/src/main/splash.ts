@@ -2,11 +2,10 @@
  * The welcome window.
  *
  * A small, frameless window that only exists for the first run: it asks for a
- * model server, a Space and how much access, then hands over to the moss. It is
- * a separate *window* rather than a page in the workspace because the workspace
- * does not open at launch any more — the companion is the app — and a first run
- * that had to open the whole chat window first would be showing somebody a
- * transcript before the assistant can answer.
+ * model server and how much access, then hands over to the moss. It is a
+ * separate *window* rather than a page in a chat window because the companion
+ * is the app, and a first run that had to open a whole chat window first would
+ * be showing somebody a transcript before the assistant can answer.
  *
  * Closing it without finishing quits the app, because an install with no model
  * server is one the moss can only answer with a notice, and a first run that can

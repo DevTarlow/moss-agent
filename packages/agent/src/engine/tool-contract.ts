@@ -1,7 +1,7 @@
 /**
  * The v2 tool contract.
  *
- * A tool is data: a name, a description, a zod schema, whether it needs a Space
+ * A tool is data: a name, a description, a zod schema, whether it needs a folder
  * or a service, and a function that returns an outcome. It does not know about
  * ADK or about confirmation calls. The engine's ADK adapter wraps these into the
  * framework's tools; a test can call one directly.
@@ -55,9 +55,9 @@ export interface SkillToolService {
 /** What one file tool is about to do, so a copy can be taken first. */
 export interface CheckpointRequest {
   action: CheckpointAction;
-  /** The file the tool will change, relative to the Space. */
+  /** The file the tool will change, relative to the working folder. */
   path: string;
-  /** Where a move or rename puts it, relative to the Space. */
+  /** Where a move or rename puts it, relative to the working folder. */
   to?: string;
   /** What a write is about to store, for the state undo must find. */
   content?: string;
@@ -134,7 +134,7 @@ export interface ToolDefinition<Args = unknown> {
   parameters: ZodObject<ZodRawShape>;
   /** Absent means `never`; the harness's policy is consulted by the adapter. */
   gate?: GateRule;
-  /** A tool that cannot work without a Space is not offered without one. */
+  /** A tool that cannot work without a folder is not offered without one. */
   requiresWorkspace?: boolean;
   /** A tool that needs memory is absent when the turn has no store. */
   requiresMemory?: boolean;

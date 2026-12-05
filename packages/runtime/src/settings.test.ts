@@ -41,7 +41,7 @@ describe('readLegacyProfileSeed', () => {
     });
   });
 
-  it('keeps the workspace and prompt a pre-profile file held', async () => {
+  it('keeps the prompt a pre-profile file held and ignores the old folder', async () => {
     const file = join(dir, 'settings.json');
     await writeFile(
       file,
@@ -53,7 +53,6 @@ describe('readLegacyProfileSeed', () => {
       'utf8',
     );
     expect(await readLegacyProfileSeed(file)).toEqual({
-      workspaceRoot: '/home/me/project',
       systemPrompt: 'You are the old prompt.',
     });
   });
@@ -69,7 +68,7 @@ describe('readLegacyProfileSeed', () => {
     const file = join(dir, 'settings.json');
     await writeFile(
       file,
-      JSON.stringify({workspaceRoot: '   ', systemPrompt: 42}),
+      JSON.stringify({workspaceRoot: '/home/me/project', systemPrompt: 42}),
       'utf8',
     );
     // A blank prompt must not win over the default identity.

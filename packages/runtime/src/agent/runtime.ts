@@ -80,8 +80,6 @@ import type {
   SkillHistoryEntry,
   StoredSettings,
   StoredSkill,
-  Workspace,
-  WorkspaceState,
 } from '@marimo/protocol';
 import {reviewDelay} from '@marimo/agent';
 import type {AnyToolDefinition} from '@marimo/agent';
@@ -94,7 +92,6 @@ import {MemoryProposalStore} from '../memory-proposals.js';
 import {SettingsStore} from '../settings.js';
 import {SkillStore} from '../skills.js';
 import {RuntimeSkillService} from '../skill-service.js';
-import {WorkspaceStore, workspaceRootFor} from '../workspaces.js';
 import type {ResolvedModelEndpoint} from '../model-server.js';
 import {HarnessRuntime} from './harness-runtime.js';
 import type {ResolveIntent} from './harness-runtime.js';
@@ -205,15 +202,6 @@ export class AgentRuntime {
   private readonly sessionIndex: FileSessionService;
   private readonly settingsStore: SettingsStore;
   private readonly profileStore: ProfileStore;
-  /**
-   * The folders every agent works in.
-   *
-   * Built from the profiles store's legacy fields when the document does not
-   * exist yet: a `profiles.json` written before folders were install-wide holds
-   * the only copy, and it is handed over here so the two stores never disagree
-   * about which folders exist.
-   */
-  private readonly workspaceStore: WorkspaceStore;
   private readonly skillStore: SkillStore;
   /**
    * The user's skills, and the grants that switch them on.
@@ -282,37 +270,6 @@ export class AgentRuntime {
        */
       defaultSkills: [],
     });
-    this.workspaceStore = new WorkspaceStore({
-      file: options.paths.workspaces,
-      defaultWorkspaceRoot: options.paths.defaultWorkspace,
-      /*
-       * Where a build before this one seeded the only folder. The store's v1
-       * upgrade moves it to `defaultWorkspace` when it is still the single
-       * entry, keeping its id so every conversation stays filed.
-       */
-      formerDefaultWorkspaceRoot: options.paths.formerDefaultWorkspace,
-      /*
-       * The folders a pre-workspaces profiles file holds, read through the
-       * profile store rather than by parsing that file a second time: it is the
-       * same document, and two parsers for it is two chances to disagree.
-       */
-      adoptLegacy: async () => {
-        const legacy = await this.profileStore.legacyWorkspaces();
-        if (legacy === undefined) {
-          return undefined;
-        }
-        const workspaces = legacy.flatMap((entry) => entry.workspaces);
-        const active =
-          legacy.find((entry) => entry.activeWorkspaceId !== null)
-            ?.activeWorkspaceId ?? null;
-        return {workspaces, activeWorkspaceId: active};
-      },
-      // Only after the document holding them exists, so a crash in between
-      // leaves the folders where they were.
-      onAdopted: async () => {
-        await this.profileStore.clearLegacy();
-      },
-    });
     this.skillStore = new SkillStore({
       root: options.paths.skills,
       legacyFile: options.paths.legacySkills,
@@ -361,9 +318,7 @@ export class AgentRuntime {
    * would grant nothing when ticked.
    */
   async catalog(): Promise<ProfileCatalog> {
-    const workspaces = await this.workspaceStore.load();
-    const workspaceRoot =
-      workspaceRootFor(workspaces) ?? this.options.paths.defaultWorkspace;
+    const workspaceRoot = this.options.paths.appFolder;
     const settings = await this.settingsStore.load();
     /* The model name is what the endpoint reports, for the card's own copy. */
     const endpoint = activeModelEndpoint(settings.modelServer);
@@ -498,13 +453,11 @@ export class AgentRuntime {
     const settings = await this.settingsStore.load();
     const id = profileId ?? (await this.profileStore.profile()).id;
     /*
-     * The current folder, not the open conversation's: this answers a question
-     * about the *agent* — how full its memory is — and Settings has no idea
-     * which chat the window happens to be showing.
+     * The folder itself: this answers a question about the *agent* — how full
+     * its memory is — and Settings has no idea which chat the window happens to
+     * be showing.
      */
-    const workspace =
-      workspaceRootFor(await this.workspaceStore.load()) ??
-      this.options.paths.defaultWorkspace;
+    const workspace = this.options.paths.appFolder;
     const store = await this.memoryFor(id, workspace);
     return {
       bytes: await store.bytes(),
@@ -523,9 +476,7 @@ export class AgentRuntime {
    */
   async memoryProvenance(profileId?: string): Promise<MemoryProvenanceEntry[]> {
     const id = profileId ?? (await this.profileStore.profile()).id;
-    const workspace =
-      workspaceRootFor(await this.workspaceStore.load()) ??
-      this.options.paths.defaultWorkspace;
+    const workspace = this.options.paths.appFolder;
     const store = await this.memoryFor(id, workspace);
     return await store.provenance();
   }
@@ -543,9 +494,7 @@ export class AgentRuntime {
     profileId?: string,
   ): Promise<{entries: MemoryProvenanceEntry[]; removed: boolean}> {
     const id = profileId ?? (await this.profileStore.profile()).id;
-    const workspace =
-      workspaceRootFor(await this.workspaceStore.load()) ??
-      this.options.paths.defaultWorkspace;
+    const workspace = this.options.paths.appFolder;
     const store = await this.memoryFor(id, workspace);
     const report = await store.forget(fact);
     if (report.removed) {
@@ -719,139 +668,45 @@ export class AgentRuntime {
   }
 
   /**
-   * The folders this install works in, for the rail.
+   * The documents of the working folder, for a library and an editor.
    *
-   * Every call that changes one answers with the whole list, so a window never
-   * has to merge a single entry into a copy of its own — the order and the
-   * current folder are decided in one place.
+   * Every `docs.*` call reads or writes inside this one folder, and the service
+   * refuses anything that leaves it. A fresh service per call, and no cache: it
+   * holds nothing but the root.
    */
-  async workspaces(): Promise<WorkspaceState> {
-    const file = await this.workspaceStore.load();
-    return {
-      workspaces: file.workspaces,
-      activeWorkspaceId: file.activeWorkspaceId,
-    };
-  }
-
-  /** Loads a folder and makes it current. */
-  async addWorkspace(path: string, name?: string): Promise<WorkspaceState> {
-    await this.workspaceStore.add(path, name);
-    return await this.workspaces();
-  }
-
-  /** Makes a folder the one a new conversation is filed under. */
-  async selectWorkspace(workspaceId: string): Promise<WorkspaceState> {
-    await this.workspaceStore.select(workspaceId);
-    return await this.workspaces();
-  }
-
-  async renameWorkspace(
-    workspaceId: string,
-    name: string,
-  ): Promise<WorkspaceState> {
-    await this.workspaceStore.rename(workspaceId, name);
-    return await this.workspaces();
-  }
-
-  /**
-   * Forgets a folder.
-   *
-   * Documents are *not* dropped for it: a host holds the session service and the
-   * conversation state, and disposing one would kill a turn that is running in
-   * entirely another folder. Nothing about a folder removal changes where an
-   * in-flight turn is writing; the next turn resolves its own folder anyway.
-   */
-  async removeWorkspace(workspaceId: string): Promise<WorkspaceState> {
-    await this.workspaceStore.remove(workspaceId);
-    return await this.workspaces();
-  }
-
-  /** One folder by id, for the caller that opens it in the file manager. */
-  async workspaceById(workspaceId: string): Promise<Workspace | undefined> {
-    return await this.workspaceStore.byId(workspaceId);
-  }
-
-  /**
-   * The folder a conversation works in — where its file tools are confined.
-   *
-   * The same two facts a turn resolves through: the folder the conversation was
-   * filed under, falling back to the current one. Attaching a file is judged
-   * against *this*, because the point of attaching it is that the agent can read
-   * it, and a file outside the root the turn runs in is one that `read_file`
-   * would refuse — after the user had already watched it appear in the message.
-   *
-   * Worth the method rather than a second derivation in the window: the two
-   * answers have to be the same one, and they differ the moment browsing the
-   * rail selects another folder.
-   */
-  async conversationFolder(
-    profileId: string,
-    sessionId: string,
-  ): Promise<string | undefined> {
-    const entry = await this.assertIndexOwned(sessionId, profileId);
-    return workspaceRootFor(
-      await this.workspaceStore.load(),
-      entry?.workspaceId,
-    );
-  }
-
-  /**
-   * The documents of one space, for the library and the editor.
-   *
-   * The id is resolved through the workspaces document here, and that is the
-   * whole safety story `docs.*` rests on: a window names a space and never a
-   * path, so the only files it can reach are the ones inside a folder the user
-   * loaded. An id nobody has is a sentence rather than an empty library — a
-   * removed space's documents are not "none".
-   *
-   * A fresh service per call, and no cache: it holds nothing but the root, and
-   * one that remembered a folder would be the thing that goes stale when a space
-   * is moved.
-   */
-  async documentsFor(spaceId: string): Promise<DocumentService> {
-    const workspace = await this.workspaceStore.byId(spaceId);
-    if (workspace === undefined) {
-      throw new Error(
-        `There is no space called "${spaceId}". It may have been removed from the list.`,
-      );
-    }
-    return new DocumentService({root: workspace.path});
+  async documentsFor(): Promise<DocumentService> {
+    return new DocumentService({root: this.options.paths.appFolder});
   }
 
   /** One document's text, and the revision a write has to be based on. */
-  async readDocument(spaceId: string, path: string): Promise<DocumentRead> {
-    return await (await this.documentsFor(spaceId)).read(path);
+  async readDocument(path: string): Promise<DocumentRead> {
+    return await (await this.documentsFor()).read(path);
   }
 
   /** Writes a document, or answers that it moved on since it was read. */
   async writeDocument(
-    spaceId: string,
     path: string,
     text: string,
     revision: DocumentRevision,
   ): Promise<DocumentWrite> {
-    return await (await this.documentsFor(spaceId)).write(path, text, revision);
+    return await (await this.documentsFor()).write(path, text, revision);
   }
 
-  /** A new, empty document in one of a space's folders. */
+  /** A new, empty document in one of the folder's directories. */
   async createDocument(
-    spaceId: string,
     dir: string | undefined,
     name: string,
   ): Promise<DocumentRead> {
-    return await (await this.documentsFor(spaceId)).create(dir, name);
+    return await (await this.documentsFor()).create(dir, name);
   }
 
   /** A new folder, with any levels above it that the path names. */
-  async createDocumentFolder(
-    spaceId: string,
-    path: string,
-  ): Promise<{path: string}> {
-    return await (await this.documentsFor(spaceId)).createFolder(path);
+  async createDocumentFolder(path: string): Promise<{path: string}> {
+    return await (await this.documentsFor()).createFolder(path);
   }
 
   /**
-   * Writes a conversation into a space as a document.
+   * Writes a conversation into the folder as a document.
    *
    * The messages come from this runtime's own `transcript` and the title from
    * the conversation index, rather than from a second reader of the session
@@ -863,10 +718,9 @@ export class AgentRuntime {
   async saveChatAsDocument(
     profileId: string,
     sessionId: string,
-    spaceId: string,
     path: string,
   ): Promise<DocumentRead> {
-    const documents = await this.documentsFor(spaceId);
+    const documents = await this.documentsFor();
     const profile = await this.profileFor(profileId);
     if (profile === undefined) {
       throw new Error('There is no assistant by that id.');
@@ -892,26 +746,6 @@ export class AgentRuntime {
         text: message.text,
       })),
     });
-  }
-
-  /**
-   * Re-files a conversation, or unfiles it with `null`.
-   *
-   * The placeholder-config host, for the same reason `transcript` uses one:
-   * filing a conversation has nothing to do with a model, and a missing key must
-   * not be able to stop it.
-   */
-  async setSessionWorkspace(
-    profileId: string,
-    sessionId: string,
-    workspaceId: string | null,
-  ): Promise<SessionSummary> {
-    await this.assertIndexOwned(sessionId, profileId);
-    const entry = await this.sessionIndex.setSessionWorkspace(
-      sessionId,
-      workspaceId ?? undefined,
-    );
-    return summaryOf(requireEntry(entry, sessionId));
   }
 
   /**
@@ -975,21 +809,18 @@ export class AgentRuntime {
    *
    * Read from the checkpoint store, not the transcript: the transcript says a
    * file changed, and this says whether a copy of what it replaced still
-   * exists. A conversation whose Space has moved gets no rows, because the
-   * restore would have nowhere to go.
+   * exists. Rows recorded against another folder are not offered: the restore
+   * would have nowhere to go.
    */
   async sessionCheckpoints(
     profileId: string,
     sessionId: string,
   ): Promise<CheckpointTurn[]> {
     await this.assertIndexOwned(sessionId, profileId);
-    const entry = await this.sessionIndex.getIndexEntry(sessionId);
-    const workspaces = await this.workspaceStore.load();
-    const root = workspaceRootFor(workspaces, entry?.workspaceId);
-    if (root === undefined) {
-      return [];
-    }
-    return await this.checkpoints.turnsForSession(sessionId, root);
+    return await this.checkpoints.turnsForSession(
+      sessionId,
+      this.options.paths.appFolder,
+    );
   }
 
   /**
@@ -1010,13 +841,11 @@ export class AgentRuntime {
         'Wait for this turn to finish before undoing an earlier one.',
       );
     }
-    const entry = await this.sessionIndex.getIndexEntry(sessionId);
-    const workspaces = await this.workspaceStore.load();
-    const root = workspaceRootFor(workspaces, entry?.workspaceId);
-    if (root === undefined) {
-      throw new Error('This chat has no Space to put its files back in.');
-    }
-    return await this.checkpoints.undo(sessionId, turnId, root);
+    return await this.checkpoints.undo(
+      sessionId,
+      turnId,
+      this.options.paths.appFolder,
+    );
   }
 
   /**
@@ -1052,47 +881,13 @@ export class AgentRuntime {
   async createSession(
     profileId: string,
     title?: string,
-    spaceId?: string,
     permission?: PermissionMode,
   ): Promise<SessionSummary | undefined> {
     const profile = await this.profileFor(profileId);
     if (!profile) {
       return undefined;
     }
-    return await this.createIndexedSession(
-      profileId,
-      title,
-      await this.spaceFor(spaceId),
-      permission,
-    );
-  }
-
-  /**
-   * The space a new conversation is filed in.
-   *
-   * Three answers, in this order and no other: the space the *caller* named —
-   * the rail's `+` beside Spaces — else the agent's own, which is how a user
-   * says once that their Writer drafts into the website repo, else wherever
-   * the rail is. The third is what every conversation did before agents had a
-   * space at all, so an agent with none behaves exactly as it always has.
-   *
-   * A candidate that names a space the document no longer holds is *skipped*
-   * rather than stamped, and that is the same rule a removed folder already
-   * follows for a session: the id would render as "Other chats", a group the
-   * user has to go looking in. Naming a space that has since been removed is a
-   * stale window asking, not a request to file a chat where nobody can see it.
-   */
-  private async spaceFor(named?: string): Promise<string | undefined> {
-    const file = await this.workspaceStore.load();
-    for (const candidate of [named]) {
-      if (
-        candidate !== undefined &&
-        file.workspaces.some((entry) => entry.id === candidate)
-      ) {
-        return candidate;
-      }
-    }
-    return file.activeWorkspaceId ?? undefined;
+    return await this.createIndexedSession(profileId, title, permission);
   }
 
   /**
@@ -1217,9 +1012,6 @@ export class AgentRuntime {
       sessionId,
       {
         title: entry.title,
-        ...(entry.workspaceId === undefined
-          ? {}
-          : {spaceId: entry.workspaceId}),
         ...(gates.length === 0 ? {} : {gates}),
         author: profile.name,
       },
@@ -1294,7 +1086,6 @@ export class AgentRuntime {
       paths: this.options.paths,
       settings: this.settingsStore,
       profiles: this.profileStore,
-      workspaces: this.workspaceStore,
       ...(this.options.resolveModel === undefined
         ? {}
         : {resolveModel: this.options.resolveModel}),
@@ -1322,17 +1113,10 @@ export class AgentRuntime {
        * the other.
        */
       memoryProposals: this.proposals,
-      sessionSpace: async (sessionId) =>
-        (await this.sessionIndex.getIndexEntry(sessionId))?.workspaceId,
       sessionPermission: async (sessionId) =>
         (await this.sessionIndex.getIndexEntry(sessionId))?.permission,
       createSession: async (profileId, title, permission) => {
-        const created = await this.createSession(
-          profileId,
-          title,
-          undefined,
-          permission,
-        );
+        const created = await this.createSession(profileId, title, permission);
         return created === undefined
           ? undefined
           : {
@@ -1372,15 +1156,11 @@ export class AgentRuntime {
   private async createIndexedSession(
     profileId: string,
     title: string | undefined,
-    workspaceId: string | undefined,
     permission?: PermissionMode,
   ): Promise<SessionSummary> {
     const state: Record<string, unknown> = {profileId};
     if (title !== undefined && title.length > 0) {
       state['title'] = title;
-    }
-    if (workspaceId !== undefined) {
-      state['workspaceId'] = workspaceId;
     }
     const session = await this.sessionIndex.createSession({
       appName: MAIN_AGENT_NAME,
@@ -1408,7 +1188,6 @@ export class AgentRuntime {
       createdAt: now,
       updatedAt: now,
       messageCount: 0,
-      ...(workspaceId === undefined ? {} : {workspaceId}),
       ...(permission === undefined ? {} : {permission}),
     };
   }
@@ -1450,9 +1229,6 @@ function summaryOf(entry: SessionIndexEntry): SessionSummary {
     createdAt: entry.createdAt,
     updatedAt: entry.updatedAt,
     messageCount: entry.messageCount,
-    ...(entry.workspaceId === undefined
-      ? {}
-      : {workspaceId: entry.workspaceId}),
     ...(entry.permission === undefined
       ? {}
       : {permission: entry.permission}),

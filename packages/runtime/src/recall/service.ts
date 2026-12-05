@@ -391,7 +391,7 @@ export class RecallService {
          * still be searchable, and the sentence says which half is missing rather
          * than reporting "no results" for both.
          */
-        notes.push(`The space could not be indexed: ${describe(failure)}.`);
+        notes.push(`The folder could not be indexed: ${describe(failure)}.`);
       }
     }
 

@@ -270,9 +270,10 @@ describe('FileSessionService', () => {
 
     const entry = await service.getIndexEntry('from-the-provider-era');
     expect(entry?.title).toBe('An older chat');
-    expect(entry?.workspaceId).toBe('workspace-a');
-    // The old model field is ignored by this build; the conversation, its title
-    // and its Space still read.
+    /*
+     * The old model and folder fields are ignored by this build; the
+     * conversation and its title still read.
+     */
     expect(await service.getIndex()).toHaveLength(1);
   });
 
@@ -313,103 +314,6 @@ describe('FileSessionService', () => {
     expect((await service.getIndexEntry('owned'))?.profileId).toBe('profile-a');
   });
 
-  it('stamps the folder a conversation was started in', async () => {
-    await service.createSession({
-      appName: APP,
-      userId: USER,
-      sessionId: 'filed',
-      state: {workspaceId: 'workspace-a'},
-    });
-    expect((await service.getIndexEntry('filed'))?.workspaceId).toBe(
-      'workspace-a',
-    );
-  });
-
-  it('leaves the folder unset when there was none to record', async () => {
-    await newSession('unfiled');
-    expect(
-      (await service.getIndexEntry('unfiled'))?.workspaceId,
-    ).toBeUndefined();
-  });
-
-  /**
-   * The sidebar nests conversations by this id and shows anything with an
-   * unknown one under "Other chats", so adopting a legacy conversation must not
-   * disturb it either way.
-   */
-  it('keeps the folder stamp through adoption and later writes', async () => {
-    await service.createSession({
-      appName: APP,
-      userId: USER,
-      sessionId: 'filed',
-      state: {workspaceId: 'workspace-a'},
-    });
-    await service.adoptUnownedSessions('profile-a');
-    await service.renameSession('filed', 'Renamed after adoption');
-
-    const entry = await service.getIndexEntry('filed');
-    expect(entry?.workspaceId).toBe('workspace-a');
-    expect(entry?.profileId).toBe('profile-a');
-  });
-
-  it('re-files a conversation under another folder', async () => {
-    await service.createSession({
-      appName: APP,
-      userId: USER,
-      sessionId: 'filed',
-      state: {workspaceId: 'workspace-a'},
-    });
-
-    await service.setSessionWorkspace('filed', 'workspace-b');
-    expect((await service.getIndexEntry('filed'))?.workspaceId).toBe(
-      'workspace-b',
-    );
-  });
-
-  it('unfiles a conversation, which is how it reaches Other chats', async () => {
-    await service.createSession({
-      appName: APP,
-      userId: USER,
-      sessionId: 'filed',
-      state: {workspaceId: 'workspace-a'},
-    });
-
-    await service.setSessionWorkspace('filed', undefined);
-    const entry = await service.getIndexEntry('filed');
-    expect(entry?.workspaceId).toBeUndefined();
-    // Absent rather than a sentinel: a conversation that was never filed and
-    // one that was moved out of every folder have to look identical.
-    expect(Object.hasOwn(entry ?? {}, 'workspaceId')).toBe(false);
-  });
-
-  /**
-   * `updatedAt` is what the sidebar sorts on and what "3h ago" reports, and both
-   * mean when something last happened *in* the conversation. Moving a chat is
-   * filing, so it must not touch either.
-   */
-  it('leaves the conversation timestamps alone when it moves', async () => {
-    await service.createSession({
-      appName: APP,
-      userId: USER,
-      sessionId: 'filed',
-      state: {workspaceId: 'workspace-a'},
-    });
-    const before = await service.getIndexEntry('filed');
-
-    await service.setSessionWorkspace('filed', 'workspace-b');
-
-    const after = await service.getIndexEntry('filed');
-    expect(after?.updatedAt).toBe(before?.updatedAt);
-    expect(after?.createdAt).toBe(before?.createdAt);
-  });
-
-  it('reports an unknown conversation rather than inventing an entry', async () => {
-    expect(
-      await service.setSessionWorkspace('no-such-session', 'workspace-a'),
-    ).toBeUndefined();
-    expect(await service.getIndex()).toEqual([]);
-  });
-
   describe('how a conversation asks for approval', () => {
     it('round-trips a chosen mode', async () => {
       await newSession('careful');
@@ -423,7 +327,7 @@ describe('FileSessionService', () => {
     });
 
     /*
-     * Space Write is what absence means, so choosing it writes nothing. Two
+     * Ask First (stored as `workspace-write`) is what absence means, so choosing it writes nothing. Two
      * conversations that behave the same way should not look different in a
      * file a person can read.
      */

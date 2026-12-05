@@ -123,7 +123,7 @@ export function controlPresets(
       id: 'standard',
       label: 'Standard',
       blurb:
-        'It can read files in your Space, search the web, and keep its own ' +
+        'It can read files in its folder, search the web, and keep its own ' +
         'notes. It cannot change your files or run commands.',
       tools: names.filter((name) => onByDefault.has(name)),
       recommended: true,
@@ -284,10 +284,10 @@ function blurbFor(name: string): string {
 const TOOL_BLURBS: Record<string, string> = {
   current_time:
     'What time it is, and what day. Without this it has no idea, and would guess.',
-  read_file: 'Open a text file in your space and read it.',
-  list_dir: 'See what is in a space, with file sizes.',
+  read_file: 'Open a text file in its folder and read it.',
+  list_dir: 'See what is in its folder, with file sizes.',
   search_knowledge_base:
-    'Search your space for a word or phrase and show the lines it appears on.',
+    'Search its folder for a word or phrase and show the lines it appears on.',
   write_file:
     'Create, edit or overwrite a file. It asks before replacing a file that already exists.',
   move_file:
@@ -297,14 +297,14 @@ const TOOL_BLURBS: Record<string, string> = {
     'Rename a file in place. It keeps its folder and its contents, never ' +
     'replaces another file, and asks you nothing.',
   delete_file:
-    'Delete a file from your space. There is no bin, so it asks every single ' +
+    'Delete a file from its folder. There is no bin, so it asks every single ' +
     'time; the turn keeps a copy that its answer can put back.',
   run_shell:
     'Run a command on your computer. This is the broadest thing on this list — ' +
     'it asks every time, and it is worth leaving off unless you want it.',
   look_at_screen:
     'Take a picture of the screen and send it to the model. It asks every ' +
-    'time, and the picture is kept in the app’s data folder, not your Space.',
+    'time, and the picture is kept in the app’s data folder, not its folder.',
   control_computer:
     'Move the pointer, click, scroll or type on this computer. It asks every ' +
     'time, and needs xdotool, ydotool or dotool installed; the card says which ' +

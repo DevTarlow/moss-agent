@@ -40,7 +40,6 @@ import type {
   SessionSummary,
   ToolCallRecord,
   TranscriptMessage,
-  Workspace,
 } from '@marimo/protocol';
 
 import {describe} from '../describe.js';
@@ -113,8 +112,8 @@ export interface AgentController {
    * should have to retype a prompt to recover from.
    *
    * `attachments` are the images the composer is handing over; each one still
-   * names a path relative to the Space, because the main process resolves it
-   * again against the same guard the file tools use.
+   * names a path relative to the working folder, because the main process
+   * resolves it again against the same guard the file tools use.
    */
   send: (
     text: string,
@@ -155,13 +154,8 @@ export interface AgentController {
   errorCode: string | null;
   /** The stored theme preference, kept in step with the settings file. */
   themeMode: ThemeMode;
-  /**
-   * Starts a conversation, in the space named or in the one the app picks.
-   *
-   * The name is what files it: a chat asked for under one space is started
-   * there, not wherever the rail happens to be pointed.
-   */
-  newSession: (spaceId?: string) => Promise<void>;
+  /** Starts a conversation in the folder the app works in. */
+  newSession: () => Promise<void>;
   /**
    * How the open conversation asks for approval; absent is the default.
    *
@@ -189,27 +183,6 @@ export interface AgentController {
     sessionId: string,
   ) => Promise<{ok: boolean; problem?: string}>;
   dismissError: () => void;
-  /** The spaces every agent works in, and which one is current. */
-  workspaces: Workspace[];
-  activeWorkspaceId: string | null;
-  /**
-   * Loads a space.
-   *
-   * Answers the state the call itself produced rather than `void`: the setup
-   * flow needs to know which space a chosen folder became, so it can land there,
-   * and asking `workspaces.list` afterwards would be a second read of a fact the
-   * write already returned. `added` is false when the picker was closed, which
-   * is an answer rather than a failure.
-   */
-  loadWorkspace: () => Promise<{
-    added: boolean;
-    activeWorkspaceId: string | null;
-  }>;
-  selectWorkspace: (workspaceId: string) => Promise<void>;
-  renameWorkspace: (workspaceId: string, name: string) => Promise<void>;
-  removeWorkspace: (workspaceId: string) => Promise<void>;
-  openWorkspace: (workspaceId: string) => Promise<void>;
-  moveSession: (sessionId: string, workspaceId: string | null) => Promise<void>;
   renameSession: (sessionId: string, title: string) => Promise<void>;
   /**
    * Sets how the open conversation asks for approval.
@@ -287,10 +260,6 @@ export function useAgent(
    */
   const turnEpoch = useRef(0);
   const [themeMode, setThemeMode] = useState<ThemeMode>('system');
-  const [workspaces, setWorkspaces] = useState<Workspace[]>([]);
-  const [activeWorkspaceId, setActiveWorkspaceId] = useState<string | null>(
-    null,
-  );
 
   /*
    * Read by the event listener, which is registered once and would otherwise
@@ -369,115 +338,11 @@ export function useAgent(
     }
   }, [profile, loadTranscript]);
 
-  /**
-   * Adopts a whole space list.
-   *
-   * Whole rather than merged: every call that changes one answers with the list
-   * and the current space together, and a window that merged a single entry
-   * into its own copy could disagree with the file about the order, or about
-   * which space is current.
-   */
-  const applyWorkspaceState = useCallback(
-    (state: {
-      workspaces: Workspace[];
-      activeWorkspaceId: string | null;
-    }): void => {
-      setWorkspaces(state.workspaces);
-      setActiveWorkspaceId(state.activeWorkspaceId);
-    },
-    [],
-  );
-
-  const loadWorkspace = useCallback(async (): Promise<{
-    added: boolean;
-    activeWorkspaceId: string | null;
-  }> => {
-    try {
-      const state = await window.marimo.call('workspaces.add', {});
-      applyWorkspaceState(state);
-      // Cancelling a dialog is an answer, not a failure: nothing is red.
-      return {added: state.added, activeWorkspaceId: state.activeWorkspaceId};
-    } catch (failure) {
-      reportError(describe(failure));
-      return {added: false, activeWorkspaceId: null};
-    }
-  }, [applyWorkspaceState]);
-
-  const selectWorkspace = useCallback(
-    async (workspaceId: string): Promise<void> => {
-      try {
-        applyWorkspaceState(
-          await window.marimo.call('workspaces.select', {workspaceId}),
-        );
-      } catch (failure) {
-        reportError(describe(failure));
-      }
-    },
-    [applyWorkspaceState],
-  );
-
-  const renameWorkspace = useCallback(
-    async (workspaceId: string, name: string): Promise<void> => {
-      try {
-        applyWorkspaceState(
-          await window.marimo.call('workspaces.rename', {workspaceId, name}),
-        );
-      } catch (failure) {
-        reportError(describe(failure));
-      }
-    },
-    [applyWorkspaceState],
-  );
-
-  /**
-   * Forgets a space.
-   *
-   * The conversations filed under it are not touched and do not need reloading:
-   * their `workspaceId` now names nothing, which is what the rail draws as
-   * "Other chats" — and the header follows, because the space it was showing is
-   * gone.
-   */
-  const removeWorkspace = useCallback(
-    async (workspaceId: string): Promise<void> => {
-      try {
-        applyWorkspaceState(
-          await window.marimo.call('workspaces.remove', {workspaceId}),
-        );
-      } catch (failure) {
-        reportError(describe(failure));
-      }
-    },
-    [applyWorkspaceState],
-  );
-
-  const openWorkspace = useCallback(
-    async (workspaceId: string): Promise<void> => {
-      try {
-        const {opened} = await window.marimo.call('workspaces.open', {
-          workspaceId,
-        });
-        if (!opened) {
-          reportError('Could not open the space in your file manager.');
-        }
-      } catch (failure) {
-        reportError(describe(failure));
-      }
-    },
-    [],
-  );
-
   const boot = useCallback(async (): Promise<void> => {
     try {
       const {settings} = await window.marimo.call('settings.get', {});
       const active = settings.profile;
       setProfile(active);
-
-      /*
-       * The spaces, before the conversations: the rail draws every conversation
-       * inside one, and a list that arrived a frame later would put them all
-       * under "Other chats" and then move them.
-       */
-      applyWorkspaceState(await window.marimo.call('workspaces.list', {}));
 
       const {sessions: existing} = await window.marimo.call('sessions.list', {});
       setSessions(existing);
@@ -504,7 +369,7 @@ export function useAgent(
       reportError(detail);
       setReady(true);
     }
-  }, [loadTranscript, applyWorkspaceState]);
+  }, [loadTranscript]);
 
   /**
    * Opens one named conversation.
@@ -555,20 +420,6 @@ export function useAgent(
        */
       if (event.type === 'theme.changed') {
         setThemeMode(event.mode);
-        return;
-      }
-
-      /*
-       * The active folder changed somewhere this window did not see: the moss's
-       * native menu and the tray both switch Space in the main process. The
-       * event says so, and re-listing is what keeps the pill and the answering
-       * folder one fact rather than two that disagree.
-       */
-      if (event.type === 'scope.changed' && event.scope === 'workspace') {
-        void window.marimo
-          .call('workspaces.list', {})
-          .then(applyWorkspaceState)
-          .catch(() => undefined);
         return;
       }
 
@@ -915,68 +766,25 @@ export function useAgent(
     }
   }, [profile, sessionId]);
 
-  /**
-   * Starts a conversation, in the space named or in the current one.
-   *
-   * Named *and* selected, because the two do different jobs. The name is what
-   * files the chat: the runtime puts it in the space it was given — the named
-   * one, else this agent's default, else the active one — so a chat started
-   * under "website repo" lands there even when the rail is somewhere else. The
-   * selection is what the rail draws: without it the space marked current would
-   * be one the conversation on screen is not in, which is the thing a highlight
-   * is for.
-   */
-  const newSession = useCallback(
-    async (spaceId?: string): Promise<void> => {
-      if (profile === undefined) {
-        return;
-      }
-      try {
-        if (spaceId !== undefined && spaceId !== activeWorkspaceId) {
-          await selectWorkspace(spaceId);
-        }
-        const {session} = await window.marimo.call('sessions.create', {
-          profileId: profile.id,
-          ...(spaceId === undefined ? {} : {spaceId}),
-        });
-        setSessions((current) => [session, ...current]);
-        setSessionId(session.id);
-        setMessages([]);
-        setStoredPending([]);
-        setLive(null);
-        setOutbox(null);
-      } catch (failure) {
-        reportError(describe(failure));
-      }
-    },
-    [profile, activeWorkspaceId, selectWorkspace],
-  );
-
-  /*
-   * Filing and naming replace the one entry rather than reloading the list.
-   * Neither is activity, so the store leaves `updatedAt` alone — and a reload
-   * would only re-derive the order the rail already has.
-   */
-  const moveSession = useCallback(
-    async (sessionId: string, workspaceId: string | null): Promise<void> => {
-      if (profile === undefined) {
-        return;
-      }
-      try {
-        const {session} = await window.marimo.call('sessions.move', {
-          profileId: profile.id,
-          sessionId,
-          workspaceId,
-        });
-        setSessions((current) =>
-          current.map((entry) => (entry.id === session.id ? session : entry)),
-        );
-      } catch (failure) {
-        reportError(describe(failure));
-      }
-    },
-    [profile],
-  );
+  /** Starts a conversation in the app's one folder. */
+  const newSession = useCallback(async (): Promise<void> => {
+    if (profile === undefined) {
+      return;
+    }
+    try {
+      const {session} = await window.marimo.call('sessions.create', {
+        profileId: profile.id,
+      });
+      setSessions((current) => [session, ...current]);
+      setSessionId(session.id);
+      setMessages([]);
+      setStoredPending([]);
+      setLive(null);
+      setOutbox(null);
+    } catch (failure) {
+      reportError(describe(failure));
+    }
+  }, [profile]);
 
   const renameSession = useCallback(
     async (sessionId: string, title: string): Promise<void> => {
@@ -1172,14 +980,6 @@ export function useAgent(
       setErrorCode(null);
     },
     errorCode,
-    workspaces,
-    activeWorkspaceId,
-    loadWorkspace,
-    selectWorkspace,
-    renameWorkspace,
-    removeWorkspace,
-    openWorkspace,
-    moveSession,
     renameSession,
     setPermission,
     checkpoints,

@@ -78,13 +78,11 @@ export interface ResolveAgentOptions {
   /**
    * The folder this turn runs in.
    *
-   * Supplied by the caller rather than read off the profile, because the answer
-   * is a fact about the *conversation*: a chat is filed under a folder in the
-   * install's workspace document, and the caller is the only one that knows
-   * which conversation this turn belongs to. Absent means there is no folder to
-   * work in at all, which is a refusal rather than a default.
+   * Supplied by the caller rather than read off the profile, because the app's
+   * folder is resolved once for the install. Required: there is always one, so
+   * a turn with no root is a caller bug rather than a state the app can show.
    */
-  workspaceRoot?: string;
+  workspaceRoot: string;
 }
 
 export async function resolveAgentConfig(
@@ -93,14 +91,6 @@ export async function resolveAgentConfig(
   const {settings, profile, model} = options;
 
   const workspaceRoot = options.workspaceRoot;
-  if (workspaceRoot === undefined) {
-    return {
-      ok: false,
-      problem:
-        `"${profile.name}" has no space to work in. Use “Load a space…” in the ` +
-        'rail so its file tools have somewhere to work.',
-    };
-  }
 
   return {
     ok: true,

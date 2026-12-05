@@ -31,20 +31,20 @@ export interface AppPaths {
   /** One frozen harness spec per distinct hash, for audit and rollback. */
   harnessVersions: string;
   /**
-   * The copies a turn took before changing a Space.
+   * The copies a turn took before changing a file.
    *
    * Keyed by conversation and turn, not by folder: the copy belongs to the turn
    * that made it, and deleting a conversation should take its checkpoints with
-   * it. Under user data rather than inside the Space, because the Space is the
-   * person's files and this is the app's own record of what it was about to
-   * change; `Reset Marimo Bot` is meant to erase it.
+   * it. Under user data rather than inside the working folder, because the
+   * folder is the person's files and this is the app's own record of what it was
+   * about to change; `Reset Marimo Bot` is meant to erase it.
    */
   checkpoints: string;
   /**
    * The pictures `look_at_screen` took, keyed by conversation and turn.
    *
    * Under user data for the same reason checkpoints are: these are the app's
-   * record of what the screen looked like, not part of the person's Space, and
+   * record of what the screen looked like, not part of the person's folder, and
    * deleting the conversation should take them with it.
    */
   computer: string;
@@ -69,13 +69,6 @@ export interface AppPaths {
   secretsDir: string;
   /** Agent profiles: identities and the capabilities they carry. */
   profiles: string;
-  /**
-   * The folders every agent can work in, and which one is current.
-   *
-   * Its own document rather than a field on each profile: a folder is a place on
-   * the machine, not a fact about which agent is talking.
-   */
-  workspaces: string;
   /** Scheduled jobs: what to do, when, and which conversation they report into. */
   jobs: string;
   /**
@@ -92,11 +85,10 @@ export interface AppPaths {
    * The half of memory that is about the person rather than the project.
    *
    * One folder per profile under here, each holding a `memory.md`, mirroring the
-   * workspace layout exactly — so a `.bak` beside either file means the same
-   * thing and a user who has learned to read one can read the other. Under user
-   * data rather than inside a folder, which is the whole point: a fact about the
-   * person has to outlive whichever project happened to be open when they said
-   * it. The workspace half still travels with the folder.
+   * folder layout exactly — so a `.bak` beside either file means the same thing
+   * and a user who has learned to read one can read the other. Under user data
+   * rather than inside the working folder, which is the whole point: a fact
+   * about the person has to outlive the folder's own notes.
    */
   personMemoryDir: string;
   /**
@@ -134,30 +126,19 @@ export interface AppPaths {
    */
   legacySkills: string;
   /**
-   * Where a brand-new profile may work.
+   * The one folder Marimo Bot works in, inside the person's home directory.
    *
-   * A folder of the app's own inside the person's home directory, created on the
-   * first run. It used to be the home directory itself, and that was the wrong
-   * default rather than a neutral one: an agent's file tools are confined to the
-   * folder a Space points at, so starting on home confined it to everything —
-   * photographs, tax returns, other people's projects — and showed the home path
-   * as if it were a project. A short folder the person did not have to choose is
-   * contained and easy to find; picking another Space, or loading home itself, is
-   * still one click away.
+   * A folder of the app's own, created on the first run. It used to be the home
+   * directory itself, and that was the wrong default rather than a neutral one:
+   * the file tools are confined to this folder, so starting on home confined
+   * them to everything — photographs, tax returns, other people's projects —
+   * and showed the home path as if it were a project. A short folder the person
+   * did not have to choose is contained and easy to find.
    *
-   * Outside `userData` on purpose: reset erases that directory, and a Space holds
-   * documents that are the person's, not the app's.
+   * Outside `userData` on purpose: reset erases that directory, and the folder
+   * holds documents that are the person's, not the app's.
    */
-  defaultWorkspace: string;
-  /**
-   * Where that starting folder pointed before this build had one of its own.
-   *
-   * The home directory, and read by exactly one thing: the `workspaces.json`
-   * upgrade that moves the folder an older install was seeded with. It exists as
-   * a value here rather than as a second `homedir()` call at the upgrade site so
-   * the two defaults cannot be resolved from different homes.
-   */
-  formerDefaultWorkspace: string;
+  appFolder: string;
 }
 
 /**
@@ -166,7 +147,7 @@ export interface AppPaths {
  * A constant rather than a path spelled twice, because a test, the README and the
  * code that creates it all have to name the same folder.
  */
-export const DEFAULT_SPACE_FOLDER = 'Marimo';
+export const APP_FOLDER_NAME = 'Marimo';
 
 /**
  * Resolves every location from the one directory the caller owns.
@@ -198,7 +179,6 @@ export function resolveAppPaths(
     settings: join(userData, 'settings.json'),
     secretsDir,
     profiles: join(userData, 'profiles.json'),
-    workspaces: join(userData, 'workspaces.json'),
     jobs: join(userData, 'jobs.json'),
     memoryProposals: join(userData, 'memory-proposals.json'),
     personMemoryDir: join(userData, 'memory'),
@@ -206,8 +186,7 @@ export function resolveAppPaths(
     appLock: join(userData, 'app.lock'),
     skills: join(userData, 'skills'),
     legacySkills: join(userData, 'skills.json'),
-    defaultWorkspace: join(home, DEFAULT_SPACE_FOLDER),
-    formerDefaultWorkspace: home,
+    appFolder: join(home, APP_FOLDER_NAME),
   };
 }
 

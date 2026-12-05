@@ -57,6 +57,10 @@ export const sessionCreatedSchema = z.object({
   type: z.literal('session.created'),
   profileId: z.string().min(1),
   title: z.string().min(1),
+  /**
+   * Historical, and read-only: older logs filed a conversation under a Space.
+   * This build writes no folder, because the app has one.
+   */
   spaceId: z.string().min(1).optional(),
 });
 
@@ -65,7 +69,7 @@ export const userMessageSchema = z.object({
   type: z.literal('user.message'),
   text: z.string().min(1),
   /**
-   * Images the message carried, as paths relative to the Space.
+   * Images the message carried, as paths relative to the working folder.
    *
    * The bytes are not here: the log is a record of the conversation, not a photo
    * album, and a user's screenshot should not double the size of a JSONL file.
@@ -247,7 +251,10 @@ export const sessionModelSchema = z.object({
 export const sessionMovedSchema = z.object({
   ...base,
   type: z.literal('session.moved'),
-  /** Absent means the conversation is not filed under any Space. */
+  /**
+   * Historical, and read-only: older logs re-filed a conversation under a
+   * Space. This build writes no `session.moved` event at all.
+   */
   spaceId: z.string().min(1).optional(),
   by: z.string().min(1),
 });

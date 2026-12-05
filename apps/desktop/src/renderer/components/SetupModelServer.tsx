@@ -40,9 +40,9 @@ export function SetupModelServer({
   /** The write's own answer, so this step and the window cannot disagree. */
   onSettings: (next: PublicSettings) => void;
   onBack: () => void;
-  /** Continues to the Space and bot steps, only when the server answers. */
+  /** Continues to the access step, only when the server answers. */
   onNext: () => void;
-  /** Closes the flow without making a bot, for somebody setting the rest up later. */
+  /** Closes the flow, for somebody setting the rest up later. */
   onLater: () => void;
 }): React.JSX.Element {
   const [state, setState] = useState({

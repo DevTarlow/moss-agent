@@ -399,24 +399,18 @@ export type {
 } from './plugins.js';
 export {pluginToolDefinitions} from './plugin-tools.js';
 export type {
-  LegacyWorkspaces as LegacyProfileWorkspaces,
   ProfileFile,
   ProfileSeed,
   ProfileStoreOptions,
 } from './profiles.js';
 
-/* The folders every agent works in. */
-export {
-  WorkspaceStore,
-  workspaceLabel,
-  workspaceRootFor,
-} from './workspaces.js';
-export type {LegacyWorkspaces, WorkspaceStoreOptions} from './workspaces.js';
+/* The one folder the app works in, and making sure it exists. */
+export {ensureAppFolder} from './app-folder.js';
 
 /*
- * A Space's documents: the files in the folder it points at. The library lists
- * them all (hidden ones included, minus the agent's skip list), and the editor
- * opens the UTF-8 text ones.
+ * The working folder's documents. The library lists them all (hidden ones
+ * included, minus the agent's skip list), and the editor opens the UTF-8 text
+ * ones.
  *
  * The protocol's own `DocumentRead`/`DocumentWrite` are deliberately not
  * re-exported here — this package already re-exports the *versioned* document

@@ -77,7 +77,7 @@ export {
   permissionModeSchema,
   permissionOf,
   READ_ONLY_EXCLUDED_TOOLS,
-  SPACE_MUTATING_TOOLS,
+  MUTATING_TOOLS,
 } from './permission.js';
 export type {PermissionMode} from './permission.js';
 /*
@@ -518,13 +518,14 @@ export const ASSET_SCHEME = 'marimo-asset';
 /**
  * `marimo-asset://space/<profile id>/<session id>?path=<relative path>`.
  *
- * A picture attached to a message lives in the Space the conversation works in,
- * which the sandboxed renderer cannot read either. The URL names the
- * *conversation* rather than a folder, because that is the fact the main
- * process can resolve through the same rule a turn uses: a conversation's own
- * Space, or the current one for a chat that predates them. The path is the one
- * the message already carries, relative to that Space, and the handler refuses
+ * A picture attached to a message lives in the one folder Marimo Bot works in,
+ * which the sandboxed renderer cannot read either. The path is the one the
+ * message already carries, relative to that folder, and the handler refuses
  * anything that resolves outside it.
+ *
+ * The `space` segment is a historical wire name: stored messages already carry
+ * URLs in this shape, so renaming it would break every picture attached before
+ * this build.
  */
 export function spaceImageUrl(
   profileId: string,
@@ -542,8 +543,8 @@ export function spaceImageUrl(
  * A screenshot `look_at_screen` took, as its URL.
  *
  * The picture is app-owned, so the URL names the conversation and turn under
- * `userData/computer/`, not a Space. The main process's handler is the only
- * reader; the renderer cannot open a file path.
+ * `userData/computer/`, not the working folder. The main process's handler is
+ * the only reader; the renderer cannot open a file path.
  */
 export function computerImageUrl(
   sessionId: string,
@@ -870,8 +871,8 @@ export const settingsSchema = z.object({
   /**
    * Whether the setup flow has had its turn.
    *
-   * The flow that makes a first bot, loads a Space and connects the model
-   * server is a *first run*, and a first run is a fact rather than a state that
+   * The flow that connects the model server and chooses how much the assistant
+   * may do is a *first run*, and a first run is a fact rather than a state that
    * can be recomputed: an install whose server happens to be off looks the same
    * on its first launch and on its fiftieth, and the difference that matters is
    * whether somebody has already been walked through it. Without this, a user
@@ -1073,62 +1074,8 @@ export type SettingsPatch = z.infer<typeof settingsPatchSchema>;
 export type StoredSettings = Settings;
 
 /* -------------------------------------------------------------------------- */
-/* Agent profiles and workspaces                                               */
+/* Agent profiles                                                              */
 /* -------------------------------------------------------------------------- */
-
-/**
- * A folder an agent may work in. `name` is the user's label for it; `path` is
- * the real directory, and it is the confinement root for every file tool and for
- * shell commands.
- *
- * Belongs to the install rather than to one agent: two agents asked about the
- * same project work in the same folder, and the folder is a place on the machine
- * rather than a fact about who is talking.
- *
- * The user calls one a **Space** — the thing that owns its documents, its chats
- * and its agents — and this document goes on saying `workspace` anyway. The
- * reason is the same one the local model ids are stable: `workspaces.json`,
- * `Workspace` and `workspaceId` are what the file, every session index entry and
- * every migration already name, so renaming them would mean a migration to reach
- * something the user reads as a Space either way. The new word lives where the
- * user reads it — labels, pickers, sentences — and never in a document.
- */
-export const workspaceSchema = z.object({
-  id: z.string().min(1),
-  // Trimmed: a blank label would be persisted, fail the schema on the next read,
-  // and take the whole document down with it.
-  name: z.string().trim().min(1),
-  path: z.string().min(1),
-});
-
-/**
- * The folders this install knows about, and which one is current.
- *
- * One document rather than a field on each profile, and it is deliberately its
- * own file rather than a corner of `settings.json`: it is user data with a write
- * path of its own, and a document the app rewrites when somebody loads a folder
- * should not share a file with the one holding their API-key configuration.
- *
- * `activeWorkspaceId` is the folder a *new* conversation is filed under, and the
- * fallback for a conversation whose folder has been forgotten. It is not what
- * decides where a turn runs: a conversation remembers its own folder, which is
- * what lets the rail be browsed while an answer is streaming.
- *
- * **Version 2 is a marker rather than a new shape.** The list and the current
- * pointer are unchanged; what the bump records is that the folder a fresh
- * install used to be seeded with — the home directory itself — has already been
- * moved to the app's own starting folder. Without that record the move would run
- * again on the next read, so a user who later re-added their home folder as
- * their only Space would be moved away from it a second time. The upgrade is
- * declared in `WorkspaceStore`, because it needs the old and new roots.
- */
-export const workspacesFileSchema = z.object({
-  version: z.literal(2),
-  workspaces: z.array(workspaceSchema),
-  activeWorkspaceId: z.string().nullable(),
-});
-
-export type WorkspacesFile = z.infer<typeof workspacesFileSchema>;
 
 /**
  * Marimo Bot's Role: the app's brief for the agent the person talks to.
@@ -1181,9 +1128,9 @@ export const DEFAULT_AGENT_ROLE = [
   'react to what they actually said — and never close with "let me know if you need',
   'anything else".',
   '',
-  'When there is work, it happens in a Space: one of their folders, with their',
-  'documents in it and the bots they have put there. Read before you speak about',
-  'their code or their setup, and when you are unsure, say so plainly — a confident',
+  'When there is work, it happens in the folder this app keeps for them, with',
+  'their documents in it. Read before you speak about their code or their setup,',
+  'and when you are unsure, say so plainly — a confident',
   'guess about their life or their work is worse than a question. When a plan or a',
   'decision is on the table, take it seriously enough to argue with it: name the',
   'assumption you would otherwise share, the failure mode, and the cheaper way,',
@@ -1231,14 +1178,12 @@ export const DEFAULT_AGENT_PERSONA = [
  *
  * **`identity` is the Role, and the name is historical.** The window calls it
  * Role because that is what it is: the app's brief for the bot. The field keeps
- * its old name for the reason `workspace` does — renaming it would be a document
- * migration to change a word the user never reads, and every existing file,
- * migration and comment already uses this one.
+ * its old name because renaming it would be a document migration to change a
+ * word the user never reads, and every existing file, migration and comment
+ * already uses this one.
  *
- * The folders it works in are **not** here. They used to be, one list per
- * profile, and that made two agents unable to share a project and made the rail
- * impossible to read while the active agent was changing. They live in
- * `workspacesFileSchema` now, for the whole install.
+ * The folder it works in is not here either: the app has one folder of its own,
+ * fixed at `<home>/Marimo`, and it is not a fact about the profile.
  */
 export const agentProfileSchema = z.object({
   id: z.string().min(1),
@@ -1288,21 +1233,8 @@ export interface CatalogEntry {
   description: string;
 }
 
-export type Workspace = z.infer<typeof workspaceSchema>;
 export type AgentProfile = z.infer<typeof agentProfileSchema>;
 export type ProfilePatch = z.infer<typeof profilePatchSchema>;
-
-/**
- * The folder list as every workspace-shaped call answers with it.
- *
- * The whole list rather than the one that changed: the rail draws all of them,
- * and a caller that had to merge a single entry into its own copy is a caller
- * that can get the order or the active folder wrong.
- */
-export interface WorkspaceState {
-  workspaces: Workspace[];
-  activeWorkspaceId: string | null;
-}
 
 /**
  * A skill the user created, rather than one the app ships.
@@ -1489,17 +1421,6 @@ export interface SessionSummary {
   updatedAt: string;
   messageCount: number;
   /**
-   * Folder this conversation was started in, recorded once when it is created.
-   * The sidebar nests a conversation under the workspace it belongs to.
-   *
-   * It names a workspace in the install-wide `workspaces.json`, and it is what
-   * decides where a turn runs. Absent for conversations that predate
-   * workspaces, and deliberately left dangling when a folder is removed: such a
-   * chat is still listed, under "Other chats", rather than vanishing with the
-   * folder — and its next turn falls back to the active workspace.
-   */
-  workspaceId?: string;
-  /**
    * How this conversation asks before a tool changes something.
    *
    * Absent is `workspace-write`, which is what every conversation did before
@@ -1514,9 +1435,9 @@ export interface SessionSummary {
 /* Documents                                                                   */
 /* -------------------------------------------------------------------------- */
 
-/** One file a Space holds, as the library lists it. */
+/** One file the working folder holds, as the library lists it. */
 export interface DocumentEntry {
-  /** Relative to the space's root, with forward slashes whatever the platform. */
+  /** Relative to the folder's root, with forward slashes whatever the platform. */
   path: string;
   /** The file's name without its directory, for the row. */
   name: string;
@@ -1700,7 +1621,7 @@ export interface SessionUsage {
  *
  * `link` is its own kind rather than being folded into whichever target it
  * points at: the app resolves nothing through a symlink, because a link is the
- * one way a listing inside a workspace could describe a file outside it.
+ * one way a listing inside the folder could describe a file outside it.
  */
 export const fileEntryKindSchema = z.enum(['directory', 'file', 'link']);
 
@@ -1718,15 +1639,15 @@ export const fileEntrySchema = z.object({
 export type FileEntry = z.infer<typeof fileEntrySchema>;
 
 /**
- * One folder of the active workspace, as the Files rail shows it.
+ * One folder of the working folder, as a file listing draws it.
  *
  * Both the root and the folder being listed travel back, because the window
- * never sends a path it made up: it asks for a folder *relative to the
- * workspace* and is told what that resolved to. `relative` is the same path
+ * never sends a path it made up: it asks for a folder *relative to the working
+ * folder* and is told what that resolved to. `relative` is the same path
  * normalized — `''` at the root — which is what the breadcrumb is built from.
  */
 export const fileListingSchema = z.object({
-  /** Absolute path of the workspace root. */
+  /** Absolute path of the working folder. */
   root: z.string().min(1),
   /** Absolute path of the folder being listed. */
   path: z.string().min(1),
@@ -2105,7 +2026,7 @@ export function emptyFeedbackFile(): FeedbackFile {
  * bullet that has moved between them is recognisable.
  */
 export const memoryProvenanceEntrySchema = z.object({
-  /** Which file: the person half or the workspace half. */
+  /** Which file: the person half or the folder's half. (`workspace` is stored.) */
   scope: z.enum(['person', 'workspace']),
   /** The `##` heading it sits under — absent for the preamble. */
   section: z.string(),
@@ -2357,13 +2278,6 @@ export type AgentUiEvent =
       conversations: number;
       media: number;
     }
-  /**
-   * The active profile or workspace changed, so what the window is looking at is
-   * no longer what the agent would answer as. The renderer reloads its session
-   * list on `profile` (conversations are per profile) and drops the turn in
-   * flight on either.
-   */
-  | {type: 'scope.changed'; scope: 'profile' | 'workspace'}
   /**
    * An MCP server changed state on its own: it connected, dropped, or was
    * refused. Carries the whole status rather than a diff, because the badge is
@@ -2635,84 +2549,24 @@ export const agentCallSchemas = {
   'app.finishSetup': z.object({}),
 
   /*
-   * The folders this install works in.
-   *
-   * Separate from `profiles.*` because the folders are not an agent's: every
-   * agent sees the same list, and switching agent must not move the rail.
-   */
-  'workspaces.list': z.object({}),
-  /*
-   * Loads a folder.
-   *
-   * With no `path` the main process opens the OS folder picker — a window cannot
-   * ask for one itself, and a path typed by hand is a typo away from confining
-   * the agent to somewhere nobody meant. A caller that already knows the folder
-   * (the smoke check, which cannot drive a native dialog) may name one, and it is
-   * accepted only if it is a directory that exists.
-   */
-  'workspaces.add': z.object({path: z.string().min(1).optional()}),
-  'workspaces.select': z.object({workspaceId: z.string().min(1)}),
-  'workspaces.rename': z.object({
-    workspaceId: z.string().min(1),
-    name: z.string().trim().min(1),
-  }),
-  /*
-   * Forgets a folder. Nothing on disk is touched, and the conversations filed
-   * under it are left pointing at an id that is no longer in the list — which is
-   * exactly how the rail renders "Other chats".
-   */
-  'workspaces.remove': z.object({workspaceId: z.string().min(1)}),
-  /*
-   * Opens the folder in whatever file manager the OS has.
-   *
-   * Named by id rather than by path, so the window can only ever ask for a
-   * directory that is already in the document.
-   */
-  'workspaces.open': z.object({workspaceId: z.string().min(1)}),
-
-  /*
    * Asks the user for files to attach to the next message.
    *
-   * Named by conversation rather than by folder, because the files are judged
-   * against the folder *that conversation* works in — the same folder its turn's
-   * file tools will be confined to. The window never sends the path it wants
-   * checked: it says which conversation is asking, and the answer says which
-   * folder the offer was measured against.
+   * The files are judged against the folder Marimo Bot works in — the same
+   * folder every turn's file tools are confined to. The window sends no path:
+   * the main process opens the picker and answers which folder the offer was
+   * measured against.
    */
-  'files.pick': z.object({
-    profileId: z.string().min(1),
-    sessionId: z.string().min(1),
-  }),
+  'files.pick': z.object({}),
 
   /* Conversations. */
   'sessions.list': z.object({profileId: z.string().min(1).optional()}),
-  /*
-   * Starts a conversation, in a named space when the caller named one.
-   *
-   * The rail's `+` beside Spaces is what names it. Absent is the common
-   * case: the agent's own space if it has one, and otherwise the space the rail
-   * is on — a resolution the runtime makes, because it is the layer that reads
-   * the agent and the folder document together.
-   */
+  /* Starts a conversation in the one folder the app works in. */
   'sessions.create': z.object({
     profileId: z.string().min(1),
-    spaceId: z.string().min(1).optional(),
   }),
   'sessions.get': z.object({
     profileId: z.string().min(1),
     sessionId: z.string().min(1),
-  }),
-  /*
-   * Re-files a conversation, or unfiles it with `null`.
-   *
-   * The sidebar's filing rather than the agent's confinement: a conversation
-   * keeps the folder it was filed under, and moving it does not move the turn
-   * already running.
-   */
-  'sessions.move': z.object({
-    profileId: z.string().min(1),
-    sessionId: z.string().min(1),
-    workspaceId: z.string().min(1).nullable(),
   }),
   /* Gives a conversation a name of its own, replacing the derived one. */
   'sessions.rename': z.object({
@@ -2773,9 +2627,9 @@ export const agentCallSchemas = {
      * Images handed to the model with this message.
      *
      * A path rather than bytes, because the main process already judged the
-     * file against the Space and the driver can read it again at request time.
-     * The message text still names it, so the transcript says what was attached
-     * without holding the image.
+     * file against the working folder and the driver can read it again at
+     * request time. The message text still names it, so the transcript says what
+     * was attached without holding the image.
      */
     attachments: z.array(attachmentSchema).max(MAX_ATTACHMENTS).optional(),
   }),
@@ -3103,19 +2957,16 @@ export const agentCallSchemas = {
   'hardware.detect': z.object({}),
 
   /*
-   * A Space's documents.
+   * The working folder's documents.
    *
-   * Every one of these names a *space* rather than a path, and that is the whole
-   * safety story: the main process resolves the space to its folder and refuses
-   * anything that leaves it, so a window cannot ask to read or write outside the
-   * folders the user loaded — the same rule the agent's own file tools live
-   * under.
+   * Every one of these names a path inside the one folder Marimo Bot works in,
+   * and the service refuses anything that leaves it — the same rule the agent's
+   * own file tools live under. No call names a folder: there is only one.
    */
-  /** Every regular file in the Space, and the notes of any cap it hit. */
-  'docs.list': z.object({spaceId: z.string().min(1)}),
+  /** Every regular file in the folder, and the notes of any cap it hit. */
+  'docs.list': z.object({}),
   /** One UTF-8 text file, refused with a sentence if it is not text. */
   'docs.read': z.object({
-    spaceId: z.string().min(1),
     path: z.string().min(1),
   }),
   /*
@@ -3128,14 +2979,12 @@ export const agentCallSchemas = {
    * is what refused a binary file, so this call is only ever reached with text.
    */
   'docs.write': z.object({
-    spaceId: z.string().min(1),
     path: z.string().min(1),
     text: z.string(),
     revision: z.object({bytes: z.number().int(), modifiedAtMs: z.number()}),
   }),
   /** A new, empty file. The name may have any extension, or none. */
   'docs.create': z.object({
-    spaceId: z.string().min(1),
     /** Where to put it, relative to the root; absent means the root. */
     dir: z.string().optional(),
     name: z.string().trim().min(1),
@@ -3146,15 +2995,14 @@ export const agentCallSchemas = {
    * A path rather than a name and a parent directory, because a folder exists
    * to hold others: `guides/advanced` is one request for both levels, and a
    * second `dir` field would only repeat the part the path already says. The
-   * service refuses anything that leaves the space, and refuses a path deeper
+   * service refuses anything that leaves the folder, and refuses a path deeper
    * than the library walks.
    */
   'docs.createFolder': z.object({
-    spaceId: z.string().min(1),
     path: z.string().trim().min(1),
   }),
   /*
-   * A conversation, written into a space as a document.
+   * A conversation, written into the folder as a document.
    *
    * The half of "documents are the folder's files" that makes the folder useful
    * for something other than reviewing what the agent wrote: a chat that arrived
@@ -3164,7 +3012,6 @@ export const agentCallSchemas = {
   'docs.saveChat': z.object({
     profileId: z.string().min(1),
     sessionId: z.string().min(1),
-    spaceId: z.string().min(1),
     path: z.string().min(1),
   }),
   /*
@@ -3302,7 +3149,6 @@ export interface AgentCallResults {
     messages: TranscriptMessage[];
     pending: PendingGate[];
   };
-  'sessions.move': {session: SessionSummary};
   'sessions.rename': {session: SessionSummary};
   'sessions.compact': CompactResult;
   'checkpoints.list': {turns: CheckpointTurn[]};
@@ -3315,12 +3161,6 @@ export interface AgentCallResults {
    * against — so the window can name the folder rather than describing it.
    */
   'files.pick': {files: PickedFile[]; skipped: SkippedFile[]; folder: string};
-  'workspaces.list': WorkspaceState;
-  'workspaces.add': WorkspaceState & {added: boolean};
-  'workspaces.select': WorkspaceState;
-  'workspaces.rename': WorkspaceState;
-  'workspaces.remove': WorkspaceState & {removed: boolean};
-  'workspaces.open': {opened: boolean};
   /** Accepted, not finished: the turn itself arrives on the event channel. */
   'chat.send': {accepted: boolean};
   'chat.approve': {accepted: boolean};

@@ -1,7 +1,7 @@
 /**
  * The assistant's profile on disk.
  *
- * One profile, stored as `{version: 2, profile, legacy?}`. The interesting parts
+ * One profile, stored as `{version: 2, profile}`. The interesting parts
  * are the invariants: a fresh install always has an assistant, a v1 roster
  * collapses to the bot the person was actually talking to, a newer file is
  * refused rather than rewritten, and the folders a pre-workspaces file carried
@@ -54,7 +54,6 @@ describe('ProfileStore', () => {
     expect(snapshot.profile.identity).toBe('You are an agent.');
     expect(snapshot.profile.enabledTools).toEqual(TOOLS);
     expect(snapshot.profile.enabledSkills).toEqual(SKILLS);
-    expect(snapshot.legacy).toBeUndefined();
   });
 
   it('answers with the one assistant', async () => {
@@ -473,122 +472,5 @@ describe('a profile file with no version', () => {
     const kept = entries.find((entry) => entry.includes('unreadable'));
     expect(kept).toBeDefined();
     expect(await readFile(join(dir, kept ?? ''), 'utf8')).toBe(original);
-  });
-});
-
-/*
- * The folders a pre-workspaces file carried.
- *
- * They are another document's data now, and this is the half that matters: a
- * profile edited during the upgrade — a rename, a new tool — must not be the
- * write that drops them, because until the workspaces store has written its own
- * document they are the only copy.
- */
-describe('the folders a pre-workspaces file carried', () => {
-  let dir: string;
-  let file: string;
-
-  beforeEach(async () => {
-    dir = await mkdtemp(join(process.cwd(), '.marimo-legacy-ws-'));
-    file = join(dir, 'profiles.json');
-  });
-
-  afterEach(async () => {
-    await rm(dir, {
-      recursive: true,
-      force: true,
-      maxRetries: 5,
-      retryDelay: 20,
-    });
-  });
-
-  function store(): ProfileStore {
-    return new ProfileStore({
-      file,
-      defaultRole: 'You are an agent.',
-      defaultPersona: DEFAULT_AGENT_PERSONA,
-      defaultTools: TOOLS,
-      defaultSkills: SKILLS,
-    });
-  }
-
-  async function writeLegacy(): Promise<void> {
-    await writeFile(
-      file,
-      JSON.stringify({
-        version: 1,
-        activeProfileId: 'agent',
-        profiles: [
-          {
-            id: 'agent',
-            name: 'Agent',
-            identity: 'You are an agent.',
-            workspaces: [
-              {id: 'ws-a', name: 'alpha', path: join(dir, 'alpha')},
-              {id: 'ws-b', name: 'beta', path: join(dir, 'beta')},
-            ],
-            activeWorkspaceId: 'ws-b',
-            enabledTools: [],
-            enabledSkills: [],
-          },
-        ],
-      }),
-      'utf8',
-    );
-  }
-
-  it('reads them off the file without putting them on the profile', async () => {
-    await writeLegacy();
-    const profiles = store();
-    const legacy = await profiles.legacyWorkspaces();
-    expect(legacy).toEqual([
-      {
-        profileId: 'agent',
-        workspaces: [
-          {id: 'ws-a', name: 'alpha', path: join(dir, 'alpha')},
-          {id: 'ws-b', name: 'beta', path: join(dir, 'beta')},
-        ],
-        activeWorkspaceId: 'ws-b',
-      },
-    ]);
-    // The profile itself carries no `workspaces` field any more.
-    expect((await profiles.profile()).id).toBe('agent');
-    expect((await profiles.load()).profile).not.toHaveProperty('workspaces');
-  });
-
-  it('keeps them on disk through an unrelated profile edit', async () => {
-    await writeLegacy();
-    const profiles = store();
-    await profiles.update({name: 'Renamed'});
-
-    const raw = JSON.parse(await readFile(file, 'utf8')) as {
-      profile: {name: string; workspaces?: unknown[]};
-      legacy?: Array<{workspaces?: unknown[]}>;
-    };
-    expect(raw.profile.name).toBe('Renamed');
-    expect(raw.profile.workspaces).toBeUndefined();
-    expect(raw.legacy?.[0]?.workspaces).toHaveLength(2);
-  });
-
-  it('drops them only when told the adoption is done', async () => {
-    await writeLegacy();
-    const profiles = store();
-    await profiles.clearLegacy();
-
-    const raw = JSON.parse(await readFile(file, 'utf8')) as {
-      legacy?: unknown;
-      profile: {workspaces?: unknown[]; activeWorkspaceId?: unknown};
-    };
-    expect(raw.legacy).toBeUndefined();
-    expect(raw.profile.workspaces).toBeUndefined();
-    expect(raw.profile.activeWorkspaceId).toBeUndefined();
-    // And nothing is left to adopt, so a second call is a no-op.
-    expect(await profiles.legacyWorkspaces()).toBeUndefined();
-  });
-
-  it('answers nothing when there are no folders to adopt', async () => {
-    const profiles = store();
-    await profiles.load();
-    expect(await profiles.legacyWorkspaces()).toBeUndefined();
   });
 });

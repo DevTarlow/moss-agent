@@ -52,7 +52,7 @@ import type {
   Job,
   JobSummary,
 } from '@marimo/protocol';
-import {resolveAppPaths} from '@marimo/runtime';
+import {ensureAppFolder, resolveAppPaths} from '@marimo/runtime';
 import type {AppPaths} from '@marimo/runtime';
 
 import {AgentService} from '../src/main/agent.js';
@@ -101,19 +101,8 @@ describe('the jobs.* calls', () => {
 
   beforeEach(async () => {
     dir = await mkdtemp(join(process.cwd(), '.marimo-jobs-ipc-'));
-    paths = resolveAppPaths(dir);
-    const spaceDir = join(dir, 'space');
-    await mkdir(spaceDir, {recursive: true});
-
-    await writeFile(
-      paths.workspaces,
-      `${JSON.stringify({
-        version: 1,
-        workspaces: [{id: 'space', name: 'space', path: spaceDir}],
-        activeWorkspaceId: 'space',
-      })}\n`,
-      'utf8',
-    );
+    paths = resolveAppPaths(dir, {home: dir});
+    await ensureAppFolder(paths.appFolder);
     await writeFile(
       paths.profiles,
       `${JSON.stringify({
@@ -143,7 +132,6 @@ describe('the jobs.* calls', () => {
             appName: 'marimo',
             userId: 'local',
             profileId: 'marimo',
-            workspaceId: 'space',
           },
           'chat-writer': {
             id: 'chat-writer',
@@ -154,7 +142,6 @@ describe('the jobs.* calls', () => {
             appName: 'marimo',
             userId: 'local',
             profileId: 'writer',
-            workspaceId: 'space',
           },
         },
       })}\n`,

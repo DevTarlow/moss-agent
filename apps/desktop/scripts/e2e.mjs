@@ -9,11 +9,11 @@
  * it draws, and reads each turn back out of the harness log:
  *
  *   - the tool calls and their results, from `<userData>/harness/sessions/`;
- *   - the files they touched, from the temporary Space;
+ *   - the files they touched, from the temporary working folder;
  *   - what the moss and the Settings window drew, from their own DOMs.
  *
  * It is isolated on purpose: `MARIMO_USER_DATA_DIR` and `HOME` point at a fresh
- * temporary directory, so the real profile, Space, memory and settings are not
+ * temporary directory, so the real profile, folder, memory and settings are not
  * read or written. It never starts or stops the model server; that process is
  * the person's.
  *
@@ -75,6 +75,7 @@ const noSandbox = process.env['MARIMO_NO_SANDBOX'] === '1';
 const modelFlag = flag('--model', undefined);
 
 let userData;
+let home;
 let child;
 let socket;
 let client;
@@ -587,7 +588,7 @@ async function boot() {
    * remove of the temporary HOME block there.
    */
   userData = await mkdtemp(join(tmpdir(), 'marimo-e2e-'));
-  const home = join(userData, 'home');
+  home = join(userData, 'home');
   await mkdir(home, {recursive: true});
   const settings = {
     version: 4,
@@ -727,7 +728,7 @@ async function choosePower() {
   await closeSettings();
 }
 
-async function seedSpace() {
+async function seedWorkingFolder() {
   await mkdir(join(space, 'ideas'), {recursive: true});
   await writeFile(
     join(space, 'notes.txt'),
@@ -771,14 +772,15 @@ async function setup() {
   const {settings} = await call('settings.get', {});
   lead = settings.profile;
   check(lead !== undefined, 'the app has no profile');
-  const {workspaces, activeWorkspaceId} = await call('workspaces.list', {});
-  space = workspaces.find((entry) => entry.id === activeWorkspaceId)?.path;
-  check(
-    typeof space === 'string' && space.length > 0,
-    'the app has no Space',
-  );
+  /*
+   * The app works in one folder of its own, derived from the isolated HOME this
+   * run was launched with. The app creates it at boot; a missing one means the
+   * journeys would be measuring an install that never started.
+   */
+  space = join(home, 'Marimo');
+  check(await exists(space), 'the app did not create its working folder');
   await choosePower();
-  await seedSpace();
+  await seedWorkingFolder();
   await seedSkill();
 }
 
@@ -790,7 +792,7 @@ const JOURNEYS = [
     async run() {
       const turn = await runTurn(
         await newSession(),
-        'Hello. Tell me in one sentence what you can do in this Space.',
+        'Hello. Tell me in one sentence what you can do in this folder.',
       );
       expectCompleted(turn);
       check(
@@ -952,7 +954,7 @@ const JOURNEYS = [
     async run() {
       const turn = await runTurn(
         await newSession(),
-        'Search this Space for the phrase "launch code" and tell me which file contains it.',
+        'Search this folder for the phrase "launch code" and tell me which file contains it.',
       );
       expectCompleted(turn);
       const names = callNames(turn);
@@ -1287,7 +1289,7 @@ async function cleanup() {
   if (userData !== undefined) {
     /*
      * A failed journey is the one time the temp data is the evidence: the
-     * session log, the Space and the screenshots are what the report points at.
+     * session log, the working folder and the screenshots are what the report points at.
      * Keep it unless the run was clean.
      */
     const failed = results.some((entry) => entry.status === 'FAIL');

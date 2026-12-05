@@ -9,8 +9,9 @@
  * have raised, and neither can hand the bot a tool the profile never had.
  *
  * The values are kebab-case because they sit in a stored document next to
- * `workspaceId` and `purpose`, not because they are shown: the window draws the
- * three labels itself.
+ * `purpose`, not because they are shown: the window draws the three labels
+ * itself. `workspace-write` keeps its old name because sessions, harness specs
+ * and turn hashes already record it; the label the person reads is "Ask First".
  */
 import {z} from 'zod';
 
@@ -37,7 +38,7 @@ export const DEFAULT_PERMISSION_MODE: PermissionMode = 'workspace-write';
  * its server annotated read-only: a trusted connector's call is otherwise
  * ungated, so an unannotated tool would be a write the ceiling never saw.
  */
-export const SPACE_MUTATING_TOOLS: ReadonlySet<string> = new Set([
+export const MUTATING_TOOLS: ReadonlySet<string> = new Set([
   'write_file',
   'move_file',
   'rename_file',
@@ -48,7 +49,7 @@ export const SPACE_MUTATING_TOOLS: ReadonlySet<string> = new Set([
 /**
  * Everything a Read Only chat does not offer.
  *
- * The Space-mutating set plus the three tools that act on the world: a
+ * The mutating set plus the three tools that act on the world: a
  * read-only chat may still *look* at the screen if the bot has the tool,
  * because looking changes nothing, but it may not move the pointer, type, or
  * reach into a page. `browser` and `desktop_tree` each bundle an acting action
@@ -57,7 +58,7 @@ export const SPACE_MUTATING_TOOLS: ReadonlySet<string> = new Set([
  * instead of half a tool.
  */
 export const READ_ONLY_EXCLUDED_TOOLS: ReadonlySet<string> = new Set([
-  ...SPACE_MUTATING_TOOLS,
+  ...MUTATING_TOOLS,
   'control_computer',
   'browser',
   'desktop_tree',

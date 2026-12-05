@@ -7,8 +7,8 @@
  * something, and the first run is the only other window that exists.
  *
  * It shares the conversation with nothing, because there is nothing else to
- * share it with: the thread, its history, the folders the assistant works in and
- * the approval mode of this chat are all here.
+ * share it with: the thread, its history and the approval mode of this chat are
+ * all here.
  *
  * **The order of the three pieces is the whole layout: answers, then the moss,
  * then the bar.** A question is typed at the bottom, the answer arrives directly
@@ -49,7 +49,10 @@ import {composeMessage, describeSkipped} from './attachments.js';
 import {MODEL_SERVER_SECTION} from './components/ModelServerSection.js';
 import {Copy, Markdown} from './components/Markdown.js';
 import {ImageViewer, MessageFiles} from './components/MessageFiles.js';
-import type {MessageSpace, PreviewTarget} from './components/MessageFiles.js';
+import type {
+  ConversationRef,
+  PreviewTarget,
+} from './components/MessageFiles.js';
 import {MicButton} from './components/MicButton.js';
 import {Popover, PopoverItem} from './components/Popover.js';
 import type {PopoverAnchor} from './components/Popover.js';
@@ -122,7 +125,6 @@ export function Pet(): React.JSX.Element {
   /** The conversation's replies, oldest first, when the drawer is open. */
   const [historyOpen, setHistoryOpen] = useState(false);
   /** Which menu is open, anchored to the control that opened it. */
-  const [spaceMenu, setSpaceMenu] = useState<PopoverAnchor | null>(null);
   const [modeMenu, setModeMenu] = useState<PopoverAnchor | null>(null);
   const [addMenu, setAddMenu] = useState<PopoverAnchor | null>(null);
   /** A picture opened larger, from a message's attachments. */
@@ -432,10 +434,7 @@ export function Pet(): React.JSX.Element {
     }
   }, [historyOpen]);
 
-  const space = agent.workspaces.find(
-    (entry) => entry.id === agent.activeWorkspaceId,
-  );
-  const conversation: MessageSpace | null =
+  const conversation: ConversationRef | null =
     agent.profile === undefined || agent.sessionId === null
       ? null
       : {profileId: agent.profile.id, sessionId: agent.sessionId};
@@ -454,21 +453,18 @@ export function Pet(): React.JSX.Element {
    * Adds files to the next message.
    *
    * The picker is the main process's (a native dialog cannot live in a renderer),
-   * and a refusal — a file outside the Space, one over the cap — is a sentence
+   * and a refusal — a file outside the folder, one over the cap — is a sentence
    * rather than a silent drop. The cap is the protocol's, so the message cannot
    * be composed over the limit.
    */
   const pickFiles = async (): Promise<void> => {
     setAddMenu(null);
     if (conversation === null) {
-      setNote({text: 'This conversation has no folder yet.', failed: true});
+      setNote({text: 'There is no conversation yet.', failed: true});
       return;
     }
     try {
-      const {files, skipped} = await window.marimo.call('files.pick', {
-        profileId: conversation.profileId,
-        sessionId: conversation.sessionId,
-      });
+      const {files, skipped} = await window.marimo.call('files.pick', {});
       if (files.length > 0) {
         setAttached((current) => {
           const room = MAX_ATTACHMENTS - current.length;
@@ -520,30 +516,6 @@ export function Pet(): React.JSX.Element {
     const instruction = COMMANDS.learn.instruction;
     if (instruction !== undefined) {
       void agent.send(instruction, 'pet');
-    }
-  };
-
-  /** Switches the active folder, and follows the answer the agent gets. */
-  const chooseSpace = (workspaceId: string): void => {
-    setSpaceMenu(null);
-    void agent.selectWorkspace(workspaceId);
-  };
-
-  /**
-   * Loads a folder into the list and switches to it.
-   *
-   * The answer says whether a folder was actually chosen: a cancelled picker is
-   * a person deciding not to, not a failure to report.
-   */
-  const loadSpace = async (): Promise<void> => {
-    setSpaceMenu(null);
-    try {
-      const result = await agent.loadWorkspace();
-      if (!result.added) {
-        return;
-      }
-    } catch (failure) {
-      setNote({text: describe(failure), failed: true});
     }
   };
 
@@ -610,7 +582,7 @@ export function Pet(): React.JSX.Element {
           <PetMessage
             key={message.id}
             message={message}
-            space={conversation}
+            conversation={conversation}
             speakingId={spoken.speakingId}
             onSpeak={(text, key) => {
               void spoken.speak(text, key);
@@ -622,7 +594,11 @@ export function Pet(): React.JSX.Element {
 
         {agent.outbox !== null && (
           <div className="pet-bubble pet-user">
-            <UserWords text={agent.outbox} space={conversation} onPreview={setPreview} />
+            <UserWords
+              text={agent.outbox}
+              conversation={conversation}
+              onPreview={setPreview}
+            />
           </div>
         )}
 
@@ -728,7 +704,7 @@ export function Pet(): React.JSX.Element {
                 <PetMessage
                   key={message.id}
                   message={message}
-                  space={conversation}
+                  conversation={conversation}
                   speakingId={spoken.speakingId}
                   onSpeak={(text, key) => {
                     void spoken.speak(text, key);
@@ -841,34 +817,12 @@ export function Pet(): React.JSX.Element {
       )}
 
       {/*
-        The two facts a message needs that are not its words: the folder the
-        assistant works in, and how much it may do without asking. They sit
-        between the moss and the bar, where they are read before the box, and
-        each opens the menu the old window drew on a badge or a chooser.
+        The one fact a message needs that is not its words: how much the
+        assistant may do without asking. It sits between the moss and the bar,
+        where it is read before the box, and opens the menu the old window drew
+        on a chooser.
       */}
       <div className="pet-status">
-        <button
-          type="button"
-          className="pet-pill"
-          title="The folder the assistant works in"
-          onClick={(event) => {
-            /*
-             * Measured before the state write, never inside the updater: an
-             * updater can run during a later render, when `currentTarget` is
-             * null, and that threw away the whole tree when this was written the
-             * other way round.
-             */
-            const anchor = anchorOf(event.currentTarget);
-            setModeMenu(null);
-            setAddMenu(null);
-            setSpaceMenu((open) => (open === null ? anchor : null));
-          }}
-        >
-          {space?.name ?? 'No folder'}
-          <span className="pet-pill-chevron" aria-hidden="true">
-            ▾
-          </span>
-        </button>
         <button
           type="button"
           className="pet-pill"
@@ -876,7 +830,6 @@ export function Pet(): React.JSX.Element {
           disabled={modeLocked}
           onClick={(event) => {
             const anchor = anchorOf(event.currentTarget);
-            setSpaceMenu(null);
             setAddMenu(null);
             setModeMenu((open) => (open === null ? anchor : null));
           }}
@@ -917,7 +870,6 @@ export function Pet(): React.JSX.Element {
           disabled={agent.profile === undefined}
           onClick={(event) => {
             const anchor = anchorOf(event.currentTarget);
-            setSpaceMenu(null);
             setModeMenu(null);
             setAddMenu((open) => (open === null ? anchor : null));
           }}
@@ -1050,47 +1002,6 @@ export function Pet(): React.JSX.Element {
       </div>
 
       {/*
-        The Space menu. Switching one is a fact about the agent rather than a
-        route, so it is a menu of the folders the install already holds and one
-        way to add another — the same pair the tray and the moss's native menu
-        offer, because a person should not have to learn two vocabularies.
-      */}
-      {spaceMenu !== null && (
-        <Popover
-          anchor={spaceMenu}
-          label="Switch folder"
-          onClose={() => {
-            setSpaceMenu(null);
-          }}
-        >
-          {agent.workspaces.length === 0 ? (
-            <PopoverItem onSelect={() => undefined} disabled>
-              No folders yet
-            </PopoverItem>
-          ) : (
-            agent.workspaces.map((entry) => (
-              <PopoverItem
-                key={entry.id}
-                active={entry.id === agent.activeWorkspaceId}
-                onSelect={() => {
-                  chooseSpace(entry.id);
-                }}
-              >
-                {entry.name}
-              </PopoverItem>
-            ))
-          )}
-          <PopoverItem
-            onSelect={() => {
-              void loadSpace();
-            }}
-          >
-            Load a folder…
-          </PopoverItem>
-        </Popover>
-      )}
-
-      {/*
         The approval-mode menu. It says what each mode does to the tools the
         profile already has rather than promising a capability it never granted,
         and the hands-off one asks before it applies.
@@ -1173,14 +1084,14 @@ export function Pet(): React.JSX.Element {
  */
 function PetMessage({
   message,
-  space,
+  conversation,
   speakingId,
   onSpeak,
   onStop,
   onPreview,
 }: {
   message: TranscriptMessage;
-  space: MessageSpace | null;
+  conversation: ConversationRef | null;
   speakingId: string | null;
   onSpeak: (text: string, key: string) => void;
   onStop: () => void;
@@ -1189,7 +1100,11 @@ function PetMessage({
   if (message.role === 'user') {
     return (
       <div className="pet-bubble pet-user">
-        <UserWords text={message.text} space={space} onPreview={onPreview} />
+        <UserWords
+          text={message.text}
+          conversation={conversation}
+          onPreview={onPreview}
+        />
       </div>
     );
   }
@@ -1228,18 +1143,22 @@ function PetMessage({
  */
 function UserWords({
   text,
-  space,
+  conversation,
   onPreview,
 }: {
   text: string;
-  space: MessageSpace | null;
+  conversation: ConversationRef | null;
   onPreview: (target: PreviewTarget) => void;
 }): React.JSX.Element {
   const {body, files} = readAttachedFiles(text);
   return (
     <>
       {body.length === 0 ? null : <span>{body}</span>}
-      <MessageFiles files={files} space={space} onPreview={onPreview} />
+      <MessageFiles
+        files={files}
+        conversation={conversation}
+        onPreview={onPreview}
+      />
     </>
   );
 }

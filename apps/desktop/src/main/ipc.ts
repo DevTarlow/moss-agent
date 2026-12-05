@@ -12,15 +12,12 @@
  * to keep in step with the first. The one exception is a turn's *own* refusal,
  * which is not an error in this sense — see `AgentService.send`.
  */
-import {stat} from 'node:fs/promises';
-
 import {
   app,
   BrowserWindow,
   dialog,
   ipcMain,
   nativeTheme,
-  shell,
 } from 'electron';
 import type {OpenDialogOptions} from 'electron';
 
@@ -43,7 +40,6 @@ import {PRODUCT_NAME} from '../shared/product.js';
 import {SHORTCUTS} from '../shared/shortcuts.js';
 
 import {attachableFiles} from './attach.js';
-import {pickSpaceFolder} from './folders.js';
 import type {PluginService} from './plugins.js';
 import type {AgentService} from './agent.js';
 import {settingsForWindow} from './public-settings.js';
@@ -187,47 +183,7 @@ export function registerIpcHandler(dependencies: IpcDependencies): void {
   }
 
   /**
-   * Asks the user for a folder, with the OS's own picker.
-   *
-   * `undefined` means they closed it. The parented form is used when there is a
-   * window to parent to, because a modal dialog attached to nothing can end up
-   * behind the window it was opened from.
-   */
-  async function pickFolder(): Promise<string | undefined> {
-    return await pickSpaceFolder(await startFolder());
-  }
-
-  /**
-   * Where the picker opens: the folder already in use, else the app's starting
-   * folder.
-   *
-   * The folder in use rather than the home directory, because the common case is
-   * adding a second project beside the first. The fallback is `<home>/Marimo`
-   * rather than home for the same reason the starting Space is: it is a place to
-   * work, not everything the person owns.
-   */
-  async function startFolder(): Promise<string> {
-    const service = dependencies.agent();
-    if (service !== undefined) {
-      const {workspaces, activeWorkspaceId} = await service.workspaces();
-      const active = workspaces.find((entry) => entry.id === activeWorkspaceId);
-      if (active !== undefined) {
-        return active.path;
-      }
-    }
-    return dependencies.paths.defaultWorkspace;
-  }
-
-  /** A folder the window named directly has to exist and be a directory. */
-  async function requireDirectory(path: string): Promise<void> {
-    const stats = await stat(path).catch(() => undefined);
-    if (stats === undefined || !stats.isDirectory()) {
-      throw new Error(`Not a space: ${path}`);
-    }
-  }
-
-  /**
-   * Asks for files, in the folder this conversation works in.
+   * Asks for files, in the folder the app works in.
    *
    * The dialog opens there, and the chosen paths are then judged by
    * `attachableFiles` — a native picker cannot be confined to a folder, so the
@@ -251,18 +207,8 @@ export function registerIpcHandler(dependencies: IpcDependencies): void {
   }
 
   const handlers: Handlers = {
-    'files.pick': async (params) => {
-      const service = agent();
-      const folder = await service.conversationFolder(
-        params.profileId,
-        params.sessionId,
-      );
-      if (folder === undefined) {
-        throw new Error(
-          'This conversation has no space yet. Load one, then attach files ' +
-            'from it.',
-        );
-      }
+    'files.pick': async () => {
+      const folder = dependencies.paths.appFolder;
       const picked = await pickFiles(folder);
       return {...(await attachableFiles(folder, picked)), folder};
     },
@@ -335,40 +281,35 @@ export function registerIpcHandler(dependencies: IpcDependencies): void {
     }),
 
     /*
-     * A space's documents.
+     * The working folder's documents.
      *
-     * Five calls that name a space rather than a path: the runtime resolves the
-     * id through the workspaces document and the service refuses anything that
-     * leaves that folder, so what a window can read or write is exactly what the
-     * user loaded. The list's `notes` are the caps it hit, passed through
-     * untranslated — the window prints them rather than deciding for itself
-     * whether something was dropped.
+     * Five calls that name a path inside the app's one folder; the service
+     * refuses anything that leaves it. The list's `notes` are the caps it hit,
+     * passed through untranslated — the window prints them rather than deciding
+     * for itself whether something was dropped.
      */
-    'docs.list': async (params) =>
-      await (await agent().documentsFor(params.spaceId)).list(),
+    'docs.list': async () => await (await agent().documentsFor()).list(),
 
     'docs.read': async (params) =>
-      await agent().readDocument(params.spaceId, params.path),
+      await agent().readDocument(params.path),
 
     'docs.write': async (params) =>
       await agent().writeDocument(
-        params.spaceId,
         params.path,
         params.text,
         params.revision,
       ),
 
     'docs.create': async (params) =>
-      await agent().createDocument(params.spaceId, params.dir, params.name),
+      await agent().createDocument(params.dir, params.name),
 
     'docs.createFolder': async (params) =>
-      await agent().createDocumentFolder(params.spaceId, params.path),
+      await agent().createDocumentFolder(params.path),
 
     'docs.saveChat': async (params) =>
       await agent().saveChatAsDocument(
         params.profileId,
         params.sessionId,
-        params.spaceId,
         params.path,
       ),
 
@@ -660,62 +601,14 @@ export function registerIpcHandler(dependencies: IpcDependencies): void {
 
     'settings.get': async () => ({settings: await publicSettings()}),
 
-    /* The folders every agent works in. */
-    'workspaces.list': async () => await agent().workspaces(),
-
-    /*
-     * Loads a folder. With no path the picker is the only thing that can answer,
-     * and a cancelled picker is not a failure: it answers the unchanged list and
-     * says so, so the window does not draw an error for a closed dialog.
-     */
-    'workspaces.add': async (params) => {
-      const path = params.path ?? (await pickFolder());
-      if (path === undefined) {
-        return {...(await agent().workspaces()), added: false};
-      }
-      await requireDirectory(path);
-      return {...(await agent().addWorkspace(path)), added: true};
-    },
-
-    'workspaces.select': async (params) =>
-      await agent().selectWorkspace(params.workspaceId),
-
-    'workspaces.rename': async (params) =>
-      await agent().renameWorkspace(params.workspaceId, params.name),
-
-    'workspaces.remove': async (params) => ({
-      ...(await agent().removeWorkspace(params.workspaceId)),
-      removed: true,
-    }),
-
-    /*
-     * Opens the folder in whatever the OS uses for directories.
-     *
-     * Looked up by id here rather than taken from the window: the only paths this
-     * can open are the ones already in the document, so a renderer cannot use it
-     * to reveal an arbitrary corner of the disk.
-     */
-    'workspaces.open': async (params) => {
-      const workspace = await agent().workspace(params.workspaceId);
-      return {opened: (await shell.openPath(workspace.path)) === ''};
-    },
-
     'sessions.list': async () => ({sessions: await agent().listSessions()}),
 
     'sessions.create': async (params) => ({
-      session: await agent().createSession(params.profileId, params.spaceId),
+      session: await agent().createSession(params.profileId),
     }),
 
     'sessions.get': async (params) =>
       await agent().transcript(params.profileId, params.sessionId),
-
-    'sessions.move': async (params) => ({
-      session: await agent().moveSession(
-        params.profileId,
-        params.sessionId,
-        params.workspaceId,
-      ),
-    }),
 
     'sessions.rename': async (params) => ({
       session: await agent().renameSession(

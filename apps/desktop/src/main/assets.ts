@@ -4,7 +4,7 @@
  *
  * Two kinds, and neither is a file the renderer could open itself. An uploaded
  * bot icon lives in the user-data directory; an attached picture lives in the
- * Space the conversation works in. The renderer is sandboxed and, in
+ * one folder Marimo Bot works in. The renderer is sandboxed and, in
  * development, served from `http://localhost`, so it cannot read a `file://`
  * URL — and handing it one would also mean handing it a path it could use for
  * anything else. A scheme of the app's own is what lets the same image arrive in
@@ -49,22 +49,28 @@ export function registerAssetScheme(): void {
   ]);
 }
 
-/** A conversation's image, as its URL names it. */
+/**
+ * A conversation's image, as its URL names it.
+ *
+ * `Space` in these names is historical: the `marimo-asset://space/` segment is a
+ * wire format stored messages already carry, and the picture itself is read from
+ * the app's one working folder.
+ */
 export interface SpaceImageRef {
   /** The bot whose conversation holds it. */
   profileId: string;
   /** The conversation the message belongs to. */
   sessionId: string;
-  /** The path the message spells, relative to that conversation's Space. */
+  /** The path the message spells, relative to the working folder. */
   path: string;
 }
 
 /**
  * The conversation and path a `marimo-asset://space/...` URL names, or undefined.
  *
- * The URL names a conversation rather than a folder, because the main process
- * can resolve that through the same rule a turn uses. Nothing here touches the
- * filesystem: what the path is allowed to reach is decided by
+ * The URL still names a conversation because stored messages already carry it
+ * in this shape; the handler reads the path from the app's one folder. Nothing
+ * here touches the filesystem: what the path is allowed to reach is decided by
  * `readSpaceImage`, whose guard is the one the file tools use.
  */
 export function spaceImageFromUrl(url: string): SpaceImageRef | undefined {
@@ -185,11 +191,11 @@ export interface SpaceImage {
 }
 
 /**
- * One image from a Space, or a refusal.
+ * One image from the working folder, or a refusal.
  *
- * `root` is the conversation's folder and every rule here is the agent's own:
- * the path is resolved by `resolveInsideWorkspace`, so `..`, an absolute path
- * and a symlink that leaves the folder are one refusal. The file must still be
+ * `root` is the app's folder and every rule here is the agent's own: the path
+ * is resolved by `resolveInsideWorkspace`, so `..`, an absolute path and a
+ * symlink that leaves the folder are one refusal. The file must still be
  * an image by extension and under the same byte cap the picker applied, because
  * a file can be replaced on disk between the message and the read — a picture
  * swapped for a hundred-megabyte one must not be loaded into this process.
@@ -221,7 +227,7 @@ export async function readSpaceImage(
 /**
  * One screenshot, read from the app's computer folder.
  *
- * The same checks the Space image has, with the app's own root: the resolved
+ * The same checks the folder image has, with the app's own root: the resolved
  * file must stay under it, be a regular PNG under the byte cap, and the bytes
  * actually read are checked again. The picture can be deleted while a window
  * holds its URL, which is why a missing file is a refusal rather than an error
@@ -252,17 +258,8 @@ export async function readComputerImage(
 
 /** What the handler needs to answer a URL. */
 export interface AssetSources {
-  /**
-   * The folder a conversation works in, or undefined when there is none.
-   *
-   * Injected rather than read here: resolving a conversation to its Space is
-   * the runtime's rule, and a second derivation would be a second answer to
-   * "where does this chat work".
-   */
-  conversationRoot: (
-    profileId: string,
-    sessionId: string,
-  ) => Promise<string | undefined>;
+  /** The one folder Marimo Bot works in; attached pictures are read from it. */
+  folder: string;
   /** Where `look_at_screen` keeps the pictures it took. */
   computerRoot: string;
 }
@@ -289,7 +286,7 @@ export function installAssetHandler(sources: AssetSources): void {
 
     const space = spaceImageFromUrl(request.url);
     if (space !== undefined) {
-      return await serveSpaceImage(space, sources.conversationRoot);
+      return await serveSpaceImage(space, sources.folder);
     }
 
     return refuse(404, 'That is not an image this app serves.');
@@ -297,7 +294,7 @@ export function installAssetHandler(sources: AssetSources): void {
 }
 
 /**
- * One attached picture, read from the conversation's own Space.
+ * One attached picture, read from the working folder.
  *
  * Every refusal is a 404 with one sentence: the window's answer to any of them
  * is the same — draw the file's name instead of a picture that is not there —
@@ -306,23 +303,13 @@ export function installAssetHandler(sources: AssetSources): void {
  */
 async function serveSpaceImage(
   reference: SpaceImageRef,
-  conversationRoot: AssetSources['conversationRoot'],
+  folder: string,
 ): Promise<Response> {
-  let root: string | undefined;
-  try {
-    root = await conversationRoot(reference.profileId, reference.sessionId);
-  } catch {
-    return refuse(404, 'That conversation has no Space to read an image from.');
-  }
-  if (root === undefined) {
-    return refuse(404, 'That conversation has no Space to read an image from.');
-  }
-
   let image: SpaceImage;
   try {
-    image = await readSpaceImage(root, reference.path);
+    image = await readSpaceImage(folder, reference.path);
   } catch {
-    return refuse(404, "That image is not in this conversation's Space.");
+    return refuse(404, 'That image is not in the working folder.');
   }
   return new Response(new Uint8Array(image.bytes), {
     status: 200,
@@ -342,7 +329,7 @@ async function serveSpaceImage(
 /**
  * One screenshot, read from the app's own folder.
  *
- * Every refusal is a 404 for the same reason the Space image's are: the window
+ * Every refusal is a 404 for the same reason the folder image's are: the window
  * draws the tool row without a thumbnail, and a status that distinguished a
  * cleared folder from a missing file would tell the page nothing useful.
  */

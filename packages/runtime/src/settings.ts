@@ -542,13 +542,12 @@ const SETTINGS_READ: ReadVersionedOptions = {
 /**
  * Values a pre-profile settings file may still hold.
  *
- * `workspaceRoot` and `systemPrompt` moved into the agent profile, so they are
- * no longer part of the settings schema — which means the parser strips them on
- * read. This looks at the raw file once, before anything rewrites it, so an
- * upgrade keeps the folder and the prompt the user already had.
+ * `systemPrompt` moved into the agent profile, so it is no longer part of the
+ * settings schema — which means the parser strips it on read. This looks at the
+ * raw file once, before anything rewrites it, so an upgrade keeps the prompt the
+ * user already had. The old `workspaceRoot` is ignored: the app has one folder.
  */
 export async function readLegacyProfileSeed(file: string): Promise<{
-  workspaceRoot?: string;
   systemPrompt?: string;
 }> {
   try {
@@ -556,14 +555,8 @@ export async function readLegacyProfileSeed(file: string): Promise<{
       string,
       unknown
     >;
-    const workspaceRoot = raw['workspaceRoot'];
     const systemPrompt = raw['systemPrompt'];
     return {
-      // Trimmed only for the emptiness test: a real folder name may contain
-      // spaces, but a blank one must not win over the app's default.
-      ...(typeof workspaceRoot === 'string' && workspaceRoot.trim().length > 0
-        ? {workspaceRoot}
-        : {}),
       ...(typeof systemPrompt === 'string' && systemPrompt.trim().length > 0
         ? {systemPrompt}
         : {}),

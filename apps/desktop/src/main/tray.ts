@@ -14,10 +14,7 @@ import type {Job, McpStatus} from '@marimo/protocol';
 
 import {PRODUCT_NAME} from '../shared/product.js';
 import {companionMenu} from './companion-menu.js';
-import type {
-  CompanionMenuItem,
-  CompanionMenuSpace,
-} from './companion-menu.js';
+import type {CompanionMenuItem} from './companion-menu.js';
 
 /** What the tray menu needs to know about the world. */
 export interface TrayState {
@@ -31,10 +28,6 @@ export interface TrayState {
   connectors: Readonly<Record<string, McpStatus>>;
   /** Whether the floating companion is on screen. */
   companionVisible: boolean;
-  /** The folders the assistant can work in, for the switcher. */
-  spaces: readonly CompanionMenuSpace[];
-  /** Which of them is current. */
-  activeWorkspaceId: string | null;
 }
 
 /**
@@ -92,8 +85,6 @@ export function trayMenu(state: TrayState): TrayItem[] {
      * showing was the same fact written twice.
      */
     ...companionMenu({
-      spaces: state.spaces,
-      activeWorkspaceId: state.activeWorkspaceId,
       visible: state.companionVisible,
       startAtLogin: state.startAtLogin,
     }),

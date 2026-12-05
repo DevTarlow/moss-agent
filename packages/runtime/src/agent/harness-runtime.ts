@@ -3,7 +3,7 @@
  *
  * It is deliberately thin: resolve the profile's harness, build the driver for
  * the model it names, and hand the turn to the engine. The old `AgentRuntime`
- * still owns profiles, Spaces, documents, jobs and recall; this owns the turn
+ * still owns profiles, documents, jobs and recall; this owns the turn
  * path and nothing else, which is what lets Phase 1 land without pretending the
  * rest of the app has already moved.
  */
@@ -71,8 +71,6 @@ import type {ProfileStore} from '../profiles.js';
 import type {SettingsStore} from '../settings.js';
 import {RuntimeSkillService} from '../skill-service.js';
 import {SkillStore} from '../skills.js';
-import {workspaceRootFor} from '../workspaces.js';
-import type {WorkspaceStore} from '../workspaces.js';
 import {resolveAgentConfig} from './resolve.js';
 import {attachNamedImages} from './named-images.js';
 import {
@@ -102,7 +100,6 @@ export interface HarnessRuntimeOptions {
   paths: AppPaths;
   settings: SettingsStore;
   profiles: ProfileStore;
-  workspaces: WorkspaceStore;
   /**
    * Finds the model server and answers where a turn should send its request.
    *
@@ -117,7 +114,7 @@ export interface HarnessRuntimeOptions {
   /** Injected by tests; the app writes to the v2 log directory. */
   store?: EventStore;
   /**
-   * The copies a turn takes before its file tools change a Space.
+   * The copies a turn takes before its file tools change a file.
    *
    * Absent in a test and in a process with no store; the tools then run without
    * an undo, which is the same behaviour as a checkpoint that could not be
@@ -191,8 +188,6 @@ export interface HarnessRuntimeOptions {
     profileId: string,
     workspaceRoot: string,
   ) => Promise<MemoryLike | undefined>;
-  /** The index's Space for a session that has no v2 log yet. */
-  sessionSpace?: (sessionId: string) => Promise<string | undefined>;
   /** The index's approval mode for the conversation, when it has chosen one. */
   sessionPermission?: (
     sessionId: string,
@@ -221,7 +216,6 @@ interface Prepared {
   model: AgentModel;
   harness: HarnessSpec;
   workspaceRoot: string;
-  spaceId?: string;
   memory: MemoryLike;
   recall?: RecallLookup;
   jobs?: JobService;
@@ -243,7 +237,7 @@ interface SessionState {
 
 /** What a turn needs beyond the words: which model, and what it was handed. */
 export interface TurnRunOptions {
-  /** Images the message carries, already judged against the Space. */
+  /** Images the message carries, already judged against the working folder. */
   attachments?: readonly Attachment[];
   /**
    * A run nobody is watching — a scheduled job, today.
@@ -390,9 +384,9 @@ export class HarnessRuntime {
 
     /*
      * A picture the message names is attached here rather than by the window:
-     * this is where the Space is known, and the same rule then holds for a turn
-     * from the companion or the job runner. An explicit attachment opts out,
-     * and the title still comes from the words the person typed.
+     * this is where the working folder is known, and the same rule then holds
+     * for a turn from the companion or the job runner. An explicit attachment
+     * opts out, and the title still comes from the words the person typed.
      */
     const attached = await attachNamedImages(
       prepared.harness.workspaceRoot,
@@ -414,12 +408,7 @@ export class HarnessRuntime {
           ...(attached.attachments.length === 0
             ? {}
             : {attachments: [...attached.attachments]}),
-          session: {
-            title: titleFor(text),
-            ...(prepared.spaceId === undefined
-              ? {}
-              : {spaceId: prepared.spaceId}),
-          },
+          session: {title: titleFor(text)},
         }),
         sessionId,
       )) {
@@ -518,7 +507,6 @@ export class HarnessRuntime {
     sessionId: string,
     info: {
       title: string;
-      spaceId?: string;
       gates?: readonly import('@marimo/protocol').PendingGate[];
       author: string;
     },
@@ -543,7 +531,6 @@ export class HarnessRuntime {
         type: 'session.created',
         profileId,
         title: info.title,
-        ...(info.spaceId === undefined ? {} : {spaceId: info.spaceId}),
       },
     ];
     let lastTurnId = 'legacy-0';
@@ -772,23 +759,6 @@ export class HarnessRuntime {
     if (this.store.delete !== undefined) {
       await this.store.delete(sessionId);
     }
-  }
-
-  /** Files a v2 conversation under a Space, or removes it from one. */
-  async moveSession(
-    profileId: string,
-    sessionId: string,
-    workspaceId: string | null,
-  ): Promise<void> {
-    const event: import('@marimo/agent').SessionEvent = {
-      id: randomUUID(),
-      sessionId,
-      at: new Date().toISOString(),
-      type: 'session.moved',
-      ...(workspaceId === null ? {} : {spaceId: workspaceId}),
-      by: profileId,
-    };
-    await this.store.append(sessionId, [event]);
   }
 
   abort(sessionId: string): boolean {
@@ -1128,12 +1098,7 @@ export class HarnessRuntime {
 
   /** The memory store for one profile, without building a model or a host. */
   private async memoryStoreFor(profile: AgentProfile): Promise<MemoryLike> {
-    const workspaces = await this.options.workspaces.load();
-    const spaceId = workspaces.activeWorkspaceId ?? undefined;
-    const workspaceRoot =
-      workspaceRootFor(workspaces, spaceId) ??
-      this.options.paths.defaultWorkspace;
-    return await this.memoryFor(profile.id, workspaceRoot);
+    return await this.memoryFor(profile.id, this.options.paths.appFolder);
   }
 
   /** Whether this conversation has a v2 log, so the shell can fall back. */
@@ -1159,27 +1124,13 @@ export class HarnessRuntime {
       throw new HarnessRuntimeError('There is no assistant by that id.');
     }
 
-    const workspaces = await this.options.workspaces.load();
-    const events =
-      sessionId === undefined ? [] : await this.store.read(sessionId);
-    const filed =
-      spaceIdOf(events) ??
-      (sessionId === undefined
-        ? undefined
-        : await this.options.sessionSpace?.(sessionId));
-    const spaceId = filed ?? workspaces.activeWorkspaceId ?? undefined;
-    const workspaceRoot = workspaceRootFor(workspaces, spaceId);
-    if (workspaceRoot === undefined) {
-      throw new HarnessRuntimeError(
-        `"${profile.name}" has no Space to work in. Load one in the rail first.`,
-      );
-    }
+    const workspaceRoot = this.options.paths.appFolder;
 
     /*
-     * The conversation's mode, read fresh like its Space: a card answered after
-     * the person changed the mode is a new turn, and it must resolve what the
-     * window says now. Full access is refused to a run nobody is watching,
-     * while a narrower mode still applies to it — the ceiling only moves down.
+     * The conversation's mode, read fresh: a card answered after the person
+     * changed the mode is a new turn, and it must resolve what the window says
+     * now. Full access is refused to a run nobody is watching, while a narrower
+     * mode still applies to it — the ceiling only moves down.
      */
     const storedPermission =
       sessionId === undefined
@@ -1271,7 +1222,6 @@ export class HarnessRuntime {
       harness,
       workspaceRoot,
       memory,
-      ...(spaceId === undefined ? {} : {spaceId}),
       ...(recall === undefined ? {} : {recall}),
       ...(jobs === undefined ? {} : {jobs}),
       pluginTools,
@@ -1536,18 +1486,4 @@ function reviewEvents(
     }
   }
   return reviewable;
-}
-
-function spaceIdOf(
-  events: readonly import('@marimo/agent').SessionEvent[],
-): string | undefined {
-  let filed: string | undefined;
-  for (const event of events) {
-    if (event.type === 'session.created') {
-      filed = event.spaceId;
-    } else if (event.type === 'session.moved') {
-      filed = event.spaceId;
-    }
-  }
-  return filed;
 }
