@@ -88,6 +88,15 @@ listed, and each one is here because a build got it wrong once.
 14. **A damaged conversation is reported, never skipped.** A log with an
     unparseable line throws with its line number. Half a conversation presented as
     a whole one is a lie the window cannot detect.
+15. **The address is resolved per turn; the badge is probed once.** A server that
+    moved or stopped is a refusal before the turn starts rather than a failure
+    halfway through an answer. The badge asks at launch and when the address
+    changes, and never on a timer: a poll nobody requested is traffic on somebody
+    else's machine.
+16. **`/props` is above `/v1`.** It is an engine endpoint at the server's root, so
+    asking `<url>/props` is a 404 and the window would report an unknown window and
+    an unknown template with nothing to explain why. A failed `/props` is not a
+    failed probe — the model list alone answers what Test connection is asked.
 
 ## The phases
 
@@ -97,8 +106,8 @@ Each phase ends in something you can look at, and one commit.
 | --- | ------------------------------------------------- | ----- |
 | 0   | Clear the ground: the tree, a window, the bridge  | done  |
 | 1   | The turn machine, against a scripted driver       | done  |
-| 2   | The real model: probe, streaming, reasoning       | next  |
-| 3   | Tools and the approval round trip                 |       |
+| 2   | The real model: probe, streaming, reasoning       | done  |
+| 3   | Tools and the approval round trip                 | next  |
 | 4   | The prompt, tuned for this model                  |       |
 | 5   | Context discipline: real token counts, compaction |       |
 | 6   | A real app: journeys, packaging, this guide       |       |

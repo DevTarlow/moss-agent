@@ -2,8 +2,8 @@
  * The window, and the only door into the app.
  *
  * This file is the part that is specific to being inside Electron: where the
- * window is, where its data lives, and the single IPC channel the renderer can
- * ask a question on. Everything it calls lives in `@moss/core`, which imports no
+ * window is, where its data lives, and the single IPC channel the renderer can ask
+ * a question on. Everything it calls lives in `@moss/core`, which imports no
  * Electron at all — that is what lets the harness be tested with no window in the
  * way, and it is the one dependency rule the whole layout rests on.
  */
@@ -14,13 +14,16 @@ import {app, BrowserWindow, ipcMain} from 'electron';
 
 import {
   CORE_VERSION,
-  DEFAULT_MODEL_URL,
+  DEFAULT_CONTEXT_TOKENS,
   FileSessionStore,
+  SettingsStore,
   TurnEngine,
+  createOpenAiDriver,
   createScriptedDriver,
   normaliseEndpoint,
+  probeModel,
 } from '@moss/core';
-import type {AgentUiEvent, AppInfo} from '@moss/core';
+import type {AgentUiEvent, AppInfo, ModelStatus} from '@moss/core';
 
 const here = fileURLToPath(new URL('.', import.meta.url));
 
@@ -47,9 +50,19 @@ if (
 /** Set by `scripts/dev.mjs` so the window loads from Vite instead of the build. */
 const DEV_SERVER = process.env.MOSS_DEV_SERVER;
 
+/**
+ * The canned driver, for the checks that must not depend on a model.
+ *
+ * A test that asserts an approval card appears cannot ask a 15-billion-parameter
+ * model to reliably want to delete a file, so the deterministic journeys run
+ * against this and the live one runs against the real server.
+ */
+const SCRIPTED = process.env.MOSS_SCRIPTED === '1';
+
 let window: BrowserWindow | undefined;
 let engine: TurnEngine | undefined;
 let sessions: FileSessionStore | undefined;
+let settings: SettingsStore | undefined;
 
 function broadcast(event: AgentUiEvent): void {
   for (const open of BrowserWindow.getAllWindows()) {
@@ -63,19 +76,32 @@ function sessionStore(): FileSessionStore {
   return sessions;
 }
 
+function settingsStore(): SettingsStore {
+  settings ??= new SettingsStore(app.getPath('userData'));
+  return settings;
+}
+
 function turnEngine(): TurnEngine {
   if (engine !== undefined) {
     return engine;
   }
   engine = new TurnEngine({
     store: sessionStore(),
-    /*
-     * No model yet, and that is deliberate: the turn machine, the log, the
-     * streaming and the approval round trip are all proved against a scripted
-     * driver first, so a failure in them is never mistaken for a failure of the
-     * model. Phase 2 replaces this line.
-     */
-    driver: createScriptedDriver(),
+    driver: SCRIPTED
+      ? createScriptedDriver()
+      : createOpenAiDriver({
+          /*
+           * The address is read per turn rather than remembered. A server that
+           * moved, or stopped, is a refusal before the turn starts rather than a
+           * failure halfway through an answer. No model name is sent: the server
+           * answers with whatever it loaded, which is the only thing it could
+           * honour anyway.
+           */
+          config: async () => {
+            const current = await settingsStore().load();
+            return {url: current.modelUrl};
+          },
+        }),
     onUpdate: (sessionId, update) => {
       if (update.type === 'delta') {
         broadcast({
@@ -93,15 +119,21 @@ function turnEngine(): TurnEngine {
 }
 
 /** What the window is told about the install it is talking to. */
-function appInfo(): AppInfo {
+async function appInfo(): Promise<AppInfo> {
+  const current = await settingsStore().load();
   return {
     name: 'Moss Agent',
     version: app.getVersion(),
     coreVersion: CORE_VERSION,
-    modelUrl: normaliseEndpoint(DEFAULT_MODEL_URL),
+    modelUrl: normaliseEndpoint(current.modelUrl),
     dataDir: app.getPath('userData'),
-    scripted: true,
+    scripted: SCRIPTED,
   };
+}
+
+async function modelStatus(): Promise<ModelStatus> {
+  const current = await settingsStore().load();
+  return probeModel(current.modelUrl, {fallbackTokens: DEFAULT_CONTEXT_TOKENS});
 }
 
 /** A parameter object, whatever the renderer sent. */
@@ -174,6 +206,14 @@ ipcMain.handle(
       case 'turn.abort':
         return turn.abort(id(input.sessionId));
 
+      case 'model.status':
+        return modelStatus();
+
+      case 'model.set': {
+        await settingsStore().save({modelUrl: String(input.url ?? '')});
+        return modelStatus();
+      }
+
       default:
         throw new Error(
           `The window asked for "${String(method)}", which is not a method this ` +
@@ -183,7 +223,6 @@ ipcMain.handle(
   },
 );
 
-/** Listed separately so the switch above reads as dispatch, not as queries. */
 function createWindow(): void {
   window = new BrowserWindow({
     width: 1180,
@@ -227,7 +266,7 @@ function createWindow(): void {
   window.webContents.once('did-finish-load', () => {
     window?.webContents.send('moss:event', {
       type: 'app.status',
-      text: 'Ready. The model server is not connected yet.',
+      text: SCRIPTED ? 'Ready, with the scripted turn.' : 'Ready.',
     });
   });
 }

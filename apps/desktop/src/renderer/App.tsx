@@ -1,4 +1,7 @@
+import {useState} from 'react';
+
 import {Composer} from './Composer';
+import {ModelCard} from './ModelCard';
 import {Transcript} from './Transcript';
 import {useAgent} from './useAgent';
 
@@ -13,6 +16,24 @@ import {useAgent} from './useAgent';
  */
 export function App() {
   const agent = useAgent();
+  const [showModel, setShowModel] = useState(false);
+  const model = agent.model;
+  const window2048 =
+    model?.contextTokens === undefined
+      ? undefined
+      : `${Math.round(model.contextTokens / 1024)}K`;
+  /*
+   * The last path segment, because a llama.cpp server reports the file it loaded
+   * — a path as long as the header is wide, and the filename is the part that
+   * distinguishes one model from another.
+   */
+  const modelName = model?.model?.split('/').pop();
+  const badge =
+    model === undefined
+      ? 'checking the server'
+      : model.ok
+        ? `${modelName ?? 'a model'} · ${window2048 ?? '?'}`
+        : 'model server not answering';
   const selected = agent.sessions.find(
     (session) => session.id === agent.selectedId,
   );
@@ -29,7 +50,20 @@ export function App() {
           {agent.info?.scripted === true ? (
             <span className="chip chip-warn">scripted turn</span>
           ) : null}
-          <span className="chip">{agent.info?.modelUrl ?? 'no endpoint'}</span>
+          <button
+            type="button"
+            className={
+              model?.ok === true
+                ? 'chip chip-button chip-good'
+                : 'chip chip-button chip-bad'
+            }
+            title={agent.info?.modelUrl ?? ''}
+            onClick={() => {
+              setShowModel(true);
+            }}
+          >
+            {badge}
+          </button>
           <span className="chip chip-quiet">
             core {agent.info?.coreVersion ?? '—'}
           </span>
@@ -83,6 +117,7 @@ export function App() {
             )}
           </div>
           <Transcript
+            scripted={agent.info?.scripted === true}
             events={agent.events}
             gates={agent.gates}
             live={agent.live}
@@ -117,6 +152,17 @@ export function App() {
           </div>
         </aside>
       </main>
+
+      {showModel ? (
+        <ModelCard
+          initialUrl={agent.info?.modelUrl ?? ''}
+          scripted={agent.info?.scripted === true}
+          onClose={() => {
+            setShowModel(false);
+          }}
+          onTest={agent.testModel}
+        />
+      ) : null}
 
       <footer className="statusbar">
         <span>{agent.status ?? 'Starting'}</span>

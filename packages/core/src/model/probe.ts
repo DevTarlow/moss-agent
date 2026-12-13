@@ -1,0 +1,142 @@
+/**
+ * What the model server says about itself.
+ *
+ * Two reads, and neither is optional for this app. `GET /models` names the model
+ * the server actually loaded, which is the name a turn records; `GET /props` gives
+ * the context window and the template's capabilities, which is what decides
+ * whether tool calls can work at all.
+ *
+ * `/props` is an engine endpoint at the server's *root*, not under `/v1`. Asking
+ * `<url>/props` is a 404 on the only server this app is tested against, and the
+ * window would then report an unknown window and an unknown template with nothing
+ * to explain why. That is what `endpointOrigin` is for.
+ *
+ * A failed `/props` is not a failed probe: the model list alone answers the
+ * question a person is asking when they press Test connection.
+ */
+import {endpointOrigin, normaliseEndpoint} from '../endpoint.js';
+
+/** How long the whole probe may take before it is reported as not there. */
+const PROBE_TIMEOUT_MS = 4000;
+
+/**
+ * The window to assume when the server does not report one.
+ *
+ * The reference setup runs at 32K, and a fallback that guessed high would let a
+ * conversation grow past what the model can hold before anything tried to
+ * compact it. A fallback that guessed low only costs an earlier summary.
+ */
+export const DEFAULT_CONTEXT_TOKENS = 32768;
+
+export interface ModelStatus {
+  url: string;
+  ok: boolean;
+  /** The model the server reports, when it names one. */
+  model?: string;
+  /** The window the server reports, or the fallback this app was given. */
+  contextTokens?: number;
+  /** Which of the two answered, because they can disagree. */
+  contextSource?: 'server' | 'settings';
+  /**
+   * Whether the loaded template can render tool calls at all.
+   *
+   * Absent when `/props` did not answer. False is a warning rather than a
+   * refusal: a person may still want to chat, and the app has no business
+   * overriding a server it did not start. But a green dot over a bot that cannot
+   * touch a file is the failure this field exists to prevent.
+   */
+  tools?: boolean;
+  checkedAt: string;
+  error?: string;
+}
+
+interface ModelsBody {
+  data?: Array<{id?: string}>;
+  /** Some builds of the server answer in the Ollama shape instead. */
+  models?: Array<{model?: string; name?: string}>;
+}
+
+interface PropsBody {
+  n_ctx?: number;
+  default_generation_settings?: {n_ctx?: number};
+  chat_template_caps?: {
+    supports_tools?: boolean;
+    supports_tool_calls?: boolean;
+  };
+}
+
+function modelFrom(body: ModelsBody): string | undefined {
+  const first = body.data?.[0];
+  if (typeof first?.id === 'string' && first.id.length > 0) {
+    return first.id;
+  }
+  const other = body.models?.[0];
+  const named = other?.model ?? other?.name;
+  return typeof named === 'string' && named.length > 0 ? named : undefined;
+}
+
+async function getJson(url: string, signal: AbortSignal): Promise<unknown> {
+  const response = await fetch(url, {signal, redirect: 'error'});
+  if (!response.ok) {
+    throw new Error(`${url} answered ${response.status}.`);
+  }
+  return response.json();
+}
+
+export async function probeModel(
+  address: string,
+  options: {fallbackTokens: number},
+): Promise<ModelStatus> {
+  const url = normaliseEndpoint(address);
+  const checkedAt = new Date().toISOString();
+  const signal = AbortSignal.timeout(PROBE_TIMEOUT_MS);
+
+  let model: string | undefined;
+  try {
+    model = modelFrom((await getJson(`${url}/models`, signal)) as ModelsBody);
+  } catch (error) {
+    return {
+      url,
+      ok: false,
+      checkedAt,
+      error:
+        'Nothing answered at that address. Start your model server, then try ' +
+        `again. (${describe(error)})`,
+    };
+  }
+
+  const status: ModelStatus = {
+    url,
+    ok: true,
+    checkedAt,
+    contextTokens: options.fallbackTokens,
+    contextSource: 'settings',
+    ...(model === undefined ? {} : {model}),
+  };
+
+  try {
+    const props = (await getJson(
+      `${endpointOrigin(url)}/props`,
+      signal,
+    )) as PropsBody;
+    const window =
+      props.default_generation_settings?.n_ctx ?? props.n_ctx ?? undefined;
+    if (typeof window === 'number' && window > 0) {
+      status.contextTokens = window;
+      status.contextSource = 'server';
+    }
+    const caps = props.chat_template_caps;
+    if (caps !== undefined) {
+      status.tools = caps.supports_tools ?? caps.supports_tool_calls ?? true;
+    }
+  } catch {
+    // Named separately: this server's model list answered, so it is there. It
+    // simply does not report a window, which the fallback covers.
+  }
+
+  return status;
+}
+
+function describe(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}

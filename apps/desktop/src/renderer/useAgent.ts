@@ -2,6 +2,7 @@ import {useCallback, useEffect, useRef, useState} from 'react';
 
 import type {
   AppInfo,
+  ModelStatus,
   PendingGate,
   SessionEvent,
   SessionSummary,
@@ -37,6 +38,7 @@ export function useAgent() {
   const [live, setLive] = useState<Live>(NO_LIVE);
   const [running, setRunning] = useState(false);
   const [problem, setProblem] = useState<string>();
+  const [model, setModel] = useState<ModelStatus>();
 
   /** The listener is registered once, so it reads the selection from a ref. */
   const selected = useRef<string | undefined>(undefined);
@@ -74,6 +76,10 @@ export function useAgent() {
   useEffect(() => {
     void (async () => {
       setInfo(await window.moss.call('app.info', undefined));
+      // The badge: one probe at launch, then only when the address changes.
+      void window.moss
+        .call('model.status', undefined)
+        .then(setModel, () => undefined);
       const listed = await window.moss.call('sessions.list', undefined);
       setSessions(listed);
       /*
@@ -189,6 +195,19 @@ export function useAgent() {
     [refresh],
   );
 
+  /**
+   * Saves an address and reports what is there.
+   *
+   * The status is kept rather than polled: a provider is somebody else's service,
+   * and a window that asks every twenty seconds for a badge nobody requested is
+   * traffic the person pays for.
+   */
+  const testModel = useCallback(async (url: string) => {
+    const status = await window.moss.call('model.set', {url});
+    setModel(status);
+    return status;
+  }, []);
+
   const stop = useCallback(async () => {
     const sessionId = selected.current;
     if (sessionId === undefined) {
@@ -207,10 +226,12 @@ export function useAgent() {
     live,
     running,
     problem,
+    model,
     open,
     startNew,
     send,
     answer,
     stop,
+    testModel,
   };
 }

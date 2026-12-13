@@ -13,11 +13,14 @@ export function Transcript({
   events,
   gates,
   live,
+  scripted,
   onAnswer,
 }: {
   events: SessionEvent[];
   gates: PendingGate[];
   live: {text: string; reasoning: string};
+  /** Whether the turn behind this conversation is the canned one. */
+  scripted: boolean;
   onAnswer: (callId: string, confirmed: boolean) => void;
 }) {
   const results = new Map<
@@ -37,10 +40,9 @@ export function Transcript({
         <div className="note">
           <h3>Nothing said yet</h3>
           <p>
-            Ask for something. This build runs a scripted turn, so the shape of
-            an answer, a tool call and an approval card is real but the words
-            are canned. Say “delete” to see a card, or “fail” to see a turn
-            fail.
+            {scripted
+              ? 'Ask for something. This build runs a scripted turn, so the shape of an answer, a tool call and an approval card is real but the words are canned. Say “delete” to see a card, or “fail” to see a turn fail.'
+              : 'Ask for something. The answer comes from the model server on your machine, so the first token arrives when that model has finished thinking.'}
           </p>
         </div>
       </div>
@@ -64,7 +66,7 @@ export function Transcript({
                 <div className="bubble bubble-agent">
                   {event.reasoning !== undefined ? (
                     <details className="thinking">
-                      <summary>thought for a moment</summary>
+                      <summary>thinking</summary>
                       <p>{event.reasoning}</p>
                     </details>
                   ) : null}

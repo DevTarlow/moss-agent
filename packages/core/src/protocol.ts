@@ -11,6 +11,7 @@
  * window stay sandboxed with no Node in it.
  */
 import type {SessionEvent} from './events.js';
+import type {ModelStatus} from './model/probe.js';
 
 /** What the window shows about the install it is talking to. */
 export interface AppInfo {
@@ -77,6 +78,10 @@ export interface AgentCallMap {
     result: undefined;
   };
   'turn.abort': {params: {sessionId: string}; result: boolean};
+  /** What the model server says about itself, read when asked. */
+  'model.status': {params: undefined; result: ModelStatus};
+  /** Saves a new address, then reports what it finds there. */
+  'model.set': {params: {url: string}; result: ModelStatus};
 }
 
 export type AgentCallMethod = keyof AgentCallMap;

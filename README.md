@@ -10,18 +10,20 @@ a 32K context window.
 
 ## Where this is
 
-**This is a rewrite in progress. The window works and it answers, but the words
-are canned.** A turn runs against a scripted driver, so the log, the streaming,
-the tool lines and the approval cards are real while the model is not — which is
-how they were finished and tested before anything was pointed at a server.
+**This is a rewrite in progress, and it now talks to a real model.** Point it at
+your server and it answers, streams, and shows its thinking when the model thinks.
+The header badge tells you what the server reports: the model, its context window,
+and whether its template can render tool calls at all.
 
-What works today: a conversation that is appended to a file and survives a
-reload; a reply that streams; tool calls drawn with their results; an approval
-card that asks before something is deleted, and is still there after you quit and
-come back. Say something containing “delete” to see a card, or “fail” to see a
-turn fail.
+What works today: a conversation appended to a file that survives a reload; answers
+streamed from your server with its reasoning kept and replayed; the model card at
+the top right, which is the whole of Settings; and underneath it, a turn machine
+with tool calls and approval cards that is exercised by a scripted driver rather
+than by tools.
 
-What does not: the model, the real tools, memory, and picking a folder.
+What does not yet: the real tools, memory, and choosing a folder. A tool call in a
+real conversation is not possible until phase 3, so ask it questions rather than
+favours.
 
 The previous build is not gone. It is tagged `pre-rewrite` in git, and its
 conversations live in `Moss Agent` in your application-data folder, which this

@@ -91,6 +91,14 @@ interface TurnState {
   gates: Set<string>;
   text: string;
   visibleText: boolean;
+  /**
+   * The reasoning of a response that carried no words.
+   *
+   * Kept because it is the only thing a silent turn has to work from: in the
+   * observed failure the model's thinking ended by deciding what to say, and the
+   * answer existed only in the private channel.
+   */
+  silentReasoning?: string;
   failure?: {message: string; code?: string};
 }
 
@@ -450,10 +458,14 @@ export class TurnEngine {
       case 'message': {
         const text = event.text.trim();
         const reasoning = event.reasoning?.trim();
-        if (
-          text.length === 0 &&
-          (reasoning === undefined || reasoning.length === 0)
-        ) {
+        if (text.length === 0) {
+          /*
+           * Nothing was said. A response that only thought is not a message:
+           * storing one would put words in the transcript the model never spoke,
+           * and replay them as though it had. The silent-turn rescue is what
+           * handles this, and it is the only thing that may.
+           */
+          state.silentReasoning = reasoning;
           return;
         }
         await this.append(sessionId, [
@@ -462,15 +474,13 @@ export class TurnEngine {
             turnId,
             type: 'assistant.message',
             author: AGENT_NAME,
-            text: text.length === 0 ? '(thinking)' : text,
+            text,
             ...(reasoning === undefined || reasoning.length === 0
               ? {}
               : {reasoning}),
           },
         ]);
-        if (text.length > 0) {
-          state.visibleText = true;
-        }
+        state.visibleText = true;
         state.text = '';
         return;
       }

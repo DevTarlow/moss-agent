@@ -166,7 +166,7 @@ const child = spawn(
   {
     cwd: appRoot,
     stdio: ['ignore', 'pipe', 'pipe'],
-    env: {...process.env, MOSS_USER_DATA_DIR: userDataDir},
+    env: {...process.env, MOSS_USER_DATA_DIR: userDataDir, MOSS_SCRIPTED: '1'},
   },
 );
 

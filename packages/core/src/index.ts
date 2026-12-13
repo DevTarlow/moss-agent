@@ -56,6 +56,28 @@ export {createScriptedDriver} from './scripted-driver.js';
 
 export {FileSessionStore, SessionLogError, isSessionId} from './store.js';
 
+export {
+  DEFAULT_SETTINGS,
+  SETTINGS_VERSION,
+  SettingsError,
+  SettingsStore,
+} from './settings.js';
+export type {Settings} from './settings.js';
+
+export {DEFAULT_CONTEXT_TOKENS, probeModel} from './model/probe.js';
+export type {ModelStatus} from './model/probe.js';
+export {chatStream, ModelServerError} from './model/client.js';
+export type {
+  ChatChunk,
+  ChatRequest,
+  OpenAiTool,
+  OpenAiToolCall,
+} from './model/client.js';
+export {messagesFrom} from './model/messages.js';
+export type {ChatMessage} from './model/messages.js';
+export {createOpenAiDriver} from './model/openai-driver.js';
+export type {ModelConfig, OpenAiDriverOptions} from './model/openai-driver.js';
+
 export type {
   AgentBridge,
   AgentCallMap,
