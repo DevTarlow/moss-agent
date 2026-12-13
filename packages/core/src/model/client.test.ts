@@ -196,3 +196,52 @@ describe('messagesFrom', () => {
     ]);
   });
 });
+
+describe('the sampling a request carries', () => {
+  it('sends min_p 0, which a truthiness check would drop', async () => {
+    const sent: string[] = [];
+    const fetchImpl = (async (_url: string, init: RequestInit) => {
+      sent.push(String(init.body));
+      return sseResponse([chunk({content: 'ok'})]);
+    }) as unknown as typeof fetch;
+
+    for await (const _event of chatStream({
+      url: 'http://127.0.0.1:8080/v1',
+      messages: [{role: 'user', content: 'hi'}],
+      sampling: {temperature: 1, topP: 0.95, minP: 0},
+      signal: new AbortController().signal,
+      fetchImpl,
+    })) {
+      // draining is the point
+    }
+
+    const body = JSON.parse(sent[0] ?? '{}') as Record<string, unknown>;
+    expect(body.temperature).toBe(1);
+    expect(body.top_p).toBe(0.95);
+    expect(body.min_p).toBe(0);
+  });
+
+  it('says nothing about sampling for a model the app has no opinion about', async () => {
+    const sent: string[] = [];
+    const fetchImpl = (async (_url: string, init: RequestInit) => {
+      sent.push(String(init.body));
+      return sseResponse([chunk({content: 'ok'})]);
+    }) as unknown as typeof fetch;
+
+    for await (const _event of chatStream({
+      url: 'http://127.0.0.1:8080/v1',
+      messages: [{role: 'user', content: 'hi'}],
+      signal: new AbortController().signal,
+      fetchImpl,
+    })) {
+      // draining is the point
+    }
+
+    const body = JSON.parse(sent[0] ?? '{}') as Record<string, unknown>;
+    // The request carries no sampling fields at all, so the server's own defaults
+    // stand.
+    expect(body).not.toHaveProperty('temperature');
+    expect(body).not.toHaveProperty('top_p');
+    expect(body).not.toHaveProperty('min_p');
+  });
+});

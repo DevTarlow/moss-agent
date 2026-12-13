@@ -138,7 +138,17 @@ listed, and each one is here because a build got it wrong once.
     turn stays whole and `pendingGatesIn` keeps reading the turn on screen. A blank
     summary writes nothing rather than standing in for the conversation with
     emptiness.
-23. **`/props` is above `/v1`.** It is an engine endpoint at the server's root, so
+23. **Sampling is sent for a model the app knows, and not for one it does not.**
+    A sampling default is not a universal fact: llama.cpp ships `min_p 0.05`, which
+    loops the model this app is tuned for and is harmless on another. `profiles.ts`
+    therefore matches a lowercase fragment of the name the server reported, sends that
+    profile's numbers when it recognises it, and sends nothing at all otherwise, so an
+    unknown model keeps its server's settings. The values are transcribed from the
+    model's own deployment notes rather than chosen here, which is why a disagreement
+    about them is a disagreement with the model's authors. `min_p 0` has to survive to
+    the wire: a truthiness check around the sampling fields drops exactly the number
+    that fixes the repetition.
+24. **`/props` is above `/v1`.** It is an engine endpoint at the server's root, so
     asking `<url>/props` is a 404 and the window would report an unknown window and
     an unknown template with nothing to explain why. A failed `/props` is not a
     failed probe — the model list alone answers what Test connection is asked.
@@ -156,6 +166,11 @@ Each phase ends in something you can look at, and one commit.
 | 4   | The prompt, tuned for this model                  | done  |
 | 5   | Context discipline: real token counts, compaction | done  |
 | 6   | A real app: journeys, packaging, this guide       | done  |
+| 7   | Read and context limits follow the window         | done  |
+| 8   | Sampling from a profile, or none at all           | done  |
+| 9   | The setup card: what only the person can fix      | next  |
+| 10  | One settings screen, memory included              |       |
+| 11  | A scored eval suite                               |       |
 
 ## Commands
 

@@ -29,7 +29,7 @@ import type {
   ToolOutcome,
 } from '../tools/contract.js';
 import {chatStream} from './client.js';
-import type {OpenAiTool, OpenAiToolCall} from './client.js';
+import type {OpenAiTool, OpenAiToolCall, Sampling} from './client.js';
 import {messagesFrom} from './messages.js';
 
 export interface ModelConfig {
@@ -44,6 +44,13 @@ export interface ModelConfig {
    * refuses, and the tool is the only place that can see the file before it is sent.
    */
   contextTokens?: number;
+  /**
+   * What to sample with, when the app has a profile for the model it found.
+   *
+   * Absent for a model it does not recognise, and then the request carries no
+   * sampling at all rather than a guess.
+   */
+  sampling?: Sampling;
 }
 
 export interface OpenAiDriverOptions {
@@ -258,6 +265,9 @@ export function createOpenAiDriver(options: OpenAiDriverOptions): TurnDriver {
         ...(resolved.model === undefined ? {} : {model: resolved.model}),
         messages: messagesFrom(working, system),
         ...(schemas.length === 0 ? {} : {tools: schemas}),
+        ...(resolved.sampling === undefined
+          ? {}
+          : {sampling: resolved.sampling}),
         signal: input.signal,
         ...(options.fetchImpl === undefined
           ? {}
@@ -466,6 +476,14 @@ export function createOpenAiDriver(options: OpenAiDriverOptions): TurnDriver {
           ...messagesFrom(input.history, system),
           {role: 'user', content: nudge},
         ],
+        /*
+         * The rescue samples the same way the turn did. It exists because the model
+         * produced nothing, and a different sampler is a different model as far as
+         * the answer is concerned — including the repetition this profile avoids.
+         */
+        ...(resolved.sampling === undefined
+          ? {}
+          : {sampling: resolved.sampling}),
         signal: input.signal,
         ...(options.fetchImpl === undefined
           ? {}

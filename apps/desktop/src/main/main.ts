@@ -29,6 +29,7 @@ import {
   measureContext,
   normaliseEndpoint,
   probeModel,
+  samplingFor,
   renderForSummary,
   reserveFor,
   summarise,
@@ -126,11 +127,18 @@ function turnEngine(): TurnEngine {
           config: async () => {
             const current = await settingsStore().load();
             const facts = await serverFacts(current.modelUrl);
+            const sampling = samplingFor(facts?.model);
             return {
               url: current.modelUrl,
               ...(facts?.contextTokens === undefined
                 ? {}
                 : {contextTokens: facts.contextTokens}),
+              /*
+               * Absent for a model this app has no profile for, and then the request
+               * carries no sampling at all. Sending one model's numbers to another is
+               * how an app breaks a model it was never tested against.
+               */
+              ...(sampling === undefined ? {} : {sampling}),
             };
           },
           /*
@@ -223,9 +231,11 @@ async function compactIfNeeded(sessionId: string): Promise<void> {
     return;
   }
 
+  const sampling = samplingFor(status.model);
   const made = await summarise(events, {
     url: current.modelUrl,
     ...(status.model === undefined ? {} : {model: status.model}),
+    ...(sampling === undefined ? {} : {sampling}),
   });
   if (made === undefined) {
     return;

@@ -33,6 +33,21 @@ export interface OpenAiTool {
   };
 }
 
+/**
+ * The sampling a request asks for, in this app's spelling.
+ *
+ * Absent fields are absent on the wire: a server told `temperature` and nothing else
+ * keeps its own `min_p`, which is what a model the app has no profile for gets. The
+ * wire names are OpenAI's, so `topP` travels as `top_p`.
+ */
+export interface Sampling {
+  temperature?: number;
+  topP?: number;
+  minP?: number;
+  topK?: number;
+  repeatPenalty?: number;
+}
+
 export interface ChatRequest {
   url: string;
   /** Blank means the server's first loaded model. */
@@ -42,6 +57,13 @@ export interface ChatRequest {
   signal: AbortSignal;
   /** Injected by tests; the app uses the platform's. */
   fetchImpl?: typeof fetch;
+  /**
+   * What to sample with, when the app has an opinion about this model.
+   *
+   * Left out entirely for a model it does not recognise, because inheriting the
+   * server's own defaults is the only defensible answer there.
+   */
+  sampling?: Sampling;
   /** No bytes for this long is a stalled stream rather than a slow answer. */
   idleTimeoutMs?: number;
   /**
@@ -52,6 +74,36 @@ export interface ChatRequest {
    * it is a flag rather than an assumption — phase 5 reads it.
    */
   streamUsage?: boolean;
+}
+
+/**
+ * The sampling fields a request carries, or nothing.
+ *
+ * Only what was given: an explicit `undefined` would serialise away anyway, but a
+ * `0` would not, which is why `min_p 0` has to be sent deliberately rather than
+ * dropped by a truthiness test.
+ */
+function samplingBody(sampling: Sampling | undefined): Record<string, number> {
+  if (sampling === undefined) {
+    return {};
+  }
+  const body: Record<string, number> = {};
+  if (sampling.temperature !== undefined) {
+    body.temperature = sampling.temperature;
+  }
+  if (sampling.topP !== undefined) {
+    body.top_p = sampling.topP;
+  }
+  if (sampling.minP !== undefined) {
+    body.min_p = sampling.minP;
+  }
+  if (sampling.topK !== undefined) {
+    body.top_k = sampling.topK;
+  }
+  if (sampling.repeatPenalty !== undefined) {
+    body.repeat_penalty = sampling.repeatPenalty;
+  }
+  return body;
 }
 
 export type ChatChunk =
@@ -125,6 +177,7 @@ export async function* chatStream(
               // was told about, so the server is asked not to.
               parallel_tool_calls: false,
             }),
+        ...samplingBody(request.sampling),
         stream: true,
         ...(request.streamUsage === false
           ? {}

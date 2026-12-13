@@ -73,7 +73,10 @@ export type {
   ChatRequest,
   OpenAiTool,
   OpenAiToolCall,
+  Sampling,
 } from './model/client.js';
+export {MODEL_PROFILES, profileFor, samplingFor} from './model/profiles.js';
+export type {ModelProfile, SamplingMode} from './model/profiles.js';
 export {messagesFrom} from './model/messages.js';
 export type {ChatMessage} from './model/messages.js';
 export {createOpenAiDriver} from './model/openai-driver.js';

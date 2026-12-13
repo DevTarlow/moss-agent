@@ -12,12 +12,20 @@
  */
 import type {SessionEvent} from '../events.js';
 import {chatStream} from '../model/client.js';
+import type {Sampling} from '../model/client.js';
 import {planCompaction, renderForSummary, summaryPrompt} from './compact.js';
 
 /** What compaction needs from the outside world. */
 export interface CompactorOptions {
   url: string;
   model?: string;
+  /**
+   * The sampling the model's profile asks for.
+   *
+   * A summary is a model call like any other, and a summariser asked to sample with a
+   * `min_p` that loops this model produces a summary that loops.
+   */
+  sampling?: Sampling;
   fetchImpl?: typeof fetch;
   timeoutMs?: number;
 }
@@ -50,6 +58,7 @@ export async function summarise(
     url: options.url,
     ...(options.model === undefined ? {} : {model: options.model}),
     messages: [{role: 'user', content: prompt}],
+    ...(options.sampling === undefined ? {} : {sampling: options.sampling}),
     signal: AbortSignal.timeout(options.timeoutMs ?? 120_000),
     ...(options.fetchImpl === undefined ? {} : {fetchImpl: options.fetchImpl}),
   })) {

@@ -15,6 +15,11 @@ streams, and shows its thinking when the model thinks. The header badge tells yo
 the server reports: the model, its context window, and whether its template can render
 tool calls at all.
 
+For the model it is built around, MiniCPM5 15B A2.5B, it also sends that model's own
+sampling numbers on every request — the ones its authors recommend — so a turn does
+not inherit a server default that makes it repeat itself. For a model it does not
+recognise it sends none at all, and your server's settings stand.
+
 What it does: a conversation appended to a file that survives a reload; answers
 streamed from your server with its reasoning kept and replayed; eight tools —
 read, list, search, write, move, delete, the time and memory — the file ones confined
