@@ -1,0 +1,76 @@
+# What has to be true before this can be released.
+#
+# The last step is the one worth the runner minutes. A unit test cannot see a
+# preload bridge that stopped matching the contract, a renderer that no longer
+# mounts, or an app that will not start from the build — and each of those has
+# been a real bug here rather than a hypothetical.
+name: CI
+
+on:
+  push:
+    branches: [main]
+    # A change to prose is not a change to the app. One list, anchored rather
+    # than copied, so a second trigger cannot drift out of step with the first.
+    paths-ignore: &prose-only
+      - '**.md'
+      - LICENCE
+      - NOTICE
+  pull_request:
+    paths-ignore: *prose-only
+  workflow_dispatch:
+    inputs:
+      package:
+        description: Build the AppImage too
+        type: boolean
+        default: false
+
+# One run per branch, and a newer push cancels the older run: five pushes in ten
+# minutes is otherwise five full suites answering a question about code that has
+# already changed.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      # The version is deliberately not given here. `package.json` pins it with
+      # `packageManager`, and pnpm/action-setup refuses to run when both say a
+      # version. One source of truth, and it is the one `pnpm install` obeys.
+      - uses: pnpm/action-setup@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.23.4'
+          cache: pnpm
+
+      - name: Install
+        run: pnpm install --frozen-lockfile
+
+      - name: Build
+        run: pnpm -r build
+
+      - name: Typecheck
+        run: pnpm -r typecheck
+
+      - name: Test
+        run: pnpm -r test
+
+      # Boots a real window over the DevTools protocol and asserts that React
+      # mounted, the bridge answers both of its calls, and an event arrived on
+      # the second channel. Needs no model server: nothing here sends a turn yet.
+      - name: Window
+        run: xvfb-run --auto-servernum pnpm --filter @moss/desktop verify
+        env:
+          MOSS_NO_SANDBOX: '1'
+
+      # It downloads an Electron release and builds an AppImage, so it is not
+      # worth paying for on every change — run it from the Actions tab before a
+      # release, or when `package.json` or the build config has moved.
+      - name: Package the app
+        if: ${{ inputs.package }}
+        run: pnpm --filter @moss/desktop package

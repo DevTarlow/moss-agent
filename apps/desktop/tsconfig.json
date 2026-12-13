@@ -1,0 +1,14 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "rootDir": "src",
+    "outDir": "dist",
+    "lib": ["ES2023"],
+    "types": ["node"]
+  },
+  "include": ["src/main/**/*.ts"],
+  "references": [
+    {"path": "../../packages/core"},
+    {"path": "./tsconfig.preload.json"}
+  ]
+}

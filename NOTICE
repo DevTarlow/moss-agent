@@ -1,0 +1,44 @@
+Moss Agent
+Copyright (c) 2026 DevTarlow
+
+This product includes software developed at
+Moss Agent (https://github.com/DevTarlow/moss-agent).
+
+The app downloads no model and no third-party asset. The model a turn uses is a
+server the person runs on the same computer, or a hosted provider they configure
+with their own key; either way nothing is fetched into this build.
+
+The app is built with the following third-party software, each under the licence
+named beside it. Their licence files travel with them in the package.
+
+Electron
+  MIT License.
+  The desktop shell: the window, the tray and the packaging.
+  https://github.com/electron/electron
+
+React and React DOM
+  MIT License.
+  The window's interface.
+  https://github.com/facebook/react
+
+@google/adk
+  Apache License 2.0.
+  The agent engine every turn runs on.
+  https://github.com/google/adk-js
+
+@google/genai
+  Apache License 2.0.
+  The model client beneath the engine.
+  https://github.com/googleapis/js-genai
+
+@modelcontextprotocol/sdk
+  MIT License.
+  The Model Context Protocol client a connector is dialled with.
+  https://github.com/modelcontextprotocol/typescript-sdk
+
+zod
+  MIT License.
+  The typed contract between the window and the main process.
+  https://github.com/colinhacks/zod
+
+The Apache-2.0 licence in LICENCE covers this repository's own source.

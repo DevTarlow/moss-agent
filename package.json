@@ -1,0 +1,29 @@
+{
+  "name": "moss-agent",
+  "version": "0.2.0",
+  "private": true,
+  "type": "module",
+  "description": "A desktop agent for a model you run on your own computer.",
+  "packageManager": "pnpm@11.7.0",
+  "engines": {
+    "node": ">=20.19"
+  },
+  "scripts": {
+    "dev": "pnpm --filter @moss/desktop dev",
+    "build": "tsc -b",
+    "build:web": "pnpm --filter @moss/desktop build",
+    "typecheck": "pnpm -r typecheck",
+    "test": "pnpm -r test",
+    "format": "prettier --write .",
+    "format:check": "prettier --check ."
+  },
+  "devDependencies": {
+    "prettier": "^3.9.6",
+    "typescript": "^6.0.3"
+  },
+  "license": "Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/DevTarlow/moss-agent.git"
+  }
+}

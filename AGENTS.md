@@ -1,0 +1,131 @@
+# AGENTS.md — Moss Agent
+
+Working notes for anyone changing this repository, human or agent. The guide for
+the person using the app is `README.md`.
+
+## What this is
+
+A desktop agent for a model the person runs on their own computer. One window,
+one conversation at a time, one folder it may read and write, and a small set of
+tools. It ships no model, downloads none and starts no server: it probes
+`127.0.0.1:8080`, reads back the model and the context window, and sends each
+turn there. The reference setup is llama.cpp with MiniCPM5 15B A2.5B
+`Q4_K_M` at a 32K window.
+
+**This tree is a rewrite, and the previous app is not a source to port from file
+by file.** It is tagged `pre-rewrite` and its conversations still live in the
+`Moss Agent` user-data folder, untouched, because development runs against
+`Moss Agent Dev` instead. The rewrites' ideas came from that build; its code did
+not. When something looks like it should already exist, check the tag rather
+than re-inventing it — but carry the _reason_, not the shape.
+
+## Layout
+
+```
+packages/core       The harness. The turn state machine, the model client and
+                    the tools, plus the types the window is typed by. Imports
+                    nothing from Electron and has no React in it.
+apps/desktop        The Electron app: src/main (window and IPC), src/preload
+                    (the bridge), src/renderer (React).
+```
+
+**The dependency rule that matters:** `packages/core` imports nothing from
+Electron. That is what lets the harness run under a test with no window, and it
+is why the turn machine can be written before the model is connected. A single
+`import {app} from 'electron'` in the core makes every test above it need a
+display, quietly, at the first test rather than at build time.
+
+## The invariants
+
+Each of these is silent when it breaks. That is the whole reason they are
+listed, and each one is here because a build got it wrong once.
+
+1. **One turn at a time, and the conversation on disk is the state machine.** A
+   paused turn's pending calls are derived from the stored log, never held in
+   memory — that is what lets a reloaded window answer a card, and a restarted
+   process lose a typing animation rather than a conversation.
+2. **A gate is live only in the newest turn.** A card the person walked away
+   from must not come back on every reload, and answering a card is a new turn
+   carrying the confirmation.
+3. **Every tool call gets an answer.** An assistant message carrying tool calls
+   must be followed by one result per call, or the engine refuses that request —
+   on that turn and on every later turn of the conversation. The wire layer
+   fills in the gap rather than trusting the transcript to be whole.
+4. **Reasoning is replayed.** The model here answers with `reasoning_content`
+   populated on ordinary turns, and a template that expects its own block back
+   and does not get it produces a worse turn. A thought part that arrived is
+   preserved and sent again.
+5. **Gated means gated in code, not in the prompt.** Whether a call pauses is
+   decided before the tool is offered to the model.
+6. **A refused path is refused after resolution.** `..`, an absolute path
+   outside the folder, and a symlink that leaves it are one refusal — including
+   a dangling symlink, which is neither an ordinary new file nor a missing one.
+7. **Truncation is visible.** A capped result says so, so the model knows there
+   is more rather than believing it read everything.
+8. **A capability the person turned off is absent, not discouraged.** A tool the
+   turn cannot use is missing from the list rather than present and refused, and
+   the prompt's `# Tools you have` block is built from the tools the driver
+   actually wrapped.
+9. **A turn that says nothing is a failure, not an answer.** A response with no
+   visible text is asked once more with its own reasoning handed back. **A turn
+   that called a tool is not silent**: this model returns empty content whenever
+   it calls one, so the rescue must also require that no call is pending.
+10. **The window holds no state a file owns.** The rail is a list the main
+    process reads; the transcript is a log a turn appended to. A reload can
+    never show something the conversation does not contain.
+11. **The renderer reaches the machine through two channels.** One `call` and one
+    `event`. There is no filesystem, no shell and no way to name a channel from
+    the window.
+
+## The phases
+
+Each phase ends in something you can look at, and one commit.
+
+| #   | Phase                                             | State |
+| --- | ------------------------------------------------- | ----- |
+| 0   | Clear the ground: the tree, a window, the bridge  | done  |
+| 1   | The turn machine, against a scripted driver       | next  |
+| 2   | The real model: probe, streaming, reasoning       |       |
+| 3   | Tools and the approval round trip                 |       |
+| 4   | The prompt, tuned for this model                  |       |
+| 5   | Context discipline: real token counts, compaction |       |
+| 6   | A real app: journeys, packaging, this guide       |       |
+
+## Commands
+
+```bash
+pnpm install          # the store lives in .pnpm-store
+pnpm build            # tsc -b for the core and the main process
+pnpm build:web        # the renderer bundle — build is two commands
+pnpm typecheck        # including the renderer and the test projects
+pnpm test             # vitest, everywhere
+pnpm --filter @moss/desktop dev      # tsc -b, then Vite + Electron
+pnpm --filter @moss/desktop verify   # boot a real window and interrogate it
+```
+
+**Only the renderer is hot.** A save under `src/main` or `src/preload` changes
+nothing until Electron is restarted, which `dev` does on the next run. Quit the
+old instance before starting another, or two windows race for the same port.
+
+`pnpm verify` is the check worth trusting: it boots the built window, attaches
+over the DevTools protocol and asserts that React mounted, the bridge answers
+both calls and an event arrived. A screenshot proves what a compositor drew;
+this proves what the app did.
+
+**In a sandbox that fails to find a Node library** — `GLIBCXX_... not found`,
+from a bundled Node on `PATH` — run the command as
+`env -u LD_LIBRARY_PATH pnpm ...`. The same applies to `ffmpeg` and to anything
+else that loads system libraries. Nothing in the repository depends on this; it
+is a property of one development environment.
+
+## House style
+
+- **Comments explain why.** The code says what it does. A comment that restates
+  the line below it is noise; one that records the failure the line prevents is
+  the most valuable thing in the file.
+- **No dead code, no speculative options.** A flag nothing sets is a branch
+  nobody tests.
+- **No new dependencies without a reason that survives review.** Everything here
+  is installed already, which is also why the rewrite can build offline.
+- A turn is a log. A tool failure is a result the model reads, not an exception
+  that ends the turn.

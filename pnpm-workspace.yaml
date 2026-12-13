@@ -1,0 +1,23 @@
+packages:
+  - packages/*
+  - apps/*
+
+# The package store and npm's cache live inside the repository rather than in
+# $HOME. The environment this project is developed in only permits writes under
+# the workspace, and a self-contained store also makes an offline reinstall
+# possible. Both directories are gitignored.
+storeDir: .pnpm-store
+cacheDir: .npmcache
+
+# pnpm blocks dependency build scripts by default. esbuild fetches its platform
+# binary in one, and Electron downloads the browser binary the app runs on.
+#
+# The installer stays off until a Windows build is actually cut: it is a build
+# script, so turning it on before the NSIS target exists is a script that runs
+# for no reason.
+allowBuilds:
+  '@google/genai': set this to true or false
+  electron: true
+  electron-winstaller: false
+  esbuild: true
+  protobufjs: set this to true or false
