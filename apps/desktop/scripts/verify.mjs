@@ -20,6 +20,7 @@ import {fileURLToPath} from 'node:url';
 import electronPath from 'electron';
 
 import * as cdp from './cdp.mjs';
+import {withSandboxFlag} from './launch.mjs';
 
 const appRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const DEBUG_PORT = 9222;
@@ -47,7 +48,7 @@ const LAST_EVENT = (sessionId) => `(async () => {
 const userDataDir = await mkdtemp(join(tmpdir(), 'moss-verify-'));
 const child = spawn(
   electronPath,
-  ['.', `--remote-debugging-port=${DEBUG_PORT}`],
+  withSandboxFlag(['.', `--remote-debugging-port=${DEBUG_PORT}`]),
   {
     cwd: appRoot,
     stdio: ['ignore', 'pipe', 'pipe'],

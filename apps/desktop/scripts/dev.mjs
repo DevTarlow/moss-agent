@@ -7,9 +7,9 @@
  * changes nothing until the app is restarted, which is the one thing about this
  * loop worth knowing.
  *
- * `MOSS_NO_SANDBOX=1` passes `--no-sandbox` through, for a container whose
- * SUID helper is missing. It is an escape hatch for development only; the
- * packaged build never sees it.
+ * `MOSS_NO_SANDBOX=1` passes `--no-sandbox` through, for a container whose SUID
+ * helper is missing. `scripts/launch.mjs` holds that rule for every launcher, so a
+ * check cannot end up asking for it and not passing it on.
  */
 import {spawn} from 'node:child_process';
 import {dirname, resolve} from 'node:path';
@@ -17,6 +17,8 @@ import {fileURLToPath} from 'node:url';
 
 import electronPath from 'electron';
 import {createServer} from 'vite';
+
+import {withSandboxFlag} from './launch.mjs';
 
 const appRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const DEV_PORT = 5273;
@@ -28,10 +30,7 @@ const server = await createServer({
 await server.listen();
 server.printUrls();
 
-const args = ['.'];
-if (process.env.MOSS_NO_SANDBOX === '1') {
-  args.push('--no-sandbox');
-}
+const args = withSandboxFlag(['.']);
 
 const child = spawn(electronPath, args, {
   cwd: appRoot,

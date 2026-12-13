@@ -17,6 +17,8 @@ import {fileURLToPath} from 'node:url';
 
 import electronPath from 'electron';
 
+import {withSandboxFlag} from './launch.mjs';
+
 const appRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const DEBUG_PORT = 9223;
 const TIMEOUT_MS = 120_000;
@@ -110,7 +112,7 @@ await writeFile(
 );
 const child = spawn(
   electronPath,
-  ['.', `--remote-debugging-port=${DEBUG_PORT}`],
+  withSandboxFlag(['.', `--remote-debugging-port=${DEBUG_PORT}`]),
   {
     cwd: appRoot,
     stdio: ['ignore', 'pipe', 'pipe'],

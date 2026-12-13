@@ -26,6 +26,7 @@ import {dirname, join, resolve} from 'node:path';
 import {fileURLToPath} from 'node:url';
 
 import * as cdp from './cdp.mjs';
+import {withSandboxFlag} from './launch.mjs';
 
 const appRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const DEBUG_PORT = 9224;
@@ -60,16 +61,13 @@ const check = (condition, sentence) => {
 
 const userDataDir = await mkdtemp(join(tmpdir(), 'moss-packaged-'));
 /*
- * The packaged binary carries its own `chrome-sandbox`, and a copy that was not
- * installed by root cannot use it: the kernel refuses the SUID helper and Electron
- * aborts before the window. That is a property of where the build sits, not of the
- * app, so the check takes `MOSS_NO_SANDBOX=1` the way `dev` and `smoke` do — and it
- * is the same flag a person packaging in a container needs.
+ * The packaged binary carries its own `chrome-sandbox`, and a copy built under a
+ * directory the person owns cannot use it on a machine without unprivileged user
+ * namespaces: the kernel refuses the SUID helper and Electron aborts before the
+ * window. That is a property of where the build sits, not of the app, so this check
+ * takes `MOSS_NO_SANDBOX=1` the way `dev` and `verify` do.
  */
-const launchArgs = [`--remote-debugging-port=${DEBUG_PORT}`];
-if (process.env.MOSS_NO_SANDBOX === '1') {
-  launchArgs.push('--no-sandbox');
-}
+const launchArgs = withSandboxFlag([`--remote-debugging-port=${DEBUG_PORT}`]);
 
 const child = spawn(binary, launchArgs, {
   cwd: appRoot,
