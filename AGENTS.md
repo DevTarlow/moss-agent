@@ -150,7 +150,7 @@ Each phase ends in something you can look at, and one commit.
 | 3   | Tools and the approval round trip                 | done  |
 | 4   | The prompt, tuned for this model                  | done  |
 | 5   | Context discipline: real token counts, compaction | done  |
-| 6   | A real app: journeys, packaging, this guide       | next  |
+| 6   | A real app: journeys, packaging, this guide       | done  |
 
 ## Commands
 
@@ -162,7 +162,28 @@ pnpm typecheck        # including the renderer and the test projects
 pnpm test             # vitest, everywhere
 pnpm --filter @moss/desktop dev      # tsc -b, then Vite + Electron
 pnpm --filter @moss/desktop verify   # boot a real window and interrogate it
+pnpm --filter @moss/desktop package  # AppImage into apps/desktop/release/
+pnpm --filter @moss/desktop packaged # boot the packaged build and interrogate it
+pnpm --filter @moss/desktop live     # real journeys, against your model server
 ```
+
+**Packaging is proven by running what it made.** `packaged` boots
+`release/linux-unpacked/moss-agent` — not the AppImage, which is a squashfs image
+that would test its own tooling — with a throwaway `MOSS_USER_DATA_DIR`, and asserts
+the same three things a source run does: the window mounts, a turn completes with a
+tool call, and a reload comes back from the log. It exists because a packaged build is
+the one place a missing file is invisible until it is needed: the code is inside an
+archive, `app.isPackaged` is true, and nothing above it was proved that way. `asar` is
+on, and it stays on only for as long as that check passes.
+
+The packaged binary carries its own `chrome-sandbox`, which a copy built under a
+directory the person owns cannot use: the kernel refuses the SUID helper and Electron
+aborts before the window. That is why `packaged` takes `MOSS_NO_SANDBOX=1` the way
+`dev` does. It is the flag a container needs, not a setting the app has.
+
+`verify` and `packaged` share `scripts/cdp.mjs`, which is how they both find the page,
+evaluate an expression and take a picture. Two copies of that would drift, and the one
+that drifts is the one nobody runs.
 
 **Only the renderer is hot.** A save under `src/main` or `src/preload` changes
 nothing until Electron is restarted, which `dev` does on the next run. Quit the

@@ -10,15 +10,16 @@ a 32K context window.
 
 ## Where this is
 
-**This is a rewrite in progress, and it now talks to a real model.** Point it at
-your server and it answers, streams, and shows its thinking when the model thinks.
-The header badge tells you what the server reports: the model, its context window,
-and whether its template can render tool calls at all.
+**A rewrite, finished for this scope.** Point it at your server and it answers,
+streams, and shows its thinking when the model thinks. The header badge tells you what
+the server reports: the model, its context window, and whether its template can render
+tool calls at all.
 
-What works today: a conversation appended to a file that survives a reload; answers
-streamed from your server with its reasoning kept and replayed; seven tools —
-read, list, search, write, move, delete and the time — confined to a folder you
-choose in the Space panel; an approval card before anything is replaced or deleted,
+What it does: a conversation appended to a file that survives a reload; answers
+streamed from your server with its reasoning kept and replayed; eight tools —
+read, list, search, write, move, delete, the time and memory — the file ones confined
+to a folder you choose in the Space panel; an approval card before anything is
+replaced or deleted,
 which survives quitting and reopening; memory that crosses conversations — tell it
 your name in one and ask in another, and it is written down before the answer that
 needs it, not by the model remembering to write it; and compaction, so a conversation
@@ -26,7 +27,10 @@ that outgrows its window is summarised rather than refused. The summary is a new
 in the conversation, folded in the transcript where the messages it replaced used to
 be, so you can open it and see what the app decided you had said.
 
-What does not yet: a packaged app. Today running it means `pnpm dev`.
+It also builds into an AppImage, so the last phase is done: `pnpm
+--filter @moss/desktop package` writes `apps/desktop/release/Moss Agent-0.2.0.AppImage`,
+which runs as one file on a Linux machine with nothing installed. The build is
+unsigned and Linux only, so your desktop will ask whether you meant to run it.
 
 The previous build is not gone. It is tagged `pre-rewrite` in git, and its
 conversations live in `Moss Agent` in your application-data folder, which this
@@ -36,21 +40,25 @@ build deliberately does not open.
 
 ```bash
 pnpm install
-pnpm dev                    # the window, in development
-pnpm --filter @moss/desktop verify   # boot it and prove it works
+pnpm dev                              # the window, in development
+pnpm --filter @moss/desktop verify    # boot it and prove it works
+pnpm --filter @moss/desktop package   # build the AppImage
+pnpm --filter @moss/desktop packaged  # boot what that built
 ```
 
 You need Node 20.19 or newer and pnpm 11. There is nothing else to install: no
 account, no key, no download.
 
-## What is left
+`verify` and `packaged` both boot a real window and drive it through its own bridge:
+one from the source tree, one from the AppImage's unpacked directory. Neither needs a
+model server — they run a scripted turn — so a green run means the window, the bridge
+and the log are working, and `live` is what proves the model half against your
+server.
 
-One phase: a packaged app that sets itself up on a clean machine, with the journeys
-that prove it.
+## What is not in this build
 
-Not in this build: hosted providers and API keys, connectors, scheduled jobs, a
-tray, several bots, or a file editor. A window, one conversation, eight tools and
-a folder.
+Hosted providers and API keys, connectors, scheduled jobs, a tray, several bots, or a
+file editor. A window, one conversation, eight tools and a folder.
 
 ## Licence
 

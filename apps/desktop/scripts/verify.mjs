@@ -12,138 +12,23 @@
  * answered, whether a card survived a reload.
  */
 import {spawn} from 'node:child_process';
-import {mkdir, mkdtemp, rm, writeFile} from 'node:fs/promises';
+import {mkdtemp, rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {dirname, join, resolve} from 'node:path';
 import {fileURLToPath} from 'node:url';
 
 import electronPath from 'electron';
 
+import * as cdp from './cdp.mjs';
+
 const appRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const DEBUG_PORT = 9222;
 const TIMEOUT_MS = 20_000;
 
-const sleep = (ms) => new Promise((ready) => setTimeout(ready, ms));
-
-async function pageTarget() {
-  const response = await fetch(`http://127.0.0.1:${DEBUG_PORT}/json/list`);
-  const list = await response.json();
-  return list.find((entry) => entry.type === 'page');
-}
-
-/** One DevTools expression, waited for and returned by value. */
-async function evaluate(expression) {
-  const page = await pageTarget();
-  if (page === undefined) {
-    throw new Error('no page target');
-  }
-
-  const socket = new WebSocket(page.webSocketDebuggerUrl);
-  await new Promise((open, failed) => {
-    socket.addEventListener('open', open, {once: true});
-    socket.addEventListener('error', () => failed(new Error('CDP refused')), {
-      once: true,
-    });
-  });
-
-  try {
-    return await new Promise((settle, fail) => {
-      socket.addEventListener('message', (event) => {
-        const message = JSON.parse(event.data);
-        if (message.id !== 1) {
-          return;
-        }
-        const details = message.result?.exceptionDetails;
-        if (details !== undefined) {
-          fail(
-            new Error(
-              details.exception?.description ??
-                details.exception?.value ??
-                'the page threw',
-            ),
-          );
-          return;
-        }
-        settle(message.result?.result?.value);
-      });
-      socket.send(
-        JSON.stringify({
-          id: 1,
-          method: 'Runtime.evaluate',
-          params: {expression, awaitPromise: true, returnByValue: true},
-        }),
-      );
-    });
-  } finally {
-    socket.close();
-  }
-}
-
-/**
- * A picture of the window, taken by the browser engine rather than the compositor.
- *
- * An X11 grab on a Wayland session shows nothing at all — a black rectangle with a
- * cursor in it — so a screenshot taken that way is worse than none: it looks like
- * a window that failed to draw. `Page.captureScreenshot` asks the renderer, so it
- * works wherever the window is drawn.
- */
-async function screenshot(file) {
-  const page = await pageTarget();
-  if (page === undefined) {
-    throw new Error('there is no window to photograph');
-  }
-  const socket = new WebSocket(page.webSocketDebuggerUrl);
-  await new Promise((open, failed) => {
-    socket.addEventListener('open', open, {once: true});
-    socket.addEventListener('error', () => failed(new Error('CDP refused')), {
-      once: true,
-    });
-  });
-
-  try {
-    const data = await new Promise((settle, fail) => {
-      socket.addEventListener('message', (event) => {
-        const message = JSON.parse(event.data);
-        if (message.id !== 1) {
-          return;
-        }
-        if (typeof message.result?.data !== 'string') {
-          fail(new Error('the engine returned no picture'));
-          return;
-        }
-        settle(message.result.data);
-      });
-      socket.send(
-        JSON.stringify({
-          id: 1,
-          method: 'Page.captureScreenshot',
-          params: {format: 'png'},
-        }),
-      );
-    });
-    await mkdir(dirname(file), {recursive: true});
-    await writeFile(file, Buffer.from(data, 'base64'));
-  } finally {
-    socket.close();
-  }
-}
-
-/** Waits until the window has mounted, however many times it has been reloaded. */ async function waitForWindow() {
-  const deadline = Date.now() + TIMEOUT_MS;
-  while (Date.now() < deadline) {
-    try {
-      const panes = await evaluate("document.querySelectorAll('.pane').length");
-      if (panes === 3) {
-        return;
-      }
-    } catch {
-      // Mid-reload the target is not there yet, which is expected rather than a
-      // failure.
-    }
-    await sleep(250);
-  }
-  throw new Error(`the window did not mount within ${TIMEOUT_MS}ms`);
-}
+const sleep = cdp.sleep;
+const evaluate = (expression) => cdp.evaluate(DEBUG_PORT, expression);
+const waitForWindow = () => cdp.waitForWindow(DEBUG_PORT, TIMEOUT_MS);
+const screenshot = (file) => cdp.screenshot(DEBUG_PORT, file);
 
 /** The last stored event of a conversation, and what the window drew for it. */
 const LAST_EVENT = (sessionId) => `(async () => {

@@ -14,7 +14,8 @@
     "verify": "pnpm build && node scripts/verify.mjs",
     "live": "pnpm build && node scripts/live.mjs",
     "package": "pnpm build && electron-builder --linux AppImage --publish never",
-    "package:dir": "pnpm build && electron-builder --dir --publish never"
+    "package:dir": "pnpm build && electron-builder --dir --publish never",
+    "packaged": "node scripts/packaged.mjs"
   },
   "dependencies": {
     "@moss/core": "workspace:*",
@@ -56,13 +57,15 @@
       ],
       "category": "Utility",
       "icon": "assets/moss-logo.png",
-      "synopsis": "A desktop agent for a model you run yourself"
+      "synopsis": "A desktop agent for a model you run yourself",
+      "syncDesktopName": true
     },
     "executableName": "moss-agent",
-    "asar": false
+    "asar": true
   },
   "repository": {
     "type": "git",
     "url": "git+https://github.com/DevTarlow/moss-agent.git"
-  }
+  },
+  "desktopName": "moss-agent"
 }
