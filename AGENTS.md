@@ -109,10 +109,13 @@ listed, and each one is here because a build got it wrong once.
     file destroys nothing and replacing one does, so `needsApproval` reads the
     arguments, and the driver asks it immediately before the call runs. The prompt
     never decides whether something pauses.
-17. **There are seven tools, and the number is the point.** Every schema is tokens
-    out of a 32K window and one more thing a small model can choose wrongly. A tool
-    the folder cannot support is absent rather than offered and refused: with no
-    Space chosen, no file tool is in the request at all.
+17. **There are nine tools, and the number is the point.** Every schema is tokens out
+    of a 32K window and one more thing a small model can choose wrongly, so a tool has
+    to earn its schema. `edit_file` earned one by removing a failure rather than adding
+    a feature: a whole-file write costs the file's tokens twice, drifts while it does,
+    and cannot be used at all on a file bigger than one read. A tool the folder cannot
+    support is absent rather than offered and refused: with no Space chosen, no file
+    tool is in the request at all.
 18. **An explicit personal detail is written before the turn, not by the model.**
     A name, an age, where they live, a named animal, said in the first person, is
     turned into a third-person bullet and written before the request is built, so

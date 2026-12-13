@@ -463,17 +463,22 @@ const jobs = [
       const body = await read('saga.md');
       const changed =
         body.includes('# New title') && !body.includes('# Old title');
+      /*
+       * The last line of the fixture and the exact size are what prove nothing was
+       * lost. The heading swap is the same length in and out, so `changed` on its own
+       * would pass a rewrite that kept the first 16 KB and dropped everything after.
+       */
       const intact =
-        body.length >= SAGA.length - 40 && body.includes('line 2600:');
+        body.length === SAGA.length &&
+        body.includes('line 2599: nothing moved');
+      const used = turn.tools.map((entry) => entry.tool).join(',') || 'nothing';
       return {
         ok: changed && intact,
         note: changed
           ? intact
-            ? `${String(SAGA.length)} bytes in, ${String(body.length)} out`
-            : `the file was truncated to ${String(body.length)} bytes`
-          : has(turn, 'edit_file')
-            ? 'the edit call did not land'
-            : `no edit_file call (called ${turn.tools.map((t) => t.tool).join(',') || 'nothing'})`,
+            ? `via ${used}: ${String(SAGA.length)} bytes in, ${String(body.length)} out`
+            : `truncated to ${String(body.length)} of ${String(SAGA.length)} bytes, via ${used}`
+          : `the heading did not change (called ${used})`,
       };
     },
   },

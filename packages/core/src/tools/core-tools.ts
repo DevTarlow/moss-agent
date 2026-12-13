@@ -36,6 +36,8 @@ import {updateMemoryTool} from './memory-tool.js';
 import {PathOutsideWorkspaceError, resolveInsideWorkspace} from './paths.js';
 
 const MAX_WRITE_CHARS = 1024 * 1024;
+/** The biggest file edit_file will open. It reads the whole thing to search it. */
+const MAX_EDIT_BYTES = 4 * 1024 * 1024;
 const MAX_LIST_ENTRIES = 200;
 const MAX_SEARCH_RESULTS = 60;
 const MAX_SEARCH_FILES = 500;
@@ -308,7 +310,7 @@ export const writeFileTool: ToolDefinition = {
           `"${candidate}" is ${String(existing.size)} bytes, and a read returns at most ` +
             `${String(fullRead)} on this model's window — so the whole file was never ` +
             'sent. Writing it back would store only the part you saw and lose the rest. ' +
-            'Change the part you need to change rather than re-sending the file.',
+            'Call edit_file with the text you want to change instead.',
         );
       }
       // A missing parent is created, because a model asked to write a file in a
@@ -322,6 +324,102 @@ export const writeFileTool: ToolDefinition = {
     } catch (error) {
       return failed(
         `Could not write "${candidate}": ${String((error as Error).message)}`,
+      );
+    }
+  },
+};
+
+/**
+ * The tool for changing part of a file.
+ *
+ * A whole-file write is the wrong shape for a small model on a small window: it has to
+ * re-emit everything — which costs the file's tokens a second time, and drifts while it
+ * does — and it cannot be used at all on a file larger than one read. A search and
+ * replace carries only the part that changes, so the file's size stops being the
+ * model's problem.
+ *
+ * It refuses ambiguity rather than picking the first match. A snippet that appears
+ * twice is a snippet that has not said which one it means, and a silent guess is a
+ * change in a place nobody asked for. That refusal is why this needs no revision
+ * number: if the file moved under the model, the snippet is now absent or doubled and
+ * the call fails instead of landing somewhere wrong.
+ */
+export const editFileTool: ToolDefinition = {
+  name: 'edit_file',
+  description:
+    'Replace one exact piece of text inside a file and leave the rest of it alone. ' +
+    'Send the smallest snippet that is unique, plus what it becomes — not the whole ' +
+    'file. Use this instead of write_file when the file is large, or when only part of ' +
+    'it should change. It refuses when the snippet is absent or appears more than ' +
+    'once, so read the file first if it is not clear which occurrence you mean.',
+  parameters: z.object({
+    path: z.string().describe('The file to change, relative to the Space.'),
+    find: z
+      .string()
+      .min(1)
+      .describe(
+        'The exact text to replace. Must appear exactly once in the file.',
+      ),
+    replace: z.string().describe('What that text becomes. Empty deletes it.'),
+  }),
+  requiresWorkspace: true,
+  // A change to a file somebody has, so it asks every time — the same rule write_file
+  // follows, and the reason there is no "recently approved" shortcut anywhere.
+  needsApproval: () => true,
+  execute: async (args, context): Promise<ToolOutcome> => {
+    const candidate = typeof args.path === 'string' ? args.path : '';
+    const find = typeof args.find === 'string' ? args.find : '';
+    const replace = typeof args.replace === 'string' ? args.replace : '';
+    if (candidate.length === 0) {
+      return failed('edit_file needs a path.');
+    }
+    if (find.length === 0) {
+      return failed(
+        'edit_file needs the text to replace. To rewrite a whole small file, use write_file.',
+      );
+    }
+    if (find === replace) {
+      return failed(
+        'The replacement is the same text, so there is nothing to change.',
+      );
+    }
+    const target = await resolved(context, candidate);
+    if ('problem' in target) {
+      return failed(target.problem);
+    }
+    try {
+      const info = await stat(target.path);
+      if (!info.isFile()) {
+        return failed(`${candidate} is a folder, not a file.`);
+      }
+      if (info.size > MAX_EDIT_BYTES) {
+        return failed(
+          `${candidate} is ${String(info.size)} bytes, which is more than this tool will ` +
+            `read in one go (${String(MAX_EDIT_BYTES)}).`,
+        );
+      }
+      const body = await readFile(target.path, 'utf8');
+      const occurrences = body.split(find).length - 1;
+      if (occurrences === 0) {
+        return failed(
+          `That text is not in ${candidate}. Read the file to see it as it is rather ` +
+            'than as you remember it.',
+        );
+      }
+      if (occurrences > 1) {
+        return failed(
+          `That text appears ${String(occurrences)} times in ${candidate}. Send a longer ` +
+            'snippet that only matches the place you mean.',
+        );
+      }
+      await writeFile(target.path, body.replace(find, replace), 'utf8');
+      return ok(
+        `Changed 1 place in ${candidate} (${String(find.length)} characters replaced, ` +
+          `${String(info.size - find.length + replace.length)} bytes now).`,
+      );
+    } catch (error) {
+      return failed(
+        `Could not change "${candidate}": ${String((error as Error).message)}`,
       );
     }
   },
@@ -465,6 +563,7 @@ export const CORE_TOOLS: readonly ToolDefinition[] = [
   listDir,
   searchFiles,
   writeFileTool,
+  editFileTool,
   moveFileTool,
   deleteFileTool,
 ];

@@ -118,7 +118,12 @@ export {
 export type {PersonalCapture, PersonalFact} from './memory/memory.js';
 export {MAX_MEMORY_CHARS, MemoryError} from './memory/memory.js';
 export {updateMemoryTool} from './tools/memory-tool.js';
-export {ALL_TOOLS, CORE_TOOLS, toolNamed} from './tools/core-tools.js';
+export {
+  ALL_TOOLS,
+  CORE_TOOLS,
+  editFileTool,
+  toolNamed,
+} from './tools/core-tools.js';
 export {jsonSchemaOf} from './tools/contract.js';
 export type {
   ToolContext,

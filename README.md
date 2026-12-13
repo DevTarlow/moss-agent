@@ -20,6 +20,13 @@ sampling numbers on every request — the ones its authors recommend — so a tu
 not inherit a server default that makes it repeat itself. For a model it does not
 recognise it sends none at all, and your server's settings stand.
 
+Changing part of a file is its own tool. `write_file` sends a whole file back — fine
+for something short, wrong for anything long: it costs the file's tokens a second time,
+and a file bigger than one read cannot be sent back at all, which the app refuses rather
+than truncating. So `edit_file` takes the exact text to change and what it becomes,
+refuses a snippet it finds twice rather than guessing which one you meant, and asks
+before it writes.
+
 **Settings** is one screen, opened from the model badge in the header. It has the
 server, the folder the file tools are confined to, how the model is asked to sample,
 what a turn may spend, and memory — the last of which you can read and correct, because
@@ -33,11 +40,11 @@ everything the app has already worked around says so, so you are not sent lookin
 a setting that is covered.
 
 What it does: a conversation appended to a file that survives a reload; answers
-streamed from your server with its reasoning kept and replayed; eight tools —
-read, list, search, write, move, delete, the time and memory — the file ones confined
-to a folder you choose in the Space panel, and a read cut short, with a note saying so,
-when a file is bigger than one turn can hold; an approval card before anything is
-replaced or deleted,
+streamed from your server with its reasoning kept and replayed; nine tools —
+read, list, search, write, edit, move, delete, the time and memory — the file ones
+confined to a folder you choose in the Space panel, and a read cut short, with a note
+saying so, when a file is bigger than one turn can hold; an approval card before
+anything is replaced, edited or deleted,
 which survives quitting and reopening; memory that crosses conversations — tell it
 your name in one and ask in another, and it is written down before the answer that
 needs it, not by the model remembering to write it; and compaction, so a conversation
@@ -86,7 +93,7 @@ is a finding about that model, not a check to loosen.
 ## What is not in this build
 
 Hosted providers and API keys, connectors, scheduled jobs, a tray, several bots, or a
-file editor. A window, one conversation, eight tools and a folder.
+file editor. A window, one conversation, nine tools and a folder.
 
 ## Licence
 

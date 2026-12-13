@@ -15,8 +15,10 @@ import {
   deleteFileTool,
   listDir,
   moveFileTool,
+  editFileTool,
   readFileTool,
   searchFiles,
+  toolNamed,
   writeFileTool,
 } from './core-tools.js';
 import type {ToolContext} from './contract.js';
@@ -289,5 +291,87 @@ describe('a write over a file it could not have read', () => {
       {...context, contextTokens: 131_072},
     );
     expect(wide.ok).toBe(true);
+  });
+});
+
+describe('changing part of a file', () => {
+  const large = `${'the harbour was quiet that morning.\n'.repeat(4000)}# Old title\n${'nothing moved on the water.\n'.repeat(1000)}`;
+
+  it('changes one place in a file far bigger than a read, and keeps the rest', async () => {
+    /*
+     * The whole point of the tool: this file is 190 KB, which no read returns in full,
+     * so `write_file` refuses it — and a whole-file write would have needed every byte
+     * re-emitted anyway.
+     */
+    await writeFile(join(root, 'saga.md'), large);
+    const edit = await editFileTool.execute(
+      {path: 'saga.md', find: '# Old title', replace: '# New title'},
+      {...context, contextTokens: 32_768},
+    );
+    expect(edit.ok).toBe(true);
+    const after = await readFile(join(root, 'saga.md'), 'utf8');
+    expect(after).toContain('# New title');
+    expect(after).not.toContain('# Old title');
+    expect(after.length).toBe(large.length);
+    expect(after).toContain('nothing moved on the water.');
+  });
+
+  it('refuses text that is not there, and writes nothing', async () => {
+    await writeFile(join(root, 'notes.txt'), 'line one\nline two\n');
+    const edit = await editFileTool.execute(
+      {path: 'notes.txt', find: 'line three', replace: 'line four'},
+      context,
+    );
+    expect(edit.ok).toBe(false);
+    expect(String(edit.result)).toContain('not in notes.txt');
+    await expect(readFile(join(root, 'notes.txt'), 'utf8')).resolves.toBe(
+      'line one\nline two\n',
+    );
+  });
+
+  it('refuses a snippet that appears twice rather than guessing which one', async () => {
+    await writeFile(join(root, 'twice.txt'), 'same\nother\nsame\n');
+    const edit = await editFileTool.execute(
+      {path: 'twice.txt', find: 'same', replace: 'different'},
+      context,
+    );
+    expect(edit.ok).toBe(false);
+    expect(String(edit.result)).toContain('appears 2 times');
+    await expect(readFile(join(root, 'twice.txt'), 'utf8')).resolves.toBe(
+      'same\nother\nsame\n',
+    );
+  });
+
+  it('refuses a path outside the Space', async () => {
+    const edit = await editFileTool.execute(
+      {path: '../outside.txt', find: 'a', replace: 'b'},
+      context,
+    );
+    expect(edit.ok).toBe(false);
+  });
+
+  it('refuses a file that is not there, and a folder', async () => {
+    const missing = await editFileTool.execute(
+      {path: 'gone.txt', find: 'a', replace: 'b'},
+      context,
+    );
+    expect(missing.ok).toBe(false);
+    await mkdir(join(root, 'folder'), {recursive: true});
+    const folder = await editFileTool.execute(
+      {path: 'folder', find: 'a', replace: 'b'},
+      context,
+    );
+    expect(folder.ok).toBe(false);
+    expect(String(folder.result)).toContain('folder, not a file');
+  });
+
+  it('asks the person every time, like every other change', () => {
+    expect(editFileTool.needsApproval?.({}, context)).toBe(true);
+  });
+
+  it('is offered with the tools a turn can call', () => {
+    // The prompt's tool block is built from this list, so a tool outside it is a tool
+    // the model never hears about.
+    expect(toolNamed('edit_file')).toBeDefined();
   });
 });
