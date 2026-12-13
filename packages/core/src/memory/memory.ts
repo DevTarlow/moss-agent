@@ -42,6 +42,24 @@ export interface PersonalCapture {
   corrected: number;
 }
 
+/**
+ * The most memory may hold.
+ *
+ * Memory is carried by every prompt, so its size is a budget rather than a
+ * preference: 100,000 characters is about 25,000 tokens, which is already most of a
+ * 32K window and all of an 8K one. The cap is refused rather than truncated, because
+ * a file quietly cut in half loses facts without saying so.
+ */
+export const MAX_MEMORY_CHARS = 100_000;
+
+/** A memory write that cannot be done, with the sentence to show. */
+export class MemoryError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'MemoryError';
+  }
+}
+
 export class MemoryStore {
   private readonly root: string;
 
@@ -60,6 +78,31 @@ export class MemoryStore {
     } catch {
       return '';
     }
+  }
+
+  /**
+   * Replaces the file, which is what the Memory card in Settings writes.
+   *
+   * A whole-file write rather than an editor with a patch protocol: the file is
+   * Markdown a person may edit by hand, so the app's job is to save what they wrote,
+   * not to decide how it is expressed. The cap is the one thing enforced, because
+   * memory is loaded into every prompt.
+   */
+  async save(text: string): Promise<void> {
+    if (text.length > MAX_MEMORY_CHARS) {
+      throw new MemoryError(
+        `That is ${String(text.length)} characters. Memory is capped at ` +
+          `${String(MAX_MEMORY_CHARS)} because every turn carries it.`,
+      );
+    }
+    await mkdir(this.root, {recursive: true});
+    const body = text.trim();
+    await writeFile(this.path(), body.length === 0 ? '' : `${body}\n`, 'utf8');
+  }
+
+  /** Where the file is, so the window can say where to look. */
+  filePath(): string {
+    return this.path();
   }
 
   async isEmpty(): Promise<boolean> {

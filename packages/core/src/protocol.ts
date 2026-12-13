@@ -13,6 +13,7 @@
 import type {SessionEvent} from './events.js';
 import type {ModelStatus} from './model/probe.js';
 import type {SetupReport} from './model/setup.js';
+import type {BudgetSettings, Settings} from './settings.js';
 
 /** What the window shows about the install it is talking to. */
 export interface AppInfo {
@@ -99,6 +100,28 @@ export interface AgentCallMap {
    */
   'model.setup': {params: undefined; result: SetupReport};
   'space.info': {params: undefined; result: SpaceInfo};
+  /** The settings document as it stands, for the one settings screen. */
+  'settings.get': {params: undefined; result: Settings};
+  /**
+   * Writes a change and answers with the whole document.
+   *
+   * A patch rather than a document, so the window cannot save a field it never
+   * loaded — a stale form overwriting a newer value is exactly the failure the
+   * refusal on a newer file exists to prevent.
+   */
+  'settings.save': {
+    params: {
+      modelUrl?: string;
+      spaceRoot?: string;
+      samplingMode?: string;
+      budgets?: BudgetSettings;
+    };
+    result: Settings;
+  };
+  /** The memory file, and where it lives. */
+  'memory.get': {params: undefined; result: {text: string; path: string}};
+  /** Replaces it. Answers with what was stored. */
+  'memory.set': {params: {text: string}; result: {text: string}};
   /** Opens the folder picker; answers with the folder as it stands afterwards. */
   'space.choose': {params: undefined; result: SpaceInfo};
 }

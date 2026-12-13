@@ -1,7 +1,7 @@
 import {useState} from 'react';
 
 import {Composer} from './Composer';
-import {ModelCard} from './ModelCard';
+import {SettingsCard} from './SettingsCard';
 import {Transcript} from './Transcript';
 import {useAgent} from './useAgent';
 
@@ -184,14 +184,11 @@ export function App() {
       </main>
 
       {showModel ? (
-        <ModelCard
-          initialUrl={agent.info?.modelUrl ?? ''}
-          scripted={agent.info?.scripted === true}
+        <SettingsCard
+          agent={agent}
           onClose={() => {
             setShowModel(false);
           }}
-          onTest={agent.testModel}
-          onSetup={agent.setupReport}
         />
       ) : null}
 

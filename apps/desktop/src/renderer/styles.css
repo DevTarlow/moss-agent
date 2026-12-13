@@ -700,6 +700,67 @@ textarea {
  * three that read differently at a glance. Green is deliberately the same accent the
  * rest of the window uses for "this is fine", so a card full of green is quiet.
  */
+/*
+ * A section of the settings screen.
+ *
+ * A rule between groups rather than a tab bar: four sections is under the number where
+ * tabs earn their keep, and a person looking for the folder should not have to guess
+ * which tab hides it.
+ */
+.group {
+  margin-top: 22px;
+  padding-top: 16px;
+  border-top: 1px solid var(--line-soft);
+}
+
+.group h3 {
+  margin: 0 0 8px;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--text-faint);
+}
+
+.group-note {
+  margin: 0 0 10px;
+  font-size: 12.5px;
+  line-height: 1.55;
+  color: var(--text-dim);
+}
+
+.field-row {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 12px;
+}
+
+.field-hint {
+  margin-top: 3px;
+  font-size: 11.5px;
+  line-height: 1.45;
+  color: var(--text-faint);
+}
+
+.field-area {
+  width: 100%;
+  min-height: 120px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--bg-panel);
+  color: var(--text);
+  font-family: var(--mono);
+  font-size: 12px;
+  line-height: 1.55;
+  resize: vertical;
+}
+
+.field-area:focus {
+  outline: none;
+  border-color: var(--accent);
+}
+
 .setup {
   margin-top: 18px;
   padding-top: 14px;

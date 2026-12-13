@@ -20,7 +20,12 @@ sampling numbers on every request — the ones its authors recommend — so a tu
 not inherit a server default that makes it repeat itself. For a model it does not
 recognise it sends none at all, and your server's settings stand.
 
-**Test connection** in the server card is a diagnosis, not a green dot. It says what
+**Settings** is one screen, opened from the model badge in the header. It has the
+server, the folder the file tools are confined to, how the model is asked to sample,
+what a turn may spend, and memory — the last of which you can read and correct, because
+an agent that remembers things about you should show you what it wrote.
+
+**Test connection** in that screen is a diagnosis, not a green dot. It says what
 the server reported — the model, the window, whether its template can render tool
 calls, and the sampling default it would use — and then splits what is left by who can
 fix it: the flags only a restart can change come with the command to paste, and

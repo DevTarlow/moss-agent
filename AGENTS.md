@@ -158,7 +158,17 @@ listed, and each one is here because a build got it wrong once.
     something says so; absence is a fact about the server, not a pass. The card draws
     the report's order rather than re-sorting it, because the order is what the test
     asserts and a second copy of a rule is the copy that drifts.
-25. **`/props` is above `/v1`.** It is an engine endpoint at the server's root, so
+25. **There is one settings screen, and the numbers a turn spends are read per turn.**
+    `settings.json` is version 2: it holds the address, the folder, one sampling mode
+    and at most three budgets. Version 1 reads as version 2 with the new blocks unset —
+    that is the migration, and it is only sound because the step _added_ fields; a step
+    that renamed one would have to carry it. A budget outside its bounds is refused
+    rather than clamped, because a clamped value leaves the field and the file
+    disagreeing about what the app will do. The engine is handed a function, not a
+    `Budgets` object, and resolves it once when a turn starts: rebuilding the engine
+    instead would forget the abort of whatever is running, and reading it per step
+    would let a change mid-turn move a deadline the turn is already living under.
+26. **`/props` is above `/v1`.** It is an engine endpoint at the server's root, so
     asking `<url>/props` is a 404 and the window would report an unknown window and
     an unknown template with nothing to explain why. A failed `/props` is not a
     failed probe — the model list alone answers what Test connection is asked.
@@ -179,8 +189,8 @@ Each phase ends in something you can look at, and one commit.
 | 7   | Read and context limits follow the window         | done  |
 | 8   | Sampling from a profile, or none at all           | done  |
 | 9   | The setup card: what only the person can fix      | done  |
-| 10  | One settings screen, memory included              | next  |
-| 11  | A scored eval suite                               |       |
+| 10  | One settings screen, memory included              | done  |
+| 11  | A scored eval suite                               | next  |
 
 ## Commands
 

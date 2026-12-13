@@ -15,6 +15,7 @@ import {app, BrowserWindow, dialog, ipcMain} from 'electron';
 import {
   CORE_VERSION,
   DEFAULT_CONTEXT_TOKENS,
+  DEFAULT_SETTINGS,
   FileSessionStore,
   MemoryStore,
   SettingsStore,
@@ -39,7 +40,14 @@ import {
 import {randomUUID} from 'node:crypto';
 import {readdir} from 'node:fs/promises';
 
-import type {AgentUiEvent, AppInfo, ModelStatus, SpaceInfo} from '@moss/core';
+import type {
+  AgentUiEvent,
+  AppInfo,
+  BudgetSettings,
+  ModelStatus,
+  Settings,
+  SpaceInfo,
+} from '@moss/core';
 
 const here = fileURLToPath(new URL('.', import.meta.url));
 
@@ -109,12 +117,48 @@ function memoryStore(): MemoryStore {
   return memory;
 }
 
+/**
+ * What a turn may spend, given the settings document.
+ *
+ * The document is read before the engine is built and refreshed on every save, so this
+ * answers synchronously inside the turn and cannot await a file read mid-turn. Anything
+ * unset falls back to the engine's own default rather than to a number written here
+ * twice.
+ */
+const ENGINE_DEFAULTS = {maxSteps: 12, maxToolCalls: 16, timeoutMs: 5 * 60_000};
+let settingsCache: Settings = {...DEFAULT_SETTINGS};
+
+function budgetsFrom(document: Settings): {
+  maxSteps: number;
+  maxToolCalls: number;
+  timeoutMs: number;
+} {
+  return {
+    maxSteps: document.budgets?.maxSteps ?? ENGINE_DEFAULTS.maxSteps,
+    maxToolCalls:
+      document.budgets?.maxToolCalls ?? ENGINE_DEFAULTS.maxToolCalls,
+    timeoutMs: document.budgets?.timeoutMs ?? ENGINE_DEFAULTS.timeoutMs,
+  };
+}
+
+/** Re-reads the document into the cache the turn and the sampling code share. */
+async function refreshSettings(): Promise<Settings> {
+  settingsCache = await settingsStore().load();
+  return settingsCache;
+}
+
 function turnEngine(): TurnEngine {
   if (engine !== undefined) {
     return engine;
   }
   engine = new TurnEngine({
     store: sessionStore(),
+    /*
+     * Read per turn rather than captured once, so Settings can change what a turn may
+     * spend without rebuilding the engine — and a rebuilt engine would lose the abort
+     * of whatever was already running.
+     */
+    budgets: () => budgetsFrom(settingsCache),
     driver: SCRIPTED
       ? createScriptedDriver()
       : createOpenAiDriver({
@@ -128,7 +172,7 @@ function turnEngine(): TurnEngine {
           config: async () => {
             const current = await settingsStore().load();
             const facts = await serverFacts(current.modelUrl);
-            const sampling = samplingFor(facts?.model);
+            const sampling = samplingFor(facts?.model, current.samplingMode);
             return {
               url: current.modelUrl,
               ...(facts?.contextTokens === undefined
@@ -405,6 +449,12 @@ ipcMain.handle(
          * 2B model answered "my name is Tarlow" with its own name, having had the
          * file in front of it.
          */
+        /*
+         * The budgets a turn reads come from the settings cache, so it is refreshed
+         * here — before the turn asks for them — rather than only on save. That is what
+         * makes a budget saved in a previous launch apply to the first turn of this one.
+         */
+        await refreshSettings();
         await capturePersonal(memoryStore(), message);
         if (sessionId !== undefined) {
           await compactIfNeeded(sessionId);
@@ -439,6 +489,41 @@ ipcMain.handle(
 
       case 'space.info':
         return spaceInfo();
+
+      case 'settings.get':
+        return refreshSettings();
+
+      case 'settings.save': {
+        const saved = await settingsStore().save({
+          ...(typeof input.modelUrl === 'string'
+            ? {modelUrl: input.modelUrl}
+            : {}),
+          ...(typeof input.spaceRoot === 'string'
+            ? {spaceRoot: input.spaceRoot}
+            : {}),
+          ...(typeof input.samplingMode === 'string'
+            ? {samplingMode: input.samplingMode}
+            : {}),
+          ...(typeof input.budgets === 'object' && input.budgets !== null
+            ? {budgets: input.budgets as BudgetSettings}
+            : {}),
+        });
+        settingsCache = saved;
+        // No broadcast: the caller gets the saved document, and nothing else in the
+        // window reads these fields.
+        return saved;
+      }
+
+      case 'memory.get': {
+        const store = memoryStore();
+        return {text: await store.read(), path: store.filePath()};
+      }
+
+      case 'memory.set': {
+        const store = memoryStore();
+        await store.save(typeof input.text === 'string' ? input.text : '');
+        return {text: await store.read()};
+      }
 
       case 'space.choose': {
         const picked = await dialog.showOpenDialog({

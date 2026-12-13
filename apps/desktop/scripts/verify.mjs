@@ -204,6 +204,87 @@ try {
   })()`);
   await sleep(300);
 
+  /*
+   * The settings screen: four groups drawn, and a write that comes back. The budget is
+   * asserted through the bridge rather than through the field, because what matters is
+   * that the document was saved and re-read — the field is a symptom of it.
+   */
+  await evaluate(
+    `(() => {
+      const badge = document.querySelector('.chip-button');
+      if (badge !== null) badge.click();
+      return 'ok';
+    })()`,
+  );
+  await sleep(400);
+  const groups = await evaluate("document.querySelectorAll('.group').length");
+  check(groups >= 4, `the settings screen drew ${String(groups)} groups`);
+  const saved = JSON.parse(
+    await evaluate(
+      `(async () => JSON.stringify(await window.moss.call('settings.save', {budgets: {maxSteps: 9}})))()`,
+    ),
+  );
+  check(
+    saved.version === 2,
+    `the settings document came back as version ${String(saved.version)}`,
+  );
+  check(saved.budgets?.maxSteps === 9, 'a budget was not stored');
+  const reread = JSON.parse(
+    await evaluate(
+      `(async () => JSON.stringify(await window.moss.call('settings.get', undefined)))()`,
+    ),
+  );
+  check(
+    reread.budgets?.maxSteps === 9,
+    'the budget did not survive being re-read',
+  );
+  // An out-of-bounds budget is refused rather than clamped.
+  const refused = await evaluate(
+    `(async () => {
+      try {
+        await window.moss.call('settings.save', {budgets: {maxSteps: 5000}});
+        return 'accepted';
+      } catch (error) {
+        return String(error.message);
+      }
+    })()`,
+  );
+  check(
+    typeof refused === 'string' && refused.includes('between 1 and 40'),
+    `an impossible budget answered ${String(refused)}`,
+  );
+
+  // Memory, written from the window and read back through the same door a turn uses.
+  await evaluate(
+    `(async () => {
+      await window.moss.call('memory.set', {text: '- The user is called Tarlow.'});
+      return 'ok';
+    })()`,
+  );
+  const memory = JSON.parse(
+    await evaluate(
+      `(async () => JSON.stringify(await window.moss.call('memory.get', undefined)))()`,
+    ),
+  );
+  check(
+    typeof memory.text === 'string' && memory.text.includes('Tarlow'),
+    'memory did not keep what was written',
+  );
+  console.log(
+    'settings   ',
+    `${String(groups)} groups, budget ${String(reread.budgets?.maxSteps)}, memory ${String(memory.text.length)} chars`,
+  );
+
+  await screenshot(resolve(appRoot, '.moss-verify/settings.png'));
+  await evaluate(`(() => {
+    const close = [...document.querySelectorAll('.sheet button')].find(
+      (button) => button.textContent === 'Close',
+    );
+    if (close !== null) close.click();
+    return 'ok';
+  })()`);
+  await sleep(300);
+
   const shot = resolve(appRoot, '.moss-verify/window.png');
   await screenshot(shot).catch((error) => {
     problems.push(`could not photograph the window: ${error.message}`);

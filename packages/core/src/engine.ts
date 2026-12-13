@@ -59,7 +59,14 @@ export interface TurnEngineOptions {
   onUpdate?: (sessionId: string, update: EngineUpdate) => void;
   now?: () => Date;
   createId?: () => string;
-  budgets?: Budgets;
+  /**
+   * What a turn may spend, or a function answering it.
+   *
+   * A function is what lets Settings change the numbers without rebuilding the
+   * engine: a rebuilt engine would forget the aborts of whatever was running, and the
+   * conversation on disk is only half of a live turn.
+   */
+  budgets?: Budgets | (() => Budgets);
 }
 
 export class TurnBusyError extends Error {
@@ -77,6 +84,14 @@ export class GateNotFoundError extends Error {
 }
 
 interface TurnState {
+  /**
+   * What this turn may spend, read once when it started.
+   *
+   * Resolved at the start rather than per step, so changing a budget in Settings
+   * while a turn is running cannot move the deadline that turn is already living
+   * under — the turn runs under the numbers it was given.
+   */
+  budgets: Budgets;
   turnId: string;
   controller: AbortController;
   timedOut: boolean;
@@ -108,7 +123,12 @@ export class TurnEngine {
   private readonly onUpdate: (sessionId: string, update: EngineUpdate) => void;
   private readonly now: () => Date;
   private readonly createId: () => string;
-  private readonly budgets: Budgets;
+  private readonly budgets: Budgets | (() => Budgets);
+
+  /** The budgets for the turn about to start, whichever shape they were given in. */
+  private budgetsNow(): Budgets {
+    return typeof this.budgets === 'function' ? this.budgets() : this.budgets;
+  }
   private readonly active = new Map<string, TurnState>();
   /**
    * Sessions with a turn that has started but has not reached `drive` yet.
@@ -289,7 +309,9 @@ export class TurnEngine {
     text?: string;
     decisions?: readonly GateDecision[];
   }): Promise<void> {
+    const budgets = this.budgetsNow();
     const state: TurnState = {
+      budgets,
       turnId: params.turnId,
       controller: new AbortController(),
       timedOut: false,
@@ -308,7 +330,7 @@ export class TurnEngine {
     const timer = setTimeout(() => {
       state.timedOut = true;
       state.controller.abort();
-    }, this.budgets.timeoutMs);
+    }, budgets.timeoutMs);
 
     try {
       await this.invoke(params, state);
@@ -489,11 +511,11 @@ export class TurnEngine {
     switch (event.type) {
       case 'step': {
         state.steps += 1;
-        if (state.steps > this.budgets.maxSteps) {
+        if (state.steps > state.budgets.maxSteps) {
           state.failure = {
             code: 'steps',
             message:
-              `The turn used its ${this.budgets.maxSteps} model steps before ` +
+              `The turn used its ${state.budgets.maxSteps} model steps before ` +
               'it finished.',
           };
         }
@@ -695,11 +717,11 @@ export class TurnEngine {
     }
     state.charged.add(callId);
     state.toolCalls += 1;
-    if (state.toolCalls > this.budgets.maxToolCalls) {
+    if (state.toolCalls > state.budgets.maxToolCalls) {
       state.failure = {
         code: 'tools',
         message:
-          `The turn used its ${this.budgets.maxToolCalls} tool calls before it ` +
+          `The turn used its ${state.budgets.maxToolCalls} tool calls before it ` +
           'finished.',
       };
     }

@@ -1,11 +1,13 @@
 import {useCallback, useEffect, useRef, useState} from 'react';
 
 import type {
+  AgentCallParams,
   AppInfo,
   ModelStatus,
   PendingGate,
   SessionEvent,
   SessionSummary,
+  Settings,
   SpaceInfo,
 } from '@moss/core';
 
@@ -29,6 +31,8 @@ const NO_LIVE: Live = {text: '', reasoning: ''};
  * seen in a way that survives a stored message — the streamed copy is thrown away
  * the moment the finished message lands.
  */
+export type Agent = ReturnType<typeof useAgent>;
+
 export function useAgent() {
   const [info, setInfo] = useState<AppInfo>();
   const [status, setStatus] = useState<string>();
@@ -234,6 +238,25 @@ export function useAgent() {
     [],
   );
 
+  /** The settings document, the memory file and the writes for both. */
+  const settings = useCallback(
+    async (): Promise<Settings> => window.moss.call('settings.get', undefined),
+    [],
+  );
+  const saveSettings = useCallback(
+    async (patch: AgentCallParams<'settings.save'>): Promise<Settings> =>
+      window.moss.call('settings.save', patch),
+    [],
+  );
+  const memory = useCallback(
+    async () => window.moss.call('memory.get', undefined),
+    [],
+  );
+  const saveMemory = useCallback(
+    async (text: string) => window.moss.call('memory.set', {text}),
+    [],
+  );
+
   const stop = useCallback(async () => {
     const sessionId = selected.current;
     if (sessionId === undefined) {
@@ -261,6 +284,10 @@ export function useAgent() {
     stop,
     testModel,
     setupReport,
+    settings,
+    saveSettings,
+    memory,
+    saveMemory,
     chooseSpace,
   };
 }

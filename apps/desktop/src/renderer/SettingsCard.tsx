@@ -1,0 +1,484 @@
+import {useEffect, useState} from 'react';
+
+import type {ModelStatus, Settings, SetupReport} from '@moss/core';
+
+import type {Agent} from './useAgent';
+
+/**
+ * The one settings screen.
+ *
+ * Four groups, and nothing behind a mode switch: the server, the folder, what a turn
+ * may spend, and memory. Each group says what it is for in a sentence, because a
+ * number with no explanation is a number nobody changes.
+ *
+ * The server group reports what the server says about itself rather than what the
+ * address looks like, because the two disagree in the way that matters: a green dot
+ * over a model whose template cannot render a tool call is how a person comes to watch
+ * an agent narrate edits it cannot make. What cannot be fixed from here is separated
+ * from what already has been, and the fix arrives with the command to paste.
+ */
+/** Copying without a permission prompt: the window is the only writer here. */
+function copy(text: string): void {
+  void navigator.clipboard.writeText(text).catch(() => undefined);
+}
+
+export function SettingsCard({
+  agent,
+  onClose,
+}: {
+  agent: Agent;
+  onClose: () => void;
+}) {
+  const [url, setUrl] = useState(agent.info?.modelUrl ?? '');
+  const [status, setStatus] = useState<ModelStatus>();
+  const [report, setReport] = useState<SetupReport>();
+  const [document, setDocument] = useState<Settings>();
+  const [memory, setMemory] = useState<{text: string; path: string}>();
+  const [draft, setDraft] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [problem, setProblem] = useState<string>();
+  const [saved, setSaved] = useState<string>();
+
+  /*
+   * One read on open, rather than a form that saves what it half-loaded. The document
+   * is the source of every field here, so a failed read leaves the fields empty and
+   * the Save buttons unable to write a stale value over a good one.
+   */
+  useEffect(() => {
+    let cancelled = false;
+    void (async () => {
+      try {
+        /*
+         * The report as well as the document: the sampling selector is built from the
+         * model's profile, so a screen that waited for Test connection would show "no
+         * profile for this model" to a person running exactly the model it knows.
+         */
+        const [loaded, stored, diagnosis] = await Promise.all([
+          agent.settings(),
+          agent.memory(),
+          agent.setupReport(),
+        ]);
+        if (cancelled) {
+          return;
+        }
+        setDocument(loaded);
+        setMemory(stored);
+        setDraft(stored.text);
+        setReport(diagnosis);
+      } catch (error) {
+        if (!cancelled) {
+          setProblem((error as Error).message);
+        }
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [agent]);
+
+  const test = async (): Promise<void> => {
+    setBusy(true);
+    setProblem(undefined);
+    try {
+      const next = await agent.testModel(url);
+      setStatus(next);
+      setReport(await agent.setupReport());
+      setDocument(await agent.settings());
+    } catch (error) {
+      setProblem((error as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const save = async (
+    patch: Parameters<Agent['saveSettings']>[0],
+  ): Promise<void> => {
+    setBusy(true);
+    setProblem(undefined);
+    setSaved(undefined);
+    try {
+      setDocument(await agent.saveSettings(patch));
+      setSaved('Saved.');
+    } catch (error) {
+      setProblem((error as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const budgets = document?.budgets ?? {};
+  const modes = report?.profile?.modes ?? {};
+  const mode = document?.samplingMode ?? report?.profile?.defaultMode ?? '';
+
+  return (
+    <div
+      className="sheet-backdrop"
+      onClick={() => {
+        onClose();
+      }}
+    >
+      <div
+        className="sheet"
+        role="dialog"
+        aria-label="Settings"
+        onClick={(event) => {
+          event.stopPropagation();
+        }}
+      >
+        <div className="sheet-head">
+          <h2>Settings</h2>
+          <button type="button" className="button-quiet" onClick={onClose}>
+            Close
+          </button>
+        </div>
+
+        {problem === undefined ? null : <p className="status-bad">{problem}</p>}
+
+        <section className="group">
+          <h3>Model server</h3>
+          <p className="group-note">
+            The app does not start or download a model. Point it at the server
+            you run — llama.cpp on port 8080 by default — and it reads back the
+            model and the context window from there.
+          </p>
+
+          <label className="field">
+            <span>Address</span>
+            <input
+              className="field-input"
+              value={url}
+              spellCheck={false}
+              onChange={(event) => {
+                setUrl(event.target.value);
+              }}
+              onKeyDown={(event) => {
+                if (event.key === 'Enter') {
+                  event.preventDefault();
+                  void test();
+                }
+              }}
+            />
+          </label>
+
+          <div className="sheet-actions">
+            <button
+              type="button"
+              className="button-primary"
+              disabled={busy}
+              onClick={() => {
+                void test();
+              }}
+            >
+              {busy ? 'Checking…' : 'Test connection'}
+            </button>
+            {agent.info?.scripted === true ? (
+              <span className="status-quiet">
+                This build answers with the scripted turn, so nothing is sent to
+                that server. The address is still saved and still tested.
+              </span>
+            ) : null}
+          </div>
+
+          {status === undefined ? null : status.ok ? (
+            <dl className="facts">
+              <dt>Model</dt>
+              <dd>{status.model ?? '(the server did not name one)'}</dd>
+              <dt>Context window</dt>
+              <dd>
+                {status.contextTokens === undefined
+                  ? 'unknown'
+                  : `${String(status.contextTokens)} tokens`}
+                {status.contextSource === 'settings'
+                  ? ' (assumed)'
+                  : ' (from the server)'}
+              </dd>
+            </dl>
+          ) : (
+            <p className="status-bad">
+              {status.error ?? 'That address did not answer.'}
+            </p>
+          )}
+
+          {report === undefined ? null : (
+            <Setup report={report} onCopy={copy} />
+          )}
+        </section>
+
+        <section className="group">
+          <h3>Each turn</h3>
+          <p className="group-note">
+            How the model is asked to sample, and what a turn may spend. A turn
+            reads these when it starts, so a change applies to the next one
+            rather than the one already running.
+          </p>
+
+          <label className="field">
+            <span>Sampling</span>
+            <select
+              className="field-input"
+              value={mode}
+              disabled={Object.keys(modes).length === 0}
+              onChange={(event) => {
+                void save({samplingMode: event.target.value});
+              }}
+            >
+              {Object.keys(modes).length === 0 ? (
+                <option value="">
+                  No profile for this model — your server decides
+                </option>
+              ) : null}
+              {Object.entries(modes).map(([key, entry]) => (
+                <option key={key} value={key}>
+                  {entry.label}
+                </option>
+              ))}
+            </select>
+          </label>
+          {Object.keys(modes).length === 0 ? null : (
+            <p className="group-note">
+              {modes[mode]?.note ?? 'The profile’s default mode.'}
+            </p>
+          )}
+
+          <div className="field-row">
+            <NumberField
+              label="Model steps"
+              hint="How many times one turn may go back to the model."
+              value={budgets.maxSteps}
+              fallback={12}
+              min={1}
+              max={40}
+              onSave={(maxSteps) => {
+                void save({budgets: {maxSteps}});
+              }}
+            />
+            <NumberField
+              label="Tool calls"
+              hint="How many calls one turn may make in total."
+              value={budgets.maxToolCalls}
+              fallback={16}
+              min={0}
+              max={64}
+              onSave={(maxToolCalls) => {
+                void save({budgets: {maxToolCalls}});
+              }}
+            />
+            <NumberField
+              label="Turn timeout"
+              hint="Seconds before a turn is stopped as too slow."
+              value={
+                budgets.timeoutMs === undefined
+                  ? undefined
+                  : Math.round(budgets.timeoutMs / 1000)
+              }
+              fallback={300}
+              min={30}
+              max={1800}
+              onSave={(seconds) => {
+                void save({budgets: {timeoutMs: seconds * 1000}});
+              }}
+            />
+          </div>
+        </section>
+
+        <section className="group">
+          <h3>Memory</h3>
+          <p className="group-note">
+            Everything here goes into every prompt, so it is facts rather than
+            notes. The app adds to it as you talk; you can correct it here at
+            any time.
+          </p>
+          <textarea
+            className="field-area"
+            value={draft}
+            spellCheck={false}
+            rows={8}
+            onChange={(event) => {
+              setDraft(event.target.value);
+            }}
+          />
+          <div className="sheet-actions">
+            <button
+              type="button"
+              className="button-primary"
+              disabled={busy}
+              onClick={() => {
+                void (async () => {
+                  setBusy(true);
+                  setProblem(undefined);
+                  setSaved(undefined);
+                  try {
+                    const stored = await agent.saveMemory(draft);
+                    setDraft(stored.text);
+                    setSaved('Saved.');
+                  } catch (error) {
+                    setProblem((error as Error).message);
+                  } finally {
+                    setBusy(false);
+                  }
+                })();
+              }}
+            >
+              Save memory
+            </button>
+            {memory === undefined ? null : (
+              <span className="status-quiet">{memory.path}</span>
+            )}
+          </div>
+        </section>
+
+        <section className="group">
+          <h3>Space</h3>
+          <p className="group-note">
+            Every file tool is confined to this folder. A path that leaves it is
+            refused, and that refusal is an answer rather than something to work
+            around.
+          </p>
+          <div className="sheet-actions">
+            <button
+              type="button"
+              className="button-quiet"
+              onClick={() => {
+                void agent.chooseSpace();
+              }}
+            >
+              {agent.space.root === undefined
+                ? 'Choose a folder'
+                : 'Change folder'}
+            </button>
+            <span className="status-quiet">
+              {agent.space.root ??
+                'No folder chosen, so a turn has no file tools.'}
+            </span>
+          </div>
+        </section>
+
+        {saved === undefined ? null : <p className="status-quiet">{saved}</p>}
+      </div>
+    </div>
+  );
+}
+
+/**
+ * One number, saved when it changes.
+ *
+ * It keeps its own draft so a half-typed value is not written, and it shows the
+ * default it is falling back to rather than an empty box — a blank field reads as
+ * "zero" and means "unchanged".
+ */
+function NumberField({
+  label,
+  hint,
+  value,
+  fallback,
+  min,
+  max,
+  onSave,
+}: {
+  label: string;
+  hint: string;
+  value: number | undefined;
+  fallback: number;
+  min: number;
+  max: number;
+  onSave: (value: number) => void;
+}) {
+  const [draft, setDraft] = useState(String(value ?? fallback));
+  useEffect(() => {
+    setDraft(String(value ?? fallback));
+  }, [value, fallback]);
+
+  return (
+    <label className="field">
+      <span>{label}</span>
+      <input
+        className="field-input"
+        type="number"
+        min={min}
+        max={max}
+        value={draft}
+        onChange={(event) => {
+          setDraft(event.target.value);
+        }}
+        onBlur={() => {
+          const parsed = Number(draft);
+          if (!Number.isFinite(parsed) || parsed < min || parsed > max) {
+            // Back to the stored value rather than a number the app would refuse.
+            setDraft(String(value ?? fallback));
+            return;
+          }
+          if (parsed !== value) {
+            onSave(parsed);
+          }
+        }}
+      />
+      <span className="field-hint">{hint}</span>
+    </label>
+  );
+}
+
+/**
+ * What is wrong, and who fixes it.
+ *
+ * Drawn in the order the report came in, which is worst first: somebody who opens this
+ * card has a reason, and should not read three green lines before the sentence that
+ * matters. The order is the report's rather than this component's because it is the
+ * report that is tested — a card that re-sorted would be a second copy of the rule,
+ * and the copy that drifts is the one nobody runs.
+ */
+function Setup({
+  report,
+  onCopy,
+}: {
+  report: SetupReport;
+  onCopy: (text: string) => void;
+}) {
+  return (
+    <div className="setup">
+      <h3>This server</h3>
+      <ul className="setup-list">
+        {report.checks.map((check) => (
+          <li key={check.id} className={`setup-row setup-${check.state}`}>
+            <span className="setup-dot" aria-hidden="true" />
+            <div>
+              <p className="setup-title">{check.title}</p>
+              <p className="setup-detail">{check.detail}</p>
+              {check.fix === undefined ? null : (
+                <p className="setup-detail setup-fix">{check.fix}</p>
+              )}
+            </div>
+          </li>
+        ))}
+      </ul>
+
+      {report.profile === undefined ? null : (
+        <>
+          <h3>What a turn sends for this model</h3>
+          {report.mode === undefined ? null : (
+            <p className="setup-detail">
+              <strong>{report.mode.label}.</strong> {report.mode.note}
+            </p>
+          )}
+          <div className="setup-command">
+            <pre>{report.profile.server.command}</pre>
+            <button
+              type="button"
+              className="button-quiet"
+              onClick={() => {
+                onCopy(report.profile?.server.command ?? '');
+              }}
+            >
+              Copy the command
+            </button>
+          </div>
+          <ul className="setup-notes">
+            {report.profile.server.notes.map((note) => (
+              <li key={note}>{note}</li>
+            ))}
+          </ul>
+        </>
+      )}
+    </div>
+  );
+}

@@ -360,3 +360,40 @@ describe('the store', () => {
     expect(summaries[0]).toMatchObject({id: sessionId, title: 'Listed'});
   });
 });
+
+describe('budgets that can change between turns', () => {
+  it('reads them when the turn starts, not when the engine was built', async () => {
+    /*
+     * Settings has to be able to change what a turn may spend without rebuilding the
+     * engine, because a rebuilt engine forgets the abort of whatever is running. So
+     * the numbers are asked for at the start of each turn — and read once, so a change
+     * made mid-turn cannot move the deadline that turn is already living under.
+     */
+    const store = new FileSessionStore(root);
+    let allowed = 1;
+    const instance = new TurnEngine({
+      store,
+      driver: fixedDriver({
+        run: [
+          {type: 'step'},
+          {type: 'step'},
+          {type: 'message', text: 'done', reasoning: ''},
+        ],
+      }),
+      budgets: () => ({maxSteps: allowed, maxToolCalls: 4, timeoutMs: 5000}),
+      createId: counter(),
+      now: clock(),
+    });
+
+    // One step is not enough for two, so the first turn stops on the cap.
+    const first = await instance.start({text: 'go'});
+    const afterFirst = await store.read(first.sessionId);
+    expect(afterFirst.at(-1)?.type).toBe('turn.failed');
+
+    // Raise it, and the same engine lets the next turn through.
+    allowed = 8;
+    await instance.start({sessionId: first.sessionId, text: 'again'});
+    const afterSecond = await store.read(first.sessionId);
+    expect(afterSecond.at(-1)?.type).toBe('turn.completed');
+  });
+});

@@ -63,7 +63,7 @@ export {
   SettingsError,
   SettingsStore,
 } from './settings.js';
-export type {Settings} from './settings.js';
+export type {BudgetSettings, Settings} from './settings.js';
 
 export {DEFAULT_CONTEXT_TOKENS, probeModel} from './model/probe.js';
 export type {ModelStatus, SamplingDefaults} from './model/probe.js';
@@ -116,6 +116,7 @@ export {
   WORK_SECTION,
 } from './memory/memory.js';
 export type {PersonalCapture, PersonalFact} from './memory/memory.js';
+export {MAX_MEMORY_CHARS, MemoryError} from './memory/memory.js';
 export {updateMemoryTool} from './tools/memory-tool.js';
 export {ALL_TOOLS, CORE_TOOLS, toolNamed} from './tools/core-tools.js';
 export {jsonSchemaOf} from './tools/contract.js';
