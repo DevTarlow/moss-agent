@@ -1,0 +1,216 @@
+import {useCallback, useEffect, useRef, useState} from 'react';
+
+import type {
+  AppInfo,
+  PendingGate,
+  SessionEvent,
+  SessionSummary,
+} from '@moss/core';
+
+import {latestUiEvent, onUiEvent} from './events';
+
+/** Text that has arrived but is not in the log yet. */
+interface Live {
+  text: string;
+  reasoning: string;
+}
+
+const NO_LIVE: Live = {text: '', reasoning: ''};
+
+/**
+ * The window's whole state, in one hook.
+ *
+ * Two things it deliberately does not do. It does not keep a transcript of its
+ * own: the events it draws are the log, read back from the main process or
+ * appended as the main process writes them, so a reload cannot show anything the
+ * conversation does not contain. And it does not remember which deltas it has
+ * seen in a way that survives a stored message — the streamed copy is thrown away
+ * the moment the finished message lands.
+ */
+export function useAgent() {
+  const [info, setInfo] = useState<AppInfo>();
+  const [status, setStatus] = useState<string>();
+  const [sessions, setSessions] = useState<SessionSummary[]>([]);
+  const [selectedId, setSelectedId] = useState<string>();
+  const [events, setEvents] = useState<SessionEvent[]>([]);
+  const [gates, setGates] = useState<PendingGate[]>([]);
+  const [live, setLive] = useState<Live>(NO_LIVE);
+  const [running, setRunning] = useState(false);
+  const [problem, setProblem] = useState<string>();
+
+  /** The listener is registered once, so it reads the selection from a ref. */
+  const selected = useRef<string | undefined>(undefined);
+  const seen = useRef<Set<string>>(new Set());
+
+  const refresh = useCallback(async () => {
+    setSessions(await window.moss.call('sessions.list', undefined));
+  }, []);
+
+  const open = useCallback(async (sessionId: string) => {
+    try {
+      const transcript = await window.moss.call('sessions.get', {sessionId});
+      seen.current = new Set(transcript.events.map((event) => event.id));
+      selected.current = sessionId;
+      setSelectedId(sessionId);
+      setEvents(transcript.events);
+      setGates(transcript.pendingGates);
+      setLive(NO_LIVE);
+      setProblem(undefined);
+    } catch (error) {
+      setProblem(String((error as Error).message));
+    }
+  }, []);
+
+  const startNew = useCallback(() => {
+    selected.current = undefined;
+    seen.current = new Set();
+    setSelectedId(undefined);
+    setEvents([]);
+    setGates([]);
+    setLive(NO_LIVE);
+    setProblem(undefined);
+  }, []);
+
+  useEffect(() => {
+    void (async () => {
+      setInfo(await window.moss.call('app.info', undefined));
+      const listed = await window.moss.call('sessions.list', undefined);
+      setSessions(listed);
+      /*
+       * Open the newest conversation on launch. A card that is waiting belongs to
+       * one, and a window that opened on an empty composer would leave the person
+       * to find it — the card exists in the log, but nothing on screen says so.
+       */
+      const newest = listed[0];
+      if (newest !== undefined) {
+        await open(newest.id);
+      }
+    })();
+  }, [open]);
+
+  useEffect(() => {
+    const first = latestUiEvent();
+    if (first?.type === 'app.status') {
+      setStatus(first.text);
+    }
+
+    return onUiEvent((event) => {
+      if (event.type === 'app.status') {
+        setStatus(event.text);
+        return;
+      }
+      if (event.type === 'session.changed') {
+        void refresh();
+        return;
+      }
+      if (event.sessionId !== selected.current) {
+        return;
+      }
+
+      if (event.type === 'turn.delta') {
+        setLive((previous) =>
+          event.channel === 'text'
+            ? {...previous, text: previous.text + event.text}
+            : {...previous, reasoning: previous.reasoning + event.text},
+        );
+        return;
+      }
+
+      const stored = event.event;
+      if (seen.current.has(stored.id)) {
+        return;
+      }
+      seen.current.add(stored.id);
+      setEvents((previous) => [...previous, stored]);
+
+      if (stored.type === 'assistant.message') {
+        // The finished message replaces whatever streamed towards it.
+        setLive(NO_LIVE);
+      }
+      if (stored.type === 'approval.requested') {
+        setGates((previous) => [
+          ...previous.filter((gate) => gate.callId !== stored.callId),
+          {
+            callId: stored.callId,
+            tool: stored.tool,
+            args: stored.args,
+            ...(stored.hint === undefined ? {} : {hint: stored.hint}),
+          },
+        ]);
+      }
+      if (stored.type === 'approval.decided' || stored.type === 'tool.result') {
+        setGates((previous) =>
+          previous.filter((gate) => gate.callId !== stored.callId),
+        );
+      }
+    });
+  }, [refresh]);
+
+  const send = useCallback(
+    async (text: string) => {
+      setProblem(undefined);
+      setRunning(true);
+      try {
+        const started = await window.moss.call('turn.start', {
+          ...(selected.current === undefined
+            ? {}
+            : {sessionId: selected.current}),
+          text,
+        });
+        if (selected.current === undefined) {
+          await open(started.sessionId);
+        }
+        await refresh();
+      } catch (error) {
+        setProblem(String((error as Error).message));
+      } finally {
+        setRunning(false);
+      }
+    },
+    [open, refresh],
+  );
+
+  const answer = useCallback(
+    async (callId: string, confirmed: boolean) => {
+      const sessionId = selected.current;
+      if (sessionId === undefined) {
+        return;
+      }
+      setRunning(true);
+      try {
+        await window.moss.call('turn.approve', {sessionId, callId, confirmed});
+      } catch (error) {
+        setProblem(String((error as Error).message));
+      } finally {
+        setRunning(false);
+        await refresh();
+      }
+    },
+    [refresh],
+  );
+
+  const stop = useCallback(async () => {
+    const sessionId = selected.current;
+    if (sessionId === undefined) {
+      return;
+    }
+    await window.moss.call('turn.abort', {sessionId});
+  }, []);
+
+  return {
+    info,
+    status,
+    sessions,
+    selectedId,
+    events,
+    gates,
+    live,
+    running,
+    problem,
+    open,
+    startNew,
+    send,
+    answer,
+    stop,
+  };
+}

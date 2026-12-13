@@ -20,6 +20,9 @@
     "typecheck": "tsc -b && tsc -p tsconfig.test.json",
     "test": "vitest run"
   },
+  "dependencies": {
+    "zod": "4.6.4"
+  },
   "devDependencies": {
     "@types/node": "^22.20.2",
     "typescript": "^6.0.3",

@@ -1,0 +1,362 @@
+import {mkdtemp, rm, writeFile} from 'node:fs/promises';
+import {join} from 'node:path';
+
+import {afterEach, beforeEach, describe, expect, it} from 'vitest';
+
+import type {DriverEvent, TurnDriver} from './driver.js';
+import {TurnBusyError, TurnEngine} from './engine.js';
+import {pendingGatesIn} from './events.js';
+import {FileSessionStore, SessionLogError} from './store.js';
+
+/*
+ * Scratch files live under the working directory rather than /tmp: this project
+ * is developed in an environment that only permits writes inside the workspace,
+ * and a test that writes outside it fails there and passes on a laptop.
+ */
+let root: string;
+
+beforeEach(async () => {
+  root = await mkdtemp(join(process.cwd(), '.moss-engine-'));
+});
+
+afterEach(async () => {
+  await rm(root, {recursive: true, force: true});
+});
+
+/** Ids that satisfy the store's filename guard and sort in creation order. */
+function counter() {
+  let next = 0;
+  return () => {
+    next += 1;
+    return `00000000-0000-4000-8000-${String(next).padStart(12, '0')}`;
+  };
+}
+
+function clock() {
+  let tick = 0;
+  return () => {
+    tick += 1;
+    return new Date(1_700_000_000_000 + tick * 1000);
+  };
+}
+
+/** A driver that yields exactly the events a test needs, then stops. */
+function fixedDriver(script: {
+  run: DriverEvent[];
+  resume?: DriverEvent[];
+}): TurnDriver {
+  return {
+    async *run() {
+      for (const event of script.run) {
+        yield event;
+      }
+    },
+    async *resume() {
+      for (const event of script.resume ?? []) {
+        yield event;
+      }
+    },
+  };
+}
+
+function engine(
+  driver: TurnDriver,
+  budgets = {maxSteps: 8, maxToolCalls: 4, timeoutMs: 5000},
+) {
+  const store = new FileSessionStore(root);
+  const updates: string[] = [];
+  const instance = new TurnEngine({
+    store,
+    driver,
+    budgets,
+    createId: counter(),
+    now: clock(),
+    onUpdate: (_sessionId, update) => {
+      updates.push(update.type);
+    },
+  });
+  return {engine: instance, store, updates};
+}
+
+const ANSWER: DriverEvent[] = [
+  {type: 'step'},
+  {type: 'text', text: 'Hello', partial: true},
+  {type: 'message', text: 'Hello there.'},
+  {type: 'done'},
+];
+
+describe('a turn', () => {
+  it('writes the opening, the answer and a completion to the log', async () => {
+    const {engine: turnEngine, store} = engine(fixedDriver({run: ANSWER}));
+    const {sessionId} = await turnEngine.start({text: 'Say hello'});
+
+    const events = await store.read(sessionId);
+    expect(events.map((event) => event.type)).toEqual([
+      'session.created',
+      'user.message',
+      'turn.started',
+      'assistant.message',
+      'turn.completed',
+    ]);
+    expect(events[0]).toMatchObject({title: 'Say hello'});
+    expect(events[3]).toMatchObject({text: 'Hello there.', author: 'Moss'});
+  });
+
+  it('titles a conversation from its first line, not its first paragraph', async () => {
+    const {engine: turnEngine, store} = engine(fixedDriver({run: ANSWER}));
+    const {sessionId} = await turnEngine.start({
+      text: 'First line\nsecond line',
+    });
+    const events = await store.read(sessionId);
+    expect(events[0]).toMatchObject({title: 'First line'});
+  });
+
+  it('counts a step against the budget and fails the turn past it', async () => {
+    const {engine: turnEngine, store} = engine(
+      fixedDriver({
+        run: [
+          {type: 'step'},
+          {type: 'step'},
+          {type: 'message', text: 'Still going.'},
+          {type: 'done'},
+        ],
+      }),
+      {maxSteps: 1, maxToolCalls: 4, timeoutMs: 5000},
+    );
+    const {sessionId} = await turnEngine.start({text: 'Go'});
+    const last = (await store.read(sessionId)).at(-1);
+    expect(last?.type).toBe('turn.failed');
+    expect(last).toMatchObject({code: 'steps'});
+  });
+
+  it('reports a turn with no visible words as a failure, not an answer', async () => {
+    const {engine: turnEngine, store} = engine(
+      fixedDriver({run: [{type: 'step'}, {type: 'done'}]}),
+    );
+    const {sessionId} = await turnEngine.start({text: 'Anything?'});
+    const last = (await store.read(sessionId)).at(-1);
+    expect(last).toMatchObject({type: 'turn.failed', code: 'silent'});
+  });
+});
+
+describe('a gated call', () => {
+  const GATED: DriverEvent[] = [
+    {type: 'step'},
+    {
+      type: 'tool.call',
+      callId: 'call_1',
+      tool: 'delete_file',
+      args: {path: 'a'},
+    },
+    {
+      type: 'approval.request',
+      callId: 'call_1',
+      tool: 'delete_file',
+      args: {path: 'a'},
+      hint: 'It is gone for good.',
+    },
+  ];
+
+  it('parks the turn with no terminal event and a card in the log', async () => {
+    const {engine: turnEngine, store} = engine(fixedDriver({run: GATED}));
+    const {sessionId} = await turnEngine.start({text: 'Delete it'});
+
+    const events = await store.read(sessionId);
+    expect(events.some((event) => event.type === 'turn.completed')).toBe(false);
+    expect(events.at(-1)?.type).toBe('approval.requested');
+    expect(pendingGatesIn(events)).toHaveLength(1);
+    expect(turnEngine.isRunning(sessionId)).toBe(false);
+  });
+
+  it('resumes and completes when the card is approved', async () => {
+    const {engine: turnEngine, store} = engine(
+      fixedDriver({
+        run: GATED,
+        resume: [
+          {type: 'step'},
+          {
+            type: 'tool.result',
+            callId: 'call_1',
+            tool: 'delete_file',
+            ok: true,
+            result: 'Deleted.',
+          },
+          {type: 'message', text: 'Done.'},
+          {type: 'done'},
+        ],
+      }),
+    );
+    const {sessionId} = await turnEngine.start({text: 'Delete it'});
+    await turnEngine.approve({sessionId, callId: 'call_1', confirmed: true});
+
+    const events = await store.read(sessionId);
+    const types = events.map((event) => event.type);
+    expect(types).toContain('approval.decided');
+    expect(types.at(-1)).toBe('turn.completed');
+    expect(pendingGatesIn(events)).toHaveLength(0);
+  });
+
+  it('records a refusal as a result the model can read', async () => {
+    const {engine: turnEngine, store} = engine(
+      fixedDriver({
+        run: GATED,
+        resume: [
+          {
+            type: 'tool.result',
+            callId: 'call_1',
+            tool: 'delete_file',
+            ok: false,
+            result: 'The person declined.',
+          },
+          {type: 'message', text: 'Left it alone.'},
+          {type: 'done'},
+        ],
+      }),
+    );
+    const {sessionId} = await turnEngine.start({text: 'Delete it'});
+    await turnEngine.approve({sessionId, callId: 'call_1', confirmed: false});
+
+    const events = await store.read(sessionId);
+    const result = events.find((event) => event.type === 'tool.result');
+    expect(result).toMatchObject({ok: false, callId: 'call_1'});
+    expect(events.at(-1)?.type).toBe('turn.completed');
+  });
+
+  it('refuses a card that is not waiting', async () => {
+    const {engine: turnEngine} = engine(fixedDriver({run: ANSWER}));
+    const {sessionId} = await turnEngine.start({text: 'Hello'});
+    await expect(
+      turnEngine.approve({sessionId, callId: 'call_nope', confirmed: true}),
+    ).rejects.toThrow(/No approval is waiting/u);
+  });
+});
+
+describe('abandoning an unanswered card', () => {
+  it('closes it before the next message, so no call is left without an answer', async () => {
+    // The first turn parks on a card; the second one answers properly, so what is
+    // left in the log is the abandoned gate and nothing of the new turn's.
+    let runs = 0;
+    const driver: TurnDriver = {
+      async *run() {
+        runs += 1;
+        yield {type: 'step'};
+        if (runs === 1) {
+          yield {
+            type: 'tool.call',
+            callId: 'call_1',
+            tool: 'delete_file',
+            args: {},
+          };
+          yield {
+            type: 'approval.request',
+            callId: 'call_1',
+            tool: 'delete_file',
+            args: {},
+          };
+          return;
+        }
+        yield {type: 'message', text: 'Fine.'};
+        yield {type: 'done'};
+      },
+      async *resume() {
+        yield {type: 'done'};
+      },
+    };
+    const {engine: turnEngine, store} = engine(driver);
+    const {sessionId} = await turnEngine.start({text: 'Delete it'});
+
+    // A second message abandons the card that was left on screen.
+    await turnEngine.start({sessionId, text: 'Actually, never mind'});
+
+    const events = await store.read(sessionId);
+    expect(pendingGatesIn(events)).toHaveLength(0);
+    const synthetic = events.filter(
+      (event) => event.type === 'tool.result' && event.synthetic === true,
+    );
+    expect(synthetic).toHaveLength(1);
+    const aborted = events.filter((event) => event.type === 'turn.aborted');
+    expect(aborted).toHaveLength(1);
+  });
+});
+
+describe('one turn at a time', () => {
+  it('refuses a second turn while one is running', async () => {
+    let release: (() => void) | undefined;
+    let reachedDriver: (() => void) | undefined;
+    const started = new Promise<void>((ready) => {
+      reachedDriver = ready;
+    });
+
+    const driver: TurnDriver = {
+      async *run() {
+        yield {type: 'step'};
+        reachedDriver?.();
+        await new Promise<void>((settle) => {
+          release = settle;
+        });
+        yield {type: 'message', text: 'Late.'};
+        yield {type: 'done'};
+      },
+      async *resume() {
+        yield {type: 'done'};
+      },
+    };
+    const {engine: turnEngine, store} = engine(driver);
+
+    const first = turnEngine.start({text: 'One'});
+    // Wait until the driver is actually running, which means the engine owns the
+    // session; the opening events are already on disk by then, so the id is
+    // readable rather than guessed at.
+    await started;
+    const [summary] = await store.list();
+    expect(summary).toBeDefined();
+
+    // The engine reserves the session before its first await, so this second call
+    // sees it as busy without waiting for the first to finish.
+    await expect(
+      turnEngine.start({sessionId: summary?.id, text: 'Two'}),
+    ).rejects.toBeInstanceOf(TurnBusyError);
+
+    release?.();
+    const {sessionId} = await first;
+    expect(turnEngine.isRunning(sessionId)).toBe(false);
+  });
+});
+
+describe('the store', () => {
+  it('refuses a damaged line rather than skipping it', async () => {
+    const store = new FileSessionStore(root);
+    const sessionId = counter()();
+    await store.append(sessionId, [
+      {
+        id: 'x',
+        sessionId,
+        at: new Date().toISOString(),
+        type: 'session.created',
+        title: 'Fine',
+      },
+    ]);
+    await writeFile(join(root, `${sessionId}.jsonl`), '{"type":"nonsense"}\n', {
+      flag: 'a',
+    });
+
+    await expect(store.read(sessionId)).rejects.toBeInstanceOf(SessionLogError);
+    await expect(store.read(sessionId)).rejects.toThrow(/line 2/u);
+  });
+
+  it('refuses an id that would leave the folder', async () => {
+    const store = new FileSessionStore(root);
+    await expect(store.read('../../etc/passwd')).rejects.toThrow(
+      /not a conversation id/u,
+    );
+  });
+
+  it('lists a conversation that reached session.created, and nothing else', async () => {
+    const {engine: turnEngine} = engine(fixedDriver({run: ANSWER}));
+    const {sessionId} = await turnEngine.start({text: 'Listed'});
+    const store = new FileSessionStore(root);
+    const summaries = await store.list();
+    expect(summaries).toHaveLength(1);
+    expect(summaries[0]).toMatchObject({id: sessionId, title: 'Listed'});
+  });
+});

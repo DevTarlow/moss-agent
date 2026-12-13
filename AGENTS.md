@@ -73,9 +73,21 @@ listed, and each one is here because a build got it wrong once.
 10. **The window holds no state a file owns.** The rail is a list the main
     process reads; the transcript is a log a turn appended to. A reload can
     never show something the conversation does not contain.
-11. **The renderer reaches the machine through two channels.** One `call` and one
+11. **The window reaches the machine through two channels.** One `call` and one
     `event`. There is no filesystem, no shell and no way to name a channel from
     the window.
+12. **There is no second copy of the conversation list.** The rail is read from the
+    conversation files themselves. The previous build kept an index beside them, and
+    a corrupt index plus an unguarded write turned every conversation the person had
+    into an empty sidebar on the next message. A file per conversation cannot get
+    out of step with itself.
+13. **A session id is a filename, so it is validated, not sanitised.** It arrives
+    from the window and is used as a path component; anything that is not the
+    shape the generator makes is refused. A rewritten id would open a different
+    conversation than the one that was asked for.
+14. **A damaged conversation is reported, never skipped.** A log with an
+    unparseable line throws with its line number. Half a conversation presented as
+    a whole one is a lie the window cannot detect.
 
 ## The phases
 
@@ -84,8 +96,8 @@ Each phase ends in something you can look at, and one commit.
 | #   | Phase                                             | State |
 | --- | ------------------------------------------------- | ----- |
 | 0   | Clear the ground: the tree, a window, the bridge  | done  |
-| 1   | The turn machine, against a scripted driver       | next  |
-| 2   | The real model: probe, streaming, reasoning       |       |
+| 1   | The turn machine, against a scripted driver       | done  |
+| 2   | The real model: probe, streaming, reasoning       | next  |
 | 3   | Tools and the approval round trip                 |       |
 | 4   | The prompt, tuned for this model                  |       |
 | 5   | Context discipline: real token counts, compaction |       |

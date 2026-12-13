@@ -1,0 +1,293 @@
+/**
+ * The canonical event log.
+ *
+ * A conversation is an append-only list of facts. The window projects them, the
+ * engine derives what a paused turn is waiting on from them, and a restarted
+ * process rebuilds the turn's state from them. Streaming deltas are not facts
+ * and are never stored: the finished message is.
+ *
+ * This is the state machine. Nothing here holds a paused turn in memory, which
+ * is what lets a reloaded window answer a card that a dead process raised.
+ */
+import {z} from 'zod';
+
+const base = {
+  id: z.string().min(1),
+  sessionId: z.string().min(1),
+  /** ISO 8601, from the engine's clock, so a log can be read in order. */
+  at: z.string().min(1),
+};
+
+const turnBase = {
+  ...base,
+  turnId: z.string().min(1),
+};
+
+export const sessionCreatedSchema = z.object({
+  ...base,
+  type: z.literal('session.created'),
+  title: z.string().min(1),
+});
+
+export const userMessageSchema = z.object({
+  ...turnBase,
+  type: z.literal('user.message'),
+  text: z.string().min(1),
+});
+
+export const turnStartedSchema = z.object({
+  ...turnBase,
+  type: z.literal('turn.started'),
+  /** Who answered, so a log read months later names the agent. */
+  agentName: z.string().min(1),
+});
+
+export const assistantMessageSchema = z.object({
+  ...turnBase,
+  type: z.literal('assistant.message'),
+  author: z.string().min(1),
+  text: z.string().min(1),
+  /**
+   * The model's private working, when it had any.
+   *
+   * Stored because the next request has to replay it: a template that expects
+   * its own reasoning block back and does not get it produces a worse turn, and
+   * some refuse the request outright.
+   */
+  reasoning: z.string().min(1).optional(),
+  /** How long the response thought before it spoke. */
+  reasoningMs: z.number().int().nonnegative().optional(),
+});
+
+export const toolCallSchema = z.object({
+  ...turnBase,
+  type: z.literal('tool.call'),
+  callId: z.string().min(1),
+  tool: z.string().min(1),
+  args: z.record(z.string(), z.unknown()),
+});
+
+export const toolResultSchema = z.object({
+  ...turnBase,
+  type: z.literal('tool.result'),
+  callId: z.string().min(1),
+  tool: z.string().min(1),
+  ok: z.boolean(),
+  result: z.unknown(),
+  /**
+   * True when the engine wrote this to close a call nobody answered — an
+   * aborted turn, a card the person walked away from. The model has to see an
+   * answer; the person must be able to tell it was not the tool's.
+   */
+  synthetic: z.boolean().optional(),
+});
+
+export const approvalRequestedSchema = z.object({
+  ...turnBase,
+  type: z.literal('approval.requested'),
+  callId: z.string().min(1),
+  tool: z.string().min(1),
+  args: z.record(z.string(), z.unknown()),
+  hint: z.string().min(1).optional(),
+});
+
+export const approvalDecidedSchema = z.object({
+  ...turnBase,
+  type: z.literal('approval.decided'),
+  callId: z.string().min(1),
+  confirmed: z.boolean(),
+  /** True when the engine closed a gate the person never answered. */
+  synthetic: z.boolean().optional(),
+});
+
+/**
+ * What a turn cost, on the event that ends it.
+ *
+ * `durationMs` is the wall time of the invocation that finished the turn. A turn
+ * that waited on a card and was resumed measures the resume, not the minutes the
+ * card sat on screen: the person's thinking time says nothing about the work.
+ */
+export const turnOutcomeSchema = z.object({
+  steps: z.number().int().nonnegative(),
+  toolCalls: z.number().int().nonnegative(),
+  toolErrors: z.number().int().nonnegative(),
+  durationMs: z.number().int().nonnegative(),
+});
+
+export type TurnOutcome = z.infer<typeof turnOutcomeSchema>;
+
+export const turnCompletedSchema = z.object({
+  ...turnBase,
+  type: z.literal('turn.completed'),
+  outcome: turnOutcomeSchema.optional(),
+});
+
+export const turnFailedSchema = z.object({
+  ...turnBase,
+  type: z.literal('turn.failed'),
+  code: z.string().min(1).optional(),
+  message: z.string().min(1),
+  outcome: turnOutcomeSchema.optional(),
+});
+
+export const turnAbortedSchema = z.object({
+  ...turnBase,
+  type: z.literal('turn.aborted'),
+  outcome: turnOutcomeSchema.optional(),
+});
+
+export const sessionEventSchema = z.discriminatedUnion('type', [
+  sessionCreatedSchema,
+  userMessageSchema,
+  turnStartedSchema,
+  assistantMessageSchema,
+  toolCallSchema,
+  toolResultSchema,
+  approvalRequestedSchema,
+  approvalDecidedSchema,
+  turnCompletedSchema,
+  turnFailedSchema,
+  turnAbortedSchema,
+]);
+
+export type SessionEvent = z.infer<typeof sessionEventSchema>;
+export type SessionEventType = SessionEvent['type'];
+
+export type ApprovalRequested = Extract<
+  SessionEvent,
+  {type: 'approval.requested'}
+>;
+
+/** A parsed event, or a sentence naming why it cannot be trusted. */
+export function parseSessionEvent(
+  value: unknown,
+): {ok: true; event: SessionEvent} | {ok: false; problem: string} {
+  const parsed = sessionEventSchema.safeParse(value);
+  if (!parsed.success) {
+    const issue = parsed.error.issues[0];
+    return {
+      ok: false,
+      problem:
+        issue === undefined
+          ? 'not an event'
+          : `${issue.path.join('.') || 'event'}: ${issue.message}`,
+    };
+  }
+  return {ok: true, event: parsed.data};
+}
+
+/** The turn a turn-scoped event belongs to. */
+export function turnIdOf(event: SessionEvent): string | undefined {
+  return 'turnId' in event ? event.turnId : undefined;
+}
+
+/** Every event of the newest turn, in order. */
+export function newestTurnEvents(
+  events: readonly SessionEvent[],
+): SessionEvent[] {
+  const turnId = newestTurnId(events);
+  if (turnId === undefined) {
+    return [];
+  }
+  return events.filter((event) => turnIdOf(event) === turnId);
+}
+
+/** The id of the newest turn, when the log has one. */
+export function newestTurnId(
+  events: readonly SessionEvent[],
+): string | undefined {
+  for (let index = events.length - 1; index >= 0; index -= 1) {
+    const event = events[index];
+    if (event?.type === 'turn.started') {
+      return event.turnId;
+    }
+  }
+  for (let index = events.length - 1; index >= 0; index -= 1) {
+    const turnId = turnIdOf(events[index]);
+    if (turnId !== undefined) {
+      return turnId;
+    }
+  }
+  return undefined;
+}
+
+/** The gates the newest turn is waiting on. */
+export function pendingGatesIn(
+  events: readonly SessionEvent[],
+): ApprovalRequested[] {
+  const turn = newestTurnEvents(events);
+  const decided = new Set(
+    turn
+      .filter((event) => event.type === 'approval.decided')
+      .map((event) => event.callId),
+  );
+  const answered = new Set(
+    turn
+      .filter((event) => event.type === 'tool.result')
+      .map((event) => event.callId),
+  );
+  return turn.filter(
+    (event): event is ApprovalRequested =>
+      event.type === 'approval.requested' &&
+      !decided.has(event.callId) &&
+      !answered.has(event.callId),
+  );
+}
+
+/** The decisions already given for the newest turn, by call id. */
+export function decisionsIn(
+  events: readonly SessionEvent[],
+): Map<string, {confirmed: boolean}> {
+  const decisions = new Map<string, {confirmed: boolean}>();
+  for (const event of newestTurnEvents(events)) {
+    if (event.type === 'approval.decided') {
+      decisions.set(event.callId, {confirmed: event.confirmed});
+    }
+  }
+  return decisions;
+}
+
+/**
+ * Whether every gate of the newest turn has a decision, and the turn is not over.
+ *
+ * Several cards can be raised by one round; the click that answers the last one
+ * is what resumes the turn. Answering the first must not.
+ */
+export function roundDecided(events: readonly SessionEvent[]): boolean {
+  const turn = newestTurnEvents(events);
+  const requested = turn.filter((event) => event.type === 'approval.requested');
+  if (requested.length === 0) {
+    return false;
+  }
+  if (
+    turn.some(
+      (event) =>
+        event.type === 'turn.completed' ||
+        event.type === 'turn.failed' ||
+        event.type === 'turn.aborted',
+    )
+  ) {
+    return false;
+  }
+  const decisions = decisionsIn(events);
+  return requested.every((event) => decisions.has(event.callId));
+}
+
+/** The calls this turn made and has not answered yet. */
+export function unansweredCallsIn(
+  events: readonly SessionEvent[],
+): Array<{callId: string; tool: string}> {
+  const turn = newestTurnEvents(events);
+  const answered = new Set(
+    turn
+      .filter((event) => event.type === 'tool.result')
+      .map((event) => event.callId),
+  );
+  const out: Array<{callId: string; tool: string}> = [];
+  for (const event of turn) {
+    if (event.type === 'tool.call' && !answered.has(event.callId)) {
+      out.push({callId: event.callId, tool: event.tool});
+    }
+  }
+  return out;
+}

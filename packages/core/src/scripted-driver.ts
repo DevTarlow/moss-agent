@@ -1,0 +1,131 @@
+/**
+ * A driver with no model behind it.
+ *
+ * It exists so the turn machine can be finished, tested and looked at before a
+ * model server is part of the picture: the log, the streaming, the tool lines and
+ * the approval round trip are all exercised by canned events, so a failure in
+ * them is never a failure of the model. It also stays useful as a fixture — a
+ * test that wants a parked card should not need a server to produce one.
+ *
+ * The script is chosen by words in the person's message, which is a demo rig's
+ * privilege and nothing else's. Nothing in the shipped path reads it that way
+ * once the real client replaces it.
+ */
+import type {
+  DriverEvent,
+  DriverResume,
+  DriverRun,
+  TurnDriver,
+} from './driver.js';
+
+/** Long enough that the window draws a stream rather than a jump. */
+const CHUNK_MS = 6;
+
+const sleep = (ms: number): Promise<void> =>
+  new Promise((ready) => setTimeout(ready, ms));
+
+/** Splits an answer into chunks a real token stream would be mistaken for. */
+function chunks(text: string): string[] {
+  const size = 6;
+  const out: string[] = [];
+  for (let index = 0; index < text.length; index += size) {
+    out.push(text.slice(index, index + size));
+  }
+  return out;
+}
+
+export function createScriptedDriver(): TurnDriver {
+  return {
+    async *run(input: DriverRun): AsyncGenerator<DriverEvent> {
+      yield {type: 'step'};
+
+      const opening = 'Let me look at that.';
+      for (const chunk of chunks(opening)) {
+        yield {type: 'text', text: chunk, partial: true};
+        await sleep(CHUNK_MS);
+      }
+      yield {type: 'message', text: opening};
+
+      if (/fail/i.test(input.text)) {
+        yield {
+          type: 'error',
+          message: 'The model server stopped answering halfway through.',
+          code: 'model',
+        };
+        return;
+      }
+
+      /*
+       * A delete is gated, so this parks: the engine records the card and the turn
+       * ends with no terminal event, which is exactly the shape a reload has to
+       * rebuild from the log alone.
+       */
+      if (/delete/i.test(input.text)) {
+        const callId = 'call_delete_1';
+        yield {
+          type: 'tool.call',
+          callId,
+          tool: 'delete_file',
+          args: {path: 'notes.txt'},
+        };
+        yield {
+          type: 'approval.request',
+          callId,
+          tool: 'delete_file',
+          args: {path: 'notes.txt'},
+          hint: 'This removes notes.txt for good; there is no bin to get it back from.',
+        };
+        return;
+      }
+
+      yield {
+        type: 'tool.call',
+        callId: 'call_read_1',
+        tool: 'read_file',
+        args: {path: 'notes.txt'},
+      };
+      yield {
+        type: 'tool.result',
+        callId: 'call_read_1',
+        tool: 'read_file',
+        ok: true,
+        result: 'line one\nline two',
+      };
+
+      const answer = 'It has two lines; the second one says "line two".';
+      for (const chunk of chunks(answer)) {
+        yield {type: 'text', text: chunk, partial: true};
+        await sleep(CHUNK_MS);
+      }
+      yield {type: 'message', text: answer};
+      yield {type: 'done'};
+    },
+
+    async *resume(input: DriverResume): AsyncGenerator<DriverEvent> {
+      yield {type: 'step'};
+
+      for (const decision of input.decisions) {
+        yield {
+          type: 'tool.result',
+          callId: decision.callId,
+          tool: 'delete_file',
+          ok: decision.confirmed,
+          result: decision.confirmed
+            ? 'Deleted notes.txt.'
+            : 'The person declined. The file is still there.',
+        };
+      }
+
+      const declined = input.decisions.some((decision) => !decision.confirmed);
+      const answer = declined
+        ? 'Fair enough — I left the file alone.'
+        : 'Done: it is gone.';
+      for (const chunk of chunks(answer)) {
+        yield {type: 'text', text: chunk, partial: true};
+        await sleep(CHUNK_MS);
+      }
+      yield {type: 'message', text: answer};
+      yield {type: 'done'};
+    },
+  };
+}

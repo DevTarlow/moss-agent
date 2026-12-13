@@ -1,46 +1,22 @@
-import {useEffect, useState} from 'react';
-
-import type {AppInfo, SessionSummary} from '@moss/core';
-
-import {latestUiEvent, onUiEvent} from './events';
+import {Composer} from './Composer';
+import {Transcript} from './Transcript';
+import {useAgent} from './useAgent';
 
 /**
  * The window.
  *
- * Three panes, because they answer the three questions a person asks of an
- * agent like this: which conversations do I have, what did it say, and what
- * folder is it allowed to touch. Nothing here holds state that a file on disk
- * owns — the rail is a list the main process reads, and the transcript will be
- * the log a turn appended to — so a reload can never show something the
- * conversation does not contain.
+ * Three panes, because they answer the three questions a person asks of an agent
+ * like this: which conversations do I have, what did it say, and what folder is it
+ * allowed to touch. Nothing here holds state that a file owns — the rail is a list
+ * the main process reads, and the transcript is the log a turn appended to — so a
+ * reload can never show something the conversation does not contain.
  */
 export function App() {
-  const [info, setInfo] = useState<AppInfo>();
-  const [sessions, setSessions] = useState<SessionSummary[]>([]);
-  const [status, setStatus] = useState<string>();
-
-  useEffect(() => {
-    void (async () => {
-      const [loaded, listed] = await Promise.all([
-        window.moss.call('app.info', undefined),
-        window.moss.call('sessions.list', undefined),
-      ]);
-      setInfo(loaded);
-      setSessions(listed);
-    })();
-  }, []);
-
-  useEffect(() => {
-    const first = latestUiEvent();
-    if (first?.type === 'app.status') {
-      setStatus(first.text);
-    }
-    return onUiEvent((event) => {
-      if (event.type === 'app.status') {
-        setStatus(event.text);
-      }
-    });
-  }, []);
+  const agent = useAgent();
+  const selected = agent.sessions.find(
+    (session) => session.id === agent.selectedId,
+  );
+  const title = selected?.title ?? 'New conversation';
 
   return (
     <div className="shell">
@@ -50,9 +26,12 @@ export function App() {
           <span className="brand-name">Moss Agent</span>
         </div>
         <div className="header-meta">
-          <span className="chip">{info?.modelUrl ?? 'no endpoint'}</span>
+          {agent.info?.scripted === true ? (
+            <span className="chip chip-warn">scripted turn</span>
+          ) : null}
+          <span className="chip">{agent.info?.modelUrl ?? 'no endpoint'}</span>
           <span className="chip chip-quiet">
-            core {info?.coreVersion ?? '—'}
+            core {agent.info?.coreVersion ?? '—'}
           </span>
         </div>
       </header>
@@ -62,15 +41,28 @@ export function App() {
           <div className="pane-head">
             <h2>Conversations</h2>
           </div>
-          {sessions.length === 0 ? (
+          <button type="button" className="rail-new" onClick={agent.startNew}>
+            New conversation
+          </button>
+          {agent.sessions.length === 0 ? (
             <p className="empty">
-              Nothing here yet. A conversation appears the moment a turn writes
-              its first line to disk.
+              Nothing here yet. A conversation appears once a turn writes its
+              first line to disk.
             </p>
           ) : (
             <ul className="session-list">
-              {sessions.map((session) => (
-                <li key={session.id}>
+              {agent.sessions.map((session) => (
+                <li
+                  key={session.id}
+                  className={
+                    session.id === agent.selectedId
+                      ? 'session-item is-selected'
+                      : 'session-item'
+                  }
+                  onClick={() => {
+                    void agent.open(session.id);
+                  }}
+                >
                   <span className="session-title">{session.title}</span>
                   <span className="session-count">{session.messageCount}</span>
                 </li>
@@ -79,36 +71,35 @@ export function App() {
           )}
           <div className="rail-foot">
             <span className="dot" aria-hidden="true" />
-            one conversation at a time
+            one turn at a time
           </div>
         </aside>
 
         <section className="pane pane-chat">
           <div className="pane-head">
-            <h2>New conversation</h2>
+            <h2 className="chat-title">{title}</h2>
+            {agent.problem === undefined ? null : (
+              <span className="status-bad">{agent.problem}</span>
+            )}
           </div>
-          <div className="transcript">
-            <div className="note">
-              <h3>The turn machine lands next</h3>
-              <p>
-                This window is the shell. Typing here will stream an answer once
-                the engine can run a turn — first against a scripted driver, so
-                the log, the tool lines and the approval cards can be tested
-                without a model behind them.
-              </p>
-            </div>
-          </div>
-          <div className="composer">
-            <textarea
-              rows={2}
-              disabled
-              placeholder="Ask anything — the composer opens when the engine can answer."
-              aria-label="Message"
-            />
-            <button type="button" disabled>
-              Send
-            </button>
-          </div>
+          <Transcript
+            events={agent.events}
+            gates={agent.gates}
+            live={agent.live}
+            onAnswer={(callId, confirmed) => {
+              void agent.answer(callId, confirmed);
+            }}
+          />
+          <Composer
+            disabled={agent.running}
+            running={agent.running}
+            onSend={(text) => {
+              void agent.send(text);
+            }}
+            onStop={() => {
+              void agent.stop();
+            }}
+          />
         </section>
 
         <aside className="pane pane-files">
@@ -128,9 +119,9 @@ export function App() {
       </main>
 
       <footer className="statusbar">
-        <span>{status ?? 'Starting'}</span>
-        <span className="statusbar-path" title={info?.dataDir}>
-          {info?.dataDir ?? ''}
+        <span>{agent.status ?? 'Starting'}</span>
+        <span className="statusbar-path" title={agent.info?.dataDir}>
+          {agent.info?.dataDir ?? ''}
         </span>
       </footer>
     </div>

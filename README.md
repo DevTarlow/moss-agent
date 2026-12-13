@@ -10,13 +10,18 @@ a 32K context window.
 
 ## Where this is
 
-**This is a rewrite in progress and it does not answer yet.** The window opens,
-the three panes are there, and the conversation it draws will come from a log on
-disk. What is missing is everything between the composer and the model.
+**This is a rewrite in progress. The window works and it answers, but the words
+are canned.** A turn runs against a scripted driver, so the log, the streaming,
+the tool lines and the approval cards are real while the model is not — which is
+how they were finished and tested before anything was pointed at a server.
 
-What works today: the window, the bridge between the window and the main
-process, and the turn-shape the rest of it is being built onto. What does not:
-typing, tools, approvals, memory.
+What works today: a conversation that is appended to a file and survives a
+reload; a reply that streams; tool calls drawn with their results; an approval
+card that asks before something is deleted, and is still there after you quit and
+come back. Say something containing “delete” to see a card, or “fail” to see a
+turn fail.
+
+What does not: the model, the real tools, memory, and picking a folder.
 
 The previous build is not gone. It is tagged `pre-rewrite` in git, and its
 conversations live in `Moss Agent` in your application-data folder, which this

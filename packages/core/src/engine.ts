@@ -1,0 +1,715 @@
+/**
+ * The turn state machine.
+ *
+ * One conversation runs one turn at a time. The engine owns the log, the gates,
+ * the budgets and the outcome; the driver owns one invocation. That split is why
+ * the machine could be finished and tested before any model was connected, and it
+ * is what lets the model client change without changing what a stored
+ * conversation means.
+ *
+ * The conversation on disk is the state machine. A gate is derived from the log,
+ * a new turn abandons the last one's unanswered cards, and a process that
+ * restarts can answer a card it never raised. Nothing here holds a paused turn
+ * only in memory.
+ */
+import {randomUUID} from 'node:crypto';
+
+import type {DriverEvent, GateDecision, TurnDriver} from './driver.js';
+import {
+  decisionsIn,
+  newestTurnId,
+  pendingGatesIn,
+  roundDecided,
+  unansweredCallsIn,
+} from './events.js';
+import type {SessionEvent, TurnOutcome} from './events.js';
+import type {PendingGate, SessionTranscript} from './protocol.js';
+import type {FileSessionStore} from './store.js';
+
+/** The name a reply is attributed to until a bot is a thing this build has. */
+export const AGENT_NAME = 'Moss';
+
+/**
+ * What one turn may spend.
+ *
+ * A small model loops, so the ceilings are close: twelve model requests and
+ * sixteen tool calls is already more than a well-asked question needs, and a turn
+ * that reaches either is a turn to stop rather than to encourage.
+ */
+export const DEFAULT_BUDGETS = {
+  maxSteps: 12,
+  maxToolCalls: 16,
+  timeoutMs: 5 * 60_000,
+} as const;
+
+export interface Budgets {
+  maxSteps: number;
+  maxToolCalls: number;
+  timeoutMs: number;
+}
+
+export type EngineUpdate =
+  | {type: 'delta'; channel: 'text' | 'reasoning'; text: string}
+  | {type: 'event'; event: SessionEvent};
+
+export interface TurnEngineOptions {
+  store: FileSessionStore;
+  driver: TurnDriver;
+  /** Called for every streamed delta and every event that reached the log. */
+  onUpdate?: (sessionId: string, update: EngineUpdate) => void;
+  now?: () => Date;
+  createId?: () => string;
+  budgets?: Budgets;
+}
+
+export class TurnBusyError extends Error {
+  constructor() {
+    super('A turn is already running in this conversation.');
+    this.name = 'TurnBusyError';
+  }
+}
+
+export class GateNotFoundError extends Error {
+  constructor(callId: string) {
+    super(`No approval is waiting for call ${callId}.`);
+    this.name = 'GateNotFoundError';
+  }
+}
+
+interface TurnState {
+  turnId: string;
+  controller: AbortController;
+  timedOut: boolean;
+  startedAtMs: number;
+  steps: number;
+  toolCalls: number;
+  toolErrors: number;
+  /** Calls already charged, so one call is one charge however it is announced. */
+  charged: Set<string>;
+  /** Calls offered in this invocation that have no result yet. */
+  calls: Map<string, string>;
+  gates: Set<string>;
+  text: string;
+  visibleText: boolean;
+  failure?: {message: string; code?: string};
+}
+
+export class TurnEngine {
+  private readonly store: FileSessionStore;
+  private readonly driver: TurnDriver;
+  private readonly onUpdate: (sessionId: string, update: EngineUpdate) => void;
+  private readonly now: () => Date;
+  private readonly createId: () => string;
+  private readonly budgets: Budgets;
+  private readonly active = new Map<string, TurnState>();
+  /**
+   * Sessions with a turn that has started but has not reached `drive` yet.
+   *
+   * `start` and `approve` both await the log before they own the session, so two
+   * callers could otherwise pass the busy check together and both append an
+   * opening. Reserving the session before the first await is what makes "one turn
+   * at a time" a fact rather than a race.
+   */
+  private readonly starting = new Set<string>();
+
+  constructor(options: TurnEngineOptions) {
+    this.store = options.store;
+    this.driver = options.driver;
+    this.onUpdate = options.onUpdate ?? (() => undefined);
+    this.now = options.now ?? (() => new Date());
+    this.createId = options.createId ?? (() => randomUUID());
+    this.budgets = options.budgets ?? DEFAULT_BUDGETS;
+  }
+
+  isRunning(sessionId: string): boolean {
+    return this.active.has(sessionId);
+  }
+
+  private isBusy(sessionId: string): boolean {
+    return this.active.has(sessionId) || this.starting.has(sessionId);
+  }
+
+  /** Stops the turn in flight, if there is one. */
+  abort(sessionId: string): boolean {
+    const state = this.active.get(sessionId);
+    if (state === undefined) {
+      return false;
+    }
+    state.controller.abort();
+    return true;
+  }
+
+  /** What the window draws, and what a card click has to know. */
+  async transcript(sessionId: string): Promise<SessionTranscript> {
+    const events = await this.store.read(sessionId);
+    return {
+      sessionId,
+      events,
+      pendingGates: pendingGatesIn(events).map((gate): PendingGate => ({
+        callId: gate.callId,
+        tool: gate.tool,
+        args: gate.args,
+        ...(gate.hint === undefined ? {} : {hint: gate.hint}),
+      })),
+      running: this.isRunning(sessionId),
+    };
+  }
+
+  /**
+   * Starts a turn, in an existing conversation or a new one.
+   *
+   * Answers with the conversation's id so a first message can navigate the window
+   * to the conversation it just created.
+   */
+  async start(input: {
+    sessionId?: string;
+    text: string;
+  }): Promise<{sessionId: string}> {
+    const sessionId = input.sessionId ?? this.createId();
+    if (this.isBusy(sessionId)) {
+      throw new TurnBusyError();
+    }
+    this.starting.add(sessionId);
+    try {
+      /*
+       * Starting a turn is what abandons the previous one's unanswered cards. The
+       * synthetic closes are written before the person's new message, so the next
+       * request replays a conversation in which every call was answered.
+       */
+      await this.closeAbandoned(sessionId, await this.store.read(sessionId));
+
+      const turnId = this.createId();
+      const opening: SessionEvent[] = [];
+      const existing = await this.store.read(sessionId);
+      if (!existing.some((event) => event.type === 'session.created')) {
+        opening.push({
+          ...this.base(sessionId),
+          type: 'session.created',
+          title: titleFor(input.text),
+        });
+      }
+      opening.push(
+        {
+          ...this.base(sessionId),
+          turnId,
+          type: 'user.message',
+          text: input.text,
+        },
+        {
+          ...this.base(sessionId),
+          turnId,
+          type: 'turn.started',
+          agentName: AGENT_NAME,
+        },
+      );
+      await this.append(sessionId, opening);
+
+      await this.drive({
+        sessionId,
+        turnId,
+        mode: 'run',
+        text: input.text,
+        history: [...existing, ...opening],
+      });
+      return {sessionId};
+    } finally {
+      this.starting.delete(sessionId);
+    }
+  }
+
+  /** Answers one card. The turn resumes when the last card of the round is in. */
+  async approve(input: {
+    sessionId: string;
+    callId: string;
+    confirmed: boolean;
+  }): Promise<void> {
+    const {sessionId} = input;
+    if (this.isBusy(sessionId)) {
+      throw new TurnBusyError();
+    }
+    this.starting.add(sessionId);
+    try {
+      const before = await this.store.read(sessionId);
+      const turnId = newestTurnId(before);
+      if (turnId === undefined) {
+        throw new GateNotFoundError(input.callId);
+      }
+      const gate = pendingGatesIn(before).find(
+        (candidate) => candidate.callId === input.callId,
+      );
+      if (gate === undefined) {
+        throw new GateNotFoundError(input.callId);
+      }
+
+      await this.append(sessionId, [
+        {
+          ...this.base(sessionId),
+          turnId,
+          type: 'approval.decided',
+          callId: input.callId,
+          confirmed: input.confirmed,
+        },
+      ]);
+
+      const after = await this.store.read(sessionId);
+      if (!roundDecided(after)) {
+        // Other cards in this round are still unanswered. The click is recorded;
+        // the turn resumes when the last one is.
+        return;
+      }
+
+      const decisions: GateDecision[] = [...decisionsIn(after)].map(
+        ([callId, decision]) => ({callId, confirmed: decision.confirmed}),
+      );
+      await this.drive({
+        sessionId,
+        turnId,
+        mode: 'resume',
+        history: after,
+        decisions,
+      });
+    } finally {
+      this.starting.delete(sessionId);
+    }
+  }
+
+  private async drive(params: {
+    sessionId: string;
+    turnId: string;
+    mode: 'run' | 'resume';
+    history: readonly SessionEvent[];
+    text?: string;
+    decisions?: readonly GateDecision[];
+  }): Promise<void> {
+    const state: TurnState = {
+      turnId: params.turnId,
+      controller: new AbortController(),
+      timedOut: false,
+      startedAtMs: this.now().getTime(),
+      steps: 0,
+      toolCalls: 0,
+      toolErrors: 0,
+      charged: new Set(),
+      calls: new Map(),
+      gates: new Set(),
+      text: '',
+      visibleText: false,
+    };
+    this.active.set(params.sessionId, state);
+
+    const timer = setTimeout(() => {
+      state.timedOut = true;
+      state.controller.abort();
+    }, this.budgets.timeoutMs);
+
+    try {
+      await this.invoke(params, state);
+    } finally {
+      clearTimeout(timer);
+      this.active.delete(params.sessionId);
+    }
+  }
+
+  /**
+   * One invocation: the driver's events, then what the turn ends as.
+   *
+   * The clock and the one-turn lock belong to `drive`, which is why this is a
+   * separate step — every path out of here parks, stops, fails or finishes, and
+   * none of them may leave the conversation locked.
+   */
+  private async invoke(
+    params: {
+      sessionId: string;
+      turnId: string;
+      mode: 'run' | 'resume';
+      history: readonly SessionEvent[];
+      text?: string;
+      decisions?: readonly GateDecision[];
+    },
+    state: TurnState,
+  ): Promise<void> {
+    try {
+      const source =
+        params.mode === 'run'
+          ? this.driver.run({
+              sessionId: params.sessionId,
+              turnId: params.turnId,
+              text: params.text ?? '',
+              history: params.history,
+              signal: state.controller.signal,
+            })
+          : this.driver.resume({
+              sessionId: params.sessionId,
+              turnId: params.turnId,
+              history: params.history,
+              decisions: params.decisions ?? [],
+              signal: state.controller.signal,
+            });
+
+      for await (const event of source) {
+        if (event.type === 'done') {
+          break;
+        }
+        await this.consume(event, params, state);
+        if (state.failure !== undefined) {
+          state.controller.abort();
+          break;
+        }
+        if (state.controller.signal.aborted) {
+          break;
+        }
+      }
+    } catch (error) {
+      if (!state.controller.signal.aborted) {
+        state.failure = {message: describeError(error)};
+      }
+    }
+
+    if (state.timedOut) {
+      await this.end(params, state, 'timeout');
+      return;
+    }
+    if (state.failure !== undefined) {
+      await this.end(
+        params,
+        state,
+        'failed',
+        state.failure.message,
+        state.failure.code,
+      );
+      return;
+    }
+    if (state.controller.signal.aborted) {
+      await this.end(params, state, 'aborted');
+      return;
+    }
+    if (state.gates.size > 0) {
+      /*
+       * Waiting is a real outcome, not a completion. The cards are in the log, and
+       * leaving the turn without a terminal event is what makes a reload show the
+       * same cards and a new message abandon them.
+       */
+      return;
+    }
+    if (!state.visibleText) {
+      await this.end(
+        params,
+        state,
+        'failed',
+        'The model returned no reply. Try again, or rephrase the request.',
+        'silent',
+      );
+      return;
+    }
+    await this.end(params, state, 'completed');
+  }
+
+  private async consume(
+    event: DriverEvent,
+    params: {sessionId: string; turnId: string},
+    state: TurnState,
+  ): Promise<void> {
+    const {sessionId, turnId} = params;
+
+    switch (event.type) {
+      case 'step': {
+        state.steps += 1;
+        if (state.steps > this.budgets.maxSteps) {
+          state.failure = {
+            code: 'steps',
+            message:
+              `The turn used its ${this.budgets.maxSteps} model steps before ` +
+              'it finished.',
+          };
+        }
+        return;
+      }
+      case 'text': {
+        if (event.partial) {
+          state.text += event.text;
+          this.onUpdate(sessionId, {
+            type: 'delta',
+            channel: 'text',
+            text: event.text,
+          });
+        } else {
+          state.text = event.text;
+        }
+        return;
+      }
+      case 'reasoning': {
+        if (event.partial) {
+          this.onUpdate(sessionId, {
+            type: 'delta',
+            channel: 'reasoning',
+            text: event.text,
+          });
+        }
+        return;
+      }
+      case 'message': {
+        const text = event.text.trim();
+        const reasoning = event.reasoning?.trim();
+        if (
+          text.length === 0 &&
+          (reasoning === undefined || reasoning.length === 0)
+        ) {
+          return;
+        }
+        await this.append(sessionId, [
+          {
+            ...this.base(sessionId),
+            turnId,
+            type: 'assistant.message',
+            author: AGENT_NAME,
+            text: text.length === 0 ? '(thinking)' : text,
+            ...(reasoning === undefined || reasoning.length === 0
+              ? {}
+              : {reasoning}),
+          },
+        ]);
+        if (text.length > 0) {
+          state.visibleText = true;
+        }
+        state.text = '';
+        return;
+      }
+      case 'tool.call': {
+        this.chargeOnce(state, event.callId);
+        state.calls.set(event.callId, event.tool);
+        await this.append(sessionId, [
+          {
+            ...this.base(sessionId),
+            turnId,
+            type: 'tool.call',
+            callId: event.callId,
+            tool: event.tool,
+            args: event.args,
+          },
+        ]);
+        return;
+      }
+      case 'tool.result': {
+        state.calls.delete(event.callId);
+        if (!event.ok) {
+          state.toolErrors += 1;
+        }
+        await this.append(sessionId, [
+          {
+            ...this.base(sessionId),
+            turnId,
+            type: 'tool.result',
+            callId: event.callId,
+            tool: event.tool,
+            ok: event.ok,
+            result: event.result,
+          },
+        ]);
+        return;
+      }
+      case 'approval.request': {
+        this.chargeOnce(state, event.callId);
+        state.gates.add(event.callId);
+        await this.append(sessionId, [
+          {
+            ...this.base(sessionId),
+            turnId,
+            type: 'approval.requested',
+            callId: event.callId,
+            tool: event.tool,
+            args: event.args,
+            ...(event.hint === undefined ? {} : {hint: event.hint}),
+          },
+        ]);
+        return;
+      }
+      case 'error': {
+        state.failure = {
+          message: event.message,
+          ...(event.code === undefined ? {} : {code: event.code}),
+        };
+        return;
+      }
+      default:
+        return;
+    }
+  }
+
+  /**
+   * Ends a turn: closes every call it left unanswered, then writes the terminal
+   * event.
+   *
+   * The closes come first because a call with no result poisons the conversation
+   * for every later turn, not just this one.
+   */
+  private async end(
+    params: {sessionId: string; turnId: string},
+    state: TurnState,
+    kind: 'completed' | 'aborted' | 'failed' | 'timeout',
+    message?: string,
+    code?: string,
+  ): Promise<void> {
+    const {sessionId, turnId} = params;
+    const closing: SessionEvent[] = [];
+
+    for (const [callId, tool] of state.calls) {
+      closing.push({
+        ...this.base(sessionId),
+        turnId,
+        type: 'tool.result',
+        callId,
+        tool,
+        ok: false,
+        result:
+          kind === 'aborted'
+            ? 'The turn was stopped before this call returned.'
+            : 'The turn ended before this call returned.',
+        synthetic: true,
+      });
+    }
+    state.calls.clear();
+
+    const outcome: TurnOutcome = {
+      steps: state.steps,
+      toolCalls: state.toolCalls,
+      toolErrors: state.toolErrors,
+      durationMs: Math.max(0, this.now().getTime() - state.startedAtMs),
+    };
+
+    if (kind === 'completed') {
+      closing.push({
+        ...this.base(sessionId),
+        turnId,
+        type: 'turn.completed',
+        outcome,
+      });
+    } else if (kind === 'aborted') {
+      closing.push({
+        ...this.base(sessionId),
+        turnId,
+        type: 'turn.aborted',
+        outcome,
+      });
+    } else {
+      closing.push({
+        ...this.base(sessionId),
+        turnId,
+        type: 'turn.failed',
+        message:
+          kind === 'timeout'
+            ? 'The turn ran out of time. Try a smaller request.'
+            : (message ?? 'The turn failed.'),
+        ...(kind === 'timeout'
+          ? {code: 'timeout'}
+          : code === undefined
+            ? {}
+            : {code}),
+        outcome,
+      });
+    }
+
+    await this.append(sessionId, closing);
+  }
+
+  /** Charges a call once, whichever event announces it. */
+  private chargeOnce(state: TurnState, callId: string): void {
+    if (state.charged.has(callId)) {
+      return;
+    }
+    state.charged.add(callId);
+    state.toolCalls += 1;
+    if (state.toolCalls > this.budgets.maxToolCalls) {
+      state.failure = {
+        code: 'tools',
+        message:
+          `The turn used its ${this.budgets.maxToolCalls} tool calls before it ` +
+          'finished.',
+      };
+    }
+  }
+
+  /**
+   * Closes whatever the previous turn left open, so this one starts from a log
+   * in which every call has an answer.
+   */
+  private async closeAbandoned(
+    sessionId: string,
+    events: readonly SessionEvent[],
+  ): Promise<void> {
+    const gates = pendingGatesIn(events);
+    const calls = unansweredCallsIn(events);
+    if (gates.length === 0 && calls.length === 0) {
+      return;
+    }
+    const turnId = newestTurnId(events);
+    if (turnId === undefined) {
+      return;
+    }
+
+    const closing: SessionEvent[] = gates.map((gate) => ({
+      ...this.base(sessionId),
+      turnId,
+      type: 'approval.decided' as const,
+      callId: gate.callId,
+      confirmed: false,
+      synthetic: true,
+    }));
+    for (const call of calls) {
+      closing.push({
+        ...this.base(sessionId),
+        turnId,
+        type: 'tool.result',
+        callId: call.callId,
+        tool: call.tool,
+        ok: false,
+        result: 'The turn ended before this call ran.',
+        synthetic: true,
+      });
+    }
+    closing.push({
+      ...this.base(sessionId),
+      turnId,
+      type: 'turn.aborted',
+      outcome: {steps: 0, toolCalls: 0, toolErrors: 0, durationMs: 0},
+    });
+    await this.append(sessionId, closing);
+  }
+
+  private base(sessionId: string): {
+    id: string;
+    sessionId: string;
+    at: string;
+  } {
+    return {id: this.createId(), sessionId, at: this.now().toISOString()};
+  }
+
+  /** Appends, then tells the window — one order, in one place. */
+  private async append(
+    sessionId: string,
+    events: readonly SessionEvent[],
+  ): Promise<void> {
+    await this.store.append(sessionId, events);
+    for (const event of events) {
+      this.onUpdate(sessionId, {type: 'event', event});
+    }
+  }
+}
+
+/**
+ * A conversation's title, taken from the message that began it.
+ *
+ * One line, because a rail row is one line, and cut at sixty characters rather
+ * than a word boundary: a title that stops mid-word is still recognisably the
+ * message, and cutting at a space would sometimes leave four words.
+ */
+function titleFor(text: string): string {
+  const line = text.split('\n')[0]?.trim() ?? '';
+  if (line.length === 0) {
+    return 'New conversation';
+  }
+  return line.length > 60 ? `${line.slice(0, 57)}…` : line;
+}
+
+function describeError(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}
