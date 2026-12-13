@@ -60,6 +60,7 @@ build deliberately does not open.
 pnpm install
 pnpm dev                              # the window, in development
 pnpm --filter @moss/desktop verify    # boot it and prove it works
+pnpm --filter @moss/desktop eval      # ten jobs, scored, against your server
 pnpm --filter @moss/desktop package   # build the AppImage
 pnpm --filter @moss/desktop packaged  # boot what that built
 ```
@@ -72,6 +73,15 @@ one from the source tree, one from the AppImage's unpacked directory. Neither ne
 model server — they run a scripted turn — so a green run means the window, the bridge
 and the log are working, and `live` is what proves the model half against your
 server.
+
+`eval` is the one that tells you how good the agent is rather than whether it is
+sound. Ten jobs — rename a file, fix a typo in one line, find a word, list a folder, add
+a line, refuse a path outside the folder, remember a name across conversations, cope
+with a file too big to read, read two files, and survive a conversation longer than the
+window — each scored against what ended up on disk. It reports the tools each turn
+called and the steps it took, so a change to the prompt or the budgets has a number
+next to it. It needs your server and a loaded model, and it is not run in CI; a failure
+is a finding about that model, not a check to loosen.
 
 ## What is not in this build
 

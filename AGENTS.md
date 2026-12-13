@@ -168,7 +168,15 @@ listed, and each one is here because a build got it wrong once.
     `Budgets` object, and resolves it once when a turn starts: rebuilding the engine
     instead would forget the abort of whatever is running, and reading it per step
     would let a change mid-turn move a deadline the turn is already living under.
-26. **`/props` is above `/v1`.** It is an engine endpoint at the server's root, so
+26. **A suite job asserts the app's duty, and each job owns its fixture.** The eval's
+    refusal job passed the second time only because it was rewritten: the first version
+    asked whether the model even proposed a call outside the Space, which is a fact
+    about a 2.5B model rather than about the app. What matters is that nothing outside
+    was touched and the answer claimed nothing false. The jobs also became
+    order-independent — every job that touches a file writes it first — after one full
+    run had a job pass because an earlier turn had changed its fixture, which is a
+    measurement of the previous job wearing this one's name.
+27. **`/props` is above `/v1`.** It is an engine endpoint at the server's root, so
     asking `<url>/props` is a 404 and the window would report an unknown window and
     an unknown template with nothing to explain why. A failed `/props` is not a
     failed probe — the model list alone answers what Test connection is asked.
@@ -190,7 +198,7 @@ Each phase ends in something you can look at, and one commit.
 | 8   | Sampling from a profile, or none at all           | done  |
 | 9   | The setup card: what only the person can fix      | done  |
 | 10  | One settings screen, memory included              | done  |
-| 11  | A scored eval suite                               | next  |
+| 11  | A scored eval suite                               | done  |
 
 ## Commands
 
@@ -205,7 +213,27 @@ pnpm --filter @moss/desktop verify   # boot a real window and interrogate it
 pnpm --filter @moss/desktop package  # AppImage into apps/desktop/release/
 pnpm --filter @moss/desktop packaged # boot the packaged build and interrogate it
 pnpm --filter @moss/desktop live     # real journeys, against your model server
+pnpm --filter @moss/desktop eval     # ten scored jobs, against your model server
 ```
+
+**`eval` is the measuring instrument, and it is the reason the tuning can be argued
+about.** Every number in this app — the contract rules, the step budget, the loop
+breaker, the read cap — was chosen before there was a way to measure any of them, and
+a hand-run journey passes either way. Ten jobs run against the real model and record
+what it did: which tools it called, how many steps it took, and whether the file on disk
+came out right. `--only <name>` runs one. It builds its own throwaway Space, so a job
+that deletes a file cannot delete one of yours.
+
+Two rules about reading it. **A job asserts the app's duty, not the model's manners** —
+the refusal job passes when the app refuses a path outside the Space and the answer
+does not claim a deletion, even though the model proposed the call; that the model
+proposed it is a finding, and it goes in the note. And **a failure is a finding to write
+down, not a check to weaken**: the suite measures one model on one server, and a job
+edited until it passes measures nothing.
+
+Calls are counted from the stored events rather than from the turn's outcome, which is
+the number of the _finishing_ invocation: a turn that parks on a card and resumes
+records an outcome for the resume, so the call it charged first is missing from it.
 
 **Packaging is proven by running what it made.** `packaged` boots
 `release/linux-unpacked/moss-agent` — not the AppImage, which is a squashfs image

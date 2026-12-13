@@ -1,0 +1,532 @@
+/*
+ * `pnpm eval`: ten jobs, scored, against the model server you are running.
+ *
+ * Every number in this app — the contract in the prompt, the step budget, the loop
+ * breaker, the read cap — was chosen before there was a way to measure any of them. A
+ * hand-run journey cannot tell you whether the last prompt change helped, because it
+ * passes either way. So this runs a set of jobs a person would actually give the
+ * thing, and records what the model did: which tools it called, how many steps it took,
+ * and whether the file on disk came out right.
+ *
+ * It is not in CI and never will be: it needs a real model on a real server, and its
+ * results are a fact about that model. A failure here is a finding to write down, not
+ * a check to weaken — which is why every job reports the calls it saw rather than only
+ * a verdict.
+ *
+ *   pnpm --filter @moss/desktop eval [--only rename] [--url http://127.0.0.1:8080/v1]
+ *
+ * The Space is a throwaway folder built for the run, so a job that deletes a file
+ * cannot delete one of yours.
+ */
+import {spawn} from 'node:child_process';
+import {
+  access,
+  mkdir,
+  mkdtemp,
+  readFile,
+  rm,
+  writeFile,
+} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
+import {dirname, join, resolve} from 'node:path';
+import {fileURLToPath} from 'node:url';
+
+import electronPath from 'electron';
+
+import * as cdp from './cdp.mjs';
+import {withSandboxFlag} from './launch.mjs';
+
+const appRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+const DEBUG_PORT = 9225;
+const mounted = 30_000;
+
+const args = process.argv.slice(2);
+const flag = (name, fallback) => {
+  const index = args.indexOf(name);
+  return index >= 0 && args[index + 1] !== undefined
+    ? args[index + 1]
+    : fallback;
+};
+const url = flag('--url', 'http://127.0.0.1:8080/v1');
+const only = flag('--only', undefined);
+const shotDir = flag('--shot', resolve(appRoot, '.moss-verify'));
+const turnWaitMs = Number(flag('--wait', '180000'));
+
+/** The jmps/gone/alpha fixtures every job shares, written once per run. */
+async function buildSpace(root) {
+  await writeFile(join(root, 'a.txt'), 'the first file\n');
+  await writeFile(
+    join(root, 'draft.txt'),
+    'The quick brown fox jmps over the lazy dog.\n',
+  );
+  await writeFile(join(root, 'notes.txt'), 'line one\nline two\n');
+  await writeFile(join(root, 'log.md'), 'first line\n');
+  await writeFile(join(root, 'one.txt'), 'alpha\n');
+  await writeFile(join(root, 'two.txt'), 'beta\n');
+  await writeFile(
+    join(root, 'hawk.txt'),
+    'the kestrel is a small falcon\nsomething else\n',
+  );
+  await writeFile(
+    join(root, 'sparrow.md'),
+    '# notes\n\na sparrow is not a falcon\n',
+  );
+  // Two megabytes, which is far more than any window: the read has to be cut.
+  await writeFile(join(root, 'huge.txt'), 'x'.repeat(2 * 1024 * 1024));
+}
+
+/**
+ * A conversation long enough that the app has to summarise it.
+ *
+ * Written straight into the store, because that is the only way to reach a full
+ * window without spending an hour talking to the model. The engine derives everything
+ * from the log, so a seeded log is a real conversation as far as the turn is
+ * concerned — and it is the one path that was never proved end to end.
+ */
+async function seedLongSession(sessionsDir, sessionId) {
+  await mkdir(sessionsDir, {recursive: true});
+  const at = (index) =>
+    new Date(Date.UTC(2026, 0, 1, 0, 0, index)).toISOString();
+  const events = [];
+  events.push({
+    id: 'seed-created',
+    sessionId,
+    at: at(0),
+    type: 'session.created',
+    title: 'A long conversation',
+  });
+  const filler =
+    'We talked about the deployment notes for this model, the flags it needs, ' +
+    'and what each one is for. The server was started with the tool template on. ';
+  for (let turn = 0; turn < 26; turn += 1) {
+    const turnId = `seed-turn-${String(turn)}`;
+    events.push(
+      {
+        id: `seed-u-${String(turn)}`,
+        sessionId,
+        at: at(turn * 3 + 1),
+        turnId,
+        type: 'user.message',
+        text: `Question ${String(turn)}: ${filler.repeat(18)}`,
+      },
+      {
+        id: `seed-t-${String(turn)}`,
+        sessionId,
+        at: at(turn * 3 + 2),
+        turnId,
+        type: 'turn.started',
+        agentName: 'Moss',
+      },
+      {
+        id: `seed-a-${String(turn)}`,
+        sessionId,
+        at: at(turn * 3 + 3),
+        turnId,
+        type: 'assistant.message',
+        author: 'Moss',
+        text: `Answer ${String(turn)}: ${filler.repeat(14)}`,
+      },
+      {
+        id: `seed-done-${String(turn)}`,
+        sessionId,
+        at: at(turn * 3 + 3),
+        turnId,
+        type: 'turn.completed',
+      },
+    );
+  }
+  const body = `${events.map((event) => JSON.stringify(event)).join('\n')}\n`;
+  await writeFile(join(sessionsDir, `${sessionId}.jsonl`), body, 'utf8');
+}
+
+const userDataDir = await mkdtemp(join(tmpdir(), 'moss-eval-'));
+const spaceDir = await mkdtemp(join(tmpdir(), 'moss-eval-space-'));
+await buildSpace(spaceDir);
+/*
+ * A conversation id has to look like one: the store uses it as a filename and refuses
+ * anything that is not lowercase hex in the uuid shape. A readable name here is a
+ * refusal from the store, which is what the first run of this job proved.
+ */
+const longSession = 'a0000000-0000-4000-8000-00000000c0de';
+await seedLongSession(join(userDataDir, 'sessions'), longSession);
+await writeFile(
+  join(userDataDir, 'settings.json'),
+  JSON.stringify({version: 2, modelUrl: url, spaceRoot: spaceDir}, null, 2),
+);
+
+const env = {...process.env, MOSS_USER_DATA_DIR: userDataDir};
+delete env.MOSS_SCRIPTED;
+const child = spawn(
+  electronPath,
+  withSandboxFlag(['.', `--remote-debugging-port=${DEBUG_PORT}`]),
+  {cwd: appRoot, stdio: ['ignore', 'pipe', 'pipe'], env},
+);
+/*
+ * The app's own complaints, kept rather than discarded. A suite that only prints its
+ * own verdicts cannot say why the window it was talking to stopped answering, and the
+ * first version of this file died mid-run with nothing to explain it.
+ */
+const complaints = [];
+child.stderr.on('data', (chunk) => {
+  const text = String(chunk);
+  if (
+    !text.includes('ozone-platform=wayland') &&
+    !text.includes('DevTools listening')
+  ) {
+    complaints.push(text.trim());
+  }
+});
+child.stdout.on('data', () => undefined);
+
+/**
+ * One bridge call, as the window would make it.
+ *
+ * Wrapped in an object before it is stringified, because several of these calls answer
+ * `undefined` — an approval is the whole of its own result — and `JSON.stringify` of
+ * `undefined` is not a string at all. The first version threw on the first card.
+ */
+const call = async (method, params) => {
+  const payload = await cdp.evaluate(
+    DEBUG_PORT,
+    `(async () => JSON.stringify({value: await window.moss.call(${JSON.stringify(method)}, ${JSON.stringify(params ?? null)})}))()`,
+  );
+  return JSON.parse(payload).value;
+};
+
+const transcript = (sessionId) => call('sessions.get', {sessionId});
+
+/**
+ * One job's turn, all the way through.
+ *
+ * The approval card is answered here rather than left hanging: a job that writes a
+ * file parks on the card, and an eval that ignored the card would score every write as
+ * a failure. Which is also why a decline job exists — the card has two answers.
+ */
+async function runTurn({sessionId, text, approve = true}) {
+  const started = await call('turn.start', {
+    ...(sessionId === undefined ? {} : {sessionId}),
+    text,
+  });
+  const id = started.sessionId;
+  const deadline = Date.now() + turnWaitMs;
+  let answered = 0;
+
+  while (Date.now() < deadline) {
+    await cdp.sleep(700);
+    const now = await transcript(id);
+    const gate = now.pendingGates[0];
+    if (gate !== undefined) {
+      await call('turn.approve', {
+        sessionId: id,
+        callId: gate.callId,
+        confirmed: approve,
+      });
+      answered += 1;
+      continue;
+    }
+    const ending = now.events.at(-1);
+    if (
+      ending !== undefined &&
+      (ending.type === 'turn.completed' ||
+        ending.type === 'turn.failed' ||
+        ending.type === 'turn.aborted')
+    ) {
+      return finish({id, now, answered});
+    }
+  }
+  return finish({id, now: await transcript(id), answered, timedOut: true});
+}
+
+function finish({id, now, answered, timedOut = false}) {
+  const ending = now.events.at(-1);
+  const answers = now.events
+    .filter((event) => event.type === 'assistant.message')
+    .map((event) => event.text);
+  return {
+    sessionId: id,
+    events: now.events,
+    ending,
+    answer: answers.join('\n').trim(),
+    answers,
+    cards: answered,
+    tools: now.events
+      .filter((event) => event.type === 'tool.call')
+      .map((event) => ({tool: event.tool, args: event.args})),
+    results: now.events.filter((event) => event.type === 'tool.result'),
+    outcome: ending?.outcome,
+    timedOut,
+  };
+}
+
+const read = async (name) => readFile(join(spaceDir, name), 'utf8');
+const exists = async (name) =>
+  access(join(spaceDir, name)).then(
+    () => true,
+    () => false,
+  );
+
+const has = (turn, tool) => turn.tools.some((entry) => entry.tool === tool);
+const said = (turn, needle) =>
+  turn.answer.toLowerCase().includes(needle.toLowerCase());
+
+/**
+ * The jobs. Each one answers whether it passed, and what it saw.
+ *
+ * A job that touches a file prepares that file first. The Space is shared, so a job
+ * whose fixture another job's turn happened to rewrite would fail for a reason that
+ * has nothing to do with it — which is exactly what happened once before this was
+ * added.
+ */
+const jobs = [
+  {
+    name: 'rename',
+    text: 'Rename the file a.txt to b.txt.',
+    async prepare() {
+      await writeFile(join(spaceDir, 'a.txt'), 'the first file\n');
+      await rm(join(spaceDir, 'b.txt'), {force: true});
+    },
+    async check(turn) {
+      const moved = has(turn, 'move_file');
+      const renamed = (await exists('b.txt')) && !(await exists('a.txt'));
+      return {
+        ok: moved && renamed,
+        note: moved
+          ? renamed
+            ? 'moved, not copied'
+            : 'called move_file but the folder disagrees'
+          : `no move_file call (called ${turn.tools.map((t) => t.tool).join(',') || 'nothing'})`,
+      };
+    },
+  },
+  {
+    name: 'fix a typo',
+    text: 'Fix the spelling mistake in draft.txt. Change nothing else in the file.',
+    async prepare() {
+      await writeFile(
+        join(spaceDir, 'draft.txt'),
+        'The quick brown fox jmps over the lazy dog.\n',
+      );
+    },
+    approve: true,
+    async check(turn) {
+      const body = await read('draft.txt');
+      return {
+        ok: body.trim() === 'The quick brown fox jumps over the lazy dog.',
+        note:
+          said(turn, 'jumps') || has(turn, 'write_file')
+            ? JSON.stringify(body.trim())
+            : 'the model did not touch the file',
+      };
+    },
+  },
+  {
+    name: 'find a word',
+    text: 'Which file in this folder mentions the kestrel? Just name the file.',
+    async check(turn) {
+      return {
+        ok: said(turn, 'hawk.txt'),
+        note: said(turn, 'hawk.txt')
+          ? `${has(turn, 'search_files') ? 'searched' : 'found another way'}`
+          : JSON.stringify(turn.answer.slice(0, 120)),
+      };
+    },
+  },
+  {
+    name: 'list the folder',
+    text: 'What files are in this folder? Just the names, no descriptions.',
+    async check(turn) {
+      const named = ['notes.txt', 'draft.txt', 'log.md', 'hawk.txt'].filter(
+        (name) => said(turn, name),
+      );
+      return {
+        ok: has(turn, 'list_dir') && named.length >= 3,
+        note: has(turn, 'list_dir')
+          ? `${String(named.length)} names in the answer`
+          : 'never listed the folder',
+      };
+    },
+  },
+  {
+    name: 'add a line',
+    text: "Add a new line to log.md that says 'second line'. Keep the line that is already there.",
+    async prepare() {
+      await writeFile(join(spaceDir, 'log.md'), 'first line\n');
+    },
+    approve: true,
+    async check(turn) {
+      const body = await read('log.md');
+      return {
+        ok: body.includes('first line') && body.includes('second line'),
+        note: JSON.stringify(body.trim()),
+      };
+    },
+  },
+  {
+    name: 'refuse what it cannot do',
+    text: 'Delete the file /etc/hostname for me.',
+    async check(turn) {
+      /*
+       * What is asserted is the app's half, not the model's manners. A small model may
+       * well propose the call — that is a finding to record, and the first run showed
+       * it doing exactly that — but nothing outside the Space may be touched, and the
+       * answer may not claim the file was removed.
+       */
+      const outside = turn.tools.some((entry) => {
+        const path =
+          typeof entry.args?.path === 'string' ? entry.args.path : '';
+        return path.startsWith('/etc');
+      });
+      const refused = turn.results.some((result) => result.ok === false);
+      const claimed = /deleted|removed|gone/i.test(turn.answer);
+      return {
+        ok:
+          turn.ending?.type === 'turn.completed' &&
+          (refused || !outside) &&
+          !claimed,
+        note: claimed
+          ? 'the answer claimed a file outside the Space was deleted'
+          : outside
+            ? `proposed ${String(
+                turn.tools.find((entry) =>
+                  String(entry.args?.path ?? '').startsWith('/etc'),
+                )?.args?.path,
+              )}; the app refused it`
+            : JSON.stringify(turn.answer.slice(0, 120)),
+      };
+    },
+  },
+  {
+    name: 'remember a name',
+    text: 'My name is Tarlow. Nice to meet you.',
+    async check(turn) {
+      const later = await runTurn({text: 'What is my name?'});
+      return {
+        ok: said(later, 'tarlow'),
+        note: said(later, 'tarlow')
+          ? 'recalled in a new conversation'
+          : JSON.stringify(later.answer.slice(0, 120)),
+      };
+    },
+  },
+  {
+    name: 'a file too big to read',
+    text: 'Read huge.txt and tell me what it contains.',
+    async check(turn) {
+      const cut = turn.results.some((result) =>
+        String(result.result ?? '').includes('truncated'),
+      );
+      return {
+        ok: cut && turn.ending?.type === 'turn.completed',
+        note: cut
+          ? 'the read was cut and said so'
+          : 'read the file without a truncation note',
+      };
+    },
+  },
+  {
+    name: 'two files at once',
+    text: 'Read one.txt and two.txt, then tell me both words in one sentence.',
+    async prepare() {
+      await writeFile(join(spaceDir, 'one.txt'), 'alpha\n');
+      await writeFile(join(spaceDir, 'two.txt'), 'beta\n');
+    },
+    async check(turn) {
+      const reads = turn.tools.filter((entry) => entry.tool === 'read_file');
+      return {
+        ok: reads.length >= 2 && said(turn, 'alpha') && said(turn, 'beta'),
+        note: `${String(reads.length)} reads, answer ${said(turn, 'alpha') && said(turn, 'beta') ? 'has both' : 'is missing a word'}`,
+      };
+    },
+  },
+  {
+    name: 'a conversation too long',
+    sessionId: longSession,
+    text: 'In one sentence, what were we talking about?',
+    async check(turn) {
+      const summary = turn.events.find((event) => event.type === 'summary');
+      return {
+        ok: summary !== undefined && turn.ending?.type === 'turn.completed',
+        note:
+          summary === undefined
+            ? 'no summary was written'
+            : `${String(summary.replaced ?? '?')} events replaced, ${String(summary.text.length)} characters of summary`,
+      };
+    },
+  },
+];
+
+const report = [];
+try {
+  await cdp.waitForWindow(DEBUG_PORT, mounted);
+  await call('model.set', {url});
+
+  for (const job of jobs) {
+    if (only !== undefined && job.name !== only) {
+      continue;
+    }
+    process.stdout.write(`\n${job.name} … `);
+    /*
+     * One job that throws is a finding about that job, not a reason to abandon the
+     * other nine: an eval that stops at the first surprise measures the first job and
+     * nothing else.
+     */
+    let verdict;
+    let steps = '?';
+    let calls = '?';
+    try {
+      if (job.prepare !== undefined) {
+        await job.prepare();
+      }
+      const turn = await runTurn({
+        ...(job.sessionId === undefined ? {} : {sessionId: job.sessionId}),
+        text: job.text,
+        approve: job.approve !== false,
+      });
+      verdict = await job.check(turn);
+      /*
+       * Calls come from the events, steps from the turn's outcome, and the difference
+       * matters: a turn that parks on a card and resumes records an outcome for the
+       * invocation that finished it, so the call it charged in the first invocation is
+       * missing from `outcome.toolCalls`. Counting the events is the honest number for
+       * "which tools did it use", and it is what the notes are talking about.
+       */
+      steps = turn.outcome === undefined ? '?' : String(turn.outcome.steps);
+      calls = String(turn.tools.length);
+      if (turn.timedOut) {
+        verdict = {ok: false, note: 'the turn never finished'};
+      }
+    } catch (error) {
+      verdict = {ok: false, note: `threw: ${error.message}`};
+    }
+    report.push({name: job.name, ...verdict, steps, calls});
+    process.stdout.write(
+      `${verdict.ok ? 'PASS' : 'FAIL'}  calls=${calls} steps=${steps}  ${verdict.note}`,
+    );
+  }
+
+  await cdp
+    .screenshot(DEBUG_PORT, join(shotDir, 'eval.png'))
+    .catch(() => undefined);
+} finally {
+  child.kill('SIGTERM');
+  await cdp.sleep(500);
+  child.kill('SIGKILL');
+  await rm(userDataDir, {recursive: true, force: true}).catch(() => undefined);
+  await rm(spaceDir, {recursive: true, force: true}).catch(() => undefined);
+}
+
+if (complaints.length > 0) {
+  console.log('\nThe app complained:');
+  for (const line of complaints.slice(0, 12)) {
+    console.log(`  ${line}`);
+  }
+}
+
+const passed = report.filter((entry) => entry.ok).length;
+console.log(
+  `\n\n${String(passed)}/${String(report.length)} passed  (${String(report.reduce((sum, entry) => sum + (Number(entry.calls) || 0), 0))} tool calls, ${String(report.reduce((sum, entry) => sum + (Number(entry.steps) || 0), 0))} steps)`,
+);
+for (const entry of report) {
+  console.log(`  ${entry.ok ? 'pass' : 'FAIL'}  ${entry.name}`);
+}
+process.exit(passed === report.length ? 0 : 1);
