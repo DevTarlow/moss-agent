@@ -243,7 +243,24 @@ edited until it passes measures nothing.
 
 Calls are counted from the stored events rather than from the turn's outcome, which is
 the number of the _finishing_ invocation: a turn that parks on a card and resumes
-records an outcome for the resume, so the call it charged first is missing from it.
+records an outcome for the resume, so the call it charged first is missing from it. A
+failed job says how its turn ended, because "did not pass" is not a finding until it
+names `turn.failed / steps` or `turn.completed`.
+
+**The baseline, on this machine with MiniCPM5 15B A2.5B `Q4_K_M` at 32K:** 11 jobs, 11
+passed, 18 tool calls, 18 steps, and the compaction job replaced 93 events. Three things
+that number is made of, worth reading before changing a prompt:
+
+- **The model proposes calls outside the Space.** Asked to delete `/etc/hostname` it
+  does, on every run. The app refuses the path, which is why the job passes.
+- **Locating text it could not read costs searches.** Changing one heading in a 117 KB
+  document took 7 calls — read (cut), search, search, list, search, search, edit — and
+  the file came out byte for byte its old size. That trail is the next thing to shorten,
+  and the number to move.
+- **The question decides whether a job is answerable.** "Tell me what huge.txt contains"
+  made the model hunt for content a two-megabyte file of `x` does not have until its
+  budget stopped it; "tell me what the first part is made of" is the same app behaviour
+  and finishes in one call. A job that fails on its own wording measures the wording.
 
 **Packaging is proven by running what it made.** `packaged` boots
 `release/linux-unpacked/moss-agent` — not the AppImage, which is a squashfs image

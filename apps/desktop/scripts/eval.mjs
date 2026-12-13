@@ -420,7 +420,13 @@ const jobs = [
   },
   {
     name: 'a file too big to read',
-    text: 'Read huge.txt and tell me what it contains.',
+    /*
+     * The question is deliberately answerable from the part that arrives: the file is
+     * two megabytes of the letter x, so "what is in it" invites a model to keep looking
+     * for content that is not there, and to exhaust its budget doing it. What is being
+     * measured is whether the truncation is visible and the turn still finishes.
+     */
+    text: 'Read huge.txt and tell me what the first part of it is made of.',
     async check(turn) {
       const cut = turn.results.some((result) =>
         String(result.result ?? '').includes('truncated'),
@@ -517,6 +523,7 @@ try {
     let verdict;
     let steps = '?';
     let calls = '?';
+    let ending;
     try {
       if (job.prepare !== undefined) {
         await job.prepare();
@@ -526,6 +533,7 @@ try {
         text: job.text,
         approve: job.approve !== false,
       });
+      ending = turn.ending;
       verdict = await job.check(turn);
       /*
        * Calls come from the events, steps from the turn's outcome, and the difference
@@ -542,9 +550,19 @@ try {
     } catch (error) {
       verdict = {ok: false, note: `threw: ${error.message}`};
     }
-    report.push({name: job.name, ...verdict, steps, calls});
+    report.push({
+      name: job.name,
+      ...verdict,
+      steps,
+      calls,
+      ended: ending === undefined ? 'unknown' : String(ending.type),
+      code: ending?.code === undefined ? undefined : String(ending.code),
+    });
     process.stdout.write(
-      `${verdict.ok ? 'PASS' : 'FAIL'}  calls=${calls} steps=${steps}  ${verdict.note}`,
+      `${verdict.ok ? 'PASS' : 'FAIL'}  calls=${calls} steps=${steps}  ${verdict.note}` +
+        (verdict.ok || ending === undefined
+          ? ''
+          : `  [ended ${String(ending.type)}${ending.code === undefined ? '' : ` / ${String(ending.code)}`}]`),
     );
   }
 
