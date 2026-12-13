@@ -330,6 +330,30 @@ from a bundled Node on `PATH` — run the command as
 else that loads system libraries. Nothing in the repository depends on this; it
 is a property of one development environment.
 
+## The documents stay true
+
+`README.md` is read as the current state of the app, and this file as the current
+state of the notes. A paragraph that describes last month's build is a bug in the
+product description, not a stale document — so **a change a person can see is not
+finished until the README says so, in the same commit as the code.**
+
+- **Weave, don't paste over.** Change the sentence the change made false, add the
+  line the new thing earned, and leave the rest of the section standing. Replacing
+  a passage wholesale drops detail nobody meant to lose and hides what moved.
+- **Keep the voice.** British spellings, the reader as _you_ and the app as _it_,
+  plain sentences, concrete sizes and times, no adjective doing a number's work,
+  and no promise the build does not keep.
+- **Move the places that travel together.** A label quoted by name, a command, a
+  first-run step, where data lives, what leaves the machine — each is in more than
+  one place in the README, and they move as one.
+- **A rename is not done until the old name has been searched for**, in both
+  files. A quote is how a label change leaves a false sentence behind.
+- **This file is held to the same rule.** A paragraph here that no longer matches
+  the repository is corrected in place, in the same commit, by weaving rather than
+  by clearing the section.
+- **If either file is missing, write it** — a README for the person using the app,
+  an AGENTS.md for whoever changes it — before calling the work finished.
+
 ## House style
 
 - **Comments explain why.** The code says what it does. A comment that restates
