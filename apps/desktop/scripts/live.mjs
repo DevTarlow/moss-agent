@@ -248,6 +248,53 @@ try {
     }
   }
 
+  /*
+   * Memory, which is the one thing that crosses conversations. Told the name in
+   * one, asked for it in another: a 2B model with the file in front of it answered
+   * with its own name, so this is the check that the fix holds.
+   */
+  await evaluate(
+    `(async () => { await window.moss.call('turn.start', {text: 'My name is Tarlow. Remember that.'}); return 'ok'; })()`,
+  );
+  const recall = JSON.parse(
+    await evaluate(
+      `(async () => JSON.stringify(await window.moss.call('turn.start', {text: 'What is my name? Answer in one short sentence.'})))()`,
+    ),
+  );
+  const recallEvents = JSON.parse(
+    await evaluate(
+      `(async () => JSON.stringify((await window.moss.call('sessions.get', {sessionId: ${JSON.stringify(recall.sessionId)}})).events))()`,
+    ),
+  );
+  const said = [...recallEvents]
+    .reverse()
+    .find((event) => event.type === 'assistant.message');
+  const memoryBody = await readFile(
+    join(userDataDir, 'memory.md'),
+    'utf8',
+  ).catch(() => '');
+  console.log(
+    'memory     ',
+    JSON.stringify(
+      memoryBody
+        .split('\n')
+        .filter((line) => line.startsWith('- '))
+        .join(' | '),
+    ),
+  );
+  console.log(
+    'recall     ',
+    JSON.stringify(String(said?.text ?? '').slice(0, 160)),
+  );
+  if (!/name is Tarlow/u.test(memoryBody)) {
+    problems.push('the name never reached memory.md');
+  }
+  if (!/tarlow/iu.test(String(said?.text ?? ''))) {
+    problems.push(
+      'it did not know the name it was told in another conversation',
+    );
+  }
+
   // Open the conversation the way a person would, so the picture shows the turn.
   await evaluate(`(() => {
     const item = document.querySelector('.session-item');

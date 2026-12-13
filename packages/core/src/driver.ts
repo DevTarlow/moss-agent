@@ -78,7 +78,30 @@ export type DriverEvent =
   | {type: 'error'; message: string; code?: string}
   | {type: 'done'};
 
+export interface DriverRecover {
+  history: readonly SessionEvent[];
+  /** The person's message for this turn; empty when the turn has none. */
+  text: string;
+  /**
+   * What the model worked out and never said.
+   *
+   * This is the whole point of the request: in the observed failure the reasoning
+   * ended by deciding what to answer, so the answer existed and was only ever put
+   * in the private channel.
+   */
+  reasoning: string;
+  signal: AbortSignal;
+}
+
 export interface TurnDriver {
   run(input: DriverRun): AsyncGenerator<DriverEvent>;
   resume(input: DriverResume): AsyncGenerator<DriverEvent>;
+  /**
+   * One plain request for the answer a silent turn thought but did not say.
+   *
+   * Optional because it is a rescue rather than part of a turn: a driver with no
+   * model behind it cannot recover, and a scripted one says so by leaving this out.
+   * Resolves to the words to store, or an empty string when there were none.
+   */
+  recover?(input: DriverRecover): Promise<string>;
 }

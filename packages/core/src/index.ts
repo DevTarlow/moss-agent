@@ -46,6 +46,7 @@ export type {Budgets, EngineUpdate, TurnEngineOptions} from './engine.js';
 
 export type {
   DriverEvent,
+  DriverRecover,
   DriverResume,
   DriverRun,
   GateDecision,
@@ -78,7 +79,19 @@ export type {ChatMessage} from './model/messages.js';
 export {createOpenAiDriver} from './model/openai-driver.js';
 
 export {describeLocalTime} from './clock.js';
-export {CORE_TOOLS, toolNamed} from './tools/core-tools.js';
+export {CONTRACT, composeInstruction} from './prompt/instruction.js';
+export type {PromptContext, PromptTool} from './prompt/instruction.js';
+export {
+  capturePersonal,
+  MemoryStore,
+  NOTES_SECTION,
+  PERSON_SECTION,
+  personalFactsIn,
+  WORK_SECTION,
+} from './memory/memory.js';
+export type {PersonalCapture, PersonalFact} from './memory/memory.js';
+export {updateMemoryTool} from './tools/memory-tool.js';
+export {ALL_TOOLS, CORE_TOOLS, toolNamed} from './tools/core-tools.js';
 export {jsonSchemaOf} from './tools/contract.js';
 export type {
   ToolContext,

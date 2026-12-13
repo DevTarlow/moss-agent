@@ -101,7 +101,27 @@ listed, and each one is here because a build got it wrong once.
     out of a 32K window and one more thing a small model can choose wrongly. A tool
     the folder cannot support is absent rather than offered and refused: with no
     Space chosen, no file tool is in the request at all.
-18. **`/props` is above `/v1`.** It is an engine endpoint at the server's root, so
+18. **An explicit personal detail is written before the turn, not by the model.**
+    A name, an age, where they live, a named animal, said in the first person, is
+    turned into a third-person bullet and written before the request is built, so
+    the answer that needs it already has it. A 2B model answered "my name is
+    Tarlow" with its own name while holding the memory file: the fact was there and
+    it read the sentence as a correction of its identity. What has to be inferred
+    is still the model's `update_memory`, and a bot without that tool captures
+    nothing.
+19. **"Who is who" is the first section of the prompt.** The same fact stated later
+    did not change the answer; stated first, it did. Order is the fix.
+20. **A turn that says nothing gets one more request, with its reasoning handed
+    back.** A response with no words and no card is asked once more, inside the
+    turn's clock and its Stop, and the reply is stored as an ordinary message
+    because the window re-reads the transcript when the turn ends. A second silence
+    is a real signal and the turn is reported as failed — and a response that called
+    a tool is never silent, because this model returns empty content whenever it
+    calls one.
+21. **A loop is broken in code.** The same call and arguments a third time is
+    refused with a sentence that says what it already tried. The contract asks for
+    this; a small model does not do it.
+22. **`/props` is above `/v1`.** It is an engine endpoint at the server's root, so
     asking `<url>/props` is a 404 and the window would report an unknown window and
     an unknown template with nothing to explain why. A failed `/props` is not a
     failed probe — the model list alone answers what Test connection is asked.
@@ -116,8 +136,8 @@ Each phase ends in something you can look at, and one commit.
 | 1   | The turn machine, against a scripted driver       | done  |
 | 2   | The real model: probe, streaming, reasoning       | done  |
 | 3   | Tools and the approval round trip                 | done  |
-| 4   | The prompt, tuned for this model                  | next  |
-| 5   | Context discipline: real token counts, compaction |       |
+| 4   | The prompt, tuned for this model                  | done  |
+| 5   | Context discipline: real token counts, compaction | next  |
 | 6   | A real app: journeys, packaging, this guide       |       |
 
 ## Commands

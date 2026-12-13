@@ -400,6 +400,19 @@ export class TurnEngine {
       return;
     }
     if (!state.visibleText) {
+      /*
+       * A turn that offered no words and no card is a failure, but before it is
+       * reported the model is asked once more with its own reasoning handed back:
+       * in the observed failure the answer existed and had only been put in the
+       * private channel. The rescue runs here, inside the invocation, because
+       * `active` is the one-turn lock — releasing it first would let another turn
+       * write to this conversation while the rescue was still running.
+       */
+      const rescued = await this.rescue(params, state);
+      if (rescued) {
+        await this.end(params, state, 'completed');
+        return;
+      }
       await this.end(
         params,
         state,
@@ -410,6 +423,60 @@ export class TurnEngine {
       return;
     }
     await this.end(params, state, 'completed');
+  }
+
+  /**
+   * Asks the model once more for the answer it thought instead of said.
+   *
+   * The reply is stored as an ordinary message, because the window re-reads the
+   * transcript the moment the turn ends and a streamed-only reply would vanish on
+   * the reload that follows it. A reply that lands after a Stop, or after the turn's
+   * deadline, is discarded rather than stored: a stopped turn keeps no answer.
+   */
+  private async rescue(
+    params: {
+      sessionId: string;
+      turnId: string;
+      history: readonly SessionEvent[];
+    },
+    state: TurnState,
+  ): Promise<boolean> {
+    const driver = this.driver;
+    if (driver.recover === undefined || state.controller.signal.aborted) {
+      return false;
+    }
+
+    let answer: string;
+    try {
+      answer = (
+        await driver.recover({
+          history: params.history,
+          text: '',
+          reasoning: state.silentReasoning ?? '',
+          signal: state.controller.signal,
+        })
+      ).trim();
+    } catch {
+      // A failed rescue is not a failed turn of its own: the turn is already over
+      // and the only thing left to decide is what the person is told.
+      return false;
+    }
+
+    if (state.controller.signal.aborted || answer.length === 0) {
+      return false;
+    }
+
+    await this.append(params.sessionId, [
+      {
+        ...this.base(params.sessionId),
+        turnId: params.turnId,
+        type: 'assistant.message',
+        author: AGENT_NAME,
+        text: answer,
+      },
+    ]);
+    state.visibleText = true;
+    return true;
   }
 
   private async consume(

@@ -31,6 +31,7 @@ import {z} from 'zod';
 import {describeLocalTime} from '../clock.js';
 import {failed, ok} from './contract.js';
 import type {ToolDefinition, ToolContext, ToolOutcome} from './contract.js';
+import {updateMemoryTool} from './memory-tool.js';
 import {PathOutsideWorkspaceError, resolveInsideWorkspace} from './paths.js';
 
 const MAX_READ_BYTES = 1024 * 1024;
@@ -440,7 +441,18 @@ export const CORE_TOOLS: readonly ToolDefinition[] = [
   deleteFileTool,
 ];
 
+/**
+ * Every tool a turn may be offered.
+ *
+ * One list, so a tool cannot exist for the driver and not for the prompt: the
+ * instruction is built from what the request carries.
+ */
+export const ALL_TOOLS: readonly ToolDefinition[] = [
+  ...CORE_TOOLS,
+  updateMemoryTool,
+];
+
 /** The tool a call names, or undefined when this build does not have it. */
 export function toolNamed(name: string): ToolDefinition | undefined {
-  return CORE_TOOLS.find((tool) => tool.name === name);
+  return ALL_TOOLS.find((tool) => tool.name === name);
 }

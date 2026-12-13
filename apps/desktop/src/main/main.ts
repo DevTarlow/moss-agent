@@ -16,8 +16,11 @@ import {
   CORE_VERSION,
   DEFAULT_CONTEXT_TOKENS,
   FileSessionStore,
+  MemoryStore,
   SettingsStore,
   TurnEngine,
+  capturePersonal,
+  composeInstruction,
   createOpenAiDriver,
   createScriptedDriver,
   normaliseEndpoint,
@@ -65,6 +68,7 @@ let window: BrowserWindow | undefined;
 let engine: TurnEngine | undefined;
 let sessions: FileSessionStore | undefined;
 let settings: SettingsStore | undefined;
+let memory: MemoryStore | undefined;
 
 function broadcast(event: AgentUiEvent): void {
   for (const open of BrowserWindow.getAllWindows()) {
@@ -81,6 +85,17 @@ function sessionStore(): FileSessionStore {
 function settingsStore(): SettingsStore {
   settings ??= new SettingsStore(app.getPath('userData'));
   return settings;
+}
+
+/**
+ * What the agent remembers.
+ *
+ * One markdown file under the app's data folder, shared by every conversation,
+ * because a fact about the person is not a fact about a thread.
+ */
+function memoryStore(): MemoryStore {
+  memory ??= new MemoryStore(app.getPath('userData'));
+  return memory;
 }
 
 function turnEngine(): TurnEngine {
@@ -109,6 +124,20 @@ function turnEngine(): TurnEngine {
            * than a refusal to run.
            */
           workspaceRoot: async () => (await settingsStore().load()).spaceRoot,
+          memory: () => memoryStore(),
+          /*
+           * The instruction, built from the tools this turn actually offers. It is
+           * composed here rather than in the driver so the prompt and the request
+           * come from the same list: a prompt naming a tool the request does not
+           * carry is how a model comes to narrate an edit it cannot make.
+           */
+          system: async ({tools, workspaceRoot}) =>
+            composeInstruction({
+              agentName: 'Moss',
+              tools,
+              ...(workspaceRoot === undefined ? {} : {workspaceRoot}),
+              memory: await memoryStore().read(),
+            }),
         }),
     onUpdate: (sessionId, update) => {
       if (update.type === 'delta') {
@@ -226,9 +255,18 @@ ipcMain.handle(
       case 'turn.start': {
         const sessionId =
           input.sessionId === undefined ? undefined : id(input.sessionId);
+        const message = text(input.text);
+        /*
+         * An explicit personal detail does not wait for a tool call. A name, an age,
+         * where they live, a named animal — said in the first person — is written
+         * down before the turn runs, so the answer that needed it already has it. A
+         * 2B model answered "my name is Tarlow" with its own name, having had the
+         * file in front of it.
+         */
+        await capturePersonal(memoryStore(), message);
         const started = await turn.start({
           ...(sessionId === undefined ? {} : {sessionId}),
-          text: text(input.text),
+          text: message,
         });
         broadcast({type: 'session.changed', sessionId: started.sessionId});
         return started;

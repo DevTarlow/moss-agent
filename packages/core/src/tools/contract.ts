@@ -13,6 +13,8 @@
 import {z} from 'zod';
 import type {ZodObject, ZodRawShape} from 'zod';
 
+import type {MemoryStore} from '../memory/memory.js';
+
 export type ToolOutcome =
   {ok: true; result: unknown} | {ok: false; result: string};
 
@@ -29,6 +31,8 @@ export interface ToolContext {
   /** The folder every path is confined to. Never absent: no Space, no tools. */
   workspaceRoot: string;
   signal: AbortSignal;
+  /** Present only when this turn may write memory. */
+  memory?: MemoryStore;
 }
 
 export interface ToolDefinition {

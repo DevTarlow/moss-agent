@@ -18,12 +18,13 @@ and whether its template can render tool calls at all.
 What works today: a conversation appended to a file that survives a reload; answers
 streamed from your server with its reasoning kept and replayed; seven tools —
 read, list, search, write, move, delete and the time — confined to a folder you
-choose in the Space panel; and an approval card before anything is replaced or
-deleted, which survives quitting and reopening.
+choose in the Space panel; an approval card before anything is replaced or deleted,
+which survives quitting and reopening; and memory that crosses conversations. Tell it
+your name in one and ask in another: it is written down before the answer that needs
+it, not by the model remembering to write it.
 
-What does not yet: memory, and compaction for long conversations. It knows nothing
-about you between conversations, and a very long chat will eventually reach the
-bottom of its window.
+What does not yet: compaction, so a very long conversation will eventually reach the
+bottom of its 32K window, and a summary is what fixes that.
 
 The previous build is not gone. It is tagged `pre-rewrite` in git, and its
 conversations live in `Moss Agent` in your application-data folder, which this

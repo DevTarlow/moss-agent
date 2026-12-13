@@ -14,12 +14,14 @@
  */
 import type {
   DriverEvent,
+  DriverRecover,
   DriverResume,
   DriverRun,
   TurnDriver,
 } from '../driver.js';
 import type {SessionEvent} from '../events.js';
-import {CORE_TOOLS, toolNamed} from '../tools/core-tools.js';
+import type {MemoryStore} from '../memory/memory.js';
+import {ALL_TOOLS, toolNamed} from '../tools/core-tools.js';
 import {jsonSchemaOf} from '../tools/contract.js';
 import type {
   ToolContext,
@@ -40,11 +42,23 @@ export interface OpenAiDriverOptions {
   /** Resolved for each invocation; a problem is reported as a failed turn. */
   config: () => Promise<ModelConfig | {problem: string}>;
   /** The instruction this turn runs under. Phase 4 composes the real one. */
-  system?: () => string;
+  /**
+   * The instruction for this turn, built from the tools it actually offers.
+   *
+   * A callback rather than a string because the prompt has to name the tools the
+   * driver wrapped: a prompt that lists a capability the request does not carry is
+   * how a model comes to narrate an edit it cannot make.
+   */
+  system?: (input: {
+    tools: ReadonlyArray<{name: string; description: string}>;
+    workspaceRoot?: string;
+  }) => string | Promise<string>;
   /** The folder this turn may touch, when the person has chosen one. */
   workspaceRoot?: () => Promise<string | undefined>;
   /** Injected by tests; the app offers the core set. */
   tools?: () => readonly ToolDefinition[];
+  /** Present only when this turn may write memory. */
+  memory?: () => MemoryStore;
   fetchImpl?: typeof fetch;
 }
 
@@ -74,7 +88,7 @@ const DECLINED =
   'tool. Stop and say what you had done so far.';
 
 export function createOpenAiDriver(options: OpenAiDriverOptions): TurnDriver {
-  const tools = options.tools ?? (() => CORE_TOOLS);
+  const tools = options.tools ?? (() => ALL_TOOLS);
 
   /** The tools this turn may offer: no Space, no file tools. */
   function offeredFor(root: string | undefined): readonly ToolDefinition[] {
@@ -144,12 +158,24 @@ export function createOpenAiDriver(options: OpenAiDriverOptions): TurnDriver {
     const context: ToolContext | undefined =
       root === undefined
         ? undefined
-        : {workspaceRoot: root, signal: input.signal};
+        : {
+            workspaceRoot: root,
+            signal: input.signal,
+            ...(options.memory === undefined ? {} : {memory: options.memory()}),
+          };
     const offered = offeredFor(root);
     const schemas = offered.map(schemaOf);
 
-    const system = options.system?.() ?? FALLBACK_SYSTEM;
+    const system =
+      (await options.system?.({
+        tools: offered.map((tool) => ({
+          name: tool.name,
+          description: tool.description,
+        })),
+        ...(root === undefined ? {} : {workspaceRoot: root}),
+      })) ?? FALLBACK_SYSTEM;
     let working: SessionEvent[] = [...input.history];
+    const seen = new Map<string, number>();
     let decisions = input.decisions;
 
     for (let round = 0; round < MAX_ROUNDS; round += 1) {
@@ -322,6 +348,28 @@ export function createOpenAiDriver(options: OpenAiDriverOptions): TurnDriver {
           return;
         }
 
+        /*
+         * The same call, a third time, is a loop rather than an attempt. The
+         * contract tells the model to change its approach after two failures; a
+         * small model does not, so the refusal happens here, where it is a fact.
+         */
+        const key = `${call.function.name}:${JSON.stringify(args)}`;
+        const attempts = (seen.get(key) ?? 0) + 1;
+        seen.set(key, attempts);
+        if (attempts >= 3) {
+          yield {
+            type: 'tool.result',
+            callId,
+            tool: call.function.name,
+            ok: false,
+            result:
+              'You have already made this exact call twice. It will not answer ' +
+              'differently a third time. Change the approach, or tell the person ' +
+              'what you found so far.',
+          };
+          continue;
+        }
+
         const outcome = await execute(definition, args, context);
         yield {
           type: 'tool.result',
@@ -363,6 +411,53 @@ export function createOpenAiDriver(options: OpenAiDriverOptions): TurnDriver {
         signal: input.signal,
         decisions: input.decisions,
       });
+    },
+
+    /**
+     * One more request for the answer a silent turn thought and did not say.
+     *
+     * No tools are offered: this is not the persona continuing a task, it is "write
+     * down what you worked out". The reasoning goes back because in the observed
+     * failure it ended by deciding what to answer, so the answer existed and was
+     * only ever put in the private channel.
+     */
+    async recover(input: DriverRecover): Promise<string> {
+      const resolved = await options.config();
+      if ('problem' in resolved) {
+        return '';
+      }
+      const root = await options.workspaceRoot?.();
+      const system =
+        (await options.system?.({
+          tools: [],
+          ...(root === undefined ? {} : {workspaceRoot: root}),
+        })) ?? FALLBACK_SYSTEM;
+
+      const nudge =
+        input.reasoning.trim().length > 0
+          ? `While thinking, you wrote: ${input.reasoning.slice(-2000)}\n\n` +
+            'You never wrote the answer. Write it now, as prose, without calling a tool.'
+          : 'Your last reply had no words in it at all. Write the answer now, as ' +
+            'prose, without calling a tool.';
+
+      let text = '';
+      for await (const chunk of chatStream({
+        url: resolved.url,
+        ...(resolved.model === undefined ? {} : {model: resolved.model}),
+        messages: [
+          ...messagesFrom(input.history, system),
+          {role: 'user', content: nudge},
+        ],
+        signal: input.signal,
+        ...(options.fetchImpl === undefined
+          ? {}
+          : {fetchImpl: options.fetchImpl}),
+      })) {
+        if (chunk.type === 'text') {
+          text += chunk.text;
+        }
+      }
+      return text;
     },
   };
 }
