@@ -292,6 +292,25 @@ export const writeFileTool: ToolDefinition = {
       if (existing?.isDirectory()) {
         return failed(`${candidate} is a folder, not a file.`);
       }
+      /*
+       * A file the model could not have read in full is a file it cannot be replacing.
+       *
+       * `read_file` returns an eighth of the window and says when it stopped, so a large
+       * file arrives here as its first few kilobytes. A whole-file write of what came
+       * back would then store the part and lose everything after it — permanently, since
+       * there is no bin — behind an approval card that only says a file would change.
+       * The size is the honest test: if the file is bigger than a full read, its
+       * contents were never sent.
+       */
+      const fullRead = readLimitBytes(context.contextTokens);
+      if (existing !== undefined && existing.size > fullRead) {
+        return failed(
+          `"${candidate}" is ${String(existing.size)} bytes, and a read returns at most ` +
+            `${String(fullRead)} on this model's window — so the whole file was never ` +
+            'sent. Writing it back would store only the part you saw and lose the rest. ' +
+            'Change the part you need to change rather than re-sending the file.',
+        );
+      }
       // A missing parent is created, because a model asked to write a file in a
       // folder it just made should not have to ask twice. The path is already
       // confined, so this cannot create anything outside the Space.

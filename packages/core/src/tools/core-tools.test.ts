@@ -240,3 +240,54 @@ describe('a read bounded by the window', () => {
     expect(String(narrow.result)).toContain('truncated: 8192 of 40000 bytes');
   });
 });
+
+describe('a write over a file it could not have read', () => {
+  it('refuses to replace a file bigger than a full read', async () => {
+    /*
+     * The loss this prevents: a 40 KB file on a 32K window arrives in the model's
+     * hands as 16 KB, and a whole-file write of that would keep the first 16 KB and
+     * destroy the rest, permanently, behind a card that only said a file would change.
+     */
+    await writeFile(join(root, 'big.txt'), 'x'.repeat(40_000));
+    const write = await writeFileTool.execute(
+      {path: 'big.txt', content: 'the part I saw'},
+      {...context, contextTokens: 32_768},
+    );
+    expect(write.ok).toBe(false);
+    expect(String(write.result)).toContain('40000 bytes');
+    expect(String(write.result)).toContain('16384');
+    expect(String(write.result)).toContain('lose the rest');
+    // And nothing was written.
+    expect((await readFile(join(root, 'big.txt'), 'utf8')).length).toBe(40_000);
+  });
+
+  it('allows replacing a file the read could have returned in full', async () => {
+    await writeFile(join(root, 'small.txt'), 'x'.repeat(2000));
+    const write = await writeFileTool.execute(
+      {path: 'small.txt', content: 'replaced'},
+      {...context, contextTokens: 32_768},
+    );
+    expect(write.ok).toBe(true);
+    await expect(readFile(join(root, 'small.txt'), 'utf8')).resolves.toBe(
+      'replaced',
+    );
+  });
+
+  it('still creates a file that is not there', async () => {
+    const write = await writeFileTool.execute(
+      {path: 'fresh.txt', content: 'hello'},
+      {...context, contextTokens: 8192},
+    );
+    expect(write.ok).toBe(true);
+  });
+
+  it('measures against the window it was given, not a fixed number', async () => {
+    await writeFile(join(root, 'middle.txt'), 'x'.repeat(30_000));
+    // A 128K window reads 64 KB, so this file fits and the write is allowed.
+    const wide = await writeFileTool.execute(
+      {path: 'middle.txt', content: 'replaced'},
+      {...context, contextTokens: 131_072},
+    );
+    expect(wide.ok).toBe(true);
+  });
+});

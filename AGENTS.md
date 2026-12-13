@@ -67,6 +67,13 @@ listed, and each one is here because a build got it wrong once.
    times the 8K llama.cpp's own example launches with — and compaction runs between
    turns, so nothing rescues a turn that already asked for too much. An unknown window
    means the conservative choice, never no limit.
+
+   **And a write over a file that was never read in full is refused.** A whole-file
+   write of a truncated read stores the part and loses the rest, permanently, behind a
+   card that only says a file would change — the read cap and the write tool had to be
+   reasoned about together to see it, which is why it is written down here. The size is
+   the test: bigger than a full read, and the contents were never sent.
+
 8. **A capability the person turned off is absent, not discouraged.** A tool the
    turn cannot use is missing from the list rather than present and refused, and
    the prompt's `# Tools you have` block is built from the tools the driver

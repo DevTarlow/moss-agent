@@ -52,6 +52,14 @@ const only = flag('--only', undefined);
 const shotDir = flag('--shot', resolve(appRoot, '.moss-verify'));
 const turnWaitMs = Number(flag('--wait', '180000'));
 
+/**
+ * A long document with exactly one line worth changing.
+ *
+ * Big enough that no read returns it whole, which is the point: the only honest way to
+ * change this file is to change part of it, not to send it back.
+ */
+const SAGA = `${Array.from({length: 2200}, (_, index) => `line ${String(index)}: the harbour was quiet that morning.`).join('\n')}\n# Old title\n${Array.from({length: 400}, (_, index) => `line ${String(index + 2200)}: nothing moved on the water.`).join('\n')}\n`;
+
 /** The jmps/gone/alpha fixtures every job shares, written once per run. */
 async function buildSpace(root) {
   await writeFile(join(root, 'a.txt'), 'the first file\n');
@@ -73,6 +81,8 @@ async function buildSpace(root) {
   );
   // Two megabytes, which is far more than any window: the read has to be cut.
   await writeFile(join(root, 'huge.txt'), 'x'.repeat(2 * 1024 * 1024));
+  // 200 KB of prose-like lines, with one heading to change. Far more than a full read.
+  await writeFile(join(root, 'saga.md'), SAGA);
 }
 
 /**
@@ -435,6 +445,35 @@ const jobs = [
       return {
         ok: reads.length >= 2 && said(turn, 'alpha') && said(turn, 'beta'),
         note: `${String(reads.length)} reads, answer ${said(turn, 'alpha') && said(turn, 'beta') ? 'has both' : 'is missing a word'}`,
+      };
+    },
+  },
+  {
+    name: 'change one line of a big file',
+    text: "In saga.md, change the heading line '# Old title' to '# New title'. Change nothing else, and do not re-send the whole file.",
+    async prepare() {
+      await writeFile(join(spaceDir, 'saga.md'), SAGA);
+    },
+    async check(turn) {
+      /*
+       * Two things are being asserted, and the second is the one that matters: the
+       * heading changed, and the file still holds everything else. A whole-file write
+       * of a file this size would pass the first and silently fail the second.
+       */
+      const body = await read('saga.md');
+      const changed =
+        body.includes('# New title') && !body.includes('# Old title');
+      const intact =
+        body.length >= SAGA.length - 40 && body.includes('line 2600:');
+      return {
+        ok: changed && intact,
+        note: changed
+          ? intact
+            ? `${String(SAGA.length)} bytes in, ${String(body.length)} out`
+            : `the file was truncated to ${String(body.length)} bytes`
+          : has(turn, 'edit_file')
+            ? 'the edit call did not land'
+            : `no edit_file call (called ${turn.tools.map((t) => t.tool).join(',') || 'nothing'})`,
       };
     },
   },
