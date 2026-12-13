@@ -93,7 +93,15 @@ listed, and each one is here because a build got it wrong once.
     halfway through an answer. The badge asks at launch and when the address
     changes, and never on a timer: a poll nobody requested is traffic on somebody
     else's machine.
-16. **`/props` is above `/v1`.** It is an engine endpoint at the server's root, so
+16. **A gate is a predicate over the call, not a flag on the tool.** Creating a
+    file destroys nothing and replacing one does, so `needsApproval` reads the
+    arguments, and the driver asks it immediately before the call runs. The prompt
+    never decides whether something pauses.
+17. **There are seven tools, and the number is the point.** Every schema is tokens
+    out of a 32K window and one more thing a small model can choose wrongly. A tool
+    the folder cannot support is absent rather than offered and refused: with no
+    Space chosen, no file tool is in the request at all.
+18. **`/props` is above `/v1`.** It is an engine endpoint at the server's root, so
     asking `<url>/props` is a 404 and the window would report an unknown window and
     an unknown template with nothing to explain why. A failed `/props` is not a
     failed probe — the model list alone answers what Test connection is asked.
@@ -107,8 +115,8 @@ Each phase ends in something you can look at, and one commit.
 | 0   | Clear the ground: the tree, a window, the bridge  | done  |
 | 1   | The turn machine, against a scripted driver       | done  |
 | 2   | The real model: probe, streaming, reasoning       | done  |
-| 3   | Tools and the approval round trip                 | next  |
-| 4   | The prompt, tuned for this model                  |       |
+| 3   | Tools and the approval round trip                 | done  |
+| 4   | The prompt, tuned for this model                  | next  |
 | 5   | Context discipline: real token counts, compaction |       |
 | 6   | A real app: journeys, packaging, this guide       |       |
 

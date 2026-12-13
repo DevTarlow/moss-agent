@@ -6,6 +6,7 @@ import type {
   PendingGate,
   SessionEvent,
   SessionSummary,
+  SpaceInfo,
 } from '@moss/core';
 
 import {latestUiEvent, onUiEvent} from './events';
@@ -39,6 +40,7 @@ export function useAgent() {
   const [running, setRunning] = useState(false);
   const [problem, setProblem] = useState<string>();
   const [model, setModel] = useState<ModelStatus>();
+  const [space, setSpace] = useState<SpaceInfo>({entries: []});
 
   /** The listener is registered once, so it reads the selection from a ref. */
   const selected = useRef<string | undefined>(undefined);
@@ -80,6 +82,9 @@ export function useAgent() {
       void window.moss
         .call('model.status', undefined)
         .then(setModel, () => undefined);
+      void window.moss
+        .call('space.info', undefined)
+        .then(setSpace, () => undefined);
       const listed = await window.moss.call('sessions.list', undefined);
       setSessions(listed);
       /*
@@ -196,6 +201,21 @@ export function useAgent() {
   );
 
   /**
+   * The folder the tools are confined to.
+   *
+   * Kept here rather than derived from the transcript, because it is a fact about
+   * the install rather than about any one conversation: two conversations in the
+   * same Space share it.
+   */
+  const chooseSpace = useCallback(async () => {
+    try {
+      setSpace(await window.moss.call('space.choose', undefined));
+    } catch (error) {
+      setProblem(String((error as Error).message));
+    }
+  }, []);
+
+  /**
    * Saves an address and reports what is there.
    *
    * The status is kept rather than polled: a provider is somebody else's service,
@@ -227,11 +247,13 @@ export function useAgent() {
     running,
     problem,
     model,
+    space,
     open,
     startNew,
     send,
     answer,
     stop,
     testModel,
+    chooseSpace,
   };
 }

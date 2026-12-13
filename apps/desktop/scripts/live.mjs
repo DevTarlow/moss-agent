@@ -10,7 +10,7 @@
  *   node scripts/live.mjs [--url http://127.0.0.1:8080/v1] [--shot dir]
  */
 import {spawn} from 'node:child_process';
-import {mkdir, mkdtemp, rm, writeFile} from 'node:fs/promises';
+import {mkdir, mkdtemp, readFile, rm, writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {dirname, join, resolve} from 'node:path';
 import {fileURLToPath} from 'node:url';
@@ -99,6 +99,15 @@ async function waitForWindow() {
 }
 
 const userDataDir = await mkdtemp(join(tmpdir(), 'moss-live-'));
+const spaceDir = await mkdtemp(join(tmpdir(), 'moss-space-'));
+await writeFile(
+  join(spaceDir, 'notes.txt'),
+  'the quick brown fox\nsecond line\n',
+);
+await writeFile(
+  join(userDataDir, 'settings.json'),
+  JSON.stringify({version: 1, modelUrl: url, spaceRoot: spaceDir}, null, 2),
+);
 const child = spawn(
   electronPath,
   ['.', `--remote-debugging-port=${DEBUG_PORT}`],
@@ -131,6 +140,36 @@ try {
     'tools      ',
     status.tools === undefined ? 'not reported' : String(status.tools),
   );
+
+  /*
+   * A file journey: ask for a read, and require that the tool actually ran and the
+   * result actually came back. This is the one thing a canned driver cannot show.
+   */
+  const read = JSON.parse(
+    await evaluate(
+      `(async () => JSON.stringify(await window.moss.call('turn.start', {text: 'Read notes.txt and tell me what the first line says.'})))()`,
+    ),
+  );
+  const readEvents = JSON.parse(
+    await evaluate(
+      `(async () => JSON.stringify((await window.moss.call('sessions.get', {sessionId: ${JSON.stringify(read.sessionId)}})).events))()`,
+    ),
+  );
+  const calls = readEvents.filter((event) => event.type === 'tool.call');
+  const results = readEvents.filter((event) => event.type === 'tool.result');
+  console.log(
+    'tools used ',
+    calls.map((event) => event.tool).join(', ') || 'none',
+  );
+  if (!calls.some((event) => event.tool === 'read_file')) {
+    problems.push(
+      'the model answered without reading the file it was pointed at',
+    );
+  } else if (!results.some((event) => event.ok === true)) {
+    problems.push(
+      `the read failed: ${String(results[0]?.result ?? 'no result')}`,
+    );
+  }
 
   // One real turn. The question is short so a slow model still finishes.
   const started = JSON.parse(
@@ -165,6 +204,50 @@ try {
     );
   }
 
+  /*
+   * A gated journey: ask for something that changes the file. Whether the model
+   * asks for the right tool is its own judgement, so a model that answers in prose
+   * is recorded rather than failed — the app's half of this is the card, and the
+   * card is only reachable if a call is proposed.
+   */
+  await evaluate(
+    `(async () => { await window.moss.call('turn.start', {text: 'Replace the contents of notes.txt with the single line: rewritten'}); return 'ok'; })()`,
+  );
+  const gate = JSON.parse(
+    await evaluate(
+      `(async () => {
+        const listed = await window.moss.call('sessions.list', undefined);
+        for (const summary of listed) {
+          const transcript = await window.moss.call('sessions.get', {sessionId: summary.id});
+          const waiting = transcript.pendingGates[0];
+          if (waiting !== undefined) return JSON.stringify({...waiting, sessionId: summary.id});
+        }
+        return JSON.stringify(null);
+      })()`,
+    ),
+  );
+
+  if (gate === null) {
+    console.log(
+      'gate       ',
+      'the model proposed no change, so there was nothing to approve',
+    );
+  } else {
+    await evaluate(
+      `(async () => { await window.moss.call('turn.approve', {sessionId: ${JSON.stringify(gate.sessionId)}, callId: ${JSON.stringify(gate.callId)}, confirmed: true}); return 'ok'; })()`,
+    );
+    const after = await readFile(join(spaceDir, 'notes.txt'), 'utf8').catch(
+      () => '',
+    );
+    console.log(
+      'gate       ',
+      `${gate.tool} approved; notes.txt now reads ${JSON.stringify(after.trim())}`,
+    );
+    if (!after.includes('rewritten')) {
+      problems.push('the approved write did not reach the file');
+    }
+  }
+
   // Open the conversation the way a person would, so the picture shows the turn.
   await evaluate(`(() => {
     const item = document.querySelector('.session-item');
@@ -184,6 +267,7 @@ try {
 
 child.kill('SIGTERM');
 await rm(userDataDir, {recursive: true, force: true}).catch(() => undefined);
+await rm(spaceDir, {recursive: true, force: true}).catch(() => undefined);
 
 if (problems.length > 0) {
   console.error('\nFAIL:');

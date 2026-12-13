@@ -1,13 +1,16 @@
 /**
- * The real driver: a conversation, a model server, and the events in between.
+ * The real driver: a conversation, a model server, and the tools in between.
  *
- * It owns one invocation and writes nothing. Everything durable — the question,
- * the answer, the tool results, the outcome — is the engine's, which is why this
- * file has no notion of a turn id beyond passing it along.
+ * It owns one invocation and writes nothing durable. Everything the log holds — the
+ * question, the answer, the calls, the results, the outcome — is the engine's. What
+ * this file does is run the loop the model needs: ask, run what it asked for, ask
+ * again with the results, and stop at either an answer or a decision the person has
+ * to make.
  *
- * The endpoint is resolved per invocation rather than remembered. A stored address
- * is history: a server that moved, or stopped, has to be a refusal before the turn
- * starts rather than a failure halfway through an answer.
+ * The events it keeps for its own next request are the same shapes the engine
+ * stores, which is deliberate: a driver that built a different view of the
+ * conversation for itself would eventually send the model something the transcript
+ * does not contain.
  */
 import type {
   DriverEvent,
@@ -15,7 +18,16 @@ import type {
   DriverRun,
   TurnDriver,
 } from '../driver.js';
+import type {SessionEvent} from '../events.js';
+import {CORE_TOOLS, toolNamed} from '../tools/core-tools.js';
+import {jsonSchemaOf} from '../tools/contract.js';
+import type {
+  ToolContext,
+  ToolDefinition,
+  ToolOutcome,
+} from '../tools/contract.js';
 import {chatStream} from './client.js';
+import type {OpenAiTool, OpenAiToolCall} from './client.js';
 import {messagesFrom} from './messages.js';
 
 export interface ModelConfig {
@@ -27,87 +39,395 @@ export interface ModelConfig {
 export interface OpenAiDriverOptions {
   /** Resolved for each invocation; a problem is reported as a failed turn. */
   config: () => Promise<ModelConfig | {problem: string}>;
-  /**
-   * The instruction this turn runs under.
-   *
-   * Phase 4 composes this from the contract, the tool list and memory. Until
-   * then it is short on purpose: a long prompt here would be a second one to
-   * delete later.
-   */
+  /** The instruction this turn runs under. Phase 4 composes the real one. */
   system?: () => string;
+  /** The folder this turn may touch, when the person has chosen one. */
+  workspaceRoot?: () => Promise<string | undefined>;
+  /** Injected by tests; the app offers the core set. */
+  tools?: () => readonly ToolDefinition[];
   fetchImpl?: typeof fetch;
 }
 
+/**
+ * How many times one invocation may go back to the model with results.
+ *
+ * The engine caps model steps as well; this is a second, closer ceiling so a
+ * driver that keeps proposing calls stops with a sentence rather than by exhausting
+ * a budget the person cannot see.
+ */
+const MAX_ROUNDS = 8;
+
 const FALLBACK_SYSTEM =
-  'You are Moss, a desktop assistant. Answer in the language the person wrote ' +
-  'to you in, and keep to it. Be brief and concrete.';
+  'You are Moss, a desktop assistant. Answer in the language the person wrote to ' +
+  'you in, and keep to it. Be brief and concrete.';
+
+/**
+ * What the model reads when the person declines.
+ *
+ * The refusal itself is not enough. A small model told only that a call was
+ * rejected reads it as an obstacle and looks for another route — a live run in a
+ * previous build answered a denied overwrite by asking to run a shell command that
+ * made the same change. So the refusal carries the instruction.
+ */
+const DECLINED =
+  'The person declined this call. Do not achieve the same change with another ' +
+  'tool. Stop and say what you had done so far.';
 
 export function createOpenAiDriver(options: OpenAiDriverOptions): TurnDriver {
-  async function* stream(
-    history: DriverRun['history'],
-    signal: AbortSignal,
-  ): AsyncGenerator<DriverEvent> {
-    yield {type: 'step'};
+  const tools = options.tools ?? (() => CORE_TOOLS);
 
+  /** The tools this turn may offer: no Space, no file tools. */
+  function offeredFor(root: string | undefined): readonly ToolDefinition[] {
+    return root === undefined
+      ? tools().filter((tool) => tool.requiresWorkspace !== true)
+      : tools();
+  }
+
+  function schemaOf(definition: ToolDefinition): OpenAiTool {
+    return {
+      type: 'function',
+      function: {
+        name: definition.name,
+        description: definition.description,
+        parameters: jsonSchemaOf(definition),
+      },
+    };
+  }
+
+  async function execute(
+    definition: ToolDefinition,
+    rawArgs: unknown,
+    context: ToolContext,
+  ): Promise<ToolOutcome & {args: Record<string, unknown>}> {
+    const args =
+      typeof rawArgs === 'object' && rawArgs !== null
+        ? (rawArgs as Record<string, unknown>)
+        : {};
+    let parsed: Record<string, unknown>;
+    try {
+      parsed = definition.parameters.parse(args) as Record<string, unknown>;
+    } catch (error) {
+      const issue = (
+        error as {issues?: Array<{message?: string; path?: unknown[]}>}
+      ).issues?.[0];
+      return {
+        ok: false,
+        result:
+          `The arguments do not match what ${definition.name} accepts` +
+          `${issue?.message === undefined ? '.' : `: ${issue.message}`}`,
+        args,
+      };
+    }
+    try {
+      return {...(await definition.execute(parsed, context)), args};
+    } catch (error) {
+      return {
+        ok: false,
+        result: `The tool failed: ${String((error as Error).message)}`,
+        args,
+      };
+    }
+  }
+
+  async function* turn(input: {
+    history: readonly SessionEvent[];
+    signal: AbortSignal;
+    decisions?: readonly {callId: string; confirmed: boolean}[];
+  }): AsyncGenerator<DriverEvent> {
     const resolved = await options.config();
     if ('problem' in resolved) {
       yield {type: 'error', message: resolved.problem, code: 'model'};
       return;
     }
 
+    const root = await options.workspaceRoot?.();
+    const context: ToolContext | undefined =
+      root === undefined
+        ? undefined
+        : {workspaceRoot: root, signal: input.signal};
+    const offered = offeredFor(root);
+    const schemas = offered.map(schemaOf);
+
     const system = options.system?.() ?? FALLBACK_SYSTEM;
-    const messages = messagesFrom(history, system);
+    let working: SessionEvent[] = [...input.history];
+    let decisions = input.decisions;
 
-    let text = '';
-    let reasoning = '';
+    for (let round = 0; round < MAX_ROUNDS; round += 1) {
+      /*
+       * A resume starts by settling the calls the person has answered. Their
+       * decision is expressed as the call running or not, and both of those are
+       * results the model reads on its next request.
+       */
+      if (decisions !== undefined && decisions.length > 0) {
+        for (const decision of decisions) {
+          const gate = working.find(
+            (event) =>
+              event.type === 'approval.requested' &&
+              event.callId === decision.callId,
+          );
+          if (gate?.type !== 'approval.requested') {
+            continue;
+          }
 
-    for await (const chunk of chatStream({
-      url: resolved.url,
-      ...(resolved.model === undefined ? {} : {model: resolved.model}),
-      messages,
-      signal,
-      ...(options.fetchImpl === undefined
-        ? {}
-        : {fetchImpl: options.fetchImpl}),
-    })) {
-      if (chunk.type === 'reasoning') {
-        reasoning += chunk.text;
-        yield {type: 'reasoning', text: chunk.text, partial: true};
-        continue;
+          const definition = toolNamed(gate.tool);
+          if (definition === undefined || context === undefined) {
+            yield {
+              type: 'tool.result',
+              callId: gate.callId,
+              tool: gate.tool,
+              ok: false,
+              result: `"${gate.tool}" cannot run here.`,
+            };
+            continue;
+          }
+
+          if (!decision.confirmed) {
+            yield {
+              type: 'tool.result',
+              callId: gate.callId,
+              tool: gate.tool,
+              ok: false,
+              result: DECLINED,
+            };
+            continue;
+          }
+
+          const outcome = await execute(definition, gate.args, context);
+          yield {
+            type: 'tool.result',
+            callId: gate.callId,
+            tool: gate.tool,
+            ok: outcome.ok,
+            result: outcome.result,
+          };
+        }
+        decisions = undefined;
       }
-      if (chunk.type === 'text') {
-        text += chunk.text;
-        yield {type: 'text', text: chunk.text, partial: true};
-        continue;
+
+      yield {type: 'step'};
+
+      let text = '';
+      let reasoning = '';
+      let calls: OpenAiToolCall[] = [];
+
+      for await (const chunk of chatStream({
+        url: resolved.url,
+        ...(resolved.model === undefined ? {} : {model: resolved.model}),
+        messages: messagesFrom(working, system),
+        ...(schemas.length === 0 ? {} : {tools: schemas}),
+        signal: input.signal,
+        ...(options.fetchImpl === undefined
+          ? {}
+          : {fetchImpl: options.fetchImpl}),
+      })) {
+        if (chunk.type === 'reasoning') {
+          reasoning += chunk.text;
+          yield {type: 'reasoning', text: chunk.text, partial: true};
+          continue;
+        }
+        if (chunk.type === 'text') {
+          text += chunk.text;
+          yield {type: 'text', text: chunk.text, partial: true};
+          continue;
+        }
+        if (chunk.type === 'tool_calls') {
+          calls = chunk.calls;
+        }
       }
-      if (chunk.type === 'tool_calls') {
+
+      if (text.trim().length > 0) {
+        yield {
+          type: 'message',
+          text,
+          ...(reasoning.trim().length === 0 ? {} : {reasoning}),
+        };
+        working = [
+          ...working,
+          {
+            ...stamp(input.history),
+            type: 'assistant.message',
+            author: 'Moss',
+            text,
+            ...(reasoning.trim().length === 0 ? {} : {reasoning}),
+          } as SessionEvent,
+        ];
+      }
+
+      if (calls.length === 0) {
+        yield {type: 'done'};
+        return;
+      }
+
+      for (const call of calls) {
+        const args = parseArguments(call.function.arguments);
+        const callId = call.id.length > 0 ? call.id : `call_${round}`;
+        const definition = toolNamed(call.function.name);
+
+        yield {
+          type: 'tool.call',
+          callId,
+          tool: call.function.name,
+          args,
+        };
+        working = [
+          ...working,
+          {
+            ...stamp(input.history),
+            type: 'tool.call',
+            callId,
+            tool: call.function.name,
+            args,
+          } as SessionEvent,
+        ];
+
+        if (definition === undefined) {
+          yield {
+            type: 'tool.result',
+            callId,
+            tool: call.function.name,
+            ok: false,
+            result: `There is no tool called "${call.function.name}" in this build.`,
+          };
+          continue;
+        }
+        if (context === undefined) {
+          yield {
+            type: 'tool.result',
+            callId,
+            tool: call.function.name,
+            ok: false,
+            result:
+              'No folder is chosen, so the file tools cannot run. Ask the person ' +
+              'to pick one in the Space panel.',
+          };
+          continue;
+        }
+
         /*
-         * Not yet. This turn offered the model no tools, so a call here would be
-         * an invention; the engine reports the turn as silent rather than running
-         * a function nobody declared.
+         * The gate is decided here, before the tool is offered the call — which is
+         * what "gated in code, not in the prompt" means. A call that needs the
+         * person parks the turn, and the engine leaves it without a terminal event
+         * so a reload redraws the same card.
          */
-        continue;
+        const needsApproval =
+          (await definition.needsApproval?.(args, context)) === true;
+        if (needsApproval) {
+          yield {
+            type: 'approval.request',
+            callId,
+            tool: call.function.name,
+            args,
+            hint: hintFor(definition, args),
+          };
+          return;
+        }
+
+        const outcome = await execute(definition, args, context);
+        yield {
+          type: 'tool.result',
+          callId,
+          tool: call.function.name,
+          ok: outcome.ok,
+          result: outcome.result,
+        };
+        working = [
+          ...working,
+          {
+            ...stamp(input.history),
+            type: 'tool.result',
+            callId,
+            tool: call.function.name,
+            ok: outcome.ok,
+            result: outcome.result,
+          } as SessionEvent,
+        ];
       }
     }
 
-    if (text.trim().length > 0 || reasoning.trim().length > 0) {
-      yield {
-        type: 'message',
-        text,
-        ...(reasoning.trim().length === 0 ? {} : {reasoning}),
-      };
-    }
-    yield {type: 'done'};
+    yield {
+      type: 'error',
+      message:
+        'The turn kept asking for tools without finishing. Ask it to do one ' +
+        'smaller thing at a time.',
+      code: 'steps',
+    };
   }
 
   return {
     run(input: DriverRun): AsyncGenerator<DriverEvent> {
-      return stream(input.history, input.signal);
+      return turn({history: input.history, signal: input.signal});
     },
     resume(input: DriverResume): AsyncGenerator<DriverEvent> {
-      // With no tools there is nothing a decision can resume; the history already
-      // holds it, so continuing the conversation is the whole job.
-      return stream(input.history, input.signal);
+      return turn({
+        history: input.history,
+        signal: input.signal,
+        decisions: input.decisions,
+      });
     },
+  };
+}
+
+/** Arguments as the model sent them, or nothing worth failing over. */
+function parseArguments(raw: string): Record<string, unknown> {
+  if (raw.trim().length === 0) {
+    return {};
+  }
+  try {
+    const parsed = JSON.parse(raw) as unknown;
+    return typeof parsed === 'object' && parsed !== null
+      ? (parsed as Record<string, unknown>)
+      : {};
+  } catch {
+    return {};
+  }
+}
+
+/**
+ * What the card says.
+ *
+ * Written here rather than derived from the schema, because the person reading it
+ * is deciding whether to lose a file and a field name is not an answer. `delete`
+ * says the thing that matters, which is that there is no bin.
+ */
+function hintFor(
+  definition: ToolDefinition,
+  args: Record<string, unknown>,
+): string {
+  const path = typeof args.path === 'string' ? args.path : 'that file';
+  if (definition.name === 'delete_file') {
+    return `This deletes ${path} for good. There is no bin to get it back from.`;
+  }
+  if (definition.name === 'write_file') {
+    return `This replaces the contents of ${path}. What is in it now will be gone.`;
+  }
+  if (definition.name === 'move_file') {
+    const to = typeof args.to === 'string' ? args.to : 'somewhere else';
+    return `This moves ${path} to ${to}, replacing what is there.`;
+  }
+  return `${definition.name} would change something in the Space.`;
+}
+
+/**
+ * A counter for the events the driver keeps for its own next request.
+ *
+ * They never reach the log — the engine writes its own — so the only requirement
+ * is that two of them in one request are distinguishable.
+ */
+let workingId = 0;
+
+/** A timestamp for the events the driver keeps for its own next request. */
+function stamp(history: readonly SessionEvent[]): {
+  id: string;
+  sessionId: string;
+  at: string;
+  turnId: string;
+} {
+  const last = history.at(-1);
+  workingId += 1;
+  return {
+    id: `working-${String(workingId)}`,
+    sessionId: last?.sessionId ?? '',
+    at: new Date().toISOString(),
+    turnId: last !== undefined && 'turnId' in last ? last.turnId : '',
   };
 }

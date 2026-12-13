@@ -57,6 +57,16 @@ export interface SessionTranscript {
   running: boolean;
 }
 
+/** The folder the file tools are confined to, and what is in it. */
+export interface SpaceInfo {
+  /** Absent until the person chooses one. */
+  root?: string;
+  /** The top level only; the transcript is where depth belongs. */
+  entries: Array<{name: string; dir: boolean}>;
+  /** True when the folder could not be read, with the reason. */
+  problem?: string;
+}
+
 /**
  * Every call the window may make, with the parameters and the answer.
  *
@@ -82,6 +92,9 @@ export interface AgentCallMap {
   'model.status': {params: undefined; result: ModelStatus};
   /** Saves a new address, then reports what it finds there. */
   'model.set': {params: {url: string}; result: ModelStatus};
+  'space.info': {params: undefined; result: SpaceInfo};
+  /** Opens the folder picker; answers with the folder as it stands afterwards. */
+  'space.choose': {params: undefined; result: SpaceInfo};
 }
 
 export type AgentCallMethod = keyof AgentCallMap;

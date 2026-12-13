@@ -692,3 +692,46 @@ textarea {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+
+/* The Space: which folder, and what is in the top of it. */
+.space-root {
+  margin: 0 0 8px;
+  padding: 0 16px;
+  overflow: hidden;
+  color: var(--text-dim);
+  font-family: var(--mono);
+  font-size: 11.5px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.space-list {
+  margin: 0;
+  padding: 0 8px;
+  overflow-y: auto;
+  list-style: none;
+  font-family: var(--mono);
+  font-size: 11.5px;
+}
+
+.space-list li {
+  padding: 3px 8px;
+  overflow: hidden;
+  border-radius: 5px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.space-dir {
+  color: var(--text);
+}
+
+/* A leading slash marks a folder without needing an icon to say so. */
+.space-dir::before {
+  content: '/ ';
+  color: var(--accent);
+}
+
+.space-file {
+  color: var(--text-faint);
+}

@@ -16,14 +16,14 @@ The header badge tells you what the server reports: the model, its context windo
 and whether its template can render tool calls at all.
 
 What works today: a conversation appended to a file that survives a reload; answers
-streamed from your server with its reasoning kept and replayed; the model card at
-the top right, which is the whole of Settings; and underneath it, a turn machine
-with tool calls and approval cards that is exercised by a scripted driver rather
-than by tools.
+streamed from your server with its reasoning kept and replayed; seven tools —
+read, list, search, write, move, delete and the time — confined to a folder you
+choose in the Space panel; and an approval card before anything is replaced or
+deleted, which survives quitting and reopening.
 
-What does not yet: the real tools, memory, and choosing a folder. A tool call in a
-real conversation is not possible until phase 3, so ask it questions rather than
-favours.
+What does not yet: memory, and compaction for long conversations. It knows nothing
+about you between conversations, and a very long chat will eventually reach the
+bottom of its window.
 
 The previous build is not gone. It is tagged `pre-rewrite` in git, and its
 conversations live in `Moss Agent` in your application-data folder, which this

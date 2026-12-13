@@ -10,7 +10,7 @@
 import {join} from 'node:path';
 import {fileURLToPath} from 'node:url';
 
-import {app, BrowserWindow, ipcMain} from 'electron';
+import {app, BrowserWindow, dialog, ipcMain} from 'electron';
 
 import {
   CORE_VERSION,
@@ -23,7 +23,9 @@ import {
   normaliseEndpoint,
   probeModel,
 } from '@moss/core';
-import type {AgentUiEvent, AppInfo, ModelStatus} from '@moss/core';
+import {readdir} from 'node:fs/promises';
+
+import type {AgentUiEvent, AppInfo, ModelStatus, SpaceInfo} from '@moss/core';
 
 const here = fileURLToPath(new URL('.', import.meta.url));
 
@@ -101,6 +103,12 @@ function turnEngine(): TurnEngine {
             const current = await settingsStore().load();
             return {url: current.modelUrl};
           },
+          /*
+           * The folder is read per turn as well: a Space that was cleared, or a
+           * drive that is no longer mounted, is a turn with no file tools rather
+           * than a refusal to run.
+           */
+          workspaceRoot: async () => (await settingsStore().load()).spaceRoot,
         }),
     onUpdate: (sessionId, update) => {
       if (update.type === 'delta') {
@@ -129,6 +137,40 @@ async function appInfo(): Promise<AppInfo> {
     dataDir: app.getPath('userData'),
     scripted: SCRIPTED,
   };
+}
+
+/**
+ * The folder, and what is in it.
+ *
+ * The top level only: the panel answers "which folder am I in, and what is here",
+ * and the transcript is where depth belongs. A listing that recursed would be a
+ * second file browser, which this build does not have.
+ */
+async function spaceInfo(): Promise<SpaceInfo> {
+  const current = await settingsStore().load();
+  const root = current.spaceRoot;
+  if (root === undefined) {
+    return {entries: []};
+  }
+  try {
+    const entries = await readdir(root, {withFileTypes: true});
+    const sorted = entries
+      .map((entry) => ({name: entry.name, dir: entry.isDirectory()}))
+      .sort((left, right) =>
+        left.dir === right.dir
+          ? left.name.localeCompare(right.name)
+          : left.dir
+            ? -1
+            : 1,
+      );
+    return {root, entries: sorted.slice(0, 200)};
+  } catch (error) {
+    return {
+      root,
+      entries: [],
+      problem: `Could not read that folder: ${String((error as Error).message)}`,
+    };
+  }
 }
 
 async function modelStatus(): Promise<ModelStatus> {
@@ -208,6 +250,22 @@ ipcMain.handle(
 
       case 'model.status':
         return modelStatus();
+
+      case 'space.info':
+        return spaceInfo();
+
+      case 'space.choose': {
+        const picked = await dialog.showOpenDialog({
+          title: 'Choose the folder Moss may work in',
+          properties: ['openDirectory', 'createDirectory'],
+        });
+        const chosen = picked.filePaths[0];
+        if (picked.canceled || chosen === undefined) {
+          return spaceInfo();
+        }
+        await settingsStore().save({spaceRoot: chosen});
+        return spaceInfo();
+      }
 
       case 'model.set': {
         await settingsStore().save({modelUrl: String(input.url ?? '')});

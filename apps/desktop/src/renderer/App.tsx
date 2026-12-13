@@ -141,13 +141,43 @@ export function App() {
           <div className="pane-head">
             <h2>Space</h2>
           </div>
-          <p className="empty">
-            No folder chosen. Every file tool is confined to the folder you pick
-            here, and a path that leaves it is refused rather than resolved.
-          </p>
+          {agent.space.root === undefined ? (
+            <p className="empty">
+              No folder chosen. Every file tool is confined to the folder you
+              pick here, and a path that leaves it is refused rather than
+              resolved.
+            </p>
+          ) : (
+            <>
+              <p className="space-root" title={agent.space.root}>
+                {agent.space.root.split('/').pop()}
+              </p>
+              {agent.space.problem === undefined ? null : (
+                <p className="status-bad">{agent.space.problem}</p>
+              )}
+              <ul className="space-list">
+                {agent.space.entries.map((entry) => (
+                  <li
+                    key={entry.name}
+                    className={entry.dir ? 'space-dir' : 'space-file'}
+                  >
+                    {entry.name}
+                  </li>
+                ))}
+              </ul>
+            </>
+          )}
           <div className="pane-foot">
-            <button type="button" disabled>
-              Choose a folder
+            <button
+              type="button"
+              className="button-quiet"
+              onClick={() => {
+                void agent.chooseSpace();
+              }}
+            >
+              {agent.space.root === undefined
+                ? 'Choose a folder'
+                : 'Change folder'}
             </button>
           </div>
         </aside>

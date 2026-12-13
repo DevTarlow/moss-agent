@@ -1,0 +1,186 @@
+import {
+  mkdtemp,
+  mkdir,
+  readFile,
+  rm,
+  symlink,
+  writeFile,
+} from 'node:fs/promises';
+import {join} from 'node:path';
+
+import {afterEach, beforeEach, describe, expect, it} from 'vitest';
+
+import {
+  currentTime,
+  deleteFileTool,
+  listDir,
+  moveFileTool,
+  readFileTool,
+  searchFiles,
+  writeFileTool,
+} from './core-tools.js';
+import type {ToolContext} from './contract.js';
+import {PathOutsideWorkspaceError, resolveInsideWorkspace} from './paths.js';
+
+let root: string;
+let context: ToolContext;
+
+beforeEach(async () => {
+  root = await mkdtemp(join(process.cwd(), '.moss-space-'));
+  context = {workspaceRoot: root, signal: new AbortController().signal};
+});
+
+afterEach(async () => {
+  await rm(root, {recursive: true, force: true});
+});
+
+describe('the confinement', () => {
+  it('resolves a path inside the Space', async () => {
+    await writeFile(join(root, 'notes.txt'), 'hello');
+    await expect(resolveInsideWorkspace(root, 'notes.txt')).resolves.toBe(
+      join(root, 'notes.txt'),
+    );
+  });
+
+  it('refuses a path that climbs out', async () => {
+    await expect(
+      resolveInsideWorkspace(root, '../../etc/passwd'),
+    ).rejects.toBeInstanceOf(PathOutsideWorkspaceError);
+  });
+
+  it('refuses an absolute path outside', async () => {
+    await expect(resolveInsideWorkspace(root, '/etc/passwd')).rejects.toThrow(
+      /outside the folder/u,
+    );
+  });
+
+  it('refuses a symlink that leaves the Space', async () => {
+    await symlink('/etc', join(root, 'link'));
+    await expect(resolveInsideWorkspace(root, 'link/passwd')).rejects.toThrow(
+      /outside the folder/u,
+    );
+  });
+
+  it('refuses a dangling symlink, which is neither new nor missing', async () => {
+    /*
+     * The escape this exists for: `realpath` says ENOENT for a link whose target
+     * does not exist, exactly as it does for a name that was never there, so a
+     * naive resolver appends the leaf and calls it a new file inside the Space.
+     * A write then follows the link and creates the file outside it, with no card
+     * because `stat` on the target threw.
+     */
+    await symlink(
+      join(root, '..', 'moss-outside-target.txt'),
+      join(root, 'dangling'),
+    );
+    await expect(
+      resolveInsideWorkspace(root, 'dangling'),
+    ).rejects.toBeInstanceOf(PathOutsideWorkspaceError);
+  });
+});
+
+describe('the file tools', () => {
+  it('writes a file and reads it back', async () => {
+    const written = await writeFileTool.execute(
+      {path: 'folder/notes.txt', content: 'line one'},
+      context,
+    );
+    expect(written.ok).toBe(true);
+    const read = await readFileTool.execute(
+      {path: 'folder/notes.txt'},
+      context,
+    );
+    expect(read).toEqual({ok: true, result: 'line one'});
+  });
+
+  it('says which file it could not find rather than failing silently', async () => {
+    const read = await readFileTool.execute({path: 'missing.txt'}, context);
+    expect(read).toEqual({
+      ok: false,
+      result: 'There is no file "missing.txt" in this Space.',
+    });
+  });
+
+  it('lists a folder, folders first', async () => {
+    await writeFile(join(root, 'a.txt'), '');
+    await mkdir(join(root, 'dir'));
+    const listed = await listDir.execute({path: '.'}, context);
+    expect(listed.ok).toBe(true);
+    expect(String(listed.result)).toMatch(/dir\s+dir/u);
+  });
+
+  it('truncates a large read and says so', async () => {
+    await writeFile(join(root, 'big.txt'), 'x'.repeat(1024 * 1024 + 10));
+    const read = await readFileTool.execute({path: 'big.txt'}, context);
+    expect(String(read.result)).toContain('[truncated:');
+  });
+
+  it('moves a file without leaving a copy behind', async () => {
+    await writeFile(join(root, 'notes.txt'), 'body');
+    await moveFileTool.execute({path: 'notes.txt', to: 'garden.txt'}, context);
+    await expect(readFile(join(root, 'notes.txt'), 'utf8')).rejects.toThrow();
+    await expect(readFile(join(root, 'garden.txt'), 'utf8')).resolves.toBe(
+      'body',
+    );
+  });
+
+  it('deletes a file, and refuses a folder', async () => {
+    await writeFile(join(root, 'gone.txt'), 'x');
+    expect((await deleteFileTool.execute({path: 'gone.txt'}, context)).ok).toBe(
+      true,
+    );
+    await mkdir(join(root, 'dir'));
+    expect((await deleteFileTool.execute({path: 'dir'}, context)).ok).toBe(
+      false,
+    );
+  });
+
+  it('searches names and contents', async () => {
+    await writeFile(
+      join(root, 'notes.txt'),
+      'the quick brown fox\nsecond line',
+    );
+    const found = await searchFiles.execute({query: 'brown'}, context);
+    expect(String(found.result)).toContain('notes.txt:1:');
+  });
+
+  it('tells the time', async () => {
+    const now = await currentTime.execute({}, context);
+    expect(String(now.result)).toMatch(/^It is .* at .* \(UTC[+-]/u);
+  });
+});
+
+describe('what needs the person first', () => {
+  it('asks before replacing a file, and not before creating one', async () => {
+    await writeFile(join(root, 'exists.txt'), 'old');
+    await expect(
+      writeFileTool.needsApproval?.({path: 'exists.txt'}, context),
+    ).resolves.toBe(true);
+    await expect(
+      writeFileTool.needsApproval?.({path: 'new.txt'}, context),
+    ).resolves.toBe(false);
+  });
+
+  it('asks before moving onto a file that is already there', async () => {
+    await writeFile(join(root, 'a.txt'), 'a');
+    await writeFile(join(root, 'b.txt'), 'b');
+    await expect(
+      moveFileTool.needsApproval?.({path: 'a.txt', to: 'b.txt'}, context),
+    ).resolves.toBe(true);
+    await expect(
+      moveFileTool.needsApproval?.({path: 'a.txt', to: 'c.txt'}, context),
+    ).resolves.toBe(false);
+  });
+
+  it('asks every time for a delete, because there is no bin', () => {
+    expect(deleteFileTool.needsApproval?.({path: 'anything'}, context)).toBe(
+      true,
+    );
+  });
+
+  it('never asks for a read or a listing', () => {
+    expect(readFileTool.needsApproval).toBeUndefined();
+    expect(listDir.needsApproval).toBeUndefined();
+    expect(searchFiles.needsApproval).toBeUndefined();
+  });
+});

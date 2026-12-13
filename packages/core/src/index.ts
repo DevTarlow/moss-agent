@@ -76,6 +76,19 @@ export type {
 export {messagesFrom} from './model/messages.js';
 export type {ChatMessage} from './model/messages.js';
 export {createOpenAiDriver} from './model/openai-driver.js';
+
+export {describeLocalTime} from './clock.js';
+export {CORE_TOOLS, toolNamed} from './tools/core-tools.js';
+export {jsonSchemaOf} from './tools/contract.js';
+export type {
+  ToolContext,
+  ToolDefinition,
+  ToolOutcome,
+} from './tools/contract.js';
+export {
+  PathOutsideWorkspaceError,
+  resolveInsideWorkspace,
+} from './tools/paths.js';
 export type {ModelConfig, OpenAiDriverOptions} from './model/openai-driver.js';
 
 export type {
@@ -89,4 +102,5 @@ export type {
   PendingGate,
   SessionSummary,
   SessionTranscript,
+  SpaceInfo,
 } from './protocol.js';

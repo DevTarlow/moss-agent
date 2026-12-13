@@ -19,6 +19,8 @@ export interface Settings {
   version: number;
   /** Where a turn is sent, normalised. */
   modelUrl: string;
+  /** The folder the file tools are confined to. Absent means no Space yet. */
+  spaceRoot?: string;
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -77,7 +79,13 @@ export class SettingsStore {
         typeof parsed.modelUrl === 'string'
           ? normaliseEndpoint(parsed.modelUrl)
           : DEFAULT_MODEL_URL;
-      this.cached = {version: SETTINGS_VERSION, modelUrl};
+      this.cached = {
+        version: SETTINGS_VERSION,
+        modelUrl,
+        ...(typeof parsed.spaceRoot === 'string' && parsed.spaceRoot.length > 0
+          ? {spaceRoot: parsed.spaceRoot}
+          : {}),
+      };
       return this.cached;
     } catch {
       this.cached = {...DEFAULT_SETTINGS};
@@ -91,7 +99,10 @@ export class SettingsStore {
    * The file is re-read first, so a newer version written by another build while
    * this window was open is a refusal rather than a replacement.
    */
-  async save(patch: {modelUrl?: string}): Promise<Settings> {
+  async save(patch: {
+    modelUrl?: string;
+    spaceRoot?: string;
+  }): Promise<Settings> {
     const current = await this.load();
     let raw: unknown;
     try {
@@ -117,6 +128,14 @@ export class SettingsStore {
         patch.modelUrl === undefined
           ? current.modelUrl
           : normaliseEndpoint(patch.modelUrl),
+      // An explicit empty string clears the Space; undefined keeps it.
+      ...(patch.spaceRoot === undefined
+        ? current.spaceRoot === undefined
+          ? {}
+          : {spaceRoot: current.spaceRoot}
+        : patch.spaceRoot.length === 0
+          ? {}
+          : {spaceRoot: patch.spaceRoot}),
     };
     await mkdir(this.root, {recursive: true});
     await writeFile(this.path(), `${JSON.stringify(next, null, 2)}\n`, 'utf8');

@@ -1,26 +1,40 @@
 /**
  * Turning a stored conversation into the messages a request carries.
  *
- * The log is the only source: what was said is replayed, and what was never
- * stored was never said. Two rules are load-bearing and both are about the model
- * being small.
+ * The log is the only source: what was said is replayed, and what was never stored
+ * was never said. Three rules are load-bearing.
  *
  * Nothing is invented. A message the person did not see cannot appear here as
  * though they had, because the only thing that writes an assistant message is the
  * engine, and only for text that arrived.
  *
  * Reasoning is replayed beside its message. A reasoning model asked to continue a
- * conversation whose private half has been deleted produces a worse turn, and some
- * templates refuse the request outright rather than degrade.
+ * conversation whose private half was deleted produces a worse turn, and some
+ * templates refuse the request rather than degrade.
+ *
+ * Every tool call gets an answer. An assistant message carrying `tool_calls` must be
+ * followed by one `tool` message per call, and a server that finds a gap refuses the
+ * whole request — not once, but on that turn and every later turn of the
+ * conversation, because the gap is in the file. The engine closes calls it knows
+ * about; this layer closes the ones it does not, which is what stops a crash halfway
+ * through a turn from making a conversation permanently unsendable.
  */
 import type {SessionEvent} from '../events.js';
+import type {OpenAiToolCall} from './client.js';
 
-export interface ChatMessage {
-  role: 'system' | 'user' | 'assistant';
-  content: string;
-  /** The model's own working for this message, when it had any. */
-  reasoning_content?: string;
-}
+export type ChatMessage =
+  | {role: 'system' | 'user'; content: string}
+  | {
+      role: 'assistant';
+      content: string;
+      reasoning_content?: string;
+      tool_calls?: OpenAiToolCall[];
+    }
+  | {role: 'tool'; tool_call_id: string; content: string};
+
+/** What a call gets when the transcript has no answer for it. */
+const UNANSWERED =
+  'This call did not run: it was never answered, so it has no result.';
 
 export function messagesFrom(
   history: readonly SessionEvent[],
@@ -41,16 +55,91 @@ export function messagesFrom(
           ? {}
           : {reasoning_content: event.reasoning}),
       });
+      continue;
+    }
+    if (event.type === 'tool.call') {
+      messages.push({
+        role: 'assistant',
+        content: '',
+        tool_calls: [
+          {
+            id: event.callId,
+            type: 'function',
+            function: {name: event.tool, arguments: JSON.stringify(event.args)},
+          },
+        ],
+      });
+      continue;
+    }
+    if (event.type === 'tool.result') {
+      messages.push({
+        role: 'tool',
+        tool_call_id: event.callId,
+        content: textOf(event.result),
+      });
     }
     /*
-     * A tool call and its result are left out until there are tools. Sending a
-     * `tool` message whose call was never sent is refused by the server, and
-     * sending the call without its answer poisons the conversation; a stored turn
-     * that used tools is only replayable once both halves have a representation
-     * here. That is phase 3's work, and the alternative — dropping them silently
-     * — would be a conversation the model cannot see the middle of.
+     * An approval is not a message. The person's decision is expressed by the call
+     * running or not, and both of those are results the model reads.
      */
   }
 
-  return messages;
+  return withoutGaps(messages);
+}
+
+/** The text of a tool result, as the model reads it. */
+function textOf(result: unknown): string {
+  if (typeof result === 'string') {
+    return result;
+  }
+  try {
+    return JSON.stringify(result);
+  } catch {
+    return String(result);
+  }
+}
+
+/**
+ * Fills in a `tool` message for any call left unanswered.
+ *
+ * The message says the call did not run rather than being empty, because an empty
+ * result reads as a tool that ran and returned nothing — a different, and wrong,
+ * thing to tell the model.
+ */
+function withoutGaps(messages: ChatMessage[]): ChatMessage[] {
+  const guarded: ChatMessage[] = [];
+  let open: {ids: string[]; answered: Set<string>} | undefined;
+
+  const close = (): void => {
+    if (open === undefined) {
+      return;
+    }
+    for (const id of open.ids) {
+      if (!open.answered.has(id)) {
+        guarded.push({role: 'tool', tool_call_id: id, content: UNANSWERED});
+      }
+    }
+    open = undefined;
+  };
+
+  for (const message of messages) {
+    if (message.role === 'tool') {
+      if (open !== undefined && open.ids.includes(message.tool_call_id)) {
+        open.answered.add(message.tool_call_id);
+      }
+      guarded.push(message);
+      continue;
+    }
+    close();
+    guarded.push(message);
+    if (message.role === 'assistant' && message.tool_calls !== undefined) {
+      open = {
+        ids: message.tool_calls.map((call) => call.id),
+        answered: new Set<string>(),
+      };
+    }
+  }
+
+  close();
+  return guarded;
 }
