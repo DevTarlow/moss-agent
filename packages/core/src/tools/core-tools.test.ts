@@ -146,6 +146,64 @@ describe('the file tools', () => {
     expect(String(found.result)).toContain('notes.txt:1:');
   });
 
+  it('answers with a line a model can paste straight into an edit', async () => {
+    /*
+     * The trail this closes: the hit was trimmed, so `  reviewer: nobody` came back as
+     * `reviewer: nobody` — text the file does not contain. A model that pasted it into
+     * `edit_file` was told the text was not there and went looking again for what it
+     * had already been shown. A search result is something a model copies, so a path
+     * is relative to the Space and the text is the file's own line.
+     */
+    await writeFile(join(root, 'notes.txt'), 'a\n  reviewer: nobody\nb\n');
+    const found = await searchFiles.execute({query: 'reviewer'}, context);
+    const hit = String(found.result).split('\n')[0];
+    expect(hit).toBe('notes.txt:2:   reviewer: nobody');
+    const edit = await editFileTool.execute(
+      {
+        path: 'notes.txt',
+        find: hit.slice('notes.txt:2: '.length),
+        replace: '  reviewer: tarlow',
+      },
+      context,
+    );
+    expect(edit.ok).toBe(true);
+    await expect(readFile(join(root, 'notes.txt'), 'utf8')).resolves.toBe(
+      'a\n  reviewer: tarlow\nb\n',
+    );
+  });
+
+  it('searches inside one file when the path names a file', async () => {
+    /*
+     * The failure this replaces cost a turn: `readdir` on a file throws, the throw was
+     * swallowed, and the answer was "Nothing in this Space matches" — twice, while the
+     * text was in the file the model had just named. It believed the answer and spent
+     * the rest of its steps looking for what it had been told was not there.
+     */
+    await writeFile(join(root, 'notes.txt'), 'a\n  reviewer: nobody\nb\n');
+    const found = await searchFiles.execute(
+      {query: 'reviewer', path: 'notes.txt'},
+      context,
+    );
+    expect(String(found.result)).toBe('notes.txt:2:   reviewer: nobody');
+  });
+
+  it('says when the path it was given is not there', async () => {
+    const found = await searchFiles.execute(
+      {query: 'anything', path: 'gone.txt'},
+      context,
+    );
+    expect(found.ok).toBe(false);
+    expect(String(found.result)).toContain('There is no "gone.txt"');
+  });
+
+  it('names a file it was too big to search instead of saying nothing matches', async () => {
+    await writeFile(join(root, 'huge.txt'), 'x'.repeat(300 * 1024));
+    const found = await searchFiles.execute({query: 'nowhere'}, context);
+    const text = String(found.result);
+    expect(text).toContain('Nothing in this Space matches');
+    expect(text).toContain('too big to search through: huge.txt (307200 bytes)');
+  });
+
   it('tells the time', async () => {
     const now = await currentTime.execute({}, context);
     expect(String(now.result)).toMatch(/^It is .* at .* \(UTC[+-]/u);
@@ -240,6 +298,84 @@ describe('a read bounded by the window', () => {
       String(narrow.result).length,
     );
     expect(String(narrow.result)).toContain('truncated: 8192 of 40000 bytes');
+  });
+});
+
+describe('reading on from a line', () => {
+  /** Numbered lines, so a read can be checked against the line it claims to start on. */
+  const numbered = (count: number): string =>
+    `${Array.from({length: count}, (_, index) => `line ${String(index + 1)}`).join('\n')}\n`;
+  // A function, not a constant: the Space is made per test in `beforeEach`.
+  const wide = () => ({...context, contextTokens: 32_768});
+
+  it('carries on from the line the cut one named, without repeating itself', async () => {
+    /*
+     * The trail this shortens: a 40 KB file arrived as its first 16 KB, and the model
+     * had five more calls of hunting for text it could not read. Continuing from the
+     * line the result names is the whole point of the number being in the message.
+     */
+    await writeFile(join(root, 'long.txt'), numbered(4000));
+    const first = String(
+      (await readFileTool.execute({path: 'long.txt'}, wide())).result,
+    );
+    const next = Number(/from=(\d+)/u.exec(first)?.[1]);
+    expect(next).toBeGreaterThan(1);
+    const second = String(
+      (await readFileTool.execute({path: 'long.txt', from: next}, wide())).result,
+    );
+    expect(second.startsWith(`line ${String(next)}\n`)).toBe(true);
+    expect(second).not.toContain('line 1\n');
+  });
+
+  it('stops at the lines it was asked for and says where to carry on', async () => {
+    await writeFile(join(root, 'long.txt'), numbered(100));
+    const read = String(
+      (
+        await readFileTool.execute(
+          {path: 'long.txt', from: 10, lines: 3},
+          wide(),
+        )
+      ).result,
+    );
+    expect(read).toContain('line 10\nline 11\nline 12\n');
+    expect(read).not.toContain('line 13');
+    expect(read).toContain('[stopped after 3 lines.');
+    expect(read).toContain('from=13');
+  });
+
+  it('says how long the file is when asked past its end', async () => {
+    await writeFile(join(root, 'long.txt'), numbered(10));
+    const read = String(
+      (await readFileTool.execute({path: 'long.txt', from: 99}, wide())).result,
+    );
+    expect(read).toContain('is 10 lines long');
+  });
+
+  it('says to search rather than read on when one line is longer than a read', async () => {
+    /*
+     * A model told only "truncated" reads again from the beginning, which is the same
+     * bytes forever. There is no line to continue from here, and the message says so
+     * instead of offering a `from` that would return the same span.
+     */
+    await writeFile(join(root, 'one.txt'), 'x'.repeat(40_000));
+    const read = String(
+      (await readFileTool.execute({path: 'one.txt'}, wide())).result,
+    );
+    expect(read).toContain('one unbroken line');
+    expect(read).not.toContain('read_file again with from=');
+  });
+
+  it('takes a line number the model sent as a string', async () => {
+    /*
+     * A model handed a number schema still writes `"from": "4"`. The schema coerces it
+     * on the way in and this reads it the same way, so the call does not cost a round
+     * trip to be refused.
+     */
+    await writeFile(join(root, 'long.txt'), numbered(10));
+    const read = String(
+      (await readFileTool.execute({path: 'long.txt', from: '4'}, wide())).result,
+    );
+    expect(read.startsWith('line 4\n')).toBe(true);
   });
 });
 
@@ -363,6 +499,33 @@ describe('changing part of a file', () => {
     );
     expect(folder.ok).toBe(false);
     expect(String(folder.result)).toContain('folder, not a file');
+  });
+
+  it('quotes the line as it now reads, so the model need not read it back', async () => {
+    /*
+     * What this replaces: the answer said "1 place changed" and nothing about what was
+     * there now, so the model read the file to check and then ran the same edit again —
+     * a call that failed because the text it wanted had already been replaced. This
+     * model did exactly that in the eval, and the trail halved when the answer said.
+     */
+    await writeFile(join(root, 'notes.txt'), 'a\n  - reviewer: nobody\nb\n');
+    const edit = await editFileTool.execute(
+      {path: 'notes.txt', find: '- reviewer: nobody', replace: '- reviewer: tarlow'},
+      context,
+    );
+    expect(edit.ok).toBe(true);
+    expect(String(edit.result)).toContain('The line now reads: "  - reviewer: tarlow"');
+  });
+
+  it('says only what it changed when a deletion leaves no line to quote', async () => {
+    await writeFile(join(root, 'notes.txt'), 'keep\ndrop me\n');
+    const edit = await editFileTool.execute(
+      {path: 'notes.txt', find: 'drop me\n', replace: ''},
+      context,
+    );
+    expect(edit.ok).toBe(true);
+    expect(String(edit.result)).toContain('Changed 1 place');
+    expect(String(edit.result)).not.toContain('The line now reads');
   });
 
   it('asks the person every time, like every other change', () => {

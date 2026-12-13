@@ -27,6 +27,16 @@ than truncating. So `edit_file` takes the exact text to change and what it becom
 refuses a snippet it finds twice rather than guessing which one you meant, and asks
 before it writes.
 
+Finding the text to change is the other half, and it was the expensive one. A search
+answers as `path:line: text`, with the line exactly as the file holds it —
+indentation included — so what you are shown is what you can hand to `edit_file`,
+instead of a tidied version it has to read the file again to recover. A search takes
+one file or a whole folder as its place to look. Reading a large file is a window
+rather than a beginning: the result says which line to carry on from, and takes the
+line to start at, so reaching the end of a long document is a few reads rather than
+the same one repeated. `edit_file` quotes the line back as it now reads, so nothing
+has to be checked twice.
+
 **Settings** is one screen, opened from the model badge in the header. It has the
 server, the folder the file tools are confined to, how the model is asked to sample,
 what a turn may spend, and memory — the last of which you can read and correct, because
@@ -43,7 +53,8 @@ What it does: a conversation appended to a file that survives a reload; answers
 streamed from your server with its reasoning kept and replayed; nine tools —
 read, list, search, write, edit, move, delete, the time and memory — the file ones
 confined to a folder you choose in the Space panel, and a read cut short, with a note
-saying so, when a file is bigger than one turn can hold; an approval card before
+saying so and naming the line to carry on from, when a file is bigger than one turn
+can hold; an approval card before
 anything is replaced, edited or deleted,
 which survives quitting and reopening; memory that crosses conversations — tell it
 your name in one and ask in another, and it is written down before the answer that
@@ -67,7 +78,7 @@ build deliberately does not open.
 pnpm install
 pnpm dev                              # the window, in development
 pnpm --filter @moss/desktop verify    # boot it and prove it works
-pnpm --filter @moss/desktop eval      # ten jobs, scored, against your server
+pnpm --filter @moss/desktop eval      # eleven jobs, scored, against your server
 pnpm --filter @moss/desktop package   # build the AppImage
 pnpm --filter @moss/desktop packaged  # boot what that built
 ```

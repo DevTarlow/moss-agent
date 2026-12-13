@@ -74,6 +74,22 @@ listed, and each one is here because a build got it wrong once.
    reasoned about together to see it, which is why it is written down here. The size is
    the test: bigger than a full read, and the contents were never sent.
 
+   **A cut result says where to carry on, and a search says what it did not look in.**
+   A result the model cannot act on is only half a result: a read of a large file names
+   the line after the last one it returned, and `read_file` takes `from` and `lines` to
+   start there, because the one thing guaranteed not to find the missing part is reading
+   the same beginning again. A file with no line break in its first read has no later
+   line to offer, and the result says to search instead of naming a `from` that would
+   return the same span. A search names every file it skipped as too large to scan,
+   because "nothing matches" and "nothing I looked in matches" are otherwise the same
+   sentence. And a search whose `path` names a file searches that file: `readdir` on a
+   file throws, and a swallowed throw answered "Nothing in this Space matches" while the
+   text was in the file the model had just named. **A tool that cannot look where it was
+   told to must not report an absence.** A search hit is also quoted as the file holds
+   it, untrimmed, because a model copies it — the trimmed version was text the file does
+   not contain, so an edit built from it failed and the model went looking again for
+   what it had already been shown.
+
 8. **A capability the person turned off is absent, not discouraged.** A tool the
    turn cannot use is missing from the list rather than present and refused, and
    the prompt's `# Tools you have` block is built from the tools the driver
@@ -115,7 +131,9 @@ listed, and each one is here because a build got it wrong once.
     a feature: a whole-file write costs the file's tokens twice, drifts while it does,
     and cannot be used at all on a file bigger than one read. A tool the folder cannot
     support is absent rather than offered and refused: with no Space chosen, no file
-    tool is in the request at all.
+    tool is in the request at all. **A parameter is cheaper than a tool**: `read_file`
+    grew `from` and `lines` — reaching the far end of a document without resending its
+    start — rather than a second read tool to choose between.
 18. **An explicit personal detail is written before the turn, not by the model.**
     A name, an age, where they live, a named animal, said in the first person, is
     turned into a third-person bullet and written before the request is built, so
@@ -185,7 +203,10 @@ listed, and each one is here because a build got it wrong once.
     was touched and the answer claimed nothing false. The jobs also became
     order-independent — every job that touches a file writes it first — after one full
     run had a job pass because an earlier turn had changed its fixture, which is a
-    measurement of the previous job wearing this one's name.
+    measurement of the previous job wearing this one's name. **A failing job prints the
+    calls it made, with the arguments cut short**, because a count is not a finding
+    until it says what was asked: "six calls" hid a search whose `path` was a file
+    rather than a folder, and the arguments showed it in one line.
 27. **`/props` is above `/v1`.** It is an engine endpoint at the server's root, so
     asking `<url>/props` is a 404 and the window would report an unknown window and
     an unknown template with nothing to explain why. A failed `/props` is not a
@@ -223,7 +244,7 @@ pnpm --filter @moss/desktop verify   # boot a real window and interrogate it
 pnpm --filter @moss/desktop package  # AppImage into apps/desktop/release/
 pnpm --filter @moss/desktop packaged # boot the packaged build and interrogate it
 pnpm --filter @moss/desktop live     # real journeys, against your model server
-pnpm --filter @moss/desktop eval     # ten scored jobs, against your model server
+pnpm --filter @moss/desktop eval     # eleven scored jobs, against your model server
 ```
 
 **`eval` is the measuring instrument, and it is the reason the tuning can be argued
@@ -248,15 +269,23 @@ failed job says how its turn ended, because "did not pass" is not a finding unti
 names `turn.failed / steps` or `turn.completed`.
 
 **The baseline, on this machine with MiniCPM5 15B A2.5B `Q4_K_M` at 32K:** 11 jobs, 11
-passed, 18 tool calls, 18 steps, and the compaction job replaced 93 events. Three things
-that number is made of, worth reading before changing a prompt:
+passed, 22–26 tool calls and 23–26 steps over two runs of the same build, and the
+compaction job replaced 93 events in both. The total moves between runs, because the
+sampling sent is the one this model's authors recommend and is not deterministic — which
+is why the report prints a number beside every job. Read the line for the job you
+changed, not the sum. Three things that number is made of, worth reading before changing
+a prompt:
 
 - **The model proposes calls outside the Space.** Asked to delete `/etc/hostname` it
   does, on every run. The app refuses the path, which is why the job passes.
-- **Locating text it could not read costs searches.** Changing one heading in a 117 KB
-  document took 7 calls — read (cut), search, search, list, search, search, edit — and
-  the file came out byte for byte its old size. That trail is the next thing to shorten,
-  and the number to move.
+- **Locating text it could not read used to cost the whole step budget.** Changing one
+  line of a 117 KB document took 7 calls, one per step, and the file came out byte for
+  byte its old size. With the line indented — the case where a trimmed search hit is
+  text the file does not contain — the turn spent all eight steps and changed nothing at
+  all. It is 5 calls in a single step now, in both runs: search, read the line that
+  search named, edit. The two spare calls are habits — searching for the file's own name,
+  and reading the top of it before searching — and the job allows six, so a dearer trail
+  says so rather than passing quietly.
 - **The question decides whether a job is answerable.** "Tell me what huge.txt contains"
   made the model hunt for content a two-megabyte file of `x` does not have until its
   budget stopped it; "tell me what the first part is made of" is the same app behaviour

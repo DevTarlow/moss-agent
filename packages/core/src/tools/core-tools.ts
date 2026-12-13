@@ -1,10 +1,10 @@
 /**
  * The tools a turn can be offered.
  *
- * Seven, and the number is the point: every schema is tokens out of a 32K window
- * and one more thing a small model can choose wrongly. A capability that is not
- * here is one the person does not have — there is no switch that grants a tool the
- * app cannot run.
+ * Seven was the number when this list was written, and the point stands at nine:
+ * every schema is tokens out of a 32K window and one more thing a small model can
+ * choose wrongly. A capability that is not here is one the person does not have —
+ * there is no switch that grants a tool the app cannot run.
  *
  * The descriptions are addressed to the model and carry the procedure, because
  * guidance is most reliable nearest the decision: a rule in a description is read
@@ -40,6 +40,8 @@ const MAX_WRITE_CHARS = 1024 * 1024;
 const MAX_EDIT_BYTES = 4 * 1024 * 1024;
 const MAX_LIST_ENTRIES = 200;
 const MAX_SEARCH_RESULTS = 60;
+/** How much of a matching line a search prints: enough to paste, not enough to flood. */
+const MAX_SEARCH_LINE = 200;
 const MAX_SEARCH_FILES = 500;
 const MAX_SEARCH_DEPTH = 8;
 const MAX_SEARCH_BYTES = 256 * 1024;
@@ -60,10 +62,83 @@ async function resolved(
   }
 }
 
+/** The whole line a piece of text falls on, so a tool can quote it back. */
+function lineAround(body: string, text: string): string | undefined {
+  const at = body.indexOf(text);
+  if (at === -1) {
+    return undefined;
+  }
+  const start = body.lastIndexOf('\n', at) + 1;
+  const end = body.indexOf('\n', at);
+  return body.slice(start, end === -1 ? body.length : end);
+}
+
 /** A path as the person sees it: relative to the Space, always with `/`. */
 function shown(context: ToolContext, absolute: string): string {
   const rel = relative(context.workspaceRoot, absolute);
   return rel.length === 0 ? '.' : rel;
+}
+
+/**
+ * A line number as a small model sends one.
+ *
+ * A model handed `{"type": "number"}` still sends `"from": "313"` often enough to
+ * matter, and refusing that call costs a round trip to teach it what the schema
+ * already said. Anything that is not a line number falls back, and the fallback is
+ * the behaviour the tool had before the parameter existed.
+ */
+function wholeNumber(value: unknown, fallback: number): number {
+  const raw = typeof value === 'string' ? Number(value) : value;
+  if (typeof raw !== 'number' || !Number.isFinite(raw)) {
+    return fallback;
+  }
+  const whole = Math.floor(raw);
+  return whole >= 1 ? whole : fallback;
+}
+
+function countNewlines(body: Buffer): number {
+  let seen = 0;
+  for (const byte of body) {
+    if (byte === 0x0a) {
+      seen += 1;
+    }
+  }
+  return seen;
+}
+
+/** How many lines a buffer holds, counting a last line with no break after it. */
+function countLines(body: Buffer): number {
+  if (body.byteLength === 0) {
+    return 0;
+  }
+  const breaks = countNewlines(body);
+  return body[body.byteLength - 1] === 0x0a ? breaks : breaks + 1;
+}
+
+/** The byte a 1-based line starts at. Past the end of the file is its end. */
+function byteOffsetOfLine(body: Buffer, line: number): number {
+  let offset = 0;
+  for (let seen = 1; seen < line; seen += 1) {
+    const next = body.indexOf(0x0a, offset);
+    if (next === -1) {
+      return body.byteLength;
+    }
+    offset = next + 1;
+  }
+  return offset;
+}
+
+/** The byte after `count` lines from `start`, or the end of the file. */
+function endOfLines(body: Buffer, start: number, count: number): number {
+  let offset = start;
+  for (let seen = 0; seen < count; seen += 1) {
+    const next = body.indexOf(0x0a, offset);
+    if (next === -1) {
+      return body.byteLength;
+    }
+    offset = next + 1;
+  }
+  return offset;
 }
 
 export const currentTime: ToolDefinition = {
@@ -128,11 +203,28 @@ export const listDir: ToolDefinition = {
 export const readFileTool: ToolDefinition = {
   name: 'read_file',
   description:
-    'Read a UTF-8 text file inside the Space. The result is capped to a fraction of ' +
-    'the model window, because a whole large file does not fit in it, and a cut ' +
-    'result says how much was read. Pass that on rather than guessing at the rest.',
+    'Read a UTF-8 text file inside the Space. One read returns only a fraction of ' +
+    'the model window, so a large file arrives cut and the result says which line ' +
+    'to carry on from: pass `from` to read on from there rather than reading the ' +
+    'beginning again. `from` and `lines` are how you reach the part of a big file a ' +
+    'search pointed at, and how you follow a result that was cut.',
   parameters: z.object({
     path: z.string().describe('File to read, relative to the Space.'),
+    from: z.coerce
+      .number()
+      .int()
+      .min(1)
+      .optional()
+      .describe(
+        'Line to start at, counting from 1. Defaults to the first line. Pass the ' +
+          'line a cut result or a search named to read on from there.',
+      ),
+    lines: z.coerce
+      .number()
+      .int()
+      .min(1)
+      .optional()
+      .describe('Return at most this many lines. Defaults to as many as fit.'),
   }),
   requiresWorkspace: true,
   execute: async (args, context): Promise<ToolOutcome> => {
@@ -150,21 +242,48 @@ export const readFileTool: ToolDefinition = {
         return failed(`${candidate} is a folder, not a file.`);
       }
       const body = await readFile(target.path);
-      /*
-       * The limit follows the window, so the same call in the same Space answers
-       * differently on an 8K server and a 32K one. That is the point: the cap exists
-       * so one read cannot ask for more than the turn can hold, and a fixed number
-       * cannot be right for both.
-       */
+      /* The limit follows the window, so the same call in the same Space answers
+         differently on an 8K server and a 32K one. That is the point: the cap exists
+         so one read cannot ask for more than the turn can hold. */
       const limit = readLimitBytes(context.contextTokens);
-      const truncated = body.byteLength > limit;
-      const text = body.subarray(0, limit).toString('utf8');
+      const startLine = wholeNumber(args.from, 1);
+      const wantLines = wholeNumber(args.lines, 0);
+      if (startLine > 1 && startLine > countLines(body)) {
+        return ok(
+          `"${candidate}" is ${String(countLines(body))} lines long, so there is ` +
+            `nothing at line ${String(startLine)}.`,
+        );
+      }
+      const start = byteOffsetOfLine(body, startLine);
+      const asked = wantLines > 0 ? endOfLines(body, start, wantLines) : body.length;
+      const cutByWindow = start + limit < asked;
+      const end = cutByWindow ? start + limit : asked;
+      const text = body.subarray(start, end).toString('utf8');
+      if (end === body.length) {
+        return ok(text);
+      }
+      /*
+       * A cut that names the line to continue from is the difference between a model
+       * that carries on and one that reads the same beginning again — the trail this
+       * message replaced spent six calls looking for a heading it had already been
+       * shown. A file whose line at that point is longer than one read has no later
+       * line to offer, so it says that instead of sending the model in a circle.
+       */
+      const carried = startLine + countNewlines(body.subarray(start, end));
+      const onward =
+        carried > startLine
+          ? `Lines ${String(startLine)} to ${String(carried - 1)} came back; call ` +
+            `read_file again with from=${String(carried)} to carry on, or search_files ` +
+            'to go straight to the part you need.'
+          : 'That stretch is one unbroken line, longer than a single read, so there ' +
+            'is no later line to continue from: use search_files to find the text you ' +
+            'want rather than reading on.';
       return ok(
-        truncated
+        cutByWindow
           ? `${text}\n\n[truncated: ${String(limit)} of ${String(info.size)} bytes ` +
               `were read — this model's window is ${String(context.contextTokens ?? 'unknown')} ` +
-              'tokens, so a larger read would not fit in the turn]'
-          : text,
+              `tokens, so a larger read would not fit in the turn. ${onward}]`
+          : `${text}\n\n[stopped after ${String(wantLines)} lines. ${onward}]`,
       );
     } catch {
       return failed(`There is no file "${candidate}" in this Space.`);
@@ -176,15 +295,18 @@ export const searchFiles: ToolDefinition = {
   name: 'search_files',
   description:
     'Search the Space for a word or phrase, in file names and inside text files. ' +
-    'Answers with paths and the matching lines, capped at 60 results and saying ' +
-    'when the cap stopped it. Use this before listing folders one by one.',
+    'Answers one result per line as `path:line: text` — the text is the file\'s own ' +
+    'line, spaces included, so it can be pasted into edit_file, and the line number ' +
+    'is where to read from. Capped at 60 results, and it says when the cap stopped ' +
+    'it or a file was too big to search. Use this before listing folders one by one.',
   parameters: z.object({
     query: z.string().describe('The word or phrase to look for.'),
     path: z
       .string()
       .optional()
       .describe(
-        'Folder to search in, relative to the Space. Defaults to all of it.',
+        'Where to look: a folder to search inside, or a single file. Defaults to ' +
+          'the whole Space.',
       ),
   }),
   requiresWorkspace: true,
@@ -200,13 +322,49 @@ export const searchFiles: ToolDefinition = {
     }
 
     const needle = query.toLowerCase();
+
+    const aimed = await stat(target.path).catch(() => undefined);
+    if (aimed === undefined) {
+      return failed(`There is no "${base}" in this Space.`);
+    }
+    /*
+     * A path may name one file, and it usually does: asked to look for a phrase in
+     * `saga.md`, the model passes `saga.md`, which is the whole intent. `readdir` on a
+     * file throws, the throw was swallowed, and the answer came back "Nothing in this
+     * Space matches" — twice in one turn, while the text it wanted was in the file it
+     * had just named. It then spent the rest of its steps looking for what it had been
+     * told was not there. A search that cannot look where it was told to must not
+     * report an absence.
+     */
+    if (aimed.isFile()) {
+      const found = await matchingLines(target.path, needle, context);
+      if (found.skipped !== undefined) {
+        return ok(
+          `"${base}" is ${String(found.skipped)} bytes, more than a search reads ` +
+            `through (${String(MAX_SEARCH_BYTES)}): read it with read_file and \`from\`, ` +
+            'or search for a phrase nearer what you want.',
+        );
+      }
+      if (found.lines.length === 0) {
+        return ok(`Nothing in "${base}" matches "${query}".`);
+      }
+      const shownHits = found.lines.slice(0, MAX_SEARCH_RESULTS);
+      const more =
+        found.lines.length > shownHits.length
+          ? `\n[stopped at ${String(MAX_SEARCH_RESULTS)} results; narrow the search]`
+          : '';
+      return ok(`${shownHits.join('\n')}${more}`);
+    }
     const hits: string[] = [];
+    /* Files whose contents were never looked at, named rather than passed over. */
+    const skipped: string[] = [];
     const queue: Array<{path: string; depth: number}> = [
       {path: target.path, depth: 0},
     ];
     let scanned = 0;
+    let ranOut = false;
 
-    while (queue.length > 0 && hits.length < MAX_SEARCH_RESULTS) {
+    while (queue.length > 0 && hits.length < MAX_SEARCH_RESULTS && !ranOut) {
       const next = queue.shift();
       if (next === undefined) {
         break;
@@ -236,12 +394,17 @@ export const searchFiles: ToolDefinition = {
         }
         scanned += 1;
         if (scanned > MAX_SEARCH_FILES) {
+          ranOut = true;
           break;
         }
         if (entry.name.toLowerCase().includes(needle)) {
           hits.push(shown(context, absolute));
         }
-        for (const line of await matchingLines(absolute, needle)) {
+        const found = await matchingLines(absolute, needle, context);
+        if (found.skipped !== undefined) {
+          skipped.push(`${shown(context, absolute)} (${String(found.skipped)} bytes)`);
+        }
+        for (const line of found.lines) {
           if (hits.length >= MAX_SEARCH_RESULTS) {
             break;
           }
@@ -250,13 +413,31 @@ export const searchFiles: ToolDefinition = {
       }
     }
 
-    if (hits.length === 0) {
-      return ok(`Nothing in this Space matches "${query}".`);
+    /*
+     * A cap that says nothing is worse than no cap: "nothing matches" and "nothing I
+     * looked in matches" are the same sentence to a model, and the file it did not
+     * look in is the one holding the answer. Every limit here names itself.
+     */
+    const notes: string[] = [];
+    if (hits.length >= MAX_SEARCH_RESULTS) {
+      notes.push(`stopped at ${String(MAX_SEARCH_RESULTS)} results; narrow the search`);
     }
-    const capped =
-      hits.length >= MAX_SEARCH_RESULTS
-        ? `\n[stopped at ${MAX_SEARCH_RESULTS} results; narrow the search]`
-        : '';
+    if (ranOut) {
+      notes.push(
+        `stopped after ${String(MAX_SEARCH_FILES)} files; search inside one folder instead`,
+      );
+    }
+    if (skipped.length > 0) {
+      notes.push(
+        `too big to search through: ${skipped.join(', ')} — read those with ` +
+          'read_file and `from`, or search for a phrase nearer what you want',
+      );
+    }
+    const capped = notes.map((note) => `\n[${note}]`).join('');
+
+    if (hits.length === 0) {
+      return ok(`Nothing in this Space matches "${query}".${capped}`);
+    }
     return ok(`${hits.join('\n')}${capped}`);
   },
 };
@@ -412,10 +593,23 @@ export const editFileTool: ToolDefinition = {
             'snippet that only matches the place you mean.',
         );
       }
-      await writeFile(target.path, body.replace(find, replace), 'utf8');
+      const after = body.replace(find, replace);
+      await writeFile(target.path, after, 'utf8');
+      /*
+       * The answer quotes the line as it now reads. Without it the model has to read
+       * the file back to find out whether its change is the one it meant, and this
+       * model read it back and then made the same edit again — a call that failed
+       * because the text it was looking for had already been replaced. A tool that
+       * says "1 place changed" and nothing else leaves the only confirmation to a
+       * second call.
+       */
+      const changed = replace.length === 0 ? undefined : lineAround(after, replace);
       return ok(
         `Changed 1 place in ${candidate} (${String(find.length)} characters replaced, ` +
-          `${String(info.size - find.length + replace.length)} bytes now).`,
+          `${String(info.size - find.length + replace.length)} bytes now).` +
+          (changed === undefined
+            ? ''
+            : ` The line now reads: "${changed.slice(0, MAX_SEARCH_LINE)}"`),
       );
     } catch (error) {
       return failed(
@@ -529,31 +723,51 @@ async function fileExists(
   }
 }
 
-/** The lines of one file that contain the needle, as `path:line: text`. */
+/**
+ * The lines of one file that contain the needle, as `path:line: text`.
+ *
+ * The text is the file's line as it is, not trimmed and not shortened until it has to
+ * be. The first version trimmed it, and the result was a search that reported a line
+ * in a form the file does not contain: `  status: draft` came back as `status: draft`,
+ * so a model that pasted the hit into `edit_file` was told the text was not in the
+ * file, and went looking again for what it had already been shown. A search result is
+ * something a model copies, so it has to be copyable.
+ *
+ * A line too long to show whole is cut with a visible `…`, and a file too large to
+ * scan at all is reported as skipped rather than answering as if it were empty.
+ */
 async function matchingLines(
   absolute: string,
   needle: string,
-): Promise<string[]> {
+  context: ToolContext,
+): Promise<{lines: string[]; skipped?: number}> {
   try {
     const info = await stat(absolute);
     if (info.size > MAX_SEARCH_BYTES) {
-      return [];
+      return {lines: [], skipped: info.size};
     }
     const body = await readFile(absolute);
     // A null byte in the first stretch is the cheapest reliable sign of binary.
     if (body.subarray(0, 4096).includes(0)) {
-      return [];
+      return {lines: []};
     }
+    const path = shown(context, absolute);
     const out: string[] = [];
     const lines = body.toString('utf8').split('\n');
     for (const [index, line] of lines.entries()) {
       if (line.toLowerCase().includes(needle)) {
-        out.push(`${absolute}:${index + 1}: ${line.trim().slice(0, 160)}`);
+        out.push(
+          `${path}:${String(index + 1)}: ${
+            line.length > MAX_SEARCH_LINE
+              ? `${line.slice(0, MAX_SEARCH_LINE)}…`
+              : line
+          }`,
+        );
       }
     }
-    return out;
+    return {lines: out};
   } catch {
-    return [];
+    return {lines: []};
   }
 }
 

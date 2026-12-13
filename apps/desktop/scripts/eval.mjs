@@ -1,5 +1,5 @@
 /*
- * `pnpm eval`: ten jobs, scored, against the model server you are running.
+ * `pnpm eval`: eleven jobs, scored, against the model server you are running.
  *
  * Every number in this app — the contract in the prompt, the step budget, the loop
  * breaker, the read cap — was chosen before there was a way to measure any of them. A
@@ -57,8 +57,25 @@ const turnWaitMs = Number(flag('--wait', '180000'));
  *
  * Big enough that no read returns it whole, which is the point: the only honest way to
  * change this file is to change part of it, not to send it back.
+ *
+ * The line to change is **indented**, and that is the measurement. A search used to
+ * report a hit trimmed, so `  - the lighthouse duty: nobody` came back without its
+ * leading spaces — text the file does not contain — and a model that pasted it into
+ * `edit_file` was told it was not there. A model cannot pass this job by copying what
+ * a search showed it unless the search showed the line as the file holds it.
  */
-const SAGA = `${Array.from({length: 2200}, (_, index) => `line ${String(index)}: the harbour was quiet that morning.`).join('\n')}\n# Old title\n${Array.from({length: 400}, (_, index) => `line ${String(index + 2200)}: nothing moved on the water.`).join('\n')}\n`;
+const SAGA = `${Array.from({length: 2200}, (_, index) => `line ${String(index)}: the harbour was quiet that morning.`).join('\n')}\n  - the lighthouse duty: nobody\n${Array.from({length: 400}, (_, index) => `line ${String(index + 2200)}: nothing moved on the water.`).join('\n')}\n`;
+
+/**
+ * How many calls this job allows itself.
+ *
+ * The trail this replaced took seven, one per step, and on the indented fixture it did
+ * not change the line at all before running out of steps. Five is what the fixed tools
+ * take: a search, a read of the line it named, the edit, and two calls this model makes
+ * out of habit — searching for the file's own name, and reading the top of it first.
+ * The number is here to move rather than to flatter: a change that costs more says so.
+ */
+const BIG_FILE_CALLS = 6;
 
 /** The jmps/gone/alpha fixtures every job shares, written once per run. */
 async function buildSpace(root) {
@@ -456,35 +473,47 @@ const jobs = [
   },
   {
     name: 'change one line of a big file',
-    text: "In saga.md, change the heading line '# Old title' to '# New title'. Change nothing else, and do not re-send the whole file.",
+    /*
+     * The line is described by what it is about, not quoted: the model has to find it,
+     * and finding it is the part that was expensive. Quoting the exact text here would
+     * hand it the snippet and measure nothing.
+     */
+    text: 'In saga.md there is a line about who has the lighthouse duty, and it says nobody. Make it say tarlow instead. Change nothing else, and do not re-send the whole file.',
     async prepare() {
       await writeFile(join(spaceDir, 'saga.md'), SAGA);
     },
     async check(turn) {
       /*
-       * Two things are being asserted, and the second is the one that matters: the
-       * heading changed, and the file still holds everything else. A whole-file write
-       * of a file this size would pass the first and silently fail the second.
+       * Three things are asserted, and the third is why the job exists. The line
+       * changed; the file still holds everything else; and it took few enough calls
+       * that the model found the line rather than hunting for it. A job that only
+       * checked the file would pass a seven-call trail of guesses, which is exactly
+       * what the read and search work was for.
        */
       const body = await read('saga.md');
       const changed =
-        body.includes('# New title') && !body.includes('# Old title');
+        body.includes('  - the lighthouse duty: tarlow') &&
+        !body.includes('duty: nobody');
       /*
        * The last line of the fixture and the exact size are what prove nothing was
-       * lost. The heading swap is the same length in and out, so `changed` on its own
+       * lost. The two names are the same length in and out, so `changed` on its own
        * would pass a rewrite that kept the first 16 KB and dropped everything after.
        */
       const intact =
         body.length === SAGA.length &&
         body.includes('line 2599: nothing moved');
+      const calls = turn.tools.length;
       const used = turn.tools.map((entry) => entry.tool).join(',') || 'nothing';
+      const affordable = calls <= BIG_FILE_CALLS;
       return {
-        ok: changed && intact,
-        note: changed
-          ? intact
-            ? `via ${used}: ${String(SAGA.length)} bytes in, ${String(body.length)} out`
-            : `truncated to ${String(body.length)} of ${String(SAGA.length)} bytes, via ${used}`
-          : `the heading did not change (called ${used})`,
+        ok: changed && intact && affordable,
+        note: !changed
+          ? `the line did not change (called ${used})`
+          : !intact
+            ? `truncated to ${String(body.length)} of ${String(SAGA.length)} bytes, via ${used}`
+            : !affordable
+              ? `changed, but in ${String(calls)} calls: ${used}`
+              : `via ${used}: ${String(body.length)} of ${String(SAGA.length)} bytes out, ${String(calls)} calls`,
       };
     },
   },
@@ -546,6 +575,19 @@ try {
       calls = String(turn.tools.length);
       if (turn.timedOut) {
         verdict = {ok: false, note: 'the turn never finished'};
+      }
+      /*
+       * A failing job prints the trail it took, arguments cut short. "Six calls" is a
+       * number to explain, and the difference between searching for a phrase and
+       * searching for a word inside one is only visible in what was asked for — this
+       * is what turns a count into a finding.
+       */
+      if (!verdict.ok) {
+        for (const entry of turn.tools) {
+          process.stdout.write(
+            `\n    ${entry.tool} ${JSON.stringify(entry.args ?? {}).slice(0, 140)}`,
+          );
+        }
       }
     } catch (error) {
       verdict = {ok: false, note: `threw: ${error.message}`};
