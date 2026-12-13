@@ -135,6 +135,75 @@ try {
   check(parked.cards === 1, `the window drew ${parked.cards} cards`);
 
   // A picture of the state worth looking at: a turn, a tool line and a card.
+  /*
+   * The setup card asks the main process for a diagnosis, and the diagnosis is drawn
+   * from the probe. This proves the call exists and answers with checks that each
+   * name an owner — not the wording, which is the sort of assertion that passes while
+   * the panel behind it is broken.
+   */
+  const setup = JSON.parse(
+    await evaluate(
+      `(async () => JSON.stringify(await window.moss.call('model.setup', undefined)))()`,
+    ),
+  );
+  check(
+    Array.isArray(setup.checks) && setup.checks.length > 0,
+    'the setup report came back with no checks',
+  );
+  check(
+    setup.checks.every(
+      (entry) => entry.owner === 'app' || entry.owner === 'person',
+    ),
+    'a setup check named no owner, so nobody knows whose job it is',
+  );
+  check(
+    setup.checks.some((entry) => entry.id === 'read-limit'),
+    'the setup report did not say what a read may return',
+  );
+  console.log(
+    'setup      ',
+    `${setup.checks.length} checks, ${setup.checks.filter((entry) => entry.state === 'ok').length} fine`,
+  );
+
+  /*
+   * The card itself, opened the way a person opens it — the badge in the header — and
+   * then asked for its diagnosis, because that is what draws the checks. A report the
+   * bridge can produce and the window cannot draw is half a feature.
+   */
+  await evaluate(`(() => {
+    const badge = document.querySelector('.chip-button');
+    if (badge !== null) badge.click();
+    return 'ok';
+  })()`);
+  await sleep(400);
+  const cardTest = await evaluate(`(() => {
+    const test = [...document.querySelectorAll('.sheet button')].find(
+      (button) => button.textContent === 'Test connection',
+    );
+    if (test === null) return 'no button';
+    test.click();
+    return 'clicked';
+  })()`);
+  check(
+    cardTest === 'clicked',
+    'the sheet had no Test connection button to press',
+  );
+  await sleep(2500);
+  const drawn = await evaluate(
+    "document.querySelectorAll('.setup-row').length",
+  );
+  check(drawn > 0, 'the setup card drew no checks');
+  await screenshot(resolve(appRoot, '.moss-verify/setup.png'));
+  console.log('card       ', `${drawn} checks drawn in the sheet`);
+  await evaluate(`(() => {
+    const close = [...document.querySelectorAll('.sheet button')].find(
+      (button) => button.textContent === 'Close',
+    );
+    if (close !== null) close.click();
+    return 'ok';
+  })()`);
+  await sleep(300);
+
   const shot = resolve(appRoot, '.moss-verify/window.png');
   await screenshot(shot).catch((error) => {
     problems.push(`could not photograph the window: ${error.message}`);

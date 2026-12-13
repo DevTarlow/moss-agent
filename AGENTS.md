@@ -148,7 +148,17 @@ listed, and each one is here because a build got it wrong once.
     about them is a disagreement with the model's authors. `min_p 0` has to survive to
     the wire: a truthiness check around the sampling fields drops exactly the number
     that fixes the repetition.
-24. **`/props` is above `/v1`.** It is an engine endpoint at the server's root, so
+24. **A diagnosis names an owner, and never passes what it did not check.** The
+    server card's report comes from `model/setup.ts`, computed from the probe and from
+    the same constants the turn uses — a card that says "reads are capped at a
+    megabyte" while the tool caps at an eighth of the window is worse than no card.
+    Every line is either the app's (it has already worked around it, so nobody goes
+    hunting for the flag) or the person's (it needs a launch flag, a build or a
+    download, so it comes with the command to paste). A server that did not report
+    something says so; absence is a fact about the server, not a pass. The card draws
+    the report's order rather than re-sorting it, because the order is what the test
+    asserts and a second copy of a rule is the copy that drifts.
+25. **`/props` is above `/v1`.** It is an engine endpoint at the server's root, so
     asking `<url>/props` is a 404 and the window would report an unknown window and
     an unknown template with nothing to explain why. A failed `/props` is not a
     failed probe — the model list alone answers what Test connection is asked.
@@ -168,8 +178,8 @@ Each phase ends in something you can look at, and one commit.
 | 6   | A real app: journeys, packaging, this guide       | done  |
 | 7   | Read and context limits follow the window         | done  |
 | 8   | Sampling from a profile, or none at all           | done  |
-| 9   | The setup card: what only the person can fix      | next  |
-| 10  | One settings screen, memory included              |       |
+| 9   | The setup card: what only the person can fix      | done  |
+| 10  | One settings screen, memory included              | next  |
 | 11  | A scored eval suite                               |       |
 
 ## Commands

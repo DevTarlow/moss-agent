@@ -191,6 +191,7 @@ export function App() {
             setShowModel(false);
           }}
           onTest={agent.testModel}
+          onSetup={agent.setupReport}
         />
       ) : null}
 

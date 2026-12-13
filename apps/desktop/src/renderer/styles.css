@@ -693,6 +693,112 @@ textarea {
   border-color: var(--accent);
 }
 
+/*
+ * The setup report: one row per fact about the running server.
+ *
+ * The dot is doing the sorting work, so the three states a person acts on are the
+ * three that read differently at a glance. Green is deliberately the same accent the
+ * rest of the window uses for "this is fine", so a card full of green is quiet.
+ */
+.setup {
+  margin-top: 18px;
+  padding-top: 14px;
+  border-top: 1px solid var(--line-soft);
+}
+
+.setup h3 {
+  margin: 0 0 10px;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--text-faint);
+}
+
+.setup-list {
+  margin: 0 0 16px;
+  padding: 0;
+  list-style: none;
+}
+
+.setup-row {
+  display: flex;
+  gap: 10px;
+  padding: 7px 0;
+}
+
+.setup-row + .setup-row {
+  border-top: 1px solid var(--line-soft);
+}
+
+.setup-dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  margin-top: 5px;
+  border-radius: 50%;
+  background: var(--text-faint);
+}
+
+.setup-ok .setup-dot {
+  background: var(--accent);
+}
+
+.setup-warn .setup-dot {
+  background: #cfa25a;
+}
+
+.setup-problem .setup-dot {
+  background: #c96a5f;
+}
+
+.setup-title {
+  margin: 0;
+  font-size: 13px;
+  color: var(--text);
+}
+
+.setup-detail {
+  margin: 3px 0 0;
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: var(--text-dim);
+}
+
+.setup-fix {
+  color: var(--text);
+}
+
+.setup-command {
+  margin: 10px 0 0;
+}
+
+.setup-command pre {
+  margin: 0 0 8px;
+  padding: 10px 12px;
+  overflow-x: auto;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--bg-panel);
+  font-family: var(--mono);
+  font-size: 12px;
+  white-space: pre-wrap;
+  word-break: break-word;
+  color: var(--text);
+}
+
+.setup-notes {
+  margin: 10px 0 0;
+  padding-left: 18px;
+  font-size: 12.5px;
+  line-height: 1.55;
+  color: var(--text-dim);
+}
+
+.setup-notes li + li {
+  margin-top: 6px;
+}
+
 .facts {
   display: grid;
   grid-template-columns: 130px 1fr;

@@ -30,6 +30,7 @@ import {
   normaliseEndpoint,
   probeModel,
   samplingFor,
+  setupReport,
   renderForSummary,
   reserveFor,
   summarise,
@@ -432,6 +433,9 @@ ipcMain.handle(
 
       case 'model.status':
         return modelStatus();
+
+      case 'model.setup':
+        return setupReport(await modelStatus());
 
       case 'space.info':
         return spaceInfo();

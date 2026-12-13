@@ -12,6 +12,7 @@
  */
 import type {SessionEvent} from './events.js';
 import type {ModelStatus} from './model/probe.js';
+import type {SetupReport} from './model/setup.js';
 
 /** What the window shows about the install it is talking to. */
 export interface AppInfo {
@@ -92,6 +93,11 @@ export interface AgentCallMap {
   'model.status': {params: undefined; result: ModelStatus};
   /** Saves a new address, then reports what it finds there. */
   'model.set': {params: {url: string}; result: ModelStatus};
+  /**
+   * The server as a diagnosis: what is wrong, and whether the app or the person
+   * fixes it. Computed in the main process, beside the values it describes.
+   */
+  'model.setup': {params: undefined; result: SetupReport};
   'space.info': {params: undefined; result: SpaceInfo};
   /** Opens the folder picker; answers with the folder as it stands afterwards. */
   'space.choose': {params: undefined; result: SpaceInfo};

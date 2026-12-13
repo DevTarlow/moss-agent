@@ -1,6 +1,6 @@
 import {useState} from 'react';
 
-import type {ModelStatus} from '@moss/core';
+import type {ModelStatus, SetupReport} from '@moss/core';
 
 /**
  * The one setting this build has: where the model server is.
@@ -11,19 +11,28 @@ import type {ModelStatus} from '@moss/core';
  * to prevent — the person would be told everything was fine and then watch the
  * agent narrate edits it cannot make.
  */
+/** Copying without a permission prompt: the window is the only writer here. */
+function copy(text: string): void {
+  void navigator.clipboard.writeText(text).catch(() => undefined);
+}
+
 export function ModelCard({
   initialUrl,
   scripted,
   onClose,
   onTest,
+  onSetup,
 }: {
   initialUrl: string;
   scripted: boolean;
   onClose: () => void;
   onTest: (url: string) => Promise<ModelStatus>;
+  /** The diagnosis, computed in the main process beside the values it describes. */
+  onSetup: () => Promise<SetupReport>;
 }) {
   const [url, setUrl] = useState(initialUrl);
   const [status, setStatus] = useState<ModelStatus>();
+  const [report, setReport] = useState<SetupReport>();
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string>();
 
@@ -31,7 +40,9 @@ export function ModelCard({
     setBusy(true);
     setProblem(undefined);
     try {
-      setStatus(await onTest(url));
+      const next = await onTest(url);
+      setStatus(next);
+      setReport(await onSetup());
     } catch (error) {
       setProblem((error as Error).message);
     } finally {
@@ -98,8 +109,8 @@ export function ModelCard({
           </button>
           {scripted ? (
             <span className="status-quiet">
-              This build answers with the scripted turn; the address is saved
-              for when the model is wired in.
+              This build answers with the scripted turn, so nothing is sent to
+              that server. The address is still saved and still tested.
             </span>
           ) : null}
         </div>
@@ -134,14 +145,77 @@ export function ModelCard({
           </p>
         )}
 
-        {status?.ok === true && status.tools === false ? (
-          <p className="sheet-warn">
-            This model's template cannot render tool calls, so it will answer in
-            prose and never touch a file. Use a model whose template renders
-            them, and start the server with <code>--jinja</code>.
-          </p>
-        ) : null}
+        {report === undefined ? null : <Setup report={report} onCopy={copy} />}
       </div>
+    </div>
+  );
+}
+
+/**
+ * What is wrong, and who fixes it.
+ *
+ * Drawn in the order the report came in, which is worst first: somebody who opens
+ * this card has a reason, and should not read three green lines before the sentence
+ * that matters. The order is the report's rather than this component's because it is
+ * the report that is tested — a card that re-sorted would be a second copy of the rule,
+ * and the copy that drifts is the one nobody runs.
+ *
+ * Each row names an owner. A launch flag, a build or a download cannot be fixed from
+ * here, so those come with the command to paste; the ones the app has already handled
+ * are stated too, so nobody goes hunting for a flag that is covered.
+ */
+function Setup({
+  report,
+  onCopy,
+}: {
+  report: SetupReport;
+  onCopy: (text: string) => void;
+}) {
+  return (
+    <div className="setup">
+      <h3>This server</h3>
+      <ul className="setup-list">
+        {report.checks.map((check) => (
+          <li key={check.id} className={`setup-row setup-${check.state}`}>
+            <span className="setup-dot" aria-hidden="true" />
+            <div>
+              <p className="setup-title">{check.title}</p>
+              <p className="setup-detail">{check.detail}</p>
+              {check.fix === undefined ? null : (
+                <p className="setup-detail setup-fix">{check.fix}</p>
+              )}
+            </div>
+          </li>
+        ))}
+      </ul>
+
+      {report.profile === undefined ? null : (
+        <>
+          <h3>What a turn sends for this model</h3>
+          {report.mode === undefined ? null : (
+            <p className="setup-detail">
+              <strong>{report.mode.label}.</strong> {report.mode.note}
+            </p>
+          )}
+          <div className="setup-command">
+            <pre>{report.profile.server.command}</pre>
+            <button
+              type="button"
+              className="button-quiet"
+              onClick={() => {
+                onCopy(report.profile?.server.command ?? '');
+              }}
+            >
+              Copy the command
+            </button>
+          </div>
+          <ul className="setup-notes">
+            {report.profile.server.notes.map((note) => (
+              <li key={note}>{note}</li>
+            ))}
+          </ul>
+        </>
+      )}
     </div>
   );
 }

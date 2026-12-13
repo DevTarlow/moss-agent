@@ -77,6 +77,13 @@ export type {
 } from './model/client.js';
 export {MODEL_PROFILES, profileFor, samplingFor} from './model/profiles.js';
 export type {ModelProfile, SamplingMode} from './model/profiles.js';
+export {setupReport} from './model/setup.js';
+export type {
+  SetupCheck,
+  SetupOwner,
+  SetupReport,
+  SetupState,
+} from './model/setup.js';
 export {messagesFrom} from './model/messages.js';
 export type {ChatMessage} from './model/messages.js';
 export {createOpenAiDriver} from './model/openai-driver.js';

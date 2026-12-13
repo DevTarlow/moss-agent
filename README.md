@@ -20,6 +20,13 @@ sampling numbers on every request — the ones its authors recommend — so a tu
 not inherit a server default that makes it repeat itself. For a model it does not
 recognise it sends none at all, and your server's settings stand.
 
+**Test connection** in the server card is a diagnosis, not a green dot. It says what
+the server reported — the model, the window, whether its template can render tool
+calls, and the sampling default it would use — and then splits what is left by who can
+fix it: the flags only a restart can change come with the command to paste, and
+everything the app has already worked around says so, so you are not sent looking for
+a setting that is covered.
+
 What it does: a conversation appended to a file that survives a reload; answers
 streamed from your server with its reasoning kept and replayed; eight tools —
 read, list, search, write, move, delete, the time and memory — the file ones confined

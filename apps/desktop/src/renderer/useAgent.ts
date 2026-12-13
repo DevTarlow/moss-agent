@@ -228,6 +228,12 @@ export function useAgent() {
     return status;
   }, []);
 
+  /** The diagnosis behind that status, read only when somebody asks for it. */
+  const setupReport = useCallback(
+    async () => window.moss.call('model.setup', undefined),
+    [],
+  );
+
   const stop = useCallback(async () => {
     const sessionId = selected.current;
     if (sessionId === undefined) {
@@ -254,6 +260,7 @@ export function useAgent() {
     answer,
     stop,
     testModel,
+    setupReport,
     chooseSpace,
   };
 }
