@@ -66,7 +66,7 @@ export {
 export type {Settings} from './settings.js';
 
 export {DEFAULT_CONTEXT_TOKENS, probeModel} from './model/probe.js';
-export type {ModelStatus} from './model/probe.js';
+export type {ModelStatus, SamplingDefaults} from './model/probe.js';
 export {chatStream, ModelServerError} from './model/client.js';
 export type {
   ChatChunk,
@@ -118,6 +118,11 @@ export {
   PathOutsideWorkspaceError,
   resolveInsideWorkspace,
 } from './tools/paths.js';
+export {
+  MAX_READ_BYTES,
+  MIN_READ_BYTES,
+  readLimitBytes,
+} from './tools/limits.js';
 export type {ModelConfig, OpenAiDriverOptions} from './model/openai-driver.js';
 
 export type {

@@ -60,8 +60,13 @@ listed, and each one is here because a build got it wrong once.
 6. **A refused path is refused after resolution.** `..`, an absolute path
    outside the folder, and a symlink that leaves it are one refusal — including
    a dangling symlink, which is neither an ordinary new file nor a missing one.
-7. **Truncation is visible.** A capped result says so, so the model knows there
-   is more rather than believing it read everything.
+7. **Truncation is visible, and its cap follows the window.** A capped result says
+   so, so the model knows there is more rather than believing it read everything. The
+   read cap is an eighth of the window the server reported, not a fixed number: a flat
+   megabyte is roughly 250,000 tokens, which is eight times a 32K window and thirty
+   times the 8K llama.cpp's own example launches with — and compaction runs between
+   turns, so nothing rescues a turn that already asked for too much. An unknown window
+   means the conservative choice, never no limit.
 8. **A capability the person turned off is absent, not discouraged.** A tool the
    turn cannot use is missing from the list rather than present and refused, and
    the prompt's `# Tools you have` block is built from the tools the driver

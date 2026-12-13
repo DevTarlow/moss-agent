@@ -36,6 +36,14 @@ export interface ModelConfig {
   url: string;
   /** Blank means the server's first loaded model. */
   model?: string;
+  /**
+   * The window this turn runs under, as the server reported it.
+   *
+   * Carried on the config because every tool that emits bulk text has to bound
+   * itself by it: a read capped at a megabyte on an 8K server is a turn the server
+   * refuses, and the tool is the only place that can see the file before it is sent.
+   */
+  contextTokens?: number;
 }
 
 export interface OpenAiDriverOptions {
@@ -167,6 +175,9 @@ export function createOpenAiDriver(options: OpenAiDriverOptions): TurnDriver {
             workspaceRoot: root,
             signal: input.signal,
             ...(options.memory === undefined ? {} : {memory: options.memory()}),
+            ...(resolved.contextTokens === undefined
+              ? {}
+              : {contextTokens: resolved.contextTokens}),
           };
     const offered = offeredFor(root);
     const schemas = offered.map(schemaOf);

@@ -31,10 +31,10 @@ import {z} from 'zod';
 import {describeLocalTime} from '../clock.js';
 import {failed, ok} from './contract.js';
 import type {ToolDefinition, ToolContext, ToolOutcome} from './contract.js';
+import {readLimitBytes} from './limits.js';
 import {updateMemoryTool} from './memory-tool.js';
 import {PathOutsideWorkspaceError, resolveInsideWorkspace} from './paths.js';
 
-const MAX_READ_BYTES = 1024 * 1024;
 const MAX_WRITE_CHARS = 1024 * 1024;
 const MAX_LIST_ENTRIES = 200;
 const MAX_SEARCH_RESULTS = 60;
@@ -126,9 +126,9 @@ export const listDir: ToolDefinition = {
 export const readFileTool: ToolDefinition = {
   name: 'read_file',
   description:
-    'Read a UTF-8 text file inside the Space. Output is capped at 1 MiB and says ' +
-    'when it was truncated, so pass the truncation on rather than guessing at the ' +
-    'rest.',
+    'Read a UTF-8 text file inside the Space. The result is capped to a fraction of ' +
+    'the model window, because a whole large file does not fit in it, and a cut ' +
+    'result says how much was read. Pass that on rather than guessing at the rest.',
   parameters: z.object({
     path: z.string().describe('File to read, relative to the Space.'),
   }),
@@ -148,11 +148,20 @@ export const readFileTool: ToolDefinition = {
         return failed(`${candidate} is a folder, not a file.`);
       }
       const body = await readFile(target.path);
-      const truncated = body.byteLength > MAX_READ_BYTES;
-      const text = body.subarray(0, MAX_READ_BYTES).toString('utf8');
+      /*
+       * The limit follows the window, so the same call in the same Space answers
+       * differently on an 8K server and a 32K one. That is the point: the cap exists
+       * so one read cannot ask for more than the turn can hold, and a fixed number
+       * cannot be right for both.
+       */
+      const limit = readLimitBytes(context.contextTokens);
+      const truncated = body.byteLength > limit;
+      const text = body.subarray(0, limit).toString('utf8');
       return ok(
         truncated
-          ? `${text}\n\n[truncated: the file is ${info.size} bytes; only the first ${MAX_READ_BYTES} were read]`
+          ? `${text}\n\n[truncated: ${String(limit)} of ${String(info.size)} bytes ` +
+              `were read — this model's window is ${String(context.contextTokens ?? 'unknown')} ` +
+              'tokens, so a larger read would not fit in the turn]'
           : text,
       );
     } catch {

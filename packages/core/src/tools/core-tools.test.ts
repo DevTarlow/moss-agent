@@ -184,3 +184,59 @@ describe('what needs the person first', () => {
     expect(searchFiles.needsApproval).toBeUndefined();
   });
 });
+
+describe('a read bounded by the window', () => {
+  it('reads the whole file when it fits', async () => {
+    await writeFile(join(root, 'small.txt'), 'x'.repeat(2000));
+    const read = await readFileTool.execute(
+      {path: 'small.txt'},
+      {
+        ...context,
+        contextTokens: 32_768,
+      },
+    );
+    expect(read.ok).toBe(true);
+    expect(String(read.result)).toHaveLength(2000);
+  });
+
+  it('stops at an eighth of the window and says what it kept', async () => {
+    /*
+     * 32,768 tokens is a 16 KB read, so a 40 KB file is cut. The message has to name
+     * both numbers: a model told only "truncated" still believes it read the file.
+     */
+    await writeFile(join(root, 'big.txt'), 'x'.repeat(40_000));
+    const read = await readFileTool.execute(
+      {path: 'big.txt'},
+      {
+        ...context,
+        contextTokens: 32_768,
+      },
+    );
+    expect(read.ok).toBe(true);
+    const text = String(read.result);
+    expect(text).toContain('truncated: 16384 of 40000 bytes');
+    expect(text).toContain('32768');
+  });
+
+  it('reads less on a smaller window, without being told to', async () => {
+    await writeFile(join(root, 'big.txt'), 'x'.repeat(40_000));
+    const wide = await readFileTool.execute(
+      {path: 'big.txt'},
+      {
+        ...context,
+        contextTokens: 131_072,
+      },
+    );
+    const narrow = await readFileTool.execute(
+      {path: 'big.txt'},
+      {
+        ...context,
+        contextTokens: 8192,
+      },
+    );
+    expect(String(wide.result).length).toBeGreaterThan(
+      String(narrow.result).length,
+    );
+    expect(String(narrow.result)).toContain('truncated: 8192 of 40000 bytes');
+  });
+});

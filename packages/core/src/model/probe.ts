@@ -28,6 +28,20 @@ const PROBE_TIMEOUT_MS = 4000;
  */
 export const DEFAULT_CONTEXT_TOKENS = 32768;
 
+/**
+ * The sampling the server will use when a request does not say.
+ *
+ * Read because it is the difference between a model that answers and one that repeats
+ * itself: llama.cpp's own default is `min_p 0.05`, and for the model this app is tuned
+ * for that default is a repetition loop. The app can only offer the advice if it can
+ * see the number.
+ */
+export interface SamplingDefaults {
+  temperature?: number;
+  topP?: number;
+  minP?: number;
+}
+
 export interface ModelStatus {
   url: string;
   ok: boolean;
@@ -46,6 +60,13 @@ export interface ModelStatus {
    * touch a file is the failure this field exists to prevent.
    */
   tools?: boolean;
+  /**
+   * What the server would sample with if a request said nothing.
+   *
+   * Absent when `/props` did not answer or did not carry them, which is a different
+   * fact from "the defaults are fine".
+   */
+  sampling?: SamplingDefaults;
   checkedAt: string;
   error?: string;
 }
@@ -58,7 +79,10 @@ interface ModelsBody {
 
 interface PropsBody {
   n_ctx?: number;
-  default_generation_settings?: {n_ctx?: number};
+  default_generation_settings?: {
+    n_ctx?: number;
+    params?: {temperature?: number; top_p?: number; min_p?: number};
+  };
   chat_template_caps?: {
     supports_tools?: boolean;
     supports_tool_calls?: boolean;
@@ -129,12 +153,44 @@ export async function probeModel(
     if (caps !== undefined) {
       status.tools = caps.supports_tools ?? caps.supports_tool_calls ?? true;
     }
+    const sampling = samplingFrom(props.default_generation_settings?.params);
+    if (sampling !== undefined) {
+      status.sampling = sampling;
+    }
   } catch {
     // Named separately: this server's model list answered, so it is there. It
     // simply does not report a window, which the fallback covers.
   }
 
   return status;
+}
+
+/**
+ * The three numbers worth naming, or undefined when the server sent none.
+ *
+ * A server that reports `temperature` only is still worth reading: the comparison the
+ * person is shown is about `min_p`, and a partial answer is not a reason to drop the
+ * rest. `top_p` is spelled `top_p` on the wire and `topP` in this app because the
+ * schema is ours and the wire is not.
+ */
+function samplingFrom(params: unknown): SamplingDefaults | undefined {
+  if (typeof params !== 'object' || params === null) {
+    return undefined;
+  }
+  const record = params as Record<string, unknown>;
+  const number = (key: string): number | undefined =>
+    typeof record[key] === 'number' ? (record[key] as number) : undefined;
+  const temperature = number('temperature');
+  const topP = number('top_p');
+  const minP = number('min_p');
+  if (temperature === undefined && topP === undefined && minP === undefined) {
+    return undefined;
+  }
+  return {
+    ...(temperature === undefined ? {} : {temperature}),
+    ...(topP === undefined ? {} : {topP}),
+    ...(minP === undefined ? {} : {minP}),
+  };
 }
 
 function describe(error: unknown): string {

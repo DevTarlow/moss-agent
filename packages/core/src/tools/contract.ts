@@ -33,6 +33,14 @@ export interface ToolContext {
   signal: AbortSignal;
   /** Present only when this turn may write memory. */
   memory?: MemoryStore;
+  /**
+   * The window this turn runs under, as the server reported it.
+   *
+   * Absent when nothing said, which is not the same as a big number: a tool that
+   * emits bulk text bounds itself by this, and an unknown window has to mean the
+   * conservative choice rather than no limit at all.
+   */
+  contextTokens?: number;
 }
 
 export interface ToolDefinition {

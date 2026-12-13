@@ -125,7 +125,13 @@ function turnEngine(): TurnEngine {
            */
           config: async () => {
             const current = await settingsStore().load();
-            return {url: current.modelUrl};
+            const facts = await serverFacts(current.modelUrl);
+            return {
+              url: current.modelUrl,
+              ...(facts?.contextTokens === undefined
+                ? {}
+                : {contextTokens: facts.contextTokens}),
+            };
           },
           /*
            * The folder is read per turn as well: a Space that was cleared, or a
@@ -202,15 +208,8 @@ async function compactIfNeeded(sessionId: string): Promise<void> {
   }
 
   const current = await settingsStore().load();
-  let status: Awaited<ReturnType<typeof probeModel>>;
-  try {
-    status = await probeModel(current.modelUrl, {
-      fallbackTokens: DEFAULT_CONTEXT_TOKENS,
-    });
-  } catch {
-    return;
-  }
-  if (!status.ok) {
+  const status = await serverFacts(current.modelUrl);
+  if (status === undefined) {
     return;
   }
 
@@ -295,7 +294,48 @@ async function spaceInfo(): Promise<SpaceInfo> {
 
 async function modelStatus(): Promise<ModelStatus> {
   const current = await settingsStore().load();
-  return probeModel(current.modelUrl, {fallbackTokens: DEFAULT_CONTEXT_TOKENS});
+  const status = await probeModel(current.modelUrl, {
+    fallbackTokens: DEFAULT_CONTEXT_TOKENS,
+  });
+  remember(status, current.modelUrl);
+  return status;
+}
+
+/**
+ * The last thing a probe said, held for a few seconds.
+ *
+ * A turn needs the window before it builds its tool context — the read cap depends on
+ * it — and a probe per turn would be a request nobody asked for on a loopback address
+ * that rarely changes. Thirty seconds is short enough that a server restarted with a
+ * bigger `-c` is noticed before a person has finished wondering, and long enough that
+ * a burst of turns costs one probe.
+ */
+const PROBE_TTL_MS = 30_000;
+let lastProbe: {url: string; status: ModelStatus; at: number} | undefined;
+
+function remember(status: ModelStatus, url: string): void {
+  lastProbe = {url, status, at: Date.now()};
+}
+
+/** What the server says about itself, probing when the memory is stale. */
+async function serverFacts(url: string): Promise<ModelStatus | undefined> {
+  if (
+    lastProbe !== undefined &&
+    lastProbe.url === url &&
+    lastProbe.status.ok &&
+    Date.now() - lastProbe.at < PROBE_TTL_MS
+  ) {
+    return lastProbe.status;
+  }
+  try {
+    const status = await probeModel(url, {
+      fallbackTokens: DEFAULT_CONTEXT_TOKENS,
+    });
+    remember(status, url);
+    return status.ok ? status : undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 /** A parameter object, whatever the renderer sent. */

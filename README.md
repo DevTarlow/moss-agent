@@ -18,7 +18,8 @@ tool calls at all.
 What it does: a conversation appended to a file that survives a reload; answers
 streamed from your server with its reasoning kept and replayed; eight tools —
 read, list, search, write, move, delete, the time and memory — the file ones confined
-to a folder you choose in the Space panel; an approval card before anything is
+to a folder you choose in the Space panel, and a read cut short, with a note saying so,
+when a file is bigger than one turn can hold; an approval card before anything is
 replaced or deleted,
 which survives quitting and reopening; memory that crosses conversations — tell it
 your name in one and ask in another, and it is written down before the answer that

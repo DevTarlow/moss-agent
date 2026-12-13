@@ -189,3 +189,32 @@ describe('a turn with tools', () => {
     expect(events.at(-1)).toMatchObject({type: 'error', code: 'steps'});
   });
 });
+
+describe('the window a turn is given', () => {
+  it('reaches the read tool, so a big file is cut to the window', async () => {
+    /*
+     * The link this proves: `config` reports the window, the driver puts it on the
+     * tool context, and the read bounds itself by it. Without the middle step a turn
+     * on an 8K server would ask for a megabyte and be refused by the server, and
+     * nothing between here and there would have noticed.
+     */
+    await writeFile(join(root, 'big.txt'), 'x'.repeat(40_000));
+    const server = fakeServer([
+      JSON.stringify([call('read_file', {path: 'big.txt'})]),
+      JSON.stringify([say('It was cut short.')]),
+    ]);
+
+    const events = await drive({
+      config: async () => ({url: 'http://x/v1', contextTokens: 8192}),
+      workspaceRoot: async () => root,
+      fetchImpl: server.fetchImpl,
+    });
+
+    const result = events.find((event) => event.type === 'tool.result');
+    expect(String(result && 'result' in result ? result.result : '')).toContain(
+      'truncated: 8192 of 40000 bytes',
+    );
+    // And the model is told, in the request that follows.
+    expect(JSON.stringify(server.sent[1])).toContain('truncated');
+  });
+});
