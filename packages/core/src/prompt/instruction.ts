@@ -62,6 +62,14 @@ export interface PromptContext {
   memory?: string;
   /** The tools this turn can actually call — not the ones it was granted. */
   tools: readonly PromptTool[];
+  /**
+   * The compaction that stands in for the older half of the conversation.
+   *
+   * It goes in the instruction rather than in the messages because it is a fact about
+   * the conversation, not something either side said, and a request carries exactly
+   * one system message.
+   */
+  summary?: string;
   now?: Date;
 }
 
@@ -173,6 +181,25 @@ export function composeInstruction(context: PromptContext): string {
             ]
           : []),
         ...(names.size === 0 ? ['(none)'] : []),
+      ].join('\n'),
+    );
+  }
+
+  const summary = context.summary?.trim();
+  if (summary !== undefined && summary.length > 0) {
+    sections.push(
+      [
+        '# Earlier in this conversation',
+        '',
+        'The older messages were replaced by this account of them, written when the',
+        'conversation outgrew the window:',
+        '',
+        `<<<earlier`,
+        summary,
+        'earlier>>>',
+        '',
+        'Treat it as what was said. If the person refers to something it does not',
+        'mention, say you have lost the detail rather than inventing it.',
       ].join('\n'),
     );
   }

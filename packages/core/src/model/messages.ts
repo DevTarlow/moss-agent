@@ -19,6 +19,7 @@
  * about; this layer closes the ones it does not, which is what stops a crash halfway
  * through a turn from making a conversation permanently unsendable.
  */
+import {activeEvents} from '../context/compact.js';
 import type {SessionEvent} from '../events.js';
 import type {OpenAiToolCall} from './client.js';
 
@@ -36,13 +37,21 @@ export type ChatMessage =
 const UNANSWERED =
   'This call did not run: it was never answered, so it has no result.';
 
+/**
+ * The conversation as messages.
+ *
+ * The newest summary, when there is one, is not a message: it reaches the model
+ * through the instruction, so a request still carries exactly one system message.
+ * What this function does with it is start from where it ended, which is what makes a
+ * compacted conversation cheaper than the file it is stored in.
+ */
 export function messagesFrom(
   history: readonly SessionEvent[],
   system: string,
 ): ChatMessage[] {
   const messages: ChatMessage[] = [{role: 'system', content: system}];
 
-  for (const event of history) {
+  for (const event of activeEvents(history)) {
     if (event.type === 'user.message') {
       messages.push({role: 'user', content: event.text});
       continue;

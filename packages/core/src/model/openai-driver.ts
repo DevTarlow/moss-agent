@@ -52,6 +52,11 @@ export interface OpenAiDriverOptions {
   system?: (input: {
     tools: ReadonlyArray<{name: string; description: string}>;
     workspaceRoot?: string;
+    /**
+     * The conversation so far, so the instruction can carry the compaction that
+     * stands in for its older half.
+     */
+    history: readonly SessionEvent[];
   }) => string | Promise<string>;
   /** The folder this turn may touch, when the person has chosen one. */
   workspaceRoot?: () => Promise<string | undefined>;
@@ -173,6 +178,7 @@ export function createOpenAiDriver(options: OpenAiDriverOptions): TurnDriver {
           description: tool.description,
         })),
         ...(root === undefined ? {} : {workspaceRoot: root}),
+        history: input.history,
       })) ?? FALLBACK_SYSTEM;
     let working: SessionEvent[] = [...input.history];
     const seen = new Map<string, number>();
@@ -431,6 +437,7 @@ export function createOpenAiDriver(options: OpenAiDriverOptions): TurnDriver {
         (await options.system?.({
           tools: [],
           ...(root === undefined ? {} : {workspaceRoot: root}),
+          history: input.history,
         })) ?? FALLBACK_SYSTEM;
 
       const nudge =

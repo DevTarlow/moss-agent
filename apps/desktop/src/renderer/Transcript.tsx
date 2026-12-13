@@ -144,6 +144,20 @@ export function Transcript({
               </div>
             );
 
+          case 'summary':
+            return (
+              <div className="row row-status" key={event.id}>
+                <details className="summary">
+                  <summary>
+                    {event.replaced === undefined
+                      ? 'Earlier messages were summarised to fit the window'
+                      : `${String(event.replaced)} earlier messages were summarised to fit the window`}
+                  </summary>
+                  <p>{event.text}</p>
+                </details>
+              </div>
+            );
+
           case 'approval.decided':
             return (
               <div className="row row-status" key={event.id}>

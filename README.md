@@ -19,12 +19,14 @@ What works today: a conversation appended to a file that survives a reload; answ
 streamed from your server with its reasoning kept and replayed; seven tools —
 read, list, search, write, move, delete and the time — confined to a folder you
 choose in the Space panel; an approval card before anything is replaced or deleted,
-which survives quitting and reopening; and memory that crosses conversations. Tell it
-your name in one and ask in another: it is written down before the answer that needs
-it, not by the model remembering to write it.
+which survives quitting and reopening; memory that crosses conversations — tell it
+your name in one and ask in another, and it is written down before the answer that
+needs it, not by the model remembering to write it; and compaction, so a conversation
+that outgrows its window is summarised rather than refused. The summary is a new line
+in the conversation, folded in the transcript where the messages it replaced used to
+be, so you can open it and see what the app decided you had said.
 
-What does not yet: compaction, so a very long conversation will eventually reach the
-bottom of its 32K window, and a summary is what fixes that.
+What does not yet: a packaged app. Today running it means `pnpm dev`.
 
 The previous build is not gone. It is tagged `pre-rewrite` in git, and its
 conversations live in `Moss Agent` in your application-data folder, which this
@@ -41,22 +43,10 @@ pnpm --filter @moss/desktop verify   # boot it and prove it works
 You need Node 20.19 or newer and pnpm 11. There is nothing else to install: no
 account, no key, no download.
 
-## What it will be
+## What is left
 
-In the order it is being built:
-
-1. One conversation at a time, with a rail of past ones, and every message
-   appended to a file so a reload shows what the conversation contains.
-2. Streaming answers from your model server, with its thinking shown when it
-   thinks, and the context window it reports in the header.
-3. Eight tools — read, list, write, move, delete, search, the time, and memory —
-   each confined to the folder you choose, and an approval card before anything
-   is replaced or deleted.
-4. A prompt and a memory written for this class of model, so it stops confusing
-   your name for its own and stops copying instead of renaming.
-5. Real token counts and compaction, so a long conversation keeps answering
-   inside 32K rather than failing at the model server.
-6. A packaged app that sets itself up on a clean machine.
+One phase: a packaged app that sets itself up on a clean machine, with the journeys
+that prove it.
 
 Not in this build: hosted providers and API keys, connectors, scheduled jobs, a
 tray, several bots, or a file editor. A window, one conversation, eight tools and

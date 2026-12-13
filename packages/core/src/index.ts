@@ -78,6 +78,22 @@ export {messagesFrom} from './model/messages.js';
 export type {ChatMessage} from './model/messages.js';
 export {createOpenAiDriver} from './model/openai-driver.js';
 
+export {
+  activeEvents,
+  COMPACT_KEEP_EVENTS,
+  countTokens,
+  estimateTokens,
+  planCompaction,
+  renderForSummary,
+  summaryOf,
+  summaryPrompt,
+} from './context/compact.js';
+export type {CompactionPlan, SummaryEvent} from './context/compact.js';
+export {measureContext, reserveFor, FALLBACK_WINDOW} from './context/budget.js';
+export type {ContextBudget} from './context/budget.js';
+export {summarise} from './context/summarise.js';
+export type {CompactorOptions} from './context/summarise.js';
+
 export {describeLocalTime} from './clock.js';
 export {CONTRACT, composeInstruction} from './prompt/instruction.js';
 export type {PromptContext, PromptTool} from './prompt/instruction.js';

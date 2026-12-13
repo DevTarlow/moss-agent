@@ -29,6 +29,24 @@ export const sessionCreatedSchema = z.object({
   title: z.string().min(1),
 });
 
+/**
+ * A compaction: text standing in for the events before `coversThrough`.
+ *
+ * It is an event rather than a rewrite of the file so the log stays append-only,
+ * which is the only reason a card raised before a compaction can still be answered
+ * after one. The request builder starts from the newest summary and asks for
+ * everything after it; the file keeps what was said.
+ */
+export const summarySchema = z.object({
+  ...base,
+  type: z.literal('summary'),
+  text: z.string().min(1),
+  /** The id of the last event this summary stands in for. */
+  coversThrough: z.string().min(1),
+  /** How many events it replaced, so the window can say what it is showing. */
+  replaced: z.number().int().positive().optional(),
+});
+
 export const userMessageSchema = z.object({
   ...turnBase,
   type: z.literal('user.message'),
@@ -138,6 +156,7 @@ export const turnAbortedSchema = z.object({
 
 export const sessionEventSchema = z.discriminatedUnion('type', [
   sessionCreatedSchema,
+  summarySchema,
   userMessageSchema,
   turnStartedSchema,
   assistantMessageSchema,
@@ -157,6 +176,7 @@ export type ApprovalRequested = Extract<
   SessionEvent,
   {type: 'approval.requested'}
 >;
+export type SummaryEvent = Extract<SessionEvent, {type: 'summary'}>;
 
 /** A parsed event, or a sentence naming why it cannot be trusted. */
 export function parseSessionEvent(

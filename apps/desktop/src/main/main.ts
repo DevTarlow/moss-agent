@@ -19,13 +19,22 @@ import {
   MemoryStore,
   SettingsStore,
   TurnEngine,
+  FALLBACK_WINDOW,
+  activeEvents,
   capturePersonal,
   composeInstruction,
   createOpenAiDriver,
   createScriptedDriver,
+  estimateTokens,
+  measureContext,
   normaliseEndpoint,
   probeModel,
+  renderForSummary,
+  reserveFor,
+  summarise,
+  summaryOf,
 } from '@moss/core';
+import {randomUUID} from 'node:crypto';
 import {readdir} from 'node:fs/promises';
 
 import type {AgentUiEvent, AppInfo, ModelStatus, SpaceInfo} from '@moss/core';
@@ -131,13 +140,16 @@ function turnEngine(): TurnEngine {
            * come from the same list: a prompt naming a tool the request does not
            * carry is how a model comes to narrate an edit it cannot make.
            */
-          system: async ({tools, workspaceRoot}) =>
-            composeInstruction({
+          system: async ({tools, workspaceRoot, history}) => {
+            const summary = summaryOf(history);
+            return composeInstruction({
               agentName: 'Moss',
               tools,
               ...(workspaceRoot === undefined ? {} : {workspaceRoot}),
+              ...(summary === undefined ? {} : {summary}),
               memory: await memoryStore().read(),
-            }),
+            });
+          },
         }),
     onUpdate: (sessionId, update) => {
       if (update.type === 'delta') {
@@ -153,6 +165,85 @@ function turnEngine(): TurnEngine {
     },
   });
   return engine;
+}
+
+/**
+ * Making room before a turn, rather than during one.
+ *
+ * A conversation that outgrows the window has to be shorter before the request is
+ * built, and the only moment that is safe is between turns: a summary landing while
+ * the model is reading the conversation would be summarising messages it is about to
+ * answer. So this runs at the door, on a conversation that is not running, and its
+ * failure is silence — a summary that could not be made leaves the conversation too
+ * long but true, which is a better outcome than a turn that does not start.
+ *
+ * Nothing here is measured on a short conversation. The estimate decides whether the
+ * round trip is worth making, and for most conversations it is not: `chars / 4` is
+ * wrong by a fraction of a token, and a fraction is nothing beside thirty-two
+ * thousand.
+ */
+async function compactIfNeeded(sessionId: string): Promise<void> {
+  const turn = turnEngine();
+  if (turn.isRunning(sessionId)) {
+    return;
+  }
+
+  let events: Awaited<ReturnType<FileSessionStore['read']>>;
+  try {
+    events = await sessionStore().read(sessionId);
+  } catch {
+    return;
+  }
+
+  const cheap = estimateTokens(renderForSummary(activeEvents(events)));
+  const halfWindow = (FALLBACK_WINDOW - reserveFor(FALLBACK_WINDOW)) / 2;
+  if (cheap < halfWindow) {
+    return;
+  }
+
+  const current = await settingsStore().load();
+  let status: Awaited<ReturnType<typeof probeModel>>;
+  try {
+    status = await probeModel(current.modelUrl, {
+      fallbackTokens: DEFAULT_CONTEXT_TOKENS,
+    });
+  } catch {
+    return;
+  }
+  if (!status.ok) {
+    return;
+  }
+
+  const budget = await measureContext(events, {
+    url: current.modelUrl,
+    ...(status.contextTokens === undefined
+      ? {}
+      : {window: status.contextTokens}),
+  });
+  if (!budget.over) {
+    return;
+  }
+
+  const made = await summarise(events, {
+    url: current.modelUrl,
+    ...(status.model === undefined ? {} : {model: status.model}),
+  });
+  if (made === undefined) {
+    return;
+  }
+
+  await sessionStore().append(sessionId, [
+    {
+      id: randomUUID(),
+      sessionId,
+      at: new Date().toISOString(),
+      type: 'summary',
+      text: made.text,
+      coversThrough: made.coversThrough,
+      replaced: made.replaced,
+    },
+  ]);
+  broadcast({type: 'session.changed', sessionId});
 }
 
 /** What the window is told about the install it is talking to. */
@@ -264,6 +355,9 @@ ipcMain.handle(
          * file in front of it.
          */
         await capturePersonal(memoryStore(), message);
+        if (sessionId !== undefined) {
+          await compactIfNeeded(sessionId);
+        }
         const started = await turn.start({
           ...(sessionId === undefined ? {} : {sessionId}),
           text: message,

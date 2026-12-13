@@ -121,7 +121,19 @@ listed, and each one is here because a build got it wrong once.
 21. **A loop is broken in code.** The same call and arguments a third time is
     refused with a sentence that says what it already tried. The contract asks for
     this; a small model does not do it.
-22. **`/props` is above `/v1`.** It is an engine endpoint at the server's root, so
+22. **A summary is appended, and the newest turn is never in it.** A conversation
+    that outgrows the window is compacted by writing a `summary` event that names
+    the last event it stands in for; the request builder starts after that event and
+    the summary reaches the model through the instruction, because a request carries
+    exactly one system message. The file is never rewritten: that is what keeps a
+    card raised before a compaction answerable after it. Two boundaries are load
+    bearing. A cut never separates a `tool.call` from its `tool.result` — the
+    provider refuses an orphan result on that turn and every later one — and the cut
+    can only move earlier than the kept count asks for, never later, so the newest
+    turn stays whole and `pendingGatesIn` keeps reading the turn on screen. A blank
+    summary writes nothing rather than standing in for the conversation with
+    emptiness.
+23. **`/props` is above `/v1`.** It is an engine endpoint at the server's root, so
     asking `<url>/props` is a 404 and the window would report an unknown window and
     an unknown template with nothing to explain why. A failed `/props` is not a
     failed probe — the model list alone answers what Test connection is asked.
@@ -137,8 +149,8 @@ Each phase ends in something you can look at, and one commit.
 | 2   | The real model: probe, streaming, reasoning       | done  |
 | 3   | Tools and the approval round trip                 | done  |
 | 4   | The prompt, tuned for this model                  | done  |
-| 5   | Context discipline: real token counts, compaction | next  |
-| 6   | A real app: journeys, packaging, this guide       |       |
+| 5   | Context discipline: real token counts, compaction | done  |
+| 6   | A real app: journeys, packaging, this guide       | next  |
 
 ## Commands
 

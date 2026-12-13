@@ -400,6 +400,37 @@ textarea {
   white-space: pre-wrap;
 }
 
+/*
+ * A compaction, folded. The person should be able to check what the app decided
+ * the older half of their conversation said, without that account taking up the
+ * room the summary was made to free.
+ */
+.summary {
+  color: var(--text-dim);
+  font-size: 12.5px;
+}
+
+.summary summary {
+  cursor: pointer;
+  color: var(--text-faint);
+  list-style: none;
+}
+
+.summary summary::before {
+  content: '▸ ';
+}
+
+.summary[open] summary::before {
+  content: '▾ ';
+}
+
+.summary p {
+  margin: 6px 0 0;
+  padding-left: 14px;
+  border-left: 2px solid var(--line);
+  white-space: pre-wrap;
+}
+
 /* A tool call, and the card it parks on. */
 .tool {
   display: flex;
