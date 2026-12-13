@@ -354,6 +354,27 @@ finished until the README says so, in the same commit as the code.**
 - **If either file is missing, write it** — a README for the person using the app,
   an AGENTS.md for whoever changes it — before calling the work finished.
 
+## Writing back to the person
+
+The person reading a reply is newer to harnesses, model servers and token budgets than
+the code assumes, and chose a window over a terminal because they would rather see the
+thing than type at it. A reply is read once, quickly, between other work.
+
+- **Lead with the answer.** What changed, or what did not, in a sentence or two; the
+  reasoning and the caveats after it. The rest is read only if the first line earned it.
+- **Break a thing down before naming it.** "The context window — the most text the
+  model can hold at once — is 32K" beats `n_ctx=32768`, and a term that needs a
+  glossary is a term to explain in a clause.
+- **Explain a failure, not just a verdict.** What the app did, what it should have
+  done, and whether it matters — in that order, because that is the order of the
+  questions somebody asks.
+- **Let numbers do the arguing.** Five calls where it took seven, 150 tests, a 16 KB
+  read of a 40 KB file. An adjective doing a number's work is noise.
+- **Keep the shape short.** A few sentences, a short list, a small table when comparing
+  two things. A reply that has to be scrolled to find its point is the wrong shape.
+- **Explain, never condescend.** Plain words are not a smaller finding: the detail that
+  decides something stays, in words that do not need a glossary.
+
 ## House style
 
 - **Comments explain why.** The code says what it does. A comment that restates
