@@ -65,7 +65,15 @@ export function Composer({
           setText(event.target.value);
         }}
         onKeyDown={(event) => {
-          if (event.key === 'Enter' && !event.shiftKey) {
+          /*
+           * Enter sends, and while a turn is running it starts a line instead.
+           *
+           * `preventDefault` used to run before the start of `submit`, so during a turn
+           * the key did nothing at all: no send, and no newline either. A text box that
+           * silently eats Enter reads as a frozen window, which is a worse thing to
+           * believe than a turn in progress.
+           */
+          if (event.key === 'Enter' && !event.shiftKey && !running) {
             event.preventDefault();
             submit();
           }

@@ -16,7 +16,8 @@ streams, and keeps its working out of your way: the thinking folds behind one li
 **Thought for 6s** — that you can open if you want to read it. The box keeps the cursor
 between turns, so answering back is type and Enter rather than a click to get back in,
 and it grows with what you write, up to nine lines, so a long question is one you can
-re-read before sending.
+re-read before sending. While an answer is arriving Enter starts a line rather than sending,
+so a follow-up can be written during it and sent when it finishes.
 The header badge tells you what the server reports: the model, its context window, and
 whether its template can render tool calls at all.
 
