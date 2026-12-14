@@ -57,6 +57,19 @@ export function useAgent() {
   const [model, setModel] = useState<ModelStatus>();
   const [spaces, setSpaces] = useState<SpacesInfo>({spaces: []});
   const [startServer, setStartServer] = useState<ReferenceServer>();
+  /*
+   * The last thing the application menu was asked for.
+   *
+   * The menu is where `Ctrl`/`Cmd`+`N` is discoverable, and the menu cannot reach into
+   * React — so it arrives here as a fact and the rail, which knows which folder a new
+   * conversation lands in, decides what it means. The counter is there so that asking
+   * for the same thing twice is two requests rather than no change at all.
+   */
+  const [command, setCommand] = useState<{
+    name: 'new-conversation' | 'find-conversation';
+    nonce: number;
+  }>();
+  const commands = useRef(0);
 
   /** The listener is registered once, so it reads the selection from a ref. */
   const selected = useRef<string | undefined>(undefined);
@@ -226,6 +239,11 @@ export function useAgent() {
     return onUiEvent((event) => {
       if (event.type === 'app.status') {
         setStatus(event.text);
+        return;
+      }
+      if (event.type === 'app.command') {
+        commands.current += 1;
+        setCommand({name: event.command, nonce: commands.current});
         return;
       }
       if (event.type === 'session.changed') {
@@ -582,6 +600,7 @@ export function useAgent() {
     info,
     status,
     sessions,
+    command,
     shownSpaceId,
     selectedId,
     events,

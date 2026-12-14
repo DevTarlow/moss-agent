@@ -36,6 +36,36 @@ async function connect(port) {
   return socket;
 }
 
+/**
+ * One DevTools protocol call, for the few things `evaluate` cannot do.
+ *
+ * A key press is the reason: `KeyboardEvent` dispatched from page script is untrusted,
+ * and an untrusted Escape does not close a native `<dialog>` — the browser handles that
+ * key itself. `Input.dispatchKeyEvent` goes through the same pipeline as a real hand on a
+ * real keyboard, so "Escape closes the sheet" is a fact rather than an assumption.
+ */
+export async function send(port, method, params) {
+  const socket = await connect(port);
+  try {
+    return await new Promise((settle, fail) => {
+      socket.addEventListener('message', (event) => {
+        const message = JSON.parse(event.data);
+        if (message.id !== 1) {
+          return;
+        }
+        if (message.error !== undefined) {
+          fail(new Error(message.error.message ?? method));
+          return;
+        }
+        settle(message.result);
+      });
+      socket.send(JSON.stringify({id: 1, method, params}));
+    });
+  } finally {
+    socket.close();
+  }
+}
+
 /** One expression, waited for and returned by value. */
 export async function evaluate(port, expression) {
   const socket = await connect(port);

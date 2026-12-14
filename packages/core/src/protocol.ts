@@ -295,6 +295,16 @@ export type AgentCallResult<M extends AgentCallMethod> =
  */
 export type AgentUiEvent =
   | {type: 'app.status'; text: string}
+  /*
+   * A keyboard shortcut, sent from the application menu rather than handled in the
+   * window. The menu is where a shortcut is discoverable, and the menu cannot reach into
+   * React — so it says what was asked for and the window decides what that means, in the
+   * one place that already knows which folder a new conversation lands in.
+   */
+  | {
+      type: 'app.command';
+      command: 'new-conversation' | 'find-conversation';
+    }
   | {type: 'session.changed'; sessionId: string}
   | {
       type: 'turn.delta';

@@ -420,6 +420,15 @@ export function SettingsCard({
             {saved}
           </p>
         )}
+
+        {/*
+         * The build, where somebody looks for it when they are about to describe a bug.
+         * It was a chip in the header: the one place with no room, carrying the one fact
+         * nobody reads while working.
+         */}
+        <p className="sheet-version">
+          Moss Agent, core {agent.info?.coreVersion ?? 'unknown'}
+        </p>
       </div>
     </dialog>
   );

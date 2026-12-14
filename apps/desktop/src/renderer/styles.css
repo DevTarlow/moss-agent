@@ -45,9 +45,27 @@
   --text-sm: 13px;
   --text: 14px;
   --text-lg: 15px;
+  /*
+   * The scrollbars, in the theme's own greys.
+   *
+   * `scrollbar-color` inherits, so one declaration covers every scroller in the window.
+   * The thumb is `--text-faint` rather than `--line`: a thumb has to be identifiable as
+   * a control, which is 3:1 against what it sits on, and `--line` against `--bg-panel`
+   * is 1.3:1 — the scrollbar this window shipped with was the platform's grey, which is
+   * the one thing on screen that did not follow the theme at all.
+   */
+  scrollbar-color: var(--text-faint) transparent;
+  scrollbar-width: thin;
   --font:
     -apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Roboto, sans-serif;
   --mono: ui-monospace, SFMono-Regular, 'SF Mono', Menlo, monospace;
+}
+
+/* Somebody who asked the system for more contrast gets the darkest text and a track. */
+@media (prefers-contrast: more) {
+  :root {
+    scrollbar-color: var(--text) var(--bg-panel);
+  }
 }
 
 @media (prefers-color-scheme: light) {
@@ -190,10 +208,6 @@ summary {
   font-size: var(--text-xs);
 }
 
-.chip-quiet {
-  background: transparent;
-  color: var(--text-faint);
-}
 
 /* Three panes: conversations, the conversation, the folder it may touch. */
 .panes {
@@ -516,7 +530,18 @@ summary {
   border: 1px solid var(--line);
   border-radius: var(--radius);
   background: var(--bg-panel);
-  resize: none;
+  /*
+   * The box grows with what is in it, between two lines and nine.
+   *
+   * It was `rows={2}` with `resize: none`, so a long question scrolled inside a
+   * two-line window and the person could see three words of the paragraph they were
+   * writing. `field-sizing` is the platform doing what the resize handle was for, and
+   * the cap is there because a draft longer than nine lines should scroll rather than
+   * push the composer over the answer.
+   */
+  field-sizing: content;
+  min-height: 2lh;
+  max-height: 9lh;
 }
 
 /* The ring is the global one; the border goes green as well, because this box is
@@ -1179,6 +1204,16 @@ summary {
   font-weight: 600;
 }
 
+/* The build number at the foot of Settings, where it belongs. */
+.sheet-version {
+  margin: 18px 0 0;
+  padding-top: 12px;
+  border-top: 1px solid var(--line-soft);
+  color: var(--text-faint);
+  font-family: var(--mono);
+  font-size: var(--text-xs);
+}
+
 .sheet-note {
   margin: 0 0 16px;
   color: var(--text-dim);
@@ -1704,4 +1739,42 @@ summary {
   clip-path: inset(50%);
   white-space: nowrap;
   border: 0;
+}
+
+/*
+ * Wrapping.
+ *
+ * `balance` for the short headings, so a two-word last line is not the ragged edge of
+ * every panel. `pretty` for the prose that stands still, which stops the one-word widow
+ * at the end of a sentence. Neither goes on a chat bubble: the streaming bubble re-wraps
+ * on every token, and `pretty` re-evaluates its last lines — work in the one place this
+ * window is trying hardest to keep up.
+ */
+.note h3,
+.sheet-head h2,
+.group h3,
+.setup h3 {
+  text-wrap: balance;
+}
+
+.note p,
+.group-note,
+.sheet-note,
+.setup-detail,
+.card-note,
+.empty {
+  text-wrap: pretty;
+}
+
+/*
+ * A folder whose conversations are off screen is not laid out.
+ *
+ * A rail of two hundred conversations is a column of rows nobody can see past the first
+ * twenty, and `content-visibility` is the browser declining to do the work. It is on the
+ * group rather than on the transcript, where `contain-intrinsic-size` would make
+ * `scrollHeight` a guess and the follow-the-newest-word logic reads exactly that number.
+ */
+.rail-group {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 160px;
 }

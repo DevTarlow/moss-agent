@@ -69,6 +69,14 @@ const LAST_EVENT = (sessionId) => `(async () => {
           pane === undefined || actions === undefined
             ? null
             : actions.bottom <= pane.bottom + 1 && actions.top >= pane.top - 1,
+        /*
+         * What a screen reader is told. The transcript is not a live region — it
+         * re-renders per token and would read the answer out one word at a time — so a
+         * card that arrives has to say so somewhere of its own.
+         */
+        announced: [...document.querySelectorAll('[role="status"]')]
+          .map((node) => node.textContent ?? '')
+          .join(' | '),
       };
     })(),
   });
@@ -490,6 +498,16 @@ try {
     parked.preview !== null && parked.preview.actionsInView === true,
     `the buttons are off screen (${JSON.stringify(parked.preview?.actionsInView)})`,
   );
+  /*
+   * A card a screen reader never mentions is a turn standing still for somebody who
+   * cannot see it. The window says so through a status region of its own, because the
+   * transcript cannot be one.
+   */
+  check(
+    parked.preview !== null &&
+      String(parked.preview.announced).includes('approval is waiting'),
+    `the waiting card is not announced (${JSON.stringify(parked.preview?.announced)})`,
+  );
 
   // A picture of the state worth looking at: a turn, a tool line and a card.
   /*
@@ -633,14 +651,76 @@ try {
   );
 
   await screenshot(resolve(appRoot, '.moss-verify/settings.png'));
-  await evaluate(`(() => {
-    const close = [...document.querySelectorAll('.sheet button')].find(
-      (button) => button.textContent === 'Close',
-    );
-    if (close !== null) close.click();
-    return 'ok';
-  })()`);
+
+  /*
+   * The sheet is a native modal, and this is where that is proved rather than assumed.
+   * `:modal` is the browser saying it installed the focus trap and the Escape key;
+   * focus being inside is the trap working; and a real Escape — through the input
+   * pipeline, not a synthetic event the page could fake — closes it.
+   */
+  const sheet = JSON.parse(
+    await evaluate(`(() => {
+      const node = document.querySelector('.sheet-dialog');
+      return JSON.stringify({
+        found: node !== null,
+        modal: node instanceof HTMLDialogElement && node.matches(':modal'),
+        focusInside: node !== null && node.contains(document.activeElement),
+      });
+    })()`),
+  );
+  check(sheet.found === true, 'the settings sheet is not drawn');
+  check(sheet.modal === true, 'the settings sheet is not a modal dialog');
+  check(sheet.focusInside === true, 'focus did not move into the settings sheet');
+
+  const ESCAPE = {
+    key: 'Escape',
+    code: 'Escape',
+    windowsVirtualKeyCode: 27,
+    nativeVirtualKeyCode: 27,
+  };
+  await cdp.send(DEBUG_PORT, 'Input.dispatchKeyEvent', {
+    type: 'keyDown',
+    ...ESCAPE,
+  });
+  await cdp.send(DEBUG_PORT, 'Input.dispatchKeyEvent', {
+    type: 'keyUp',
+    ...ESCAPE,
+  });
   await sleep(300);
+  check(
+    (await evaluate(`document.querySelector('.sheet-dialog') === null`)) === true,
+    'Escape did not close the settings sheet',
+  );
+
+  /*
+   * The composer's focus ring. Four rules used to set `outline: none` and put nothing
+   * back, and this box was one of them — the control the window exists for, with no way
+   * to see that it had the cursor.
+   */
+  const ring = JSON.parse(
+    await evaluate(`(() => {
+      const box = document.querySelector('.composer textarea');
+      if (box === null) return JSON.stringify({found: false});
+      box.focus();
+      const style = getComputedStyle(box);
+      return JSON.stringify({
+        found: true,
+        width: style.outlineWidth,
+        line: style.outlineStyle,
+        focused: document.activeElement === box,
+      });
+    })()`),
+  );
+  check(ring.found === true, 'there is no composer in the window');
+  check(ring.focused === true, 'the composer would not take the cursor');
+  check(
+    ring.line !== 'none' && ring.width !== '0px',
+    `the composer draws no focus ring (${String(ring.width)} ${String(ring.line)})`,
+  );
+  console.log(
+    'a11y       ',
+    `the sheet is a modal dialog with focus inside it, Escape closed it, the composer draws a ${String(ring.width)} ${String(ring.line)} ring, and a waiting card is announced`,
+  );
 
   const shot = resolve(appRoot, '.moss-verify/window.png');
   await screenshot(shot).catch((error) => {

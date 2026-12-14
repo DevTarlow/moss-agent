@@ -252,24 +252,25 @@ export function Rail({agent}: {agent: Agent}) {
     );
 
   /*
-   * Ctrl or Command with N, which is where a new conversation lives in every window that
-   * has one. It starts the conversation in the folder you are looking at, which is what
-   * that folder's own New conversation row does — a shortcut that quietly wrote into
-   * another project would be a worse version of the click.
+   * What the menu asked for.
+   *
+   * Both shortcuts live in the application menu now, which is the only place they are
+   * discoverable, and the menu cannot reach into React — so it arrives as a fact and this
+   * is the one place that decides what it means. A new conversation starts in the folder
+   * you are looking at, which is what that folder's own New conversation row does: a
+   * shortcut that quietly wrote into another project would be a worse version of the
+   * click.
    */
   useEffect(() => {
-    const onShortcut = (event: KeyboardEvent): void => {
-      if (!(event.ctrlKey || event.metaKey) || event.key.toLowerCase() !== 'n') {
-        return;
-      }
-      event.preventDefault();
-      void startIn(agent.shownSpaceId);
-    };
-    window.addEventListener('keydown', onShortcut);
-    return () => {
-      window.removeEventListener('keydown', onShortcut);
-    };
-  }, [agent.shownSpaceId, agent.spaces.activeId, agent.selectSpace, agent.startNew]);
+    if (agent.command === undefined) {
+      return;
+    }
+    if (agent.command.name === 'find-conversation') {
+      setFiltering(true);
+      return;
+    }
+    void startIn(agent.shownSpaceId);
+  }, [agent.command]);
 
   return (
     <aside

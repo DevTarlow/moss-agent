@@ -10,7 +10,16 @@
 import {join} from 'node:path';
 import {fileURLToPath} from 'node:url';
 
-import {app, BrowserWindow, dialog, ipcMain, shell} from 'electron';
+import {
+  app,
+  BrowserWindow,
+  dialog,
+  ipcMain,
+  Menu,
+  nativeTheme,
+  shell,
+} from 'electron';
+import type {MenuItemConstructorOptions} from 'electron';
 
 import {
   CORE_VERSION,
@@ -887,8 +896,10 @@ function createWindow(): void {
     minWidth: 940,
     minHeight: 560,
     // Painted before the window is shown, so the first frame is not a white flash
-    // on a machine whose theme is dark.
-    backgroundColor: '#0f1115',
+    // on a machine whose theme is dark. The other way round for one whose theme is
+    // light: this was hard-coded to the dark background, so the window flashed dark
+    // and then drew itself white.
+    backgroundColor: nativeTheme.shouldUseDarkColors ? '#0f1115' : '#f6f7f9',
     show: false,
     autoHideMenuBar: true,
     title: 'Moss Agent',
@@ -928,7 +939,76 @@ function createWindow(): void {
   });
 }
 
+/*
+ * The application menu.
+ *
+ * Without one, Electron installs its own: a View submenu with Reload on `Ctrl`/`Cmd`+`R`
+ * and Developer Tools on `Ctrl`/`Cmd`+`Shift`+`I`, neither of which this app wants. A
+ * reload mid-turn drops the draft in the composer and loses the stream, and the shortcut
+ * for it sits one keystroke away from the one a person actually reaches for. It also
+ * carries the Edit roles, which are what make copy and paste work at all inside a
+ * Chromium window on macOS.
+ *
+ * So: the clipboard it needs, no reload, and the app's own two shortcuts where a person
+ * can find them. Both are sent to the renderer over the event channel it already has,
+ * because there is exactly one of those and this is not a reason for a second.
+ */
+function installMenu(): void {
+  const template: MenuItemConstructorOptions[] = [
+    ...(process.platform === 'darwin'
+      ? [{role: 'appMenu'} as MenuItemConstructorOptions]
+      : []),
+    {
+      label: 'Conversations',
+      submenu: [
+        {
+          label: 'New conversation',
+          accelerator: 'CmdOrCtrl+N',
+          click: () => {
+            broadcast({type: 'app.command', command: 'new-conversation'});
+          },
+        },
+        {
+          label: 'Find a conversation',
+          accelerator: 'CmdOrCtrl+K',
+          click: () => {
+            broadcast({type: 'app.command', command: 'find-conversation'});
+          },
+        },
+      ],
+    },
+    {
+      label: 'Edit',
+      submenu: [
+        {role: 'undo'},
+        {role: 'redo'},
+        {type: 'separator'},
+        {role: 'cut'},
+        {role: 'copy'},
+        {role: 'paste'},
+        {role: 'selectAll'},
+      ],
+    },
+    {
+      label: 'View',
+      submenu: [
+        {role: 'resetZoom'},
+        {role: 'zoomIn'},
+        {role: 'zoomOut'},
+        /* Present where it is useful and absent where it is a way to break the build
+           under somebody's hands. */
+        ...(app.isPackaged
+          ? []
+          : [{role: 'toggleDevTools'} as MenuItemConstructorOptions]),
+      ],
+    },
+    {role: 'windowMenu'},
+  ];
+  Menu.setApplicationMenu(Menu.buildFromTemplate(template));
+}
+
 void app.whenReady().then(() => {
+  installMenu();
   createWindow();
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) {

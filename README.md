@@ -14,7 +14,9 @@ a 32K context window.
 **A rewrite, finished for this scope.** Point it at your server and it answers,
 streams, and keeps its working out of your way: the thinking folds behind one line —
 **Thought for 6s** — that you can open if you want to read it. The box keeps the cursor
-between turns, so answering back is type and Enter rather than a click to get back in.
+between turns, so answering back is type and Enter rather than a click to get back in,
+and it grows with what you write, up to nine lines, so a long question is one you can
+re-read before sending.
 The header badge tells you what the server reports: the model, its context window, and
 whether its template can render tool calls at all.
 
@@ -96,13 +98,18 @@ whose file cannot be read is listed as damaged with the line it is damaged at, r
 than disappearing from the list it belongs to.
 
 **The rail is a keyboard list.** Tab reaches a conversation, the arrows walk up and down
-it, Enter opens the one you are on, and `Ctrl`/`Cmd`+`N` starts a new conversation in the
-folder you are looking at. Every row and folder has a visible focus ring, so where you are
-is never a guess, and the ⋯ menu on a row is a keyboard menu too: it opens onto its first
-item, the arrows walk it, `Enter` picks and `Escape` closes it and puts you back on the
-row you opened it from. The list is read from the conversation files and remembered between
-reads — a stat per conversation rather than a re-read — which is what keeps a hundred
-conversations from costing anything each time you send a message.
+it, and Enter opens the one you are on. Every row and folder has a visible focus ring, so
+where you are is never a guess, and the ⋯ menu on a row is a keyboard menu too: it opens
+onto its first item, the arrows walk it, `Enter` picks and `Escape` closes it and puts you
+back on the row you opened it from. The list is read from the conversation files and
+remembered between reads — a stat per conversation rather than a re-read — which is what
+keeps a hundred conversations from costing anything each time you send a message.
+
+**Two shortcuts live in the menu**, under **Conversations**: `Ctrl`/`Cmd`+`N` starts a
+conversation in the folder you are looking at, which is what that folder's own row does,
+and `Ctrl`/`Cmd`+`K` opens the search box. They are in the menu because that is where a
+shortcut can be found without reading the source. There is deliberately no reload on
+`Ctrl`/`Cmd`+`R`: it would throw away what you were typing and the answer arriving.
 
 **A row says what it is doing.** Under each name is how many messages it holds and how
 long ago it moved; a small dot means a turn is running in it, and **needs you** means a

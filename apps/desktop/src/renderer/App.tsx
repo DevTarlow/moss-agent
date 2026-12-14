@@ -68,9 +68,6 @@ export function App() {
           >
             {badge}
           </button>
-          <span className="chip chip-quiet">
-            core {agent.info?.coreVersion ?? '—'}
-          </span>
           {/*
             * The explicit way in. The badge above opens the same screen, because a
             * status a person wants to change should answer to being clicked, but a
@@ -90,7 +87,6 @@ export function App() {
           </button>
         </div>
       </header>
-
       <main className="panes">
         {/*
          * The boundary renders its children as they are, so the grid still has exactly

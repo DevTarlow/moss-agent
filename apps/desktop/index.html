@@ -3,6 +3,11 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <!--
+      The frame the window paints before the renderer's own CSS has loaded. Without it
+      the first paint is the browser's white, which on a dark desktop is a flash.
+    -->
+    <meta name="color-scheme" content="dark light" />
     <!--CSP-->
     <title>Moss Agent</title>
   </head>

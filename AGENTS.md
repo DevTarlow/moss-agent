@@ -406,6 +406,16 @@ listed, and each one is here because a build got it wrong once.
     (6.8ms cold, 1.6ms warm over 52 seeded conversations on this machine) and asserts only
     that both answers agree, because a timing is evidence rather than a check.
 
+36. **The application menu is the app's, not Electron's.** With none installed, Electron
+    puts its own View submenu in the window, and it carries Reload on `Ctrl`/`Cmd`+`R` —
+    which throws away the draft in the composer and the answer that was streaming, for a
+    shortcut nobody asked this app for. `installMenu` in
+    `main.ts` therefore installs the Edit roles the clipboard needs on macOS, the app's
+    own two shortcuts, and no reload; Developer Tools is there in a source run and absent
+    from a packaged one. **A shortcut lives in the menu**, because the menu is the only
+    place it can be discovered — and the menu cannot reach into React, so it travels to the
+    window as an `app.command` over the one event channel rather than as a third one.
+
 ## The phases
 
 Each phase ends in something you can look at, and one commit.
@@ -427,6 +437,9 @@ Each phase ends in something you can look at, and one commit.
 | 12  | Spaces: a rail of folders, and files beside it    | done  |
 | 13  | A space's notes and skills, read and never written | done |
 | 14  | The cog, and a settings screen that is findable   | done  |
+| 15  | Focus, contrast, and a sheet that is a dialog     | done  |
+| 16  | What a token costs, and how an answer is drawn    | done  |
+| 17  | The platform's own controls, and the menu         | done  |
 
 ## The loop
 
