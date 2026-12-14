@@ -1,64 +1,64 @@
 <div align="center">
   <img src="apps/desktop/assets/moss-logo.png" alt="Moss Agent icon" width="128" height="128" />
   <h1>Moss Agent</h1>
-  <p>A local-first desktop AI agent that connects to a model server running on your own computer.</p>
+  <p>A local-first desktop agent for open-weight models running on your own computer.</p>
 </div>
 
-Moss Agent keeps things focused: one window, one conversation at a time, and explicit access only to the folders (**Spaces**) you choose. It ships no model weights, downloads nothing in the background, and requires no cloud account or API keys—it simply talks to an OpenAI-compatible local server (such as `llama.cpp`) at `http://127.0.0.1:8080/v1` by default.
+I built Moss Agent to keep local agent work focused: one window, one conversation at a time, and explicit access only to the folders (**Spaces**) you pick. It ships no model weights, downloads nothing in the background, and needs no cloud account or API keys. By default it talks to a local OpenAI-compatible server like `llama.cpp` at `http://127.0.0.1:8080/v1`.
 
-## Key Features
+## What it does
 
-- **Bring your own local model:** Connects to any local OpenAI-compatible endpoint. Built and tuned around `llama.cpp` with **MiniCPM5 15B A2.5B (`Q4_K_M`)**, while leaving unknown models' server-side sampling settings untouched.
-- **Scoped workspaces ("Spaces"):** Add project folders in the left rail. Each conversation stays bound to the folder it started in, file tools are strictly confined to that folder (rejecting path traversal and symlinks that point outside), and the right-hand pane lets you browse the workspace tree.
-- **Approval cards before destructive changes:** Editing, deleting, or overwriting existing files pauses for your confirmation with a preview of the exact text changing (or the file being removed). Deletions are permanent and always ask first.
-- **Readable transcripts & folded reasoning:** Streams responses with fenced code blocks, copy buttons, message timestamps grouped by day, and collapsible **Thought** blocks that record how long the model reasoned.
-- **Cross-conversation memory:** Remembers user details across chats (writable automatically for explicit personal facts or via the `update_memory` tool), and lets you inspect and edit stored memory directly in Settings.
-- **Automatic context compaction:** Long conversations that approach the model's context window are summarized inline so you can keep working without losing the thread.
-- **Project instructions & skills (`AGENTS.md`):** Place an `AGENTS.md` file at the root of a Space (or skills in `.agents/skills/<name>/SKILL.md`) to give the agent project-specific guidance. Moss Agent reads these files on demand and never writes hidden config files into your folders.
-- **Keyboard-friendly navigation:** Navigate the conversation rail with arrow keys, `Home`/`End`, and `Enter`, manage conversations with `Ctrl`/`Cmd`+`N` (new) and `Ctrl`/`Cmd`+`K` (search), and close modals with `Escape`.
+- Connects to any local OpenAI-compatible model server. Sampling profiles are tuned for `llama.cpp` with **MiniCPM5 15B A2.5B (`Q4_K_M`)** at a 32K context window, and unknown models keep your server's own sampling settings untouched.
+- Keeps each conversation tied to the Space (project folder) it started in. File tools stay confined to that folder, reject path traversal and outside symlinks, and let you browse the folder tree in the right-hand pane.
+- Pauses for approval with a diff or preview before `edit_file`, `delete_file`, or overwriting an existing file. Deletions are permanent and always ask first.
+- Streams replies with fenced code blocks, copy buttons, daily timestamp dividers, and collapsible **Thought** blocks showing how long the model reasoned.
+- Stores cross-conversation memory for user facts (saved automatically for explicit personal statements or via `update_memory`), which you can read and edit anytime in Settings.
+- Summarizes long conversations inline before they overflow the context window so you can keep going in the same thread.
+- Reads `AGENTS.md` at a Space's root and picks up `.agents/skills/<name>/SKILL.md` files on demand without dropping hidden config files into your folders.
+- Supports keyboard navigation across the conversation rail (arrow keys, `Home`/`End`, `Enter`), `Ctrl`/`Cmd`+`N` for a new chat, `Ctrl`/`Cmd`+`K` to search, and `Escape` to close dialogs.
 
 ## Prerequisites
 
-- **Node.js** `20.19` or newer
-- **pnpm** `11`
-- **A local model server** serving an OpenAI-compatible API (e.g., `llama-server` from `llama.cpp`)
+- Node.js `20.19` or newer
+- pnpm `11`
+- A local model server with an OpenAI-compatible API (such as `llama-server` from `llama.cpp`)
 
-## Getting Started
+## Getting started
 
-1. **Install dependencies and launch the app:**
+1. Install dependencies and launch the window:
 
    ```bash
    pnpm install
    pnpm dev
    ```
 
-2. **Start your local model server:**
+2. Start your local model server:
 
-   If no server is running at `http://127.0.0.1:8080/v1`, the first screen shows the address it checked, a ready-to-copy `llama-server` command, and a **Test again** button (no restart required once your server is up).
+   If nothing answers at `http://127.0.0.1:8080/v1`, the first screen shows the address it checked, a ready-to-copy `llama-server` command, and a **Test again** button (no app restart needed once your server is up).
 
-   The reference configuration uses `llama.cpp` with **MiniCPM5 15B A2.5B (`Q4_K_M`)** at a 32K context window:
+   The reference setup runs `llama.cpp` with **MiniCPM5 15B A2.5B (`Q4_K_M`)** at a 32K context window:
 
    ```bash
    llama-server -m MiniCPM5-15B-A2.5B-Q4_K_M.gguf -a MiniCPM5-15B-A2.5B --port 8080 -ngl 99 -fa on --min-p 0 -c 32768 --jinja
    ```
 
-   Notes on the reference flags:
-   - `--min-p 0` overrides `llama.cpp`'s default (`0.05`), which can cause repetition with MiniCPM5.
+   A few flags to keep in mind for this model:
+   - `--min-p 0` overrides `llama.cpp`'s default (`0.05`), which causes MiniCPM5 to repeat itself.
    - `--jinja` enables tool-call template rendering.
-   - `-c 32768` sets a 32K context window (adjust to fit your available VRAM/RAM).
-   - Tool calling with MiniCPM5 requires a `llama.cpp` build that includes the MiniCPM5 XML tool parser.
+   - `-c 32768` sets a 32K context window (lower this if your VRAM or RAM is tighter).
+   - Tool calling with MiniCPM5 needs a `llama.cpp` build that includes the MiniCPM5 XML tool parser.
 
-3. **Configure Settings (optional):**
+3. Configure Settings (optional):
 
-   Click the gear icon (or the model badge in the header) to change the server URL, run a diagnostic **Test connection** check, manage Spaces, adjust sampling mode (`Thinking`, `Creative`, `Direct`), tune turn budgets (`Model steps`, `Tool calls`, `Turn timeout`), or edit memory.
+   Click the gear icon (or the model badge in the header) to change the server URL, run **Test connection** diagnostics, manage Spaces, switch sampling mode (`Thinking`, `Creative`, `Direct`), adjust turn budgets (`Model steps`, `Tool calls`, `Turn timeout`), or edit stored memory.
 
-## How It Works
+## How it works
 
-### Tools & Safety
+### Tools and safety
 
-Moss Agent provides nine built-in tools—no arbitrary shell execution or external network connectors:
+Moss Agent gives the model nine built-in tools, with no shell execution or external connectors:
 
-| Tool            | Purpose                                            | Approval Required                        |
+| Tool            | Purpose                                            | Approval required                        |
 | --------------- | -------------------------------------------------- | ---------------------------------------- |
 | `read_file`     | Read files (supports line offsets for large files) | No                                       |
 | `list_dir`      | List directory contents                            | No                                       |
@@ -70,16 +70,13 @@ Moss Agent provides nine built-in tools—no arbitrary shell execution or extern
 | `current_time`  | Read the current local date and time               | No                                       |
 | `update_memory` | Save user preferences and facts across chats       | No                                       |
 
-- Large file reads are automatically capped relative to the server's context window and report the next line number to continue from.
-- Whole-file overwrites (`write_file`) on files larger than a single read are refused so content cannot be silently truncated; `edit_file` handles targeted edits on large files.
+Large file reads cap automatically based on the server's context window and report the next line number to continue from. Whole-file overwrites (`write_file`) are refused on files larger than one read so nothing gets truncated; `edit_file` handles targeted edits on large files.
 
-### Workspace Instructions & Skills
+### Workspace instructions and skills
 
-When a Space contains an `AGENTS.md` file at its root, its instructions are included in the system prompt (capped at 2,000 characters, with a pointer to read the rest via `read_file`). Any `.agents/skills/<name>/SKILL.md` files are listed by name and description so the model can read them on demand.
+If a Space has an `AGENTS.md` at its root, its contents are added to the system prompt (capped at 2,000 characters, with a note pointing to `read_file` for the rest). Any `.agents/skills/<name>/SKILL.md` files in the Space are listed by name and description so the model can read them when needed.
 
-## Development & Packaging
-
-Common workspace commands:
+## Development and packaging
 
 ```bash
 pnpm dev                               # Run the Electron app in development
@@ -92,22 +89,18 @@ pnpm --filter @moss/desktop package    # Build a Linux AppImage in apps/desktop/
 pnpm --filter @moss/desktop packaged   # Boot and verify the unpacked packaged build
 ```
 
-- **`verify`** and **`packaged`** launch a real Electron window with a scripted turn to validate the UI, IPC bridge, and transcript storage without needing a running model server.
-- **`eval`** runs 11 real tasks (renaming, targeted edits, searching, refusing out-of-bounds paths, cross-conversation memory, large-file handling, context compaction, etc.) against your live server and scores the resulting state on disk.
-- **`package`** produces an unsigned Linux AppImage (`apps/desktop/release/Moss Agent-0.2.0.AppImage`).
+- `verify` and `packaged` launch a real Electron window with a scripted turn to check the UI, IPC bridge, and transcript log without needing a model server.
+- `eval` runs 11 jobs (renaming, targeted edits, search, out-of-bounds path refusal, cross-conversation memory, large-file handling, context compaction, and more) against your live server and scores what landed on disk.
+- `package` builds an unsigned Linux AppImage (`apps/desktop/release/Moss Agent-0.2.0.AppImage`).
 
-## Scope & Limitations
+## Scope and limits
 
-By design, Moss Agent does **not** include:
+Moss Agent intentionally skips a few things to stay small and predictable:
 
-- Hosted model providers or API key management
-- Bundled models or an embedded inference server
-- Shell command execution or third-party service connectors
-- Scheduled background jobs, a system tray app, or a built-in code editor
-- Multi-agent orchestration
+- No hosted model providers, API key management, bundled weights, or embedded inference server.
+- No shell command tool, third-party connectors, scheduled jobs, system tray, built-in code editor, or multi-agent orchestration.
+- Packaging currently targets Linux (`AppImage`) and is unsigned, so your desktop environment may ask before running it.
 
-Packaging currently targets **Linux** (`AppImage`).
-
-## Licence
+## License
 
 Apache-2.0. See [LICENCE](LICENCE).

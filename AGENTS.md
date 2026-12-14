@@ -649,9 +649,9 @@ finished until the README says so, in the same commit as the code.**
 - **Weave, don't paste over.** Change the sentence the change made false, add the
   line the new thing earned, and leave the rest of the section standing. Replacing
   a passage wholesale drops detail nobody meant to lose and hides what moved.
-- **Keep the voice.** British spellings, the reader as _you_ and the app as _it_,
-  plain sentences, concrete sizes and times, no adjective doing a number's work,
-  and no promise the build does not keep.
+- **Keep the voice.** US spellings, written in Tarlow's plain, direct voice, with
+  concrete sizes and times, no adjective doing a number's work, and no promise
+  the build does not keep.
 - **Move the places that travel together.** A label quoted by name, a command, a
   first-run step, where data lives, what leaves the machine — each is in more than
   one place in the README, and they move as one.
