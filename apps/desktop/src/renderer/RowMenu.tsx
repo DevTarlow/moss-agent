@@ -22,9 +22,19 @@ import {createPortal} from 'react-dom';
 export function RowMenu({
   label,
   items,
+  tabbable = true,
 }: {
   label: string;
   items: Array<{text: string; onPick: () => void; danger?: boolean}>;
+  /**
+   * Whether the ⋯ is its own tab stop.
+   *
+   * A conversation row joins the rail's roving tabindex and reaches this with
+   * `ArrowRight`, so it must not also be a stop of its own — one per row is what made a
+   * rail of forty cost forty presses. A folder row is not in that set and keeps its stop,
+   * because there is no other way to reach it.
+   */
+  tabbable?: boolean;
 }) {
   const [at, setAt] = useState<{top: number; left: number}>();
   const trigger = useRef<HTMLButtonElement>(null);
@@ -97,6 +107,7 @@ export function RowMenu({
         type="button"
         className="row-more"
         ref={trigger}
+        tabIndex={tabbable ? undefined : -1}
         aria-haspopup="menu"
         aria-expanded={at !== undefined}
         aria-label={label}

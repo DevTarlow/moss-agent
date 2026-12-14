@@ -1,5 +1,8 @@
 import {useEffect, useMemo, useState} from 'react';
-import type {KeyboardEvent as ReactKeyboardEvent} from 'react';
+import type {
+  FocusEvent as ReactFocusEvent,
+  KeyboardEvent as ReactKeyboardEvent,
+} from 'react';
 
 import type {SessionSummary, SpacesInfo} from '@moss/core';
 
@@ -153,6 +156,39 @@ export function Rail({agent}: {agent: Agent}) {
   )?.name;
 
   /*
+   * One tab stop for the conversation list, and the arrows to move inside it.
+   *
+   * Every row used to be its own stop, so forty conversations was forty presses of Tab
+   * before the transcript, the composer or the file pane could be reached — a rail you
+   * can only leave by walking out of it. The rows now carry a roving `tabindex`: exactly
+   * one is `0`, everything else is `-1`, and the arrows move the one. The ⋯ is reachable
+   * from its row with `ArrowRight` rather than being a second stop per conversation.
+   *
+   * `tabStop` falls back to the first visible row so the rail is never a set of rows with
+   * no way in at all — which is what a roving tabindex whose remembered row has been
+   * filtered away, archived or deleted would otherwise be.
+   */
+  const [focusId, setFocusId] = useState<string>();
+  const visibleIds = useMemo(() => {
+    const ids: string[] = [];
+    for (const group of groups) {
+      for (const session of group.sessions) {
+        ids.push(session.id);
+      }
+    }
+    if (archivedOpen || searching) {
+      for (const session of archived) {
+        ids.push(session.id);
+      }
+    }
+    return ids;
+  }, [groups, archived, archivedOpen, searching]);
+  const tabStop =
+    focusId !== undefined && visibleIds.includes(focusId)
+      ? focusId
+      : visibleIds[0];
+
+  /*
    * The keyboard's way round the rail.
    *
    * Arrow keys move between conversations because a rail of forty rows is a list, and a
@@ -161,22 +197,72 @@ export function Rail({agent}: {agent: Agent}) {
    * the search box, from a text field, or from Alt+Arrow, which reorders a folder.
    */
   const onKeyDown = (event: ReactKeyboardEvent<HTMLElement>): void => {
-    if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') {
-      return;
-    }
     const rows = [
       ...event.currentTarget.querySelectorAll<HTMLElement>('.session-open'),
     ];
     const at = rows.indexOf(document.activeElement as HTMLElement);
+
+    /*
+     * Right into a row's menu, left back out of it. The ⋯ is not a tab stop of its own,
+     * so without this the actions on a conversation would be mouse-only again — which is
+     * the bug a roving tabindex invites while it fixes the one before it.
+     */
+    if (event.key === 'ArrowRight' && at !== -1) {
+      const more = rows[at]?.parentElement?.querySelector<HTMLElement>('.row-more');
+      if (more !== undefined && more !== null) {
+        event.preventDefault();
+        more.focus();
+      }
+      return;
+    }
+    if (event.key === 'ArrowLeft') {
+      const row = (document.activeElement as HTMLElement | null)?.closest(
+        '.session-item',
+      );
+      const back = row?.querySelector<HTMLElement>('.session-open');
+      if (back !== undefined && back !== null) {
+        event.preventDefault();
+        back.focus();
+      }
+      return;
+    }
+
+    if (
+      event.key !== 'ArrowDown' &&
+      event.key !== 'ArrowUp' &&
+      event.key !== 'Home' &&
+      event.key !== 'End'
+    ) {
+      return;
+    }
     if (at === -1) {
       return;
     }
-    const next = rows[event.key === 'ArrowDown' ? at + 1 : at - 1];
+    const next =
+      event.key === 'Home'
+        ? rows[0]
+        : event.key === 'End'
+          ? rows[rows.length - 1]
+          : rows[event.key === 'ArrowDown' ? at + 1 : at - 1];
     if (next === undefined) {
       return;
     }
     event.preventDefault();
     next.focus();
+  };
+
+  /*
+   * Whatever the rail focuses becomes the tab stop, by mouse or by keyboard.
+   *
+   * Without this, Tab after a click would return to a row the person had left long ago:
+   * the roving anchor only moved when an arrow moved it.
+   */
+  const onFocusCapture = (event: ReactFocusEvent<HTMLElement>): void => {
+    const row = (event.target as HTMLElement).closest('.session-open');
+    const id = row?.getAttribute('data-session');
+    if (id !== null && id !== undefined) {
+      setFocusId(id);
+    }
   };
 
   /**
@@ -243,6 +329,7 @@ export function Rail({agent}: {agent: Agent}) {
                 key={session.id}
                 session={session}
                 chosen={session.id === agent.selectedId}
+                tabbable={session.id === tabStop}
                 actions={rowActions}
               />
             ))}
@@ -277,6 +364,7 @@ export function Rail({agent}: {agent: Agent}) {
       className="pane pane-rail"
       aria-label="Spaces and conversations"
       onKeyDown={onKeyDown}
+      onFocusCapture={onFocusCapture}
     >
       <div className="pane-head">
         <h2>Spaces</h2>
@@ -346,6 +434,7 @@ export function Rail({agent}: {agent: Agent}) {
                 key={session.id}
                 session={session}
                 chosen={session.id === agent.selectedId}
+                tabbable={session.id === tabStop}
                 actions={rowActions}
               />
                 )),
@@ -555,6 +644,7 @@ export function Rail({agent}: {agent: Agent}) {
                         key={session.id}
                         session={session}
                         chosen={session.id === agent.selectedId}
+                        tabbable={session.id === tabStop}
                         actions={rowActions}
                       />
                     ))}

@@ -97,12 +97,16 @@ always the one the mark is on: the mark follows what you are reading. A conversa
 whose file cannot be read is listed as damaged with the line it is damaged at, rather
 than disappearing from the list it belongs to.
 
-**The rail is a keyboard list.** Tab reaches a conversation, the arrows walk up and down
-it, and Enter opens the one you are on. Every row and folder has a visible focus ring, so
-where you are is never a guess, and the ⋯ menu on a row is a keyboard menu too: it opens
-onto its first item, the arrows walk it, `Enter` picks and `Escape` closes it and puts you
-back on the row you opened it from. The list is read from the conversation files and
-remembered between reads — a stat per conversation rather than a re-read — which is what
+**The rail is a keyboard list.** The whole rail is one tab stop: Tab lands on the
+conversation you were last in, the arrows walk up and down the list, `Home` and `End` go to
+its ends, and Enter opens the one you are on. `ArrowRight` steps onto that row's ⋯ and
+`ArrowLeft` comes back, so the actions on a conversation are reachable without a mouse and
+without a stop per row — forty conversations used to cost forty presses of Tab before the
+transcript, the composer or the file pane could be reached at all. Every row and folder has
+a visible focus ring, so where you are is never a guess, and the ⋯ menu is a keyboard menu
+too: it opens onto its first item, the arrows walk it, `Enter` picks and `Escape` closes it
+and puts you back on the row you opened it from. The list is read from the conversation files
+and remembered between reads — a stat per conversation rather than a re-read — which is what
 keeps a hundred conversations from costing anything each time you send a message.
 
 **Two shortcuts live in the menu**, under **Conversations**: `Ctrl`/`Cmd`+`N` starts a

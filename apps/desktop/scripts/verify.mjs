@@ -1348,12 +1348,38 @@ try {
         new KeyboardEvent('keydown', {key: 'ArrowDown', bubbles: true}),
       );
       await wait(150);
+      /*
+       * The one tab stop, and the way into a row's menu without a second one.
+       *
+       * Every row used to be its own stop, so this rail cost a press per conversation
+       * before anything else in the window could be reached. The ⋯ is reached from the
+       * row now, which is why it is checked here rather than assumed: a roving tabindex
+       * that forgets the menu makes the actions mouse-only, which is worse than the
+       * problem it was introduced to fix.
+       */
+      const stops = document.querySelectorAll(
+        '.pane-rail .session-open[tabindex="0"]',
+      ).length;
+      const menuStops = document.querySelectorAll(
+        '.pane-rail .session-item .row-more[tabindex="0"]',
+      ).length;
+      /* Before the next arrow: ArrowRight is about to take the focus off the row. */
+      const moved = document.activeElement === rows[1];
+      rows[1].dispatchEvent(
+        new KeyboardEvent('keydown', {key: 'ArrowRight', bubbles: true}),
+      );
+      await wait(150);
+      const reachedMenu =
+        document.activeElement === rows[1].parentElement?.querySelector('.row-more');
       return JSON.stringify({
         rows: rows.length,
-        moved: document.activeElement === rows[1],
+        moved,
         current: document.querySelectorAll(
           '.pane-rail .session-open[aria-current="page"]',
         ).length,
+        stops,
+        menuStops,
+        reachedMenu,
       });
     })()`),
   );
@@ -1364,6 +1390,18 @@ try {
   check(
     keyboard.current === 1,
     `the rail marked ${String(keyboard.current)} conversations as the one on screen`,
+  );
+  check(
+    keyboard.stops === 1,
+    `the rail has ${String(keyboard.stops)} tab stops instead of one`,
+  );
+  check(
+    keyboard.menuStops === 0,
+    `a row's ⋯ is a second tab stop (${String(keyboard.menuStops)})`,
+  );
+  check(
+    keyboard.reachedMenu === true,
+    'ArrowRight did not reach the row menu, so its actions are mouse-only',
   );
 
   for (let index = 0; index < 50; index += 1) {
@@ -1417,7 +1455,7 @@ try {
 
   console.log(
     'keyboard   ',
-    `Arrow moved between ${String(keyboard.rows)} rows, one marked as the one on screen`,
+    `Arrow moved between ${String(keyboard.rows)} rows behind ${String(keyboard.stops)} tab stop, ArrowRight reached the row menu, one row marked as the one on screen`,
   );
   console.log(
     'rail cost  ',

@@ -35,10 +35,13 @@ interface RowActions {
 const SessionRow = memo(function SessionRow({
   session,
   chosen,
+  tabbable,
   actions,
 }: {
   session: SessionSummary;
   chosen: boolean;
+  /** Whether this is the rail's one tab stop. See the roving tabindex in Rail.tsx. */
+  tabbable: boolean;
   actions: RowActions;
 }) {
   /** The title being typed, or nothing while the row is not being renamed. */
@@ -86,6 +89,8 @@ const SessionRow = memo(function SessionRow({
         <button
           type="button"
           className="session-open"
+          data-session={session.id}
+          tabIndex={tabbable ? 0 : -1}
           aria-current={chosen ? 'page' : undefined}
           /* The row is where a complaint is, because opening it is what explains it. */
           title={session.problem ?? session.title}
@@ -145,6 +150,7 @@ const SessionRow = memo(function SessionRow({
       )}
       <RowMenu
         label={`Actions for ${session.title}`}
+        tabbable={false}
         items={[
           {
             text: 'Rename',
