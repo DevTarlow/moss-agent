@@ -100,6 +100,15 @@ export const toolResultSchema = z.object({
   synthetic: z.boolean().optional(),
 });
 
+/** The two sides of a change, as the card shows them. */
+export const gatePreviewSchema = z.object({
+  beforeLabel: z.string().optional(),
+  before: z.string().optional(),
+  afterLabel: z.string().optional(),
+  after: z.string().optional(),
+  note: z.string().optional(),
+});
+
 export const approvalRequestedSchema = z.object({
   ...turnBase,
   type: z.literal('approval.requested'),
@@ -107,6 +116,7 @@ export const approvalRequestedSchema = z.object({
   tool: z.string().min(1),
   args: z.record(z.string(), z.unknown()),
   hint: z.string().min(1).optional(),
+  preview: gatePreviewSchema.optional(),
 });
 
 export const approvalDecidedSchema = z.object({

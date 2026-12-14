@@ -145,12 +145,12 @@ export function useAgent() {
       if (stored.type === 'approval.requested') {
         setGates((previous) => [
           ...previous.filter((gate) => gate.callId !== stored.callId),
-          {
-            callId: stored.callId,
-            tool: stored.tool,
-            args: stored.args,
-            ...(stored.hint === undefined ? {} : {hint: stored.hint}),
-          },
+          /*
+           * The stored event, as it is. Listing its fields out by hand is how the
+           * preview reached the reloaded card and not the live one: the event had
+           * grown a field this line had never heard of.
+           */
+          stored,
         ]);
       }
       if (stored.type === 'approval.decided' || stored.type === 'tool.result') {

@@ -23,7 +23,7 @@ import {
   unansweredCallsIn,
 } from './events.js';
 import type {SessionEvent, TurnOutcome} from './events.js';
-import type {PendingGate, SessionTranscript} from './protocol.js';
+import type {SessionTranscript} from './protocol.js';
 import type {FileSessionStore} from './store.js';
 
 /** The name a reply is attributed to until a bot is a thing this build has. */
@@ -173,12 +173,13 @@ export class TurnEngine {
     return {
       sessionId,
       events,
-      pendingGates: pendingGatesIn(events).map((gate): PendingGate => ({
-        callId: gate.callId,
-        tool: gate.tool,
-        args: gate.args,
-        ...(gate.hint === undefined ? {} : {hint: gate.hint}),
-      })),
+      /*
+       * The event is the card: `ApprovalRequested` carries exactly what `PendingGate`
+       * needs and more, so the window keeps the fields it draws and ignores the
+       * metadata it already has in `events`. Re-listing them here is what let the
+       * preview exist on the reloaded path and not on the live one.
+       */
+      pendingGates: pendingGatesIn(events),
       running: this.isRunning(sessionId),
     };
   }
@@ -618,6 +619,7 @@ export class TurnEngine {
             tool: event.tool,
             args: event.args,
             ...(event.hint === undefined ? {} : {hint: event.hint}),
+            ...(event.preview === undefined ? {} : {preview: event.preview}),
           },
         ]);
         return;

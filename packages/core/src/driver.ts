@@ -11,6 +11,7 @@
  * or fails.
  */
 import type {SessionEvent} from './events.js';
+import type {GatePreview} from './protocol.js';
 
 export interface GateDecision {
   callId: string;
@@ -74,6 +75,8 @@ export type DriverEvent =
       tool: string;
       args: Record<string, unknown>;
       hint?: string;
+      /** What the card shows beside the sentence: the change itself. */
+      preview?: GatePreview;
     }
   | {type: 'error'; message: string; code?: string}
   | {type: 'done'};

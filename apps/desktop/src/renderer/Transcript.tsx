@@ -1,3 +1,5 @@
+import {useEffect, useRef} from 'react';
+
 import type {PendingGate, SessionEvent} from '@moss/core';
 
 /**
@@ -23,6 +25,26 @@ export function Transcript({
   scripted: boolean;
   onAnswer: (callId: string, confirmed: boolean) => void;
 }) {
+  const pane = useRef<HTMLDivElement>(null);
+
+  /*
+   * The conversation follows its newest row, unless the person has scrolled up to
+   * read something. A card is the exception: a turn is waiting on that answer, and a
+   * card pushed below the fold is a card nobody clicks — which is what a taller card
+   * did, since the pane had never scrolled itself at all.
+   */
+  useEffect(() => {
+    const node = pane.current;
+    if (node === null) {
+      return;
+    }
+    const atBottom =
+      node.scrollHeight - node.scrollTop - node.clientHeight < 80;
+    if (atBottom || gates.length > 0) {
+      node.scrollTop = node.scrollHeight;
+    }
+  }, [events.length, gates.length]);
+
   const results = new Map<
     string,
     Extract<SessionEvent, {type: 'tool.result'}>
@@ -50,7 +72,7 @@ export function Transcript({
   }
 
   return (
-    <div className="transcript">
+    <div className="transcript" ref={pane}>
       {events.map((event) => {
         switch (event.type) {
           case 'user.message':
@@ -105,6 +127,37 @@ export function Transcript({
                       {gate.hint ??
                         `${gate.tool} would change something in the Space.`}
                     </p>
+                    {/*
+                     * The change itself. A card that names a file and a verb asks
+                     * somebody to approve something they cannot see, and this is the
+                     * only undo there is. Both sides and the cost come from the call,
+                     * labelled by whoever built it: the window only draws them.
+                     */}
+                    {gate.preview !== undefined ? (
+                      <div className="card-preview">
+                        {gate.preview.before === undefined ? null : (
+                          <div className="card-side">
+                            <span className="card-label">
+                              {gate.preview.beforeLabel ?? 'now'}
+                            </span>
+                            <pre className="card-text">
+                              {gate.preview.before}
+                            </pre>
+                          </div>
+                        )}
+                        {gate.preview.after === undefined ? null : (
+                          <div className="card-side">
+                            <span className="card-label">
+                              {gate.preview.afterLabel ?? 'after'}
+                            </span>
+                            <pre className="card-text">{gate.preview.after}</pre>
+                          </div>
+                        )}
+                        {gate.preview.note === undefined ? null : (
+                          <p className="card-note">{gate.preview.note}</p>
+                        )}
+                      </div>
+                    ) : null}
                     <div className="card-actions">
                       <button
                         type="button"

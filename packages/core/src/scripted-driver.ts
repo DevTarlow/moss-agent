@@ -74,6 +74,12 @@ export function createScriptedDriver(): TurnDriver {
           tool: 'delete_file',
           args: {path: 'notes.txt'},
           hint: 'This removes notes.txt for good; there is no bin to get it back from.',
+          // The real card reads this from the file; the scripted one has no file.
+          preview: {
+            beforeLabel: 'you have now',
+            before: 'line one\nline two',
+            note: '18 bytes',
+          },
         };
         return;
       }

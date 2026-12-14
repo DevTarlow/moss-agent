@@ -481,6 +481,54 @@ textarea {
   font-size: 13px;
 }
 
+/*
+ * The change, side by side down the card.
+ *
+ * Scrollable rather than expandable: the text is capped where it is built, so what
+ * arrives is a glimpse, and a glimpse that can be scrolled is worth more than one
+ * that pushes Approve off the bottom of the window.
+ */
+.card-preview {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0 0 12px;
+}
+
+.card-side {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.card-label {
+  font-size: 10.5px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--text-faint);
+}
+
+.card-text {
+  margin: 0;
+  padding: 8px 10px;
+  max-height: 110px;
+  overflow: auto;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--bg);
+  font-family: var(--mono);
+  font-size: 12px;
+  line-height: 1.45;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.card-note {
+  margin: 0;
+  font-size: 12px;
+  color: var(--text-dim);
+}
+
 .card-actions {
   display: flex;
   gap: 8px;

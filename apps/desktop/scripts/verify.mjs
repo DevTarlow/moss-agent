@@ -42,6 +42,23 @@ const LAST_EVENT = (sessionId) => `(async () => {
     events: transcript.events.length,
     tools: transcript.events.filter((e) => e.type === 'tool.call').map((e) => e.tool),
     cards: document.querySelectorAll('.card').length,
+    preview: (() => {
+      const card = document.querySelector('.row-tool .card');
+      if (card === null) return null;
+      const pane = document.querySelector('.transcript')?.getBoundingClientRect();
+      const actions = card.querySelector('.card-actions')?.getBoundingClientRect();
+      return {
+        labels: [...card.querySelectorAll('.card-label')].map((node) => node.textContent),
+        text: [...card.querySelectorAll('.card-text')].map((node) => node.textContent ?? ''),
+        note: card.querySelector('.card-note')?.textContent ?? null,
+        // A card taller than the pane is a card nobody clicks, so the check is
+        // whether Approve is on screen — not whether the button exists.
+        actionsInView:
+          pane === undefined || actions === undefined
+            ? null
+            : actions.bottom <= pane.bottom + 1 && actions.top >= pane.top - 1,
+      };
+    })(),
   });
 })()`;
 
@@ -133,6 +150,23 @@ try {
     `the parked turn ended as ${parked.type}`,
   );
   check(parked.cards === 1, `the window drew ${parked.cards} cards`);
+  /*
+   * The card shows the change, not only the file name. A card that names a file and a
+   * verb asks somebody to approve something they cannot see, and there is no undo
+   * behind the answer — so what is drawn is checked, not just that a card exists.
+   */
+  check(
+    parked.preview !== null && parked.preview.text.some((body) => body.includes('line two')),
+    `the card showed ${JSON.stringify(parked.preview)}`,
+  );
+  check(
+    parked.preview !== null && parked.preview.note === '18 bytes',
+    `the card did not say what the file weighs (${JSON.stringify(parked.preview?.note)})`,
+  );
+  check(
+    parked.preview !== null && parked.preview.actionsInView === true,
+    `the buttons are off screen (${JSON.stringify(parked.preview?.actionsInView)})`,
+  );
 
   // A picture of the state worth looking at: a turn, a tool line and a card.
   /*

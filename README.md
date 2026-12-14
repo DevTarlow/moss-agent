@@ -51,17 +51,18 @@ a setting that is covered.
 
 What it does: a conversation appended to a file that survives a reload; answers
 streamed from your server with its reasoning kept and replayed; nine tools —
-read, list, search, write, edit, move, delete, the time and memory — the file ones
-confined to a folder you choose in the Space panel, and a read cut short, with a note
-saying so and naming the line to carry on from, when a file is bigger than one turn
-can hold; an approval card before
-anything is replaced, edited or deleted,
-which survives quitting and reopening; memory that crosses conversations — tell it
-your name in one and ask in another, and it is written down before the answer that
-needs it, not by the model remembering to write it; and compaction, so a conversation
-that outgrows its window is summarised rather than refused. The summary is a new line
-in the conversation, folded in the transcript where the messages it replaced used to
-be, so you can open it and see what the app decided you had said.
+read, list, search, write, edit, move, delete, the time and memory — the file
+ones confined to a folder you choose in the Space panel, and a read cut short,
+with a note saying so and naming the line to carry on from, when a file is
+bigger than one turn can hold; an approval card before anything is replaced,
+edited or deleted, which shows the change itself — the text going and the text
+arriving, or what a delete would take away and how big it is — and survives
+quitting and reopening; memory that crosses conversations — tell it your name in
+one and ask in another, and it is written down before the answer that needs it,
+not by the model remembering to write it; and compaction, so a conversation that
+outgrows its window is summarised rather than refused. The summary is a new line
+in the conversation, folded in the transcript where the messages it replaced
+used to be, so you can open it and see what the app decided you had said.
 
 It also builds into an AppImage, so the last phase is done: `pnpm
 --filter @moss/desktop package` writes `apps/desktop/release/Moss Agent-0.2.0.AppImage`,

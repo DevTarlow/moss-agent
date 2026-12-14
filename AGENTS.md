@@ -207,6 +207,29 @@ listed, and each one is here because a build got it wrong once.
     calls it made, with the arguments cut short**, because a count is not a finding
     until it says what was asked: "six calls" hid a search whose `path` was a file
     rather than a folder, and the arguments showed it in one line.
+28. **The card shows the change, and there is one shape of a card.** A gate that says
+    `edit_file would change something in the Space` asks somebody to approve a change
+    they cannot see, on the tool that exists to change part of a file, with no undo
+    behind the answer. `describeGate` in `tools/gate.ts` builds both sides from the
+    call's own arguments, plus a capped read of what is already there for a replacement,
+    a move onto an existing file and a delete: four kilobytes at most, confined by the
+    same `resolveInsideWorkspace` every file tool uses, and wrapped so a file that has
+    gone, is a picture or is outside the Space costs the preview and never the card.
+    Nothing in it decides anything — the gate has already been answered by
+    `needsApproval`, so the only thing left to get wrong is the explanation. Labels say
+    what a side means ("you have now", "the new file") because the window draws them
+    without interpreting them, and each side is cut at eight lines and 600 characters
+    with a visible `…`.
+
+    **And a card is the stored event, not a copy of its fields.** The window built the
+    card it drew from a live `approval.requested` by listing `callId`, `tool`, `args` and
+    `hint`, so the preview — added to the event and to the reloaded path — arrived on a
+    card that had been reopened and not on the card that had just appeared. An
+    `ApprovalRequested` already carries everything a `PendingGate` has, so both sides
+    hand the event on as it is, and a field added to it now reaches the window by
+    construction. `verify` reads the drawn card and asserts its text and its note, so
+    the window's half is proved rather than assumed.
+
 27. **`/props` is above `/v1`.** It is an engine endpoint at the server's root, so
     asking `<url>/props` is a 404 and the window would report an unknown window and
     an unknown template with nothing to explain why. A failed `/props` is not a

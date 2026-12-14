@@ -36,12 +36,30 @@ export interface SessionSummary {
   updatedAt: string;
 }
 
+/**
+ * The two sides of a change, and what they cost.
+ *
+ * The window draws these as blocks with their labels above them; it decides nothing
+ * about what they mean. Built by `describeGate` from the call's arguments, plus a
+ * capped read of what is there now, so a person approving a change can see it — a
+ * file name and a verb is not something anybody can agree to.
+ */
+export interface GatePreview {
+  beforeLabel?: string;
+  before?: string;
+  afterLabel?: string;
+  after?: string;
+  /** Bytes, lines, or both, as a sentence a person can weigh. */
+  note?: string;
+}
+
 /** A call waiting for the person's answer. */
 export interface PendingGate {
   callId: string;
   tool: string;
   args: Record<string, unknown>;
   hint?: string;
+  preview?: GatePreview;
 }
 
 /**

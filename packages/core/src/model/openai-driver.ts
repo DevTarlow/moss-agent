@@ -23,6 +23,7 @@ import type {SessionEvent} from '../events.js';
 import type {MemoryStore} from '../memory/memory.js';
 import {ALL_TOOLS, toolNamed} from '../tools/core-tools.js';
 import {jsonSchemaOf} from '../tools/contract.js';
+import {describeGate} from '../tools/gate.js';
 import type {
   ToolContext,
   ToolDefinition,
@@ -370,7 +371,7 @@ export function createOpenAiDriver(options: OpenAiDriverOptions): TurnDriver {
             callId,
             tool: call.function.name,
             args,
-            hint: hintFor(definition, args),
+            ...(await describeGate(definition, args, root)),
           };
           return;
         }
@@ -511,31 +512,6 @@ function parseArguments(raw: string): Record<string, unknown> {
   } catch {
     return {};
   }
-}
-
-/**
- * What the card says.
- *
- * Written here rather than derived from the schema, because the person reading it
- * is deciding whether to lose a file and a field name is not an answer. `delete`
- * says the thing that matters, which is that there is no bin.
- */
-function hintFor(
-  definition: ToolDefinition,
-  args: Record<string, unknown>,
-): string {
-  const path = typeof args.path === 'string' ? args.path : 'that file';
-  if (definition.name === 'delete_file') {
-    return `This deletes ${path} for good. There is no bin to get it back from.`;
-  }
-  if (definition.name === 'write_file') {
-    return `This replaces the contents of ${path}. What is in it now will be gone.`;
-  }
-  if (definition.name === 'move_file') {
-    const to = typeof args.to === 'string' ? args.to : 'somewhere else';
-    return `This moves ${path} to ${to}, replacing what is there.`;
-  }
-  return `${definition.name} would change something in the Space.`;
 }
 
 /**

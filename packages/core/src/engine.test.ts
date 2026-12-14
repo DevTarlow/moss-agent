@@ -154,6 +154,7 @@ describe('a gated call', () => {
       tool: 'delete_file',
       args: {path: 'a'},
       hint: 'It is gone for good.',
+      preview: {beforeLabel: 'you have now', before: 'line one', note: '12 bytes'},
     },
   ];
 
@@ -165,6 +166,17 @@ describe('a gated call', () => {
     expect(events.some((event) => event.type === 'turn.completed')).toBe(false);
     expect(events.at(-1)?.type).toBe('approval.requested');
     expect(pendingGatesIn(events)).toHaveLength(1);
+    /*
+     * The card's two sides survive the log and reach the window. The log is the only
+     * source: a reload rebuilds the card from these events, so a preview held in
+     * memory would be a card that changes shape when the window is reopened.
+     */
+    const gate = (await turnEngine.transcript(sessionId)).pendingGates[0];
+    expect(gate?.preview).toEqual({
+      beforeLabel: 'you have now',
+      before: 'line one',
+      note: '12 bytes',
+    });
     expect(turnEngine.isRunning(sessionId)).toBe(false);
   });
 
