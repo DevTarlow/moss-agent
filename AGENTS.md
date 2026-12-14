@@ -319,6 +319,48 @@ Each phase ends in something you can look at, and one commit.
 | 13  | A space's notes and skills, read and never written | done |
 | 14  | The cog, and a settings screen that is findable   | done  |
 
+## The loop
+
+Every task runs the same way, and the order is what makes it quick.
+
+**Read before changing.** The file the task names, end to end, plus whatever calls it and
+the tests that exercise it. `packages/core` and one renderer component at a time is
+usually the whole of it.
+
+**Typecheck and test after each change.** `pnpm typecheck` and `pnpm test` are seconds,
+and both answer questions the compiler and the suite already know.
+
+**`verify` at the end of a batch, not after every edit.** It builds the renderer and
+boots a real window, so it costs tens of seconds rather than one. Run it before any
+commit that touches the window, a card, the first-run panel or the bridge — those are
+claims only a booted window can make — and once at the end of a group of related edits
+otherwise. A change that is purely visual earns one look at
+`apps/desktop/.moss-verify/window.png`, not a verify per step.
+
+**`eval` when a change could move one of its numbers.** The prompt, the tools, the
+budgets and compaction are what those eleven jobs measure. It needs the model server, so
+it is not part of the loop — but a prompt change is not finished until it has been run
+against the model it was written for.
+
+**Commit when the task is done.** One commit per task, carrying the README and this file,
+because a change a person can see is not finished until they say so. A task that
+*replaces* a component rather than adding one cannot be split into two commits that both
+build — the second deletes what the first added — so it is one commit. A large commit
+that builds beats a small one that does not.
+
+The subject is a sentence about behaviour — "The approval card shows the change it is
+asking about" — present tense, no `feat:` or `fix:`. The body says why, and prefers a
+number to an adjective. Then the two trailer lines naming what generated it.
+
+**Pushing is the person's, not yours.** Work lands in the working tree and in commits on
+`main`; the push, a branch, a pull request all happen when they ask for one. CI runs on a
+push to `main` and skips a change that only touches markdown, so a documents-only commit
+is gated by attention rather than by the runner.
+
+**Formatting is by hand.** `pnpm format` exists and the tree is not held to that config,
+so running it across the tree buries a small change in unrelated rewrites. Match the file
+you are editing.
+
 ## Commands
 
 ```bash
