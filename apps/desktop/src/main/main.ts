@@ -29,6 +29,7 @@ import {
   EndpointScheduler,
   FileSessionStore,
   MemoryStore,
+  PluginHost,
   SettingsStore,
   TurnEngine,
   FALLBACK_WINDOW,
@@ -37,7 +38,9 @@ import {
   composeInstruction,
   createOpenAiDriver,
   createScriptedDriver,
+  discoverPluginsIn,
   estimateTokens,
+  loadPluginModule,
   measureContext,
   normaliseEndpoint,
   probeModel,
@@ -59,7 +62,9 @@ import type {
   AgentUiEvent,
   AppInfo,
   BudgetSettings,
+  DiscoveredPlugin,
   ModelStatus,
+  PluginSummary,
   Settings,
   SpaceSummary,
   SpaceTree,
@@ -107,6 +112,93 @@ let settings: SettingsStore | undefined;
 let memory: MemoryStore | undefined;
 let checkpoints: CheckpointStore | undefined;
 const scheduler = new EndpointScheduler({defaultMaxConcurrent: 1});
+const pluginHost = new PluginHost();
+
+function pluginsDir(): string {
+  return join(app.getPath('userData'), 'plugins');
+}
+
+async function discoverAllPlugins(): Promise<DiscoveredPlugin[]> {
+  const current = await settingsStore().load();
+  const discovered: DiscoveredPlugin[] = [];
+  const seen = new Set<string>();
+  const add = (list: DiscoveredPlugin[]): void => {
+    for (const item of list) {
+      if (!seen.has(item.name)) {
+        seen.add(item.name);
+        discovered.push(item);
+      }
+    }
+  };
+  add(await discoverPluginsIn(pluginsDir(), 'user'));
+  for (const space of current.spaces) {
+    add(await discoverPluginsIn(join(space.path, '.agents', 'plugins'), 'space'));
+  }
+  return discovered;
+}
+
+async function reconcilePlugins(forceReload = false): Promise<{
+  plugins: PluginSummary[];
+  pluginsDir: string;
+}> {
+  const current = await settingsStore().load();
+  const prefs = current.plugins ?? {};
+  const discovered = await discoverAllPlugins();
+  const mounted = new Map(pluginHost.statuses().map((s) => [s.name, s]));
+
+  const discoveredNames = new Set(discovered.map((d) => d.name));
+  for (const name of mounted.keys()) {
+    if (!discoveredNames.has(name)) {
+      await pluginHost.unload(name);
+    }
+  }
+
+  for (const item of discovered) {
+    const pref = prefs[item.name];
+    const enabled = pref?.enabled === true;
+    const approved = !item.requiresApproval || pref?.approved === true;
+    const shouldRun = enabled && approved && item.manifestError === undefined;
+
+    if (!shouldRun) {
+      if (mounted.has(item.name)) {
+        await pluginHost.unload(item.name);
+      }
+      continue;
+    }
+
+    if (forceReload || !mounted.has(item.name)) {
+      try {
+        const mod = await loadPluginModule(item);
+        await pluginHost.mount(mod, pref?.config ?? {});
+      } catch {
+        // Error captured below when reporting status if mount failed; keep other plugins alive.
+      }
+    }
+  }
+
+  const statuses = new Map(pluginHost.statuses().map((s) => [s.name, s]));
+  const summaries: PluginSummary[] = discovered.map((item) => {
+    const pref = prefs[item.name];
+    const enabled = pref?.enabled === true;
+    const approved = !item.requiresApproval || pref?.approved === true;
+    const live = statuses.get(item.name);
+    const error = item.manifestError ?? live?.error;
+    return {
+      name: item.name,
+      ...(item.version === undefined ? {} : {version: item.version}),
+      ...(item.description === undefined ? {} : {description: item.description}),
+      origin: item.origin,
+      enabled,
+      approved,
+      requiresApproval: item.requiresApproval,
+      state: live?.state ?? 'disabled',
+      tools: live?.tools ?? [],
+      ...(error === undefined ? {} : {error}),
+    };
+  });
+
+  return {plugins: summaries, pluginsDir: pluginsDir()};
+}
 
 function checkpointStore(): CheckpointStore {
   checkpoints ??= new CheckpointStore(
@@ -241,13 +333,14 @@ function turnEngine(): TurnEngine {
           memory: () => memoryStore(),
           checkpoints: checkpointStore(),
           scheduler,
+          pluginHost,
           /*
            * The instruction, built from the tools this turn actually offers. It is
            * composed here rather than in the driver so the prompt and the request
            * come from the same list: a prompt naming a tool the request does not
            * carry is how a model comes to narrate an edit it cannot make.
            */
-          system: async ({tools, workspaceRoot, history, mode}) => {
+          system: async ({tools, workspaceRoot, history, mode, extensions}) => {
             const summary = summaryOf(history);
             /*
              * The space's own notes and skills are read here, per request, so a file
@@ -266,6 +359,7 @@ function turnEngine(): TurnEngine {
               ...(space === undefined ? {} : {space}),
               ...(summary === undefined ? {} : {summary}),
               ...(mode === undefined ? {} : {mode}),
+              ...(extensions === undefined ? {} : {extensions}),
               memory: await memoryStore().read(),
             });
           },
@@ -924,6 +1018,42 @@ ipcMain.handle(
         return {text: await store.read()};
       }
 
+      case 'plugins.list':
+        return reconcilePlugins(false);
+
+      case 'plugins.setEnabled': {
+        const name =
+          typeof input.name === 'string' ? input.name.trim() : '';
+        if (name.length === 0) {
+          throw new Error('Plugin name is required.');
+        }
+        const current = await settingsStore().load();
+        const prev = current.plugins?.[name];
+        const enabled = input.enabled === true;
+        const approved =
+          input.approve === true ? true : prev?.approved;
+        const nextConfig =
+          typeof input.config === 'object' &&
+          input.config !== null &&
+          !Array.isArray(input.config)
+            ? (input.config as Record<string, unknown>)
+            : prev?.config;
+        const saved = await settingsStore().save({
+          plugins: {
+            [name]: {
+              enabled,
+              ...(approved === undefined ? {} : {approved}),
+              ...(nextConfig === undefined ? {} : {config: nextConfig}),
+            },
+          },
+        });
+        settingsCache = saved;
+        return reconcilePlugins(false);
+      }
+
+      case 'plugins.reload':
+        return reconcilePlugins(true);
+
       case 'spaces.add': {
         /*
          * The picker is the main process's, not the window's: the window has no
@@ -1076,12 +1206,17 @@ function installMenu(): void {
 
 void app.whenReady().then(() => {
   installMenu();
+  void reconcilePlugins(false);
   createWindow();
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) {
       createWindow();
     }
   });
+});
+
+app.on('before-quit', () => {
+  void pluginHost.disposeAll();
 });
 
 app.on('window-all-closed', () => {

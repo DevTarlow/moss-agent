@@ -22,6 +22,13 @@ import type {
 } from '../driver.js';
 import type {SessionEvent, TurnMode} from '../events.js';
 import type {MemoryStore} from '../memory/memory.js';
+import type {PluginHost} from '../plugins/kernel.js';
+import {
+  DEFAULT_PERMISSION_PRESET,
+  evaluatePolicy,
+  filterToolsForPolicy,
+  type PermissionPreset,
+} from '../plugins/policy.js';
 import {
   checkpointPathsFor,
   type CheckpointStore,
@@ -81,6 +88,7 @@ export interface OpenAiDriverOptions {
      */
     history: readonly SessionEvent[];
     mode?: TurnMode;
+    extensions?: readonly string[];
   }) => string | Promise<string>;
   /**
    * Where this invocation may touch files.
@@ -98,6 +106,12 @@ export interface OpenAiDriverOptions {
   checkpoints?: CheckpointStore;
   /** Optional concurrency limiter so single-slot local servers do not thrash. */
   scheduler?: EndpointScheduler;
+  /** Optional Cordis-inspired plugin host supplying extra tools, prompts, and hooks. */
+  pluginHost?: PluginHost;
+  /** Active permission preset for the turn (defaults to `ask-writes`). */
+  permissionPreset?: () => PermissionPreset;
+  /** Optional plugin allowlist for this turn (undefined = all active plugins). */
+  enabledPlugins?: () => readonly string[] | undefined;
   fetchImpl?: typeof fetch;
 }
 
@@ -137,15 +151,28 @@ const MUTATING_TOOLS = new Set([
 export function createOpenAiDriver(options: OpenAiDriverOptions): TurnDriver {
   const tools = options.tools ?? (() => ALL_TOOLS);
 
-  /** The tools this turn may offer: no Space, no file tools; Plan mode is read-only. */
+  /** The tools this turn may offer: no Space, no file tools; Plan mode & Read-only omit mutating tools. */
   function offeredFor(
     root: string | undefined,
     mode: TurnMode = 'normal',
+    preset: PermissionPreset = DEFAULT_PERMISSION_PRESET,
   ): readonly ToolDefinition[] {
+    const base = tools();
+    const pluginTools =
+      options.pluginHost?.registeredTools(options.enabledPlugins?.()) ?? [];
+    const seenNames = new Set(base.map((tool) => tool.name));
+    const combined: ToolDefinition[] = [...base];
+    for (const tool of pluginTools) {
+      if (!seenNames.has(tool.name)) {
+        seenNames.add(tool.name);
+        combined.push(tool);
+      }
+    }
     let available =
       root === undefined
-        ? tools().filter((tool) => tool.requiresWorkspace !== true)
-        : tools();
+        ? combined.filter((tool) => tool.requiresWorkspace !== true)
+        : combined;
+    available = filterToolsForPolicy(available, preset);
     if (mode === 'plan') {
       available = available.filter(
         (tool) =>
@@ -261,6 +288,8 @@ export function createOpenAiDriver(options: OpenAiDriverOptions): TurnDriver {
     }
 
     const mode: TurnMode = input.mode ?? 'normal';
+    const preset: PermissionPreset =
+      options.permissionPreset?.() ?? DEFAULT_PERMISSION_PRESET;
     const root = await options.workspaceRoot?.(input.spaceId);
     const context: ToolContext | undefined =
       root === undefined
@@ -273,9 +302,19 @@ export function createOpenAiDriver(options: OpenAiDriverOptions): TurnDriver {
               ? {}
               : {contextTokens: resolved.contextTokens}),
           };
-    const offered = offeredFor(root, mode);
+    const offered = offeredFor(root, mode, preset);
     const schemas = offered.map(schemaOf);
     const offeredByName = new Map(offered.map((tool) => [tool.name, tool]));
+    const extensions =
+      options.pluginHost === undefined
+        ? []
+        : await options.pluginHost.promptSections(
+            {
+              ...(root === undefined ? {} : {workspaceRoot: root}),
+              mode,
+            },
+            options.enabledPlugins?.(),
+          );
 
     const system =
       (await options.system?.({
@@ -286,6 +325,7 @@ export function createOpenAiDriver(options: OpenAiDriverOptions): TurnDriver {
         ...(root === undefined ? {} : {workspaceRoot: root}),
         history: input.history,
         mode,
+        ...(extensions.length === 0 ? {} : {extensions}),
       })) ?? FALLBACK_SYSTEM;
     let working: SessionEvent[] = [...input.history];
     const seen = new Map<string, number>();
@@ -581,14 +621,54 @@ export function createOpenAiDriver(options: OpenAiDriverOptions): TurnDriver {
         };
 
         /*
-         * The gate is decided here, before the tool is offered the call — which is
-         * what "gated in code, not in the prompt" means. A call that needs the
-         * person parks the turn, and the engine leaves it without a terminal event
-         * so a reload redraws the same card.
+         * The gate is decided here, in code, via the Permission Policy Engine and any
+         * mounted `tool.before` plugin hooks. A denied call returns a clear refusal
+         * result; an `ask` call parks the turn on an approval card.
          */
-        const needsApproval =
+        const defaultNeedsApproval =
           (await definition.needsApproval?.(args, effectiveContext)) === true;
-        if (needsApproval) {
+        const baseDecision = evaluatePolicy({
+          preset,
+          tool: definition,
+          args,
+          context: effectiveContext,
+          defaultNeedsApproval,
+        });
+        const hookResult =
+          options.pluginHost === undefined
+            ? {decision: baseDecision}
+            : await options.pluginHost.waterfall('tool.before', {
+                tool: definition,
+                args,
+                context: effectiveContext,
+                preset,
+                decision: baseDecision,
+              });
+        if (hookResult.decision.decision === 'deny') {
+          const reason =
+            hookResult.decision.reason ??
+            `"${call.function.name}" is not permitted in this turn.`;
+          yield {
+            type: 'tool.result',
+            callId,
+            tool: call.function.name,
+            ok: false,
+            result: reason,
+          };
+          working = [
+            ...working,
+            {
+              ...stamp(working),
+              type: 'tool.result',
+              callId,
+              tool: call.function.name,
+              ok: false,
+              result: reason,
+            } as SessionEvent,
+          ];
+          continue;
+        }
+        if (hookResult.decision.decision === 'ask') {
           yield {
             type: 'approval.request',
             callId,
@@ -633,12 +713,20 @@ export function createOpenAiDriver(options: OpenAiDriverOptions): TurnDriver {
           continue;
         }
 
+        const toolStartedAt = Date.now();
         const {outcome, checkpoint} = await executeWithCheckpoint({
           sessionId: input.sessionId,
           callId,
           definition,
           rawArgs: args,
           context: effectiveContext,
+        });
+        options.pluginHost?.emit('tool.after', {
+          tool: call.function.name,
+          args,
+          ok: outcome.ok,
+          result: outcome.result,
+          durationMs: Math.max(0, Date.now() - toolStartedAt),
         });
         if (checkpoint !== undefined) {
           yield {

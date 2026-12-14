@@ -563,6 +563,19 @@ export function useAgent() {
     async (text: string) => window.moss.call('memory.set', {text}),
     [],
   );
+  const listPlugins = useCallback(
+    async () => window.moss.call('plugins.list', undefined),
+    [],
+  );
+  const setPluginEnabled = useCallback(
+    async (params: AgentCallParams<'plugins.setEnabled'>) =>
+      window.moss.call('plugins.setEnabled', params),
+    [],
+  );
+  const reloadPlugins = useCallback(
+    async () => window.moss.call('plugins.reload', undefined),
+    [],
+  );
 
   /**
    * A conversation's three verbs.
@@ -696,6 +709,9 @@ export function useAgent() {
     saveSettings,
     memory,
     saveMemory,
+    listPlugins,
+    setPluginEnabled,
+    reloadPlugins,
     reloadSpaces,
     addSpace,
     removeSpace,

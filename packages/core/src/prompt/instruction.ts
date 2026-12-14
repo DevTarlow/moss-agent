@@ -81,6 +81,8 @@ export interface PromptContext {
   summary?: string;
   /** When `plan`, the turn is read-only and produces a numbered plan first. */
   mode?: TurnMode;
+  /** Optional prompt sections contributed by active plugins (placed below core rules). */
+  extensions?: readonly string[];
   now?: Date;
 }
 
@@ -253,6 +255,22 @@ export function composeInstruction(context: PromptContext): string {
             ]
           : []),
         ...(names.size === 0 ? ['(none)'] : []),
+      ].join('\n'),
+    );
+  }
+
+  const extensions = (context.extensions ?? [])
+    .map((entry) => entry.trim())
+    .filter((entry) => entry.length > 0);
+  if (extensions.length > 0) {
+    sections.push(
+      [
+        '# Extensions',
+        '',
+        'Additional guidance from enabled plugins. Where anything here disagrees',
+        'with your rules above, your rules win.',
+        '',
+        ...extensions,
       ].join('\n'),
     );
   }

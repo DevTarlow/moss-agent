@@ -100,6 +100,13 @@ const BUDGET_BOUNDS = {
   timeoutMs: {min: 30_000, max: 30 * 60_000},
 } as const;
 
+export interface PluginPreference {
+  enabled: boolean;
+  /** Required for space-local plugins before code is ever loaded. */
+  approved?: boolean;
+  config?: Record<string, unknown>;
+}
+
 export interface Settings {
   version: number;
   /** Where a turn is sent, normalised. */
@@ -130,6 +137,8 @@ export interface Settings {
   samplingMode?: string;
   /** What a turn may spend, where the person has changed it. */
   budgets?: BudgetSettings;
+  /** Per-plugin enablement, approval, and config keyed by plugin name. */
+  plugins?: Record<string, PluginPreference>;
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -215,6 +224,9 @@ export class SettingsStore {
         ...(budgetsFrom(parsed.budgets) === undefined
           ? {}
           : {budgets: budgetsFrom(parsed.budgets)}),
+        ...(pluginsFrom(parsed.plugins) === undefined
+          ? {}
+          : {plugins: pluginsFrom(parsed.plugins)}),
       };
       return this.cached;
     } catch {
@@ -242,6 +254,8 @@ export class SettingsStore {
     samplingMode?: string;
     /** Merged with what is stored; an explicit number is held to its bounds. */
     budgets?: BudgetSettings;
+    /** Merged by plugin name; stores enablement, approval, and config. */
+    plugins?: Record<string, PluginPreference>;
   }): Promise<Settings> {
     const current = await this.load();
     const spaces = patch.spaces === undefined ? current.spaces : spacesFrom(patch.spaces, undefined);
@@ -252,6 +266,10 @@ export class SettingsStore {
           ? undefined
           : patch.activeSpaceId;
     const activeId = activeIn(spaces, wanted);
+    const plugins =
+      patch.plugins === undefined
+        ? current.plugins
+        : {...(current.plugins ?? {}), ...patch.plugins};
 
     return this.commit({
       version: SETTINGS_VERSION,
@@ -267,6 +285,9 @@ export class SettingsStore {
       ...(mergedBudgets(current.budgets, patch.budgets) === undefined
         ? {}
         : {budgets: mergedBudgets(current.budgets, patch.budgets)}),
+      ...(plugins === undefined || Object.keys(plugins).length === 0
+        ? {}
+        : {plugins}),
     });
   }
 
@@ -298,6 +319,7 @@ export class SettingsStore {
         ? {}
         : {samplingMode: current.samplingMode}),
       ...(current.budgets === undefined ? {} : {budgets: current.budgets}),
+      ...(current.plugins === undefined ? {} : {plugins: current.plugins}),
     });
   }
 
@@ -324,6 +346,7 @@ export class SettingsStore {
         ? {}
         : {samplingMode: current.samplingMode}),
       ...(current.budgets === undefined ? {} : {budgets: current.budgets}),
+      ...(current.plugins === undefined ? {} : {plugins: current.plugins}),
     });
   }
 
@@ -545,4 +568,32 @@ function mergedBudgets(
     merged[key] = Math.round(value);
   }
   return Object.keys(merged).length === 0 ? undefined : merged;
+}
+
+function pluginsFrom(
+  value: unknown,
+): Record<string, PluginPreference> | undefined {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+    return undefined;
+  }
+  const out: Record<string, PluginPreference> = {};
+  for (const [name, entry] of Object.entries(value as Record<string, unknown>)) {
+    if (typeof entry !== 'object' || entry === null) {
+      continue;
+    }
+    const rec = entry as Record<string, unknown>;
+    if (typeof rec.enabled !== 'boolean') {
+      continue;
+    }
+    out[name] = {
+      enabled: rec.enabled,
+      ...(typeof rec.approved === 'boolean' ? {approved: rec.approved} : {}),
+      ...(typeof rec.config === 'object' &&
+      rec.config !== null &&
+      !Array.isArray(rec.config)
+        ? {config: rec.config as Record<string, unknown>}
+        : {}),
+    };
+  }
+  return Object.keys(out).length === 0 ? undefined : out;
 }

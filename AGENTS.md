@@ -484,6 +484,7 @@ Each phase ends in something you can look at, and one commit.
 | 16  | What a token costs, and how an answer is drawn    | done  |
 | 17  | The platform's own controls, and the menu         | done  |
 | 18  | Hardening: checkpoints, steer, recovery, Plan mode | done |
+| 19  | Cordis-inspired plugin kernel, policy & channels   | done |
 
 ## The loop
 

@@ -13,8 +13,24 @@
 import type {SessionEvent, TurnMode} from './events.js';
 import type {ModelStatus} from './model/probe.js';
 import type {SetupReport} from './model/setup.js';
+import type {PluginOrigin} from './plugins/loader.js';
+import type {PluginState} from './plugins/kernel.js';
 import type {BudgetSettings, Settings} from './settings.js';
 import type {RestoreResult} from './tools/checkpoints.js';
+
+/** One plugin row as Settings lists it. */
+export interface PluginSummary {
+  name: string;
+  version?: string;
+  description?: string;
+  origin: PluginOrigin;
+  enabled: boolean;
+  approved: boolean;
+  requiresApproval: boolean;
+  state: PluginState | 'disabled';
+  tools: string[];
+  error?: string;
+}
 
 /** What the window shows about the install it is talking to. */
 export interface AppInfo {
@@ -295,6 +311,15 @@ export interface AgentCallMap {
   'memory.get': {params: undefined; result: {text: string; path: string}};
   /** Replaces it. Answers with what was stored. */
   'memory.set': {params: {text: string}; result: {text: string}};
+  /** Lists built-in, user, and space-local plugins with live mount state. */
+  'plugins.list': {params: undefined; result: {plugins: PluginSummary[]; pluginsDir: string}};
+  /** Enables or disables a plugin live (unwinding its effects cleanly). */
+  'plugins.setEnabled': {
+    params: {name: string; enabled: boolean; approve?: boolean; config?: Record<string, unknown>};
+    result: {plugins: PluginSummary[]; pluginsDir: string};
+  };
+  /** Re-scans plugin folders and reloads active plugins. */
+  'plugins.reload': {params: undefined; result: {plugins: PluginSummary[]; pluginsDir: string}};
 }
 
 export type AgentCallMethod = keyof AgentCallMap;

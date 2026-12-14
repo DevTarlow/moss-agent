@@ -16,6 +16,7 @@ I built Moss Agent to keep local agent work focused: one window, one conversatio
 - Stores cross-conversation memory for user facts (saved automatically for explicit personal statements or via `update_memory`), which you can read and edit anytime in Settings.
 - Summarizes long conversations inline before they overflow the context window so you can keep going in the same thread.
 - Reads `AGENTS.md` at a Space's root and picks up `.agents/skills/<name>/SKILL.md` files on demand without dropping hidden config files into your folders.
+- Supports lightweight Cordis-inspired plugins (`moss-plugin.json` + `apply(ctx)`) with reversible live enable/disable, declarative permission presets (`read-only`, `ask-writes`, `workspace-auto`), and a `ChannelAdapter` seam for optional external chat bridges.
 - Supports keyboard navigation across the conversation rail (arrow keys, `Home`/`End`, `Enter`), `Ctrl`/`Cmd`+`N` for a new chat, `Ctrl`/`Cmd`+`K` to search, and `Escape` to close dialogs.
 
 ## Prerequisites

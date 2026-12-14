@@ -71,7 +71,57 @@ export {
   spaceIdFor,
   workspaceIn,
 } from './settings.js';
-export type {BudgetSettings, Settings, SpaceSettings} from './settings.js';
+export type {
+  BudgetSettings,
+  PluginPreference,
+  Settings,
+  SpaceSettings,
+} from './settings.js';
+
+export {PluginHost} from './plugins/kernel.js';
+export type {
+  BailHookMap,
+  Disposer,
+  EmitHookMap,
+  MossPlugin,
+  PluginContext,
+  PluginState,
+  PluginStatus,
+  PromptContributionInput,
+  PromptContributor,
+  RegisteredPluginTool,
+  SerialHookMap,
+  ToolAfterPayload,
+  ToolBeforePayload,
+  TurnLifecyclePayload,
+  WaterfallHookMap,
+} from './plugins/kernel.js';
+export {
+  DEFAULT_PERMISSION_PRESET,
+  evaluatePolicy,
+  filterToolsForPolicy,
+  isMutatingTool,
+} from './plugins/policy.js';
+export type {PermissionDecision, PermissionPreset} from './plugins/policy.js';
+export {ChannelRegistry, isSenderAllowed} from './plugins/channels.js';
+export type {
+  ChannelAdapter,
+  ChannelBinding,
+  ChannelDispatchResult,
+  ChannelInboundMessage,
+  ChannelRuntime,
+  InboundHandler,
+} from './plugins/channels.js';
+export {
+  discoverPluginsIn,
+  loadPluginModule,
+  pluginManifestSchema,
+} from './plugins/loader.js';
+export type {
+  DiscoveredPlugin,
+  PluginManifest,
+  PluginOrigin,
+} from './plugins/loader.js';
 
 export {DEFAULT_CONTEXT_TOKENS, probeModel} from './model/probe.js';
 export type {ModelStatus, SamplingDefaults} from './model/probe.js';
@@ -177,6 +227,7 @@ export type {
   AgentUiEvent,
   AppInfo,
   PendingGate,
+  PluginSummary,
   SessionSummary,
   SessionTranscript,
   SpaceSummary,

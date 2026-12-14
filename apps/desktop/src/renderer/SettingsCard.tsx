@@ -1,6 +1,11 @@
 import {useEffect, useRef, useState} from 'react';
 
-import type {ModelStatus, Settings, SetupReport} from '@moss/core';
+import type {
+  ModelStatus,
+  PluginSummary,
+  Settings,
+  SetupReport,
+} from '@moss/core';
 
 import {CopyButton} from './CopyButton';
 import type {Agent} from './useAgent';
@@ -30,6 +35,10 @@ export function SettingsCard({
   const [report, setReport] = useState<SetupReport>();
   const [document, setDocument] = useState<Settings>();
   const [memory, setMemory] = useState<{text: string; path: string}>();
+  const [pluginList, setPluginList] = useState<{
+    plugins: PluginSummary[];
+    pluginsDir: string;
+  }>();
   const [draft, setDraft] = useState('');
   const [busy, setBusy] = useState(false);
   /* Saving memory is its own errand: one flag for both made Save memory relabel the
@@ -86,10 +95,11 @@ export function SettingsCard({
          * model's profile, so a screen that waited for Test connection would show "no
          * profile for this model" to a person running exactly the model it knows.
          */
-        const [loaded, stored, diagnosis] = await Promise.all([
+        const [loaded, stored, diagnosis, pluginsRes] = await Promise.all([
           agent.settings(),
           agent.memory(),
           agent.setupReport(),
+          agent.listPlugins(),
         ]);
         if (cancelled) {
           return;
@@ -98,6 +108,7 @@ export function SettingsCard({
         setMemory(stored);
         setDraft(stored.text);
         setReport(diagnosis);
+        setPluginList(pluginsRes);
       } catch (error) {
         if (!cancelled) {
           setProblem((error as Error).message);
@@ -113,7 +124,7 @@ export function SettingsCard({
      * token, and `setDraft(stored.text)` on the way through, which threw away whatever
      * the person had typed into Memory without saying so.
      */
-  }, [agent.settings, agent.memory, agent.setupReport]);
+  }, [agent.settings, agent.memory, agent.setupReport, agent.listPlugins]);
 
   const test = async (): Promise<void> => {
     setBusy(true);
@@ -415,6 +426,102 @@ export function SettingsCard({
             >
               Add a folder
             </button>
+          </div>
+        </section>
+
+        <section className="group">
+          <h3>Plugins</h3>
+          <p className="group-note">
+            Plugins add tools, prompt extensions, model profiles, or external
+            chat bridges using a lightweight <code>apply(ctx)</code> contract.
+            Toggling one unwinds its registrations live without restarting.
+            Space-local plugins stay disabled until you approve them.
+          </p>
+
+          {pluginList === undefined || pluginList.plugins.length === 0 ? (
+            <p className="group-note">
+              No plugins installed yet. Drop a folder with{' '}
+              <code>moss-plugin.json</code> into{' '}
+              <code>{pluginList?.pluginsDir ?? 'plugins/'}</code> and click
+              Reload.
+            </p>
+          ) : (
+            <ul className="space-plain">
+              {pluginList.plugins.map((plugin) => (
+                <li key={plugin.name}>
+                  <span className="space-plain-name">
+                    {plugin.name}
+                    {plugin.version === undefined ? null : (
+                      <span className="status-quiet"> v{plugin.version}</span>
+                    )}
+                    <span className="status-quiet">
+                      {' '}
+                      · {plugin.origin} · {plugin.state}
+                    </span>
+                  </span>
+                  <span className="space-plain-path">
+                    {plugin.error ??
+                      plugin.description ??
+                      (plugin.tools.length > 0
+                        ? `Tools: ${plugin.tools.join(', ')}`
+                        : 'No description')}
+                  </span>
+                  <button
+                    type="button"
+                    className={
+                      plugin.enabled ? 'button-quiet' : 'button-primary'
+                    }
+                    aria-label={
+                      plugin.enabled
+                        ? `Disable ${plugin.name}`
+                        : plugin.requiresApproval && !plugin.approved
+                          ? `Approve and enable ${plugin.name}`
+                          : `Enable ${plugin.name}`
+                    }
+                    onClick={() => {
+                      void agent
+                        .setPluginEnabled({
+                          name: plugin.name,
+                          enabled: !plugin.enabled,
+                          ...(plugin.requiresApproval && !plugin.approved
+                            ? {approve: true}
+                            : {}),
+                        })
+                        .then(setPluginList)
+                        .catch((err: unknown) => {
+                          setProblem(String((err as Error).message));
+                        });
+                    }}
+                  >
+                    {plugin.enabled
+                      ? 'Disable'
+                      : plugin.requiresApproval && !plugin.approved
+                        ? 'Approve & enable'
+                        : 'Enable'}
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+
+          <div className="sheet-actions">
+            <button
+              type="button"
+              className="button-quiet"
+              onClick={() => {
+                void agent
+                  .reloadPlugins()
+                  .then(setPluginList)
+                  .catch((err: unknown) => {
+                    setProblem(String((err as Error).message));
+                  });
+              }}
+            >
+              Reload plugins
+            </button>
+            {pluginList === undefined ? null : (
+              <span className="status-quiet">{pluginList.pluginsDir}</span>
+            )}
           </div>
         </section>
 
