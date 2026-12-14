@@ -218,11 +218,13 @@ export {
   discoverPluginsIn,
   loadPluginModule,
   pluginApprovalMatches,
+  pluginApprovalState,
   pluginManifestSchema,
   pluginPreferenceKey,
 } from './plugins/loader.js';
 export type {
   DiscoveredPlugin,
+  PluginApprovalState,
   PluginManifest,
   PluginOrigin,
 } from './plugins/loader.js';

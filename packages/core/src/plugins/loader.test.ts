@@ -9,6 +9,7 @@ import {
   discoverPluginsIn,
   loadPluginModule,
   pluginApprovalMatches,
+  pluginApprovalState,
   pluginPreferenceKey,
 } from './loader.js';
 
@@ -115,6 +116,9 @@ describe('Plugin discovery and loading', () => {
     expect(
       pluginApprovalMatches(two, prefs[pluginPreferenceKey(two)]),
     ).toBe(false);
+    expect(
+      pluginApprovalState(two, prefs[pluginPreferenceKey(two)]),
+    ).toBe('unapproved');
 
     // Editing the entry file changes the hash, so the old approval no longer matches.
     await writeFile(
@@ -129,5 +133,8 @@ describe('Plugin discovery and loading', () => {
     expect(
       pluginApprovalMatches(edited, prefs[pluginPreferenceKey(edited)]),
     ).toBe(false);
+    expect(
+      pluginApprovalState(edited, prefs[pluginPreferenceKey(edited)]),
+    ).toBe('modified');
   });
 });

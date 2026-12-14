@@ -63,64 +63,205 @@ export interface WebPluginConfig {
   requestImpl?: (request: PinnedHttpRequest) => Promise<PinnedHttpResponse>;
 }
 
+function ipv4Octets(text: string): [number, number, number, number] | undefined {
+  const parts = text.split('.');
+  if (parts.length !== 4) {
+    return undefined;
+  }
+  const octets: number[] = [];
+  for (const part of parts) {
+    if (!/^\d{1,3}$/u.test(part)) {
+      return undefined;
+    }
+    const value = Number.parseInt(part, 10);
+    if (!Number.isInteger(value) || value < 0 || value > 255) {
+      return undefined;
+    }
+    octets.push(value);
+  }
+  return [octets[0]!, octets[1]!, octets[2]!, octets[3]!];
+}
+
+function isPrivateOrReservedIpv4(octets: readonly number[]): boolean {
+  const [a, b] = octets;
+  if (a === undefined || b === undefined) {
+    return true;
+  }
+  if (a === 0 || a === 10 || a === 127) {
+    return true;
+  }
+  if (a === 169 && b === 254) {
+    return true; // Link-local & cloud metadata (169.254.169.254)
+  }
+  if (a === 172 && b >= 16 && b <= 31) {
+    return true;
+  }
+  if (a === 192 && b === 168) {
+    return true;
+  }
+  if (a === 100 && b >= 64 && b <= 127) {
+    return true; // CGNAT / Tailscale
+  }
+  if (a >= 224) {
+    return true; // Multicast / reserved
+  }
+  return false;
+}
+
+/**
+ * Expands an IPv6 address into its eight 16-bit groups, including embedded
+ * IPv4 tails (`::ffff:127.0.0.1`), zones (`fe80::1%eth0`), and non-canonical
+ * compressed forms. Returns undefined for anything that is not IPv6.
+ */
+function ipv6Groups(input: string): number[] | undefined {
+  let text = input.trim().toLowerCase();
+  const zone = text.indexOf('%');
+  if (zone !== -1) {
+    text = text.slice(0, zone);
+  }
+  if (text.length === 0) {
+    return undefined;
+  }
+  const lastColon = text.lastIndexOf(':');
+  if (lastColon !== -1 && text.includes('.', lastColon)) {
+    const octets = ipv4Octets(text.slice(lastColon + 1));
+    if (octets === undefined) {
+      return undefined;
+    }
+    const high = ((octets[0] << 8) | octets[1]).toString(16);
+    const low = ((octets[2] << 8) | octets[3]).toString(16);
+    text = `${text.slice(0, lastColon + 1)}${high}:${low}`;
+  }
+  const marker = text.indexOf('::');
+  if (marker !== -1 && text.indexOf('::', marker + 2) !== -1) {
+    return undefined;
+  }
+  const parseGroups = (part: string): number[] | undefined => {
+    if (part.length === 0) {
+      return [];
+    }
+    const groups: number[] = [];
+    for (const piece of part.split(':')) {
+      if (!/^[0-9a-f]{1,4}$/u.test(piece)) {
+        return undefined;
+      }
+      groups.push(Number.parseInt(piece, 16));
+    }
+    return groups;
+  };
+  if (marker === -1) {
+    const groups = parseGroups(text);
+    return groups !== undefined && groups.length === 8 ? groups : undefined;
+  }
+  const head = parseGroups(text.slice(0, marker));
+  const tail = parseGroups(text.slice(marker + 2));
+  if (head === undefined || tail === undefined) {
+    return undefined;
+  }
+  if (head.length + tail.length > 7) {
+    return undefined;
+  }
+  return [
+    ...head,
+    ...Array<number>(8 - head.length - tail.length).fill(0),
+    ...tail,
+  ];
+}
+
+function isPrivateOrReservedIpv6(groups: readonly number[]): boolean {
+  if (groups.length !== 8) {
+    return true;
+  }
+  const [g0, g1, g2, g3, g4, g5, g6, g7] = groups;
+  if (
+    g0 === undefined ||
+    g1 === undefined ||
+    g2 === undefined ||
+    g3 === undefined ||
+    g4 === undefined ||
+    g5 === undefined ||
+    g6 === undefined ||
+    g7 === undefined
+  ) {
+    return true;
+  }
+  const zeroRange = (start: number, end: number): boolean => {
+    for (let index = start; index < end; index += 1) {
+      if (groups[index] !== 0) {
+        return false;
+      }
+    }
+    return true;
+  };
+  const embedded = (high: number, low: number): boolean =>
+    isPrivateOrReservedIpv4([
+      high >> 8,
+      high & 0xff,
+      low >> 8,
+      low & 0xff,
+    ]);
+
+  // Unspecified (`::`) and loopback (`::1`).
+  if (zeroRange(0, 7) && (g7 === 0 || g7 === 1)) {
+    return true;
+  }
+  // IPv4-mapped (`::ffff:0:0/96`) and IPv4-compatible (`::/96`).
+  if (zeroRange(0, 5) && (g5 === 0xffff || g5 === 0)) {
+    return embedded(g6, g7);
+  }
+  // IPv4-translated (`::ffff:0:0:0/96`).
+  if (zeroRange(0, 4) && g4 === 0xffff && g5 === 0) {
+    return embedded(g6, g7);
+  }
+  // NAT64 (`64:ff9b::/96`) and local-use NAT64 (`64:ff9b:1::/48`).
+  if (g0 === 0x0064 && g1 === 0xff9b) {
+    if (g2 === 0 && g3 === 0 && g4 === 0 && g5 === 0) {
+      return embedded(g6, g7);
+    }
+    if (g2 === 0x0001) {
+      return true;
+    }
+  }
+  // 6to4 (`2002::/16`) embeds an IPv4 address in the next 32 bits.
+  if (g0 === 0x2002) {
+    return embedded(g1, g2);
+  }
+  // Teredo (`2001::/32`) obfuscates the client IPv4 address in the last 32 bits.
+  if (g0 === 0x2001 && g1 === 0x0000) {
+    if (embedded(g6 ^ 0xffff, g7 ^ 0xffff)) {
+      return true;
+    }
+    return embedded(g2, g3);
+  }
+  // Unique local (`fc00::/7`), link-local (`fe80::/10`), site-local
+  // (`fec0::/10`), and multicast (`ff00::/8`).
+  if ((g0 & 0xfe00) === 0xfc00) {
+    return true;
+  }
+  if ((g0 & 0xffc0) === 0xfe80) {
+    return true;
+  }
+  if ((g0 & 0xffc0) === 0xfec0) {
+    return true;
+  }
+  if ((g0 & 0xff00) === 0xff00) {
+    return true;
+  }
+  return false;
+}
+
 /** Returns true if an IPv4 or IPv6 address belongs to a private, loopback, or link-local range. */
 export function isPrivateOrReservedIp(ip: string): boolean {
   const normalized = ip.trim().toLowerCase();
   const family = isIP(normalized);
   if (family === 4) {
-    const octets = normalized.split('.').map((n) => Number.parseInt(n, 10));
-    const [a, b] = octets;
-    if (a === undefined || b === undefined) {
-      return true;
-    }
-    if (a === 0 || a === 10 || a === 127) {
-      return true;
-    }
-    if (a === 169 && b === 254) {
-      return true; // Link-local & cloud metadata (169.254.169.254)
-    }
-    if (a === 172 && b >= 16 && b <= 31) {
-      return true;
-    }
-    if (a === 192 && b === 168) {
-      return true;
-    }
-    if (a === 100 && b >= 64 && b <= 127) {
-      return true; // CGNAT / Tailscale
-    }
-    if (a >= 224) {
-      return true; // Multicast / reserved
-    }
-    return false;
+    const octets = ipv4Octets(normalized);
+    return octets === undefined || isPrivateOrReservedIpv4(octets);
   }
-
   if (family === 6) {
-    if (normalized === '::' || normalized === '::1') {
-      return true;
-    }
-    // IPv4-mapped IPv6 (`::ffff:127.0.0.1` or `::ffff:7f00:1`)
-    if (normalized.startsWith('::ffff:')) {
-      const tail = normalized.slice('::ffff:'.length);
-      if (isIP(tail) === 4) {
-        return isPrivateOrReservedIp(tail);
-      }
-      return true;
-    }
-    // Unique local (`fc00::/7`) and link-local (`fe80::/10`)
-    if (
-      normalized.startsWith('fc') ||
-      normalized.startsWith('fd') ||
-      normalized.startsWith('fe8') ||
-      normalized.startsWith('fe9') ||
-      normalized.startsWith('fea') ||
-      normalized.startsWith('feb') ||
-      normalized.startsWith('ff')
-    ) {
-      return true;
-    }
-    return false;
+    const groups = ipv6Groups(normalized);
+    return groups === undefined || isPrivateOrReservedIpv6(groups);
   }
-
   return true;
 }
 

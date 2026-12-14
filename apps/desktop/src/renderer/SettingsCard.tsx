@@ -34,6 +34,32 @@ export function botsUsingPlugin(
   return bots.filter((bot) => bot.enabledPlugins.includes(pluginName)).length;
 }
 
+/** The warning a row shows when a previously approved entry file changed on disk. */
+export function pluginModifiedNotice(
+  plugin: Pick<PluginSummary, 'modified'>,
+): string | undefined {
+  return plugin.modified
+    ? 'Plugin modified — re-approve to run the edited entry file.'
+    : undefined;
+}
+
+/** The row's primary action, with re-approval named explicitly after an edit. */
+export function pluginActionLabel(
+  plugin: Pick<
+    PluginSummary,
+    'enabled' | 'approved' | 'requiresApproval' | 'modified'
+  >,
+): 'Disable' | 'Re-approve & enable' | 'Approve & enable' | 'Enable' {
+  const enabling = plugin.requiresApproval && !plugin.approved;
+  if (plugin.enabled && !enabling) {
+    return 'Disable';
+  }
+  if (plugin.modified) {
+    return 'Re-approve & enable';
+  }
+  return enabling ? 'Approve & enable' : 'Enable';
+}
+
 export function SettingsCard({
   agent,
   onClose,
@@ -773,6 +799,8 @@ export function SettingsCard({
                   plugin.requiresApproval && !plugin.approved;
                 /* A changed space-local entry file needs approval again, even if the old pref was enabled. */
                 const showingEnabled = plugin.enabled && !enabling;
+                const actionLabel = pluginActionLabel(plugin);
+                const modifiedNotice = pluginModifiedNotice(plugin);
                 return (
                   <li key={plugin.key}>
                     <span className="space-plain-name">
@@ -793,19 +821,18 @@ export function SettingsCard({
                           ? `Tools: ${plugin.tools.join(', ')}`
                           : 'No description')}
                     </span>
+                    {modifiedNotice === undefined ? null : (
+                      <p className="plugin-modified-note" role="status">
+                        {modifiedNotice}
+                      </p>
+                    )}
                     <div className="plugin-row-actions">
                       <button
                         type="button"
                         className={
                           showingEnabled ? 'button-quiet' : 'button-primary'
                         }
-                        aria-label={
-                          showingEnabled
-                            ? `Disable ${pluginRef}`
-                            : enabling
-                              ? `Approve and enable ${pluginRef}`
-                              : `Enable ${pluginRef}`
-                        }
+                        aria-label={`${actionLabel} ${pluginRef}`}
                         onClick={() => {
                           void agent
                             .setPluginEnabled({
@@ -824,11 +851,7 @@ export function SettingsCard({
                             });
                         }}
                       >
-                        {showingEnabled
-                          ? 'Disable'
-                          : enabling
-                            ? 'Approve & enable'
-                            : 'Enable'}
+                        {actionLabel}
                       </button>
                     </div>
                     <div className="plugin-row-bots">

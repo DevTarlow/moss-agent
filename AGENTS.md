@@ -461,6 +461,23 @@ listed, and each one is here because a build got it wrong once.
     Invisible rather than absent, so a screen reader still reads the state, and revealed
     on `:focus-within` as well, which is the same rule the rail's ⋯ follows.
 
+38. **An approval names the exact plugin file it was granted for, and an edit says so.**
+    Approval for a Space-local plugin is stored under its absolute entry path and carries
+    the SHA-256 of the entry file it was granted for. A changed hash is `modified`, not
+    `unapproved`: the two stay distinct because a person editing a local plugin needs to
+    see "Plugin modified — re-approve to run the edited entry file." and a **Re-approve &
+    enable** action, while a new plugin still says **Approve & enable**. Saving the current
+    hash while toggling a plugin off would silently bless an edit nobody approved, so the
+    fingerprint is written only when approval is granted.
+
+39. **A public fetch is public in both address families.** The web plugin checks IPv4 and
+    IPv6 addresses after DNS resolution, not just literals: loopback (`::1`), unspecified,
+    IPv4-mapped (`::ffff:127.0.0.1`, `::ffff:7f00:1`), IPv4-compatible (`::127.0.0.1`),
+    unique local (`fc00::/7`), link-local, site-local, multicast, NAT64, 6to4 and Teredo
+    forms are refused. Each redirect hop resolves and vets again, and the request's socket
+    lookup returns the one vetted address so a second DNS answer cannot rebind it. The
+    builtin tests cover IPv6 literals, DNS answers and redirect hops alongside IPv4.
+
 ## The phases
 
 Each phase ends in something you can look at, and one commit.

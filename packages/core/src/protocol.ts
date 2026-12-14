@@ -34,6 +34,8 @@ export interface PluginSummary {
   origin: PluginOrigin;
   enabled: boolean;
   approved: boolean;
+  /** Previously approved, but the entry file's content hash changed since then. */
+  modified: boolean;
   requiresApproval: boolean;
   state: PluginState | 'disabled';
   tools: string[];

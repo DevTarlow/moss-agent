@@ -54,7 +54,7 @@ import {
   normaliseEndpoint,
   pendingGatesIn,
   pendingQuestionsIn,
-  pluginApprovalMatches,
+  pluginApprovalState,
   pluginPreferenceKey,
   probeModel,
   readSpaceNotes,
@@ -392,8 +392,7 @@ async function reconcilePlugins(forceReload = false): Promise<{
     const key = pluginPreferenceKey(item);
     const pref = prefs[key];
     const enabled = pref?.enabled === true;
-    const approved = pluginApprovalMatches(item, pref);
-    if (!enabled || !approved) {
+    if (!enabled || pluginApprovalState(item, pref) !== 'approved') {
       continue;
     }
     if (!desiredDiscovered.has(item.name)) {
@@ -466,6 +465,7 @@ async function reconcilePlugins(forceReload = false): Promise<{
         origin: 'builtin',
         enabled,
         approved: true,
+        modified: false,
         requiresApproval: false,
         state: live?.state ?? 'disabled',
         tools: live?.tools ?? [],
@@ -478,7 +478,8 @@ async function reconcilePlugins(forceReload = false): Promise<{
         const key = pluginPreferenceKey(item);
         const pref = prefs[key];
         const enabled = pref?.enabled === true;
-        const approved = pluginApprovalMatches(item, pref);
+        const approval = pluginApprovalState(item, pref);
+        const approved = approval === 'approved';
         const live = statuses.get(item.name);
         const active = activePluginSources.get(item.name) === key;
         const error =
@@ -494,6 +495,7 @@ async function reconcilePlugins(forceReload = false): Promise<{
           origin: item.origin,
           enabled,
           approved,
+          modified: approval === 'modified',
           requiresApproval: item.requiresApproval,
           state: active ? (live?.state ?? 'disabled') : 'disabled',
           tools: active ? (live?.tools ?? []) : [],

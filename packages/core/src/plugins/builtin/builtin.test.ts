@@ -33,6 +33,7 @@ import {
   WEB_PLUGIN_NAME,
   assertSafePublicUrl,
   htmlToReadableText,
+  isPrivateOrReservedIp,
   webPlugin,
   type PinnedHttpRequest,
 } from './web-plugin.js';
@@ -149,6 +150,62 @@ describe('plugin-web', () => {
     expect(okUrl.hostname).toBe('docs.example');
   });
 
+  it('covers IPv6 private ranges in literals and DNS answers alongside IPv4', async () => {
+    const blockedIps = [
+      '127.0.0.1',
+      '10.1.2.3',
+      '172.16.0.1',
+      '192.168.1.1',
+      '169.254.169.254',
+      '::1',
+      '0:0:0:0:0:0:0:1',
+      '::',
+      'fc00::1',
+      'fd12:3456:789a::1',
+      'fe80::1',
+      'fe80::1%eth0',
+      '::ffff:127.0.0.1',
+      '::ffff:7f00:1',
+      '::127.0.0.1',
+    ];
+    for (const ip of blockedIps) {
+      expect(isPrivateOrReservedIp(ip), ip).toBe(true);
+    }
+    const allowedIps = [
+      '8.8.8.8',
+      '93.184.216.34',
+      '2606:4700:4700::1111',
+      '2001:4860:4860::8888',
+      '::ffff:8.8.8.8',
+    ];
+    for (const ip of allowedIps) {
+      expect(isPrivateOrReservedIp(ip), ip).toBe(false);
+    }
+
+    for (const url of [
+      'http://[::ffff:127.0.0.1]/secret',
+      'http://[fc00::1]/secret',
+      'http://[fd12:3456::1]/secret',
+      'http://[::127.0.0.1]/secret',
+    ]) {
+      await expect(assertSafePublicUrl(url), url).rejects.toThrow();
+    }
+    for (const address of ['::1', '::ffff:127.0.0.1', 'fc00::1', 'fe80::1']) {
+      await expect(
+        assertSafePublicUrl('https://rebind-v6.example/data', async () => [
+          {address},
+        ]),
+        address,
+      ).rejects.toThrow(/private or reserved/i);
+    }
+
+    const publicV6 = await assertSafePublicUrl(
+      'https://docs6.example/page',
+      async () => [{address: '2606:4700:4700::1111'}],
+    );
+    expect(publicV6.hostname).toBe('docs6.example');
+  });
+
   it('pins the first vetted DNS answer instead of resolving again at connect time', async () => {
     let lookups = 0;
     const seen: Array<{address: string; url: string}> = [];
@@ -188,6 +245,110 @@ describe('plugin-web', () => {
       expect(seen).toEqual([
         {address: '93.184.216.34', url: 'https://rebind.example/page'},
       ]);
+    } finally {
+      await host.unload(WEB_PLUGIN_NAME);
+    }
+  });
+
+  it('pins IPv6 DNS answers and re-vets every redirect hop', async () => {
+    const lookups: string[] = [];
+    const seen: Array<{address: string; family: number; url: string}> = [];
+    const host = new PluginHost();
+    await host.mount(webPlugin, {
+      lookupImpl: async (hostname: string) => {
+        lookups.push(hostname);
+        return hostname === 'start.example'
+          ? [{address: '2606:4700:4700::1111'}]
+          : [{address: '2606:4700:4700::1001'}];
+      },
+      requestImpl: async (request: PinnedHttpRequest) => {
+        seen.push({
+          address: request.address,
+          family: request.family,
+          url: request.url.toString(),
+        });
+        if (request.url.pathname === '/start') {
+          return {
+            status: 302,
+            location: 'https://next.example/final',
+            body: '',
+            truncated: false,
+          };
+        }
+        return {
+          status: 200,
+          contentType: 'text/plain',
+          body: `pinned ${request.address}`,
+          truncated: false,
+        };
+      },
+    });
+    try {
+      const tool = host
+        .registeredTools()
+        .find((candidate) => candidate.name === 'web_fetch')!;
+      const result = await tool.execute(
+        {url: 'https://start.example/start'},
+        toolCtx(),
+      );
+      expect(result.ok).toBe(true);
+      expect(String(result.result)).toContain('pinned 2606:4700:4700::1001');
+      expect(lookups).toEqual(['start.example', 'next.example']);
+      expect(seen).toEqual([
+        {
+          address: '2606:4700:4700::1111',
+          family: 6,
+          url: 'https://start.example/start',
+        },
+        {
+          address: '2606:4700:4700::1001',
+          family: 6,
+          url: 'https://next.example/final',
+        },
+      ]);
+    } finally {
+      await host.unload(WEB_PLUGIN_NAME);
+    }
+  });
+
+  it('refuses IPv6 redirect hops to loopback or private DNS before connecting', async () => {
+    const seen: string[] = [];
+    const host = new PluginHost();
+    await host.mount(webPlugin, {
+      lookupImpl: async (hostname: string) =>
+        hostname === 'public.example'
+          ? [{address: '2606:4700:4700::1111'}]
+          : [{address: '::ffff:127.0.0.1'}],
+      requestImpl: async (request: PinnedHttpRequest) => {
+        seen.push(request.url.pathname);
+        return {
+          status: 302,
+          location:
+            request.url.pathname === '/private-dns'
+              ? 'http://private-v6.example/admin'
+              : 'http://[::1]/admin',
+          body: '',
+          truncated: false,
+        };
+      },
+    });
+    try {
+      const tool = host
+        .registeredTools()
+        .find((candidate) => candidate.name === 'web_fetch')!;
+      const literal = await tool.execute(
+        {url: 'https://public.example/to-literal'},
+        toolCtx(),
+      );
+      expect(literal.ok).toBe(false);
+      expect(String(literal.result)).toContain('Refused');
+      const dns = await tool.execute(
+        {url: 'https://public.example/private-dns'},
+        toolCtx(),
+      );
+      expect(dns.ok).toBe(false);
+      expect(String(dns.result)).toMatch(/Refused.*private or reserved/i);
+      expect(seen).toEqual(['/to-literal', '/private-dns']);
     } finally {
       await host.unload(WEB_PLUGIN_NAME);
     }

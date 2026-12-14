@@ -2395,6 +2395,13 @@ summary {
   gap: 6px;
 }
 
+.plugin-modified-note {
+  grid-column: 1 / -1;
+  margin: 0;
+  color: var(--warn);
+  font-size: var(--text-sm);
+}
+
 .plugin-row-bots {
   grid-column: 1 / -1;
   display: flex;

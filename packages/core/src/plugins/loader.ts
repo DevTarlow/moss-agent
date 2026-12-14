@@ -62,6 +62,36 @@ export function pluginPreferenceKey(
   return plugin.entryPath ?? plugin.name;
 }
 
+export type PluginApprovalState =
+  | 'not-required'
+  | 'approved'
+  | 'unapproved'
+  | 'modified';
+
+/**
+ * Why a plugin's stored approval does or does not cover its current entry file.
+ *
+ * `modified` is separate from `unapproved` because an edit to a plugin somebody
+ * already approved is not a new folder. Settings needs to say the entry file
+ * changed and ask for re-approval instead of showing the first-time Approve label
+ * while local plugin iteration silently stops the plugin.
+ */
+export function pluginApprovalState(
+  plugin: Pick<DiscoveredPlugin, 'requiresApproval' | 'entryHash'>,
+  pref: {approved?: boolean; fingerprint?: string} | undefined,
+): PluginApprovalState {
+  if (!plugin.requiresApproval) {
+    return 'not-required';
+  }
+  if (pref?.approved !== true) {
+    return 'unapproved';
+  }
+  if (plugin.entryHash !== undefined && pref.fingerprint === plugin.entryHash) {
+    return 'approved';
+  }
+  return 'modified';
+}
+
 /**
  * Whether a discovered plugin may run under a stored preference.
  *
@@ -73,14 +103,7 @@ export function pluginApprovalMatches(
   plugin: Pick<DiscoveredPlugin, 'requiresApproval' | 'entryHash'>,
   pref: {approved?: boolean; fingerprint?: string} | undefined,
 ): boolean {
-  if (!plugin.requiresApproval) {
-    return true;
-  }
-  return (
-    pref?.approved === true &&
-    plugin.entryHash !== undefined &&
-    pref.fingerprint === plugin.entryHash
-  );
+  return pluginApprovalState(plugin, pref) === 'approved';
 }
 
 /**
