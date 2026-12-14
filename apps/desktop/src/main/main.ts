@@ -30,6 +30,7 @@ import {
   DEFAULT_CONTEXT_TOKENS,
   DEFAULT_MOSS_BOT,
   DEFAULT_SETTINGS,
+  DISCORD_PLUGIN_NAME,
   EndpointScheduler,
   FileSessionStore,
   MemoryStore,
@@ -48,12 +49,17 @@ import {
   endpointIn,
   estimateTokens,
   loadPluginModule,
+  mcpPlugin,
   measureContext,
   normaliseEndpoint,
+  pendingGatesIn,
+  pendingQuestionsIn,
   probeModel,
   readSpaceNotes,
   samplingFor,
+  schedulesPlugin,
   setupReport,
+  shellPlugin,
   spaceOf,
   renderForSummary,
   reserveFor,
@@ -61,7 +67,9 @@ import {
   summarise,
   summaryOf,
   teamPlugin,
+  webPlugin,
   workspaceIn,
+  discordPlugin,
 } from '@moss/core';
 import {randomUUID} from 'node:crypto';
 import {readdir, stat} from 'node:fs/promises';
@@ -71,12 +79,14 @@ import type {
   AppInfo,
   BotProfile,
   BudgetSettings,
+  ChannelBinding,
   CreateBotInput,
   CreateRoomInput,
   DiscoveredPlugin,
   ModelStatus,
   MossPlugin,
   PluginSummary,
+  ScheduleRunInput,
   Settings,
   SpaceSummary,
   SpaceTree,
@@ -133,13 +143,138 @@ const scheduler = new EndpointScheduler({defaultMaxConcurrent: 1});
 const pluginHost = new PluginHost();
 
 interface BuiltinPluginSpec {
-  plugin: MossPlugin;
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  plugin: MossPlugin<any>;
   defaultEnabled: boolean;
 }
 
 const BUILTIN_PLUGINS: BuiltinPluginSpec[] = [
   {plugin: teamPlugin, defaultEnabled: true},
+  {plugin: shellPlugin, defaultEnabled: false},
+  {plugin: webPlugin, defaultEnabled: false},
+  {plugin: mcpPlugin, defaultEnabled: false},
+  {plugin: schedulesPlugin, defaultEnabled: false},
+  {plugin: discordPlugin, defaultEnabled: false},
 ];
+
+let coreServicesRegistered = false;
+const externalChannelSessions = new Map<string, string>();
+
+function ensureCorePluginServices(): void {
+  if (coreServicesRegistered) {
+    return;
+  }
+  coreServicesRegistered = true;
+
+  pluginHost.provide('secrets', {
+    resolve: (ref: string | undefined) => secretVault().resolve(ref),
+  });
+
+  pluginHost.provide('scheduleRunner', async (task: ScheduleRunInput) => {
+    const bot = await resolveBot(task.botId);
+    const started = await turnEngine().start({
+      ...(task.spaceId === undefined ? {} : {spaceId: task.spaceId}),
+      botId: bot.id,
+      agentName: bot.name,
+      text: task.prompt,
+    });
+    await sessionStore().rename(
+      started.sessionId,
+      `[Schedule] ${task.label}`.slice(0, RENAME_MAX),
+    );
+    broadcast({type: 'session.changed', sessionId: started.sessionId});
+  });
+
+  pluginHost.channels.setHandler(async (binding, message) => {
+    const store = sessionStore();
+    const senderPrefix =
+      message.senderName !== undefined && message.senderName.length > 0
+        ? `[${binding.channelType} · ${message.senderName}] `
+        : `[${binding.channelType}] `;
+    const prompt = `${senderPrefix}${message.text}`;
+
+    if (binding.targetKind === 'room') {
+      await teamOrchestrator().sendRoomMessage({
+        sessionId: binding.targetId,
+        text: prompt,
+      });
+      broadcast({type: 'session.changed', sessionId: binding.targetId});
+      const events = await store.read(binding.targetId);
+      const waiting =
+        pendingGatesIn(events).length > 0 || pendingQuestionsIn(events).length > 0;
+      const lastReply = [...events]
+        .reverse()
+        .find((ev) => ev.type === 'assistant.message');
+      return {
+        handled: true,
+        sessionId: binding.targetId,
+        waitingForApproval: waiting,
+        ...(lastReply?.type === 'assistant.message'
+          ? {replyText: lastReply.text}
+          : {}),
+      };
+    }
+
+    const key = `${binding.id}:${message.channelId}`;
+    const existingId = externalChannelSessions.get(key);
+    const bot = await resolveBot(binding.targetId);
+    const started = await turnEngine().start({
+      ...(existingId === undefined ? {} : {sessionId: existingId}),
+      ...(binding.spaceId !== undefined
+        ? {spaceId: binding.spaceId}
+        : bot.defaultSpaceId !== undefined
+          ? {spaceId: bot.defaultSpaceId}
+          : {}),
+      botId: bot.id,
+      agentName: bot.name,
+      text: prompt,
+    });
+    const sessionId = started.sessionId;
+    if (existingId === undefined) {
+      externalChannelSessions.set(key, sessionId);
+      await store.rename(
+        sessionId,
+        `[${binding.channelType}] ${message.senderName ?? message.channelId}`.slice(
+          0,
+          RENAME_MAX,
+        ),
+      );
+    }
+    broadcast({type: 'session.changed', sessionId});
+
+    const events = await store.read(sessionId);
+    const waiting =
+      pendingGatesIn(events).length > 0 || pendingQuestionsIn(events).length > 0;
+    const lastReply = [...events]
+      .reverse()
+      .find((ev) => ev.type === 'assistant.message');
+    return {
+      handled: true,
+      sessionId,
+      waitingForApproval: waiting,
+      ...(lastReply?.type === 'assistant.message'
+        ? {replyText: lastReply.text}
+        : {}),
+    };
+  });
+}
+
+async function syncChannelAdapters(current: Settings): Promise<void> {
+  const bindings = current.channels ?? [];
+  pluginHost.channels.setBindings(bindings);
+  for (const adapter of pluginHost.channels.listAdapters()) {
+    const hasBindings = bindings.some((b) => b.channelType === adapter.type);
+    if (hasBindings && !adapter.running) {
+      try {
+        await pluginHost.channels.startAdapter(adapter.type);
+      } catch {
+        // Adapter start errors (e.g. missing token or offline) stay isolated and never crash the app.
+      }
+    } else if (!hasBindings && adapter.running) {
+      await pluginHost.channels.stopAdapter(adapter.type);
+    }
+  }
+}
 
 function teamOrchestrator(): TeamOrchestrator {
   if (team === undefined) {
@@ -210,9 +345,10 @@ async function reconcilePlugins(forceReload = false): Promise<{
   plugins: PluginSummary[];
   pluginsDir: string;
 }> {
-  // Ensure core services (`bots`, `team`) exist before mounting built-in plugins.
+  // Ensure core services (`bots`, `team`, `secrets`, `scheduleRunner`) exist before mounting built-in plugins.
   botStore();
   teamOrchestrator();
+  ensureCorePluginServices();
 
   const current = await settingsStore().load();
   const prefs = current.plugins ?? {};
@@ -269,6 +405,8 @@ async function reconcilePlugins(forceReload = false): Promise<{
       }
     }
   }
+
+  await syncChannelAdapters(current);
 
   const statuses = new Map(pluginHost.statuses().map((s) => [s.name, s]));
   const summaries: PluginSummary[] = [
@@ -1247,11 +1385,58 @@ ipcMain.handle(
           },
         });
         settingsCache = saved;
-        return reconcilePlugins(false);
+        return reconcilePlugins(input.config !== undefined);
       }
 
       case 'plugins.reload':
         return reconcilePlugins(true);
+
+      case 'channels.list': {
+        const current = await settingsStore().load();
+        await syncChannelAdapters(current);
+        const token = await secretVault().resolve('keychain:discord');
+        return {
+          bindings: current.channels ?? [],
+          adapters: pluginHost.channels.listAdapters(),
+          discordTokenSaved: token !== undefined && token.length > 0,
+        };
+      }
+
+      case 'channels.save': {
+        const rawBindings = Array.isArray(input.bindings)
+          ? (input.bindings as ChannelBinding[])
+          : [];
+        const rawToken =
+          typeof input.discordToken === 'string' ? input.discordToken.trim() : '';
+        let pluginPatch: Settings['plugins'] | undefined;
+        if (rawToken.length > 0) {
+          await secretVault().set('discord', rawToken);
+          const current = await settingsStore().load();
+          const prev = current.plugins?.[DISCORD_PLUGIN_NAME];
+          pluginPatch = {
+            [DISCORD_PLUGIN_NAME]: {
+              enabled: prev?.enabled ?? true,
+              ...(prev?.approved === undefined ? {} : {approved: prev.approved}),
+              config: {
+                ...(prev?.config ?? {}),
+                authRef: 'keychain:discord',
+              },
+            },
+          };
+        }
+        const saved = await settingsStore().save({
+          channels: rawBindings,
+          ...(pluginPatch === undefined ? {} : {plugins: pluginPatch}),
+        });
+        settingsCache = saved;
+        await reconcilePlugins(rawToken.length > 0);
+        const token = await secretVault().resolve('keychain:discord');
+        return {
+          bindings: saved.channels ?? [],
+          adapters: pluginHost.channels.listAdapters(),
+          discordTokenSaved: token !== undefined && token.length > 0,
+        };
+      }
 
       case 'endpoints.upsert': {
         const name = typeof input.name === 'string' ? input.name.trim() : '';

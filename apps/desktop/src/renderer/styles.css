@@ -2358,3 +2358,58 @@ summary {
   font-size: var(--text-xs);
   font-weight: 600;
 }
+
+.field-fieldset {
+  margin: 0;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+
+.field-fieldset legend {
+  padding: 0 5px;
+  color: var(--text-dim);
+  font-size: var(--text-xs);
+}
+
+.plugin-toggle-list {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.plugin-toggle-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: var(--text-xs);
+  font-family: var(--mono);
+  cursor: pointer;
+}
+
+.plugin-config-disclosure {
+  width: 100%;
+  margin-top: 6px;
+}
+
+.plugin-config-disclosure summary {
+  color: var(--text-dim);
+  font-size: var(--text-xs);
+  cursor: pointer;
+}
+
+.discord-panel {
+  margin-top: 14px;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--bg-panel);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.discord-panel h4 {
+  margin: 0;
+  font-size: var(--text-sm);
+}

@@ -100,10 +100,11 @@ pnpm --filter @moss/desktop packaged   # Boot and verify the unpacked packaged b
 
 ## Scope and limits
 
-Moss Agent intentionally skips a few things to stay small and predictable:
+Moss Agent keeps its core small and local-first, while letting you opt into extra capabilities through lightweight plugins:
 
-- No hosted model providers, API key management, bundled weights, or embedded inference server.
-- No shell command tool, third-party connectors, scheduled jobs, system tray, built-in code editor, or multi-agent orchestration.
+- **Built-in opt-in plugins** (disabled by default in Settings → Plugins): `plugin-shell` (always-gated, Space-confined `run_command`), `plugin-web` (SSRF-guarded `web_fetch` + optional configured `web_search`), `plugin-mcp` (stdio & Streamable HTTP MCP bridge), `plugin-schedules` (in-app interval/cron tasks while Moss Agent is open), and `plugin-discord` (native WebSocket Discord bridge with OS keychain token storage and deny-by-default sender pairing).
+- **Team collaboration** (`plugin-team`, enabled by default): specialist Bots with layered memory, bounded `delegate_work`, silent `note_bot`, and multi-bot Team Rooms with `@mention` routing.
+- **No bundled weights or embedded server**: Moss Agent connects to your local OpenAI-compatible server (or any additional endpoints you add in Settings).
 - Packaging currently targets Linux (`AppImage`) and is unsigned, so your desktop environment may ask before running it.
 
 ## License

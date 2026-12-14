@@ -14,6 +14,7 @@ import {mkdir, readFile, writeFile} from 'node:fs/promises';
 import {basename, dirname, join} from 'node:path';
 
 import {DEFAULT_MODEL_URL, normaliseEndpoint} from './endpoint.js';
+import type {ChannelBinding} from './plugins/channels.js';
 
 /**
  * Version 2 added the two blocks a person can now set from the window: which sampling
@@ -190,6 +191,8 @@ export interface Settings {
   endpoints?: EndpointConfig[];
   /** Which endpoint new conversations and bots without an override use. */
   defaultEndpointId?: string;
+  /** External channel pairings (e.g. Discord DMs/channels), deny-by-default. */
+  channels?: ChannelBinding[];
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -290,6 +293,9 @@ export class SettingsStore {
           : {plugins: pluginsFrom(parsed.plugins)}),
         ...(endpoints.length === 0 ? {} : {endpoints}),
         ...(defaultEndpointId === undefined ? {} : {defaultEndpointId}),
+        ...(channelsFrom(parsed.channels) === undefined
+          ? {}
+          : {channels: channelsFrom(parsed.channels)}),
       };
       return this.cached;
     } catch {
@@ -319,6 +325,8 @@ export class SettingsStore {
     budgets?: BudgetSettings;
     /** Merged by plugin name; stores enablement, approval, and config. */
     plugins?: Record<string, PluginPreference>;
+    /** Replaces the list of paired external channel bindings. */
+    channels?: ChannelBinding[];
   }): Promise<Settings> {
     const current = await this.load();
     const spaces = patch.spaces === undefined ? current.spaces : spacesFrom(patch.spaces, undefined);
@@ -366,6 +374,13 @@ export class SettingsStore {
       ...(current.defaultEndpointId === undefined
         ? {}
         : {defaultEndpointId: current.defaultEndpointId}),
+      ...(patch.channels === undefined
+        ? current.channels === undefined || current.channels.length === 0
+          ? {}
+          : {channels: current.channels}
+        : channelsFrom(patch.channels) === undefined
+          ? {}
+          : {channels: channelsFrom(patch.channels)}),
     });
   }
 
@@ -515,6 +530,9 @@ export class SettingsStore {
       ...(current.defaultEndpointId === undefined
         ? {}
         : {defaultEndpointId: current.defaultEndpointId}),
+      ...(current.channels === undefined || current.channels.length === 0
+        ? {}
+        : {channels: current.channels}),
     });
   }
 
@@ -546,6 +564,9 @@ export class SettingsStore {
       ...(current.defaultEndpointId === undefined
         ? {}
         : {defaultEndpointId: current.defaultEndpointId}),
+      ...(current.channels === undefined || current.channels.length === 0
+        ? {}
+        : {channels: current.channels}),
     });
   }
 
@@ -861,4 +882,56 @@ function slugEndpointId(name: string, existing: readonly EndpointConfig[]): stri
     }
   }
   return `${base}-${createHash('sha256').update(name + String(Date.now())).digest('hex').slice(0, 6)}`;
+}
+
+function channelsFrom(value: unknown): ChannelBinding[] | undefined {
+  if (!Array.isArray(value)) {
+    return undefined;
+  }
+  const out: ChannelBinding[] = [];
+  const seen = new Set<string>();
+  for (const item of value) {
+    if (typeof item !== 'object' || item === null) {
+      continue;
+    }
+    const rec = item as Record<string, unknown>;
+    const id = typeof rec.id === 'string' ? rec.id.trim() : '';
+    const channelType = typeof rec.channelType === 'string' ? rec.channelType.trim() : '';
+    const targetKind = rec.targetKind === 'room' ? 'room' : rec.targetKind === 'bot' ? 'bot' : undefined;
+    const targetId = typeof rec.targetId === 'string' ? rec.targetId.trim() : '';
+    if (
+      id.length === 0 ||
+      channelType.length === 0 ||
+      targetKind === undefined ||
+      targetId.length === 0 ||
+      seen.has(id)
+    ) {
+      continue;
+    }
+    seen.add(id);
+    const allowedSenderIds = Array.isArray(rec.allowedSenderIds)
+      ? rec.allowedSenderIds
+          .filter((x): x is string => typeof x === 'string' && x.trim().length > 0)
+          .map((x) => x.trim())
+      : [];
+    const allowedChannelIds = Array.isArray(rec.allowedChannelIds)
+      ? rec.allowedChannelIds
+          .filter((x): x is string => typeof x === 'string' && x.trim().length > 0)
+          .map((x) => x.trim())
+      : undefined;
+    out.push({
+      id,
+      channelType,
+      targetKind,
+      targetId,
+      allowedSenderIds,
+      ...(typeof rec.spaceId === 'string' && rec.spaceId.trim().length > 0
+        ? {spaceId: rec.spaceId.trim()}
+        : {}),
+      ...(allowedChannelIds !== undefined && allowedChannelIds.length > 0
+        ? {allowedChannelIds}
+        : {}),
+    });
+  }
+  return out.length === 0 ? undefined : out;
 }

@@ -627,6 +627,15 @@ export function useAgent() {
     async () => window.moss.call('plugins.reload', undefined),
     [],
   );
+  const listChannels = useCallback(
+    async () => window.moss.call('channels.list', undefined),
+    [],
+  );
+  const saveChannels = useCallback(
+    async (params: AgentCallParams<'channels.save'>) =>
+      window.moss.call('channels.save', params),
+    [],
+  );
   const upsertEndpoint = useCallback(
     async (params: AgentCallParams<'endpoints.upsert'>) =>
       window.moss.call('endpoints.upsert', params),
@@ -859,6 +868,8 @@ export function useAgent() {
     listPlugins,
     setPluginEnabled,
     reloadPlugins,
+    listChannels,
+    saveChannels,
     upsertEndpoint,
     removeEndpoint,
     setDefaultEndpoint,

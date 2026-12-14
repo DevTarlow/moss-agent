@@ -257,7 +257,35 @@ export async function describeGate(
       };
     }
 
+    case 'run_command': {
+      const command = asText(args.command) ?? '';
+      const timeout =
+        typeof args.timeoutSeconds === 'number' && Number.isFinite(args.timeoutSeconds)
+          ? `${String(Math.round(args.timeoutSeconds))}s timeout`
+          : '30s timeout';
+      return {
+        hint: `This runs a shell command inside the active Space folder.`,
+        preview: previewOf({
+          after: excerpt(command),
+          afterLabel: 'command',
+          note:
+            workspaceRoot === undefined
+              ? timeout
+              : `${workspaceRoot} · ${timeout}`,
+        }),
+      };
+    }
+
     default:
+      if (definition.name.startsWith('mcp_')) {
+        return {
+          hint: `This calls external MCP tool "${definition.name}".`,
+          preview: previewOf({
+            after: excerpt(JSON.stringify(args, null, 2)),
+            afterLabel: 'arguments',
+          }),
+        };
+      }
       return {
         hint: `${definition.name} would change something in the Space.`,
       };

@@ -1,7 +1,12 @@
 import {useEffect, useState} from 'react';
 import type {KeyboardEvent as ReactKeyboardEvent} from 'react';
 
-import type {BotProfile, PermissionPreset, Settings} from '@moss/core';
+import type {
+  BotProfile,
+  PermissionPreset,
+  PluginSummary,
+  Settings,
+} from '@moss/core';
 
 import {FilesPane} from './FilesPane';
 import type {Agent} from './useAgent';
@@ -319,6 +324,10 @@ function BotPanel({agent, bot}: {agent: Agent; bot: BotProfile}) {
   const [preset, setPreset] = useState<PermissionPreset>(bot.permissionPreset);
   const [endpointId, setEndpointId] = useState(bot.endpointId ?? '');
   const [samplingMode, setSamplingMode] = useState(bot.samplingMode ?? '');
+  const [enabledPlugins, setEnabledPlugins] = useState<string[]>(
+    bot.enabledPlugins ?? [],
+  );
+  const [availablePlugins, setAvailablePlugins] = useState<PluginSummary[]>([]);
   const [memDraft, setMemDraft] = useState('');
   const [memPath, setMemPath] = useState('');
   const [settingsDoc, setSettingsDoc] = useState<Settings>();
@@ -327,19 +336,26 @@ function BotPanel({agent, bot}: {agent: Agent; bot: BotProfile}) {
 
   useEffect(() => {
     let cancelled = false;
-    void Promise.all([agent.getBotMemory(bot.id), agent.settings()]).then(
-      ([mem, doc]) => {
+    void Promise.all([
+      agent.getBotMemory(bot.id),
+      agent.settings(),
+      agent.listPlugins(),
+    ]).then(
+      ([mem, doc, plugs]) => {
         if (cancelled) return;
         setMemDraft(mem.text);
         setMemPath(mem.path);
         setSettingsDoc(doc);
+        setAvailablePlugins(
+          plugs.plugins.filter((p) => p.enabled && p.name !== 'plugin-discord' && p.name !== 'plugin-schedules'),
+        );
       },
       () => undefined,
     );
     return () => {
       cancelled = true;
     };
-  }, [agent.getBotMemory, agent.settings, bot.id]);
+  }, [agent.getBotMemory, agent.settings, agent.listPlugins, bot.id]);
 
   const saveProfile = async (): Promise<void> => {
     setBusy(true);
@@ -352,6 +368,7 @@ function BotPanel({agent, bot}: {agent: Agent; bot: BotProfile}) {
         permissionPreset: preset,
         endpointId,
         samplingMode,
+        enabledPlugins,
       });
       setSavedNote('Bot profile saved.');
     } finally {
@@ -474,6 +491,36 @@ function BotPanel({agent, bot}: {agent: Agent; bot: BotProfile}) {
           }}
         />
       </label>
+
+      {availablePlugins.length > 0 ? (
+        <fieldset className="field-fieldset">
+          <legend>Enabled capability plugins</legend>
+          <div className="plugin-toggle-list">
+            {availablePlugins.map((plug) => {
+              const checked = enabledPlugins.includes(plug.name);
+              return (
+                <label className="plugin-toggle-item" key={plug.name}>
+                  <input
+                    type="checkbox"
+                    checked={checked}
+                    onChange={(event) => {
+                      const on = event.target.checked;
+                      setEnabledPlugins((prev) =>
+                        on
+                          ? prev.includes(plug.name)
+                            ? prev
+                            : [...prev, plug.name]
+                          : prev.filter((n) => n !== plug.name),
+                      );
+                    }}
+                  />
+                  <span>{plug.name}</span>
+                </label>
+              );
+            })}
+          </div>
+        </fieldset>
+      ) : null}
 
       <div className="sheet-actions">
         <button

@@ -1,6 +1,7 @@
 import {useEffect, useRef, useState} from 'react';
 
 import type {
+  ChannelBinding,
   ModelStatus,
   PluginSummary,
   Settings,
@@ -39,6 +40,18 @@ export function SettingsCard({
     plugins: PluginSummary[];
     pluginsDir: string;
   }>();
+  const [channelsState, setChannelsState] = useState<{
+    bindings: ChannelBinding[];
+    adapters: Array<{type: string; label: string; pluginName: string; running: boolean}>;
+    discordTokenSaved: boolean;
+  }>();
+  const [discordToken, setDiscordToken] = useState('');
+  const [discordSenderIds, setDiscordSenderIds] = useState('');
+  const [discordChannelIds, setDiscordChannelIds] = useState('');
+  const [discordTargetBot, setDiscordTargetBot] = useState('moss');
+  const [pluginConfigDrafts, setPluginConfigDrafts] = useState<
+    Record<string, string>
+  >({});
   const [draft, setDraft] = useState('');
   const [epName, setEpName] = useState('');
   const [epUrl, setEpUrl] = useState('');
@@ -101,12 +114,14 @@ export function SettingsCard({
          * model's profile, so a screen that waited for Test connection would show "no
          * profile for this model" to a person running exactly the model it knows.
          */
-        const [loaded, stored, diagnosis, pluginsRes] = await Promise.all([
-          agent.settings(),
-          agent.memory(),
-          agent.setupReport(),
-          agent.listPlugins(),
-        ]);
+        const [loaded, stored, diagnosis, pluginsRes, channelsRes] =
+          await Promise.all([
+            agent.settings(),
+            agent.memory(),
+            agent.setupReport(),
+            agent.listPlugins(),
+            agent.listChannels(),
+          ]);
         if (cancelled) {
           return;
         }
@@ -115,6 +130,14 @@ export function SettingsCard({
         setDraft(stored.text);
         setReport(diagnosis);
         setPluginList(pluginsRes);
+        setChannelsState(channelsRes);
+        const drafts: Record<string, string> = {};
+        for (const plug of pluginsRes.plugins) {
+          const existing = loaded.plugins?.[plug.name]?.config;
+          drafts[plug.name] =
+            existing === undefined ? '{}' : JSON.stringify(existing, null, 2);
+        }
+        setPluginConfigDrafts(drafts);
       } catch (error) {
         if (!cancelled) {
           setProblem((error as Error).message);
@@ -130,7 +153,13 @@ export function SettingsCard({
      * token, and `setDraft(stored.text)` on the way through, which threw away whatever
      * the person had typed into Memory without saying so.
      */
-  }, [agent.settings, agent.memory, agent.setupReport, agent.listPlugins]);
+  }, [
+    agent.settings,
+    agent.memory,
+    agent.setupReport,
+    agent.listPlugins,
+    agent.listChannels,
+  ]);
 
   const test = async (): Promise<void> => {
     setBusy(true);
@@ -699,7 +728,10 @@ export function SettingsCard({
                             ? {approve: true}
                             : {}),
                         })
-                        .then(setPluginList)
+                        .then(async (nextList) => {
+                          setPluginList(nextList);
+                          setChannelsState(await agent.listChannels());
+                        })
                         .catch((err: unknown) => {
                           setProblem(String((err as Error).message));
                         });
@@ -711,10 +743,232 @@ export function SettingsCard({
                         ? 'Approve & enable'
                         : 'Enable'}
                   </button>
+                  {plugin.name === 'plugin-web' ||
+                  plugin.name === 'plugin-mcp' ||
+                  plugin.name === 'plugin-schedules' ? (
+                    <details className="plugin-config-disclosure">
+                      <summary>Configure {plugin.name} JSON</summary>
+                      <textarea
+                        className="field-area"
+                        rows={4}
+                        spellCheck={false}
+                        aria-label={`${plugin.name} JSON configuration`}
+                        value={pluginConfigDrafts[plugin.name] ?? '{}'}
+                        onChange={(event) => {
+                          const val = event.target.value;
+                          setPluginConfigDrafts((prev) => ({
+                            ...prev,
+                            [plugin.name]: val,
+                          }));
+                        }}
+                      />
+                      <button
+                        type="button"
+                        className="button-quiet"
+                        onClick={() => {
+                          setProblem(undefined);
+                          setSaved(undefined);
+                          try {
+                            const parsed = JSON.parse(
+                              pluginConfigDrafts[plugin.name] ?? '{}',
+                            ) as Record<string, unknown>;
+                            void agent
+                              .setPluginEnabled({
+                                name: plugin.name,
+                                enabled: plugin.enabled,
+                                config: parsed,
+                              })
+                              .then((nextList) => {
+                                setPluginList(nextList);
+                                setSaved(`Saved config for ${plugin.name}.`);
+                              })
+                              .catch((err: unknown) => {
+                                setProblem(String((err as Error).message));
+                              });
+                          } catch {
+                            setProblem(
+                              `Configuration for ${plugin.name} must be valid JSON.`,
+                            );
+                          }
+                        }}
+                      >
+                        Save config
+                      </button>
+                    </details>
+                  ) : null}
                 </li>
               ))}
             </ul>
           )}
+
+          {pluginList?.plugins.some(
+            (p) => p.name === 'plugin-discord' && p.enabled,
+          ) ? (
+            <div className="discord-panel">
+              <h4>Discord bridge (deny-by-default pairing)</h4>
+              <p className="group-note">
+                Bot token is stored encrypted in your OS keychain (never in{' '}
+                <code>settings.json</code>). Only listed Discord user IDs can
+                reach your local bots.
+              </p>
+              <label className="field">
+                <span>
+                  Discord bot token{' '}
+                  {channelsState?.discordTokenSaved ? (
+                    <em className="status-quiet">(saved in keychain)</em>
+                  ) : (
+                    <em className="status-quiet">
+                      (or set DISCORD_BOT_TOKEN env var)
+                    </em>
+                  )}
+                </span>
+                <input
+                  type="password"
+                  className="field-input"
+                  value={discordToken}
+                  placeholder="Paste Discord bot token to save in OS keychain"
+                  onChange={(event) => {
+                    setDiscordToken(event.target.value);
+                  }}
+                />
+              </label>
+
+              {(channelsState?.bindings ?? []).filter(
+                (b) => b.channelType === 'discord',
+              ).length > 0 ? (
+                <ul className="space-plain">
+                  {(channelsState?.bindings ?? [])
+                    .filter((b) => b.channelType === 'discord')
+                    .map((binding) => (
+                      <li key={binding.id}>
+                        <span className="space-plain-name">
+                          Bot: {binding.targetId}
+                        </span>
+                        <span className="space-plain-path">
+                          Users: {binding.allowedSenderIds.join(', ')}
+                          {binding.allowedChannelIds !== undefined &&
+                          binding.allowedChannelIds.length > 0
+                            ? ` · Channels: ${binding.allowedChannelIds.join(', ')}`
+                            : ''}
+                        </span>
+                        <button
+                          type="button"
+                          className="button-quiet"
+                          onClick={() => {
+                            const next = (channelsState?.bindings ?? []).filter(
+                              (b) => b.id !== binding.id,
+                            );
+                            void agent
+                              .saveChannels({bindings: next})
+                              .then(setChannelsState)
+                              .catch((err: unknown) => {
+                                setProblem(String((err as Error).message));
+                              });
+                          }}
+                        >
+                          Remove
+                        </button>
+                      </li>
+                    ))}
+                </ul>
+              ) : null}
+
+              <div className="field-row">
+                <label className="field">
+                  <span>Target bot</span>
+                  <select
+                    className="field-input"
+                    value={discordTargetBot}
+                    onChange={(event) => {
+                      setDiscordTargetBot(event.target.value);
+                    }}
+                  >
+                    {agent.bots.map((b) => (
+                      <option key={b.id} value={b.id}>
+                        {b.name}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label className="field">
+                  <span>Allowed Discord user IDs (comma-separated)</span>
+                  <input
+                    className="field-input"
+                    value={discordSenderIds}
+                    placeholder="e.g. 123456789012345678"
+                    onChange={(event) => {
+                      setDiscordSenderIds(event.target.value);
+                    }}
+                  />
+                </label>
+                <label className="field">
+                  <span>Optional channel IDs</span>
+                  <input
+                    className="field-input"
+                    value={discordChannelIds}
+                    placeholder="Leave blank for any paired DM/channel"
+                    onChange={(event) => {
+                      setDiscordChannelIds(event.target.value);
+                    }}
+                  />
+                </label>
+              </div>
+              <div className="sheet-actions">
+                <button
+                  type="button"
+                  className="button-primary"
+                  onClick={() => {
+                    setProblem(undefined);
+                    setSaved(undefined);
+                    const senders = discordSenderIds
+                      .split(',')
+                      .map((s) => s.trim())
+                      .filter((s) => s.length > 0);
+                    const chans = discordChannelIds
+                      .split(',')
+                      .map((s) => s.trim())
+                      .filter((s) => s.length > 0);
+                    const existing = channelsState?.bindings ?? [];
+                    const nextBindings: ChannelBinding[] =
+                      senders.length > 0
+                        ? [
+                            ...existing,
+                            {
+                              id: `discord_${Date.now().toString(36)}`,
+                              channelType: 'discord',
+                              targetKind: 'bot',
+                              targetId: discordTargetBot,
+                              allowedSenderIds: senders,
+                              ...(chans.length > 0
+                                ? {allowedChannelIds: chans}
+                                : {}),
+                            },
+                          ]
+                        : existing;
+                    void agent
+                      .saveChannels({
+                        bindings: nextBindings,
+                        ...(discordToken.trim().length > 0
+                          ? {discordToken: discordToken.trim()}
+                          : {}),
+                      })
+                      .then((res) => {
+                        setChannelsState(res);
+                        setDiscordToken('');
+                        setDiscordSenderIds('');
+                        setDiscordChannelIds('');
+                        setSaved('Discord settings saved.');
+                      })
+                      .catch((err: unknown) => {
+                        setProblem(String((err as Error).message));
+                      });
+                  }}
+                >
+                  Save Discord pairing
+                </button>
+              </div>
+            </div>
+          ) : null}
 
           <div className="sheet-actions">
             <button

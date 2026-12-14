@@ -488,6 +488,7 @@ Each phase ends in something you can look at, and one commit.
 | 20  | Multi-endpoint model pool & extensible profiles    | done |
 | 21  | Specialist bots, layered memory, ask_user & panel  | done |
 | 22  | Bot-to-bot collaboration & Team Rooms (plugin-team)| done |
+| 23  | First-party opt-in plugins (shell, web, MCP, schedules, Discord) | done |
 
 ## The loop
 

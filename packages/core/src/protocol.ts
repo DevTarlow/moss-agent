@@ -12,6 +12,7 @@
  */
 import type {BotProfile, BotTemplate} from './bots/presets.js';
 import type {CreateBotInput, UpdateBotPatch} from './bots/store.js';
+import type {ChannelBinding} from './plugins/channels.js';
 import type {CreateRoomInput, RoomInfo} from './team/orchestrator.js';
 import type {QuestionRequested, SessionEvent, TurnMode} from './events.js';
 import type {ModelStatus} from './model/probe.js';
@@ -341,6 +342,24 @@ export interface AgentCallMap {
   };
   /** Re-scans plugin folders and reloads active plugins. */
   'plugins.reload': {params: undefined; result: {plugins: PluginSummary[]; pluginsDir: string}};
+  /** Lists paired external channel bindings and registered channel adapter statuses. */
+  'channels.list': {
+    params: undefined;
+    result: {
+      bindings: ChannelBinding[];
+      adapters: Array<{type: string; label: string; pluginName: string; running: boolean}>;
+      discordTokenSaved: boolean;
+    };
+  };
+  /** Saves channel pairings (and optional Discord Bot token into OS keychain) and reconciles adapters. */
+  'channels.save': {
+    params: {bindings: ChannelBinding[]; discordToken?: string};
+    result: {
+      bindings: ChannelBinding[];
+      adapters: Array<{type: string; label: string; pluginName: string; running: boolean}>;
+      discordTokenSaved: boolean;
+    };
+  };
   /** Adds or updates a named model endpoint; optional raw apiKey is stored encrypted in OS keychain. */
   'endpoints.upsert': {
     params: {

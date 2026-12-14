@@ -99,6 +99,57 @@ export type {
   RoomInfo,
 } from './team/orchestrator.js';
 export {TEAM_PLUGIN_NAME, teamPlugin} from './plugins/builtin/team-plugin.js';
+export {
+  SHELL_PLUGIN_NAME,
+  runShellCommand,
+  sanitizeShellEnv,
+  shellPlugin,
+} from './plugins/builtin/shell-plugin.js';
+export type {ShellRunResult} from './plugins/builtin/shell-plugin.js';
+export {
+  WEB_PLUGIN_NAME,
+  assertSafePublicUrl,
+  htmlToReadableText,
+  isPrivateOrReservedIp,
+  webPlugin,
+} from './plugins/builtin/web-plugin.js';
+export type {WebPluginConfig} from './plugins/builtin/web-plugin.js';
+export {
+  MCP_PLUGIN_NAME,
+  createHttpMcpTransport,
+  createStdioMcpTransport,
+  mcpPlugin,
+} from './plugins/builtin/mcp-plugin.js';
+export type {
+  McpPluginConfig,
+  McpServerConfig,
+  McpSummaryService,
+  McpToolDescriptor,
+  McpTransport,
+  SecretResolverService,
+} from './plugins/builtin/mcp-plugin.js';
+export {
+  SCHEDULES_PLUGIN_NAME,
+  matchesCron,
+  schedulesPlugin,
+} from './plugins/builtin/schedules-plugin.js';
+export type {
+  ScheduleRunInput,
+  ScheduleRunner,
+  ScheduledTaskConfig,
+  SchedulesPluginConfig,
+  SchedulesService,
+} from './plugins/builtin/schedules-plugin.js';
+export {
+  DISCORD_PLUGIN_NAME,
+  chunkDiscordMessage,
+  createDiscordAdapter,
+  discordPlugin,
+} from './plugins/builtin/discord-plugin.js';
+export type {
+  DiscordPluginConfig,
+  DiscordSocketLike,
+} from './plugins/builtin/discord-plugin.js';
 
 export {createScriptedDriver} from './scripted-driver.js';
 
