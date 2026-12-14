@@ -4,6 +4,9 @@
   <p>A local-first desktop agent for open-weight models running on your own computer.</p>
 </div>
 
+> [!WARNING]
+> This project is under active development and changing rapidly. Building in public.
+
 I built Moss Agent to keep local agent work focused: one window, one conversation at a time, and explicit access only to the folders (**Spaces**) you pick. It ships no model weights, downloads nothing in the background, and needs no cloud account or API keys. By default it talks to a local OpenAI-compatible server like `llama.cpp` at `http://127.0.0.1:8080/v1`.
 
 ## What it does
