@@ -88,12 +88,33 @@ export function summarise(args: Record<string, unknown>): string {
 }
 
 /**
+ * A tool result as text, uncut.
+ *
+ * The row shows a slice of this and offers the rest behind a disclosure; the size of what
+ * is behind that disclosure is the difference between "a file the model read" and "a
+ * search that matched four hundred lines", which is why both the whole string and its
+ * length come from here rather than being recomputed per render.
+ */
+export function resultText(result: unknown): string {
+  if (typeof result === 'string') {
+    return result;
+  }
+  /* A missing result is nothing, not the word "undefined" and not an empty pair of
+     quotes, which is what stringifying the fallback produced. */
+  if (result === undefined || result === null) {
+    return '';
+  }
+  return JSON.stringify(result) ?? '';
+}
+
+/**
  * A tool result, cut to something a transcript can show.
  *
  * The ellipsis is not decoration: a result that was cut says so, because the model got
  * the whole thing and the person reading over its shoulder did not. The cap is the row,
- * not the result — the full answer is in the conversation file.
+ * not the result — the full answer is in the conversation file, and behind the row's own
+ * disclosure.
  */
 export function clipResult(result: unknown, limit = 220): string {
-  return clip(result ?? '', limit);
+  return clip(resultText(result), limit);
 }

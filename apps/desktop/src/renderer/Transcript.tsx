@@ -8,7 +8,7 @@ import type {
 } from '@moss/core';
 
 import {CopyButton} from './CopyButton';
-import {clipResult, summarise, thoughtFor} from './format';
+import {clipResult, resultText, summarise, thoughtFor} from './format';
 import {Prose} from './prose';
 import type {Live} from './useAgent';
 
@@ -437,21 +437,43 @@ export function Transcript({
 /**
  * One tool result, and the row that does the formatting.
  *
- * `memo` rather than an inline call, because `clipResult` runs `JSON.stringify` over
+ * `memo` rather than an inline call, because `resultText` runs `JSON.stringify` over
  * whatever the tool returned — kilobytes, for a file read — and this row used to do it
  * again for every streamed token of the answer that came after it.
+ *
+ * A result too long for the row is a disclosure rather than a cut: the one line stays,
+ * with what it costs beside it, and the whole thing is one click away. For an agent whose
+ * work is reading files, the result is usually the part worth reading, and a permanent
+ * 220-character ellipsis was the app deciding that for you.
  */
 const ResultRow = memo(function ResultRow({
   event,
 }: {
   event: Extract<SessionEvent, {type: 'tool.result'}>;
 }) {
+  const text = resultText(event.result);
+  const clipped = clipResult(event.result);
+  const prefix = event.synthetic === true ? 'unanswered: ' : '';
+
   return (
     <div className="row row-result">
-      <span className="result-text">
-        {event.synthetic === true ? 'unanswered: ' : ''}
-        {clipResult(event.result)}
-      </span>
+      {clipped.length >= text.length ? (
+        <span className="result-text">
+          {prefix}
+          {text}
+        </span>
+      ) : (
+        <details className="result-more">
+          <summary className="result-text">
+            {prefix}
+            {clipped}
+            <span className="result-size">
+              {` ${String(text.length)} characters`}
+            </span>
+          </summary>
+          <pre className="result-full">{text}</pre>
+        </details>
+      )}
     </div>
   );
 });

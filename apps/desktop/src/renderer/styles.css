@@ -921,6 +921,40 @@ summary {
   word-break: break-word;
 }
 
+/* A result longer than its row: one line, and the rest behind a click. */
+.result-more summary {
+  cursor: pointer;
+  list-style: none;
+}
+
+.result-more summary::before {
+  content: '▸ ';
+}
+
+.result-more[open] summary::before {
+  content: '▾ ';
+}
+
+.result-size {
+  color: var(--text-faint);
+}
+
+.result-full {
+  margin: 6px 0 0;
+  padding: 8px 10px;
+  max-height: 320px;
+  overflow: auto;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--bg);
+  color: var(--text-dim);
+  font-family: var(--mono);
+  font-size: var(--text-xs);
+  line-height: 1.55;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
 .status-bad {
   color: var(--danger);
   font-size: var(--text-sm);

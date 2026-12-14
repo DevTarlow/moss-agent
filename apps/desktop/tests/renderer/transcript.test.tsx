@@ -125,6 +125,48 @@ describe('the transcript', () => {
     expect(render([synthetic])).toContain('unanswered:');
   });
 
+  /*
+   * A result too long for its row is offered rather than truncated. For an agent that
+   * works in files the result is usually the part worth reading, and the 220-character
+   * ellipsis used to be the app deciding that on the person's behalf.
+   */
+  it('offers the whole of a long result, and says how much there is', () => {
+    const body = 'x'.repeat(400);
+    const result: SessionEvent = {
+      id: 'r2',
+      sessionId: SESSION,
+      at: AT,
+      turnId: 't1',
+      type: 'tool.result',
+      callId: 'call-2',
+      tool: 'read_file',
+      ok: true,
+      result: body,
+    };
+    const html = render([result]);
+    expect(html).toContain('<details');
+    expect(html).toContain('400 characters');
+    /* The whole thing is in the markup, behind the summary, not cut out of it. */
+    expect(html).toContain(body);
+  });
+
+  it('leaves a short result as one line with no disclosure', () => {
+    const result: SessionEvent = {
+      id: 'r3',
+      sessionId: SESSION,
+      at: AT,
+      turnId: 't1',
+      type: 'tool.result',
+      callId: 'call-3',
+      tool: 'read_file',
+      ok: true,
+      result: 'ok',
+    };
+    const html = render([result]);
+    expect(html).not.toContain('result-more');
+    expect(html).toContain('ok');
+  });
+
   it('offers the command and the way out when nothing is listening', () => {
     const html = renderToStaticMarkup(
       <Transcript

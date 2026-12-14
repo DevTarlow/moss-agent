@@ -2,6 +2,7 @@ import {describe, expect, it} from 'vitest';
 
 import {
   clipResult,
+  resultText,
   summarise,
   thoughtFor,
   when,
@@ -80,5 +81,17 @@ describe('clipResult', () => {
   it('renders a missing result as nothing rather than as "undefined"', () => {
     expect(clipResult(undefined)).toBe('');
     expect(clipResult(null)).toBe('');
+  });
+
+  /*
+   * The row decides between a plain line and a disclosure by comparing these two, so the
+   * uncut text has to be the same string the cut one came from — otherwise a result shows
+   * an ellipsis with nothing behind it, or hides text it could have shown.
+   */
+  it('reports the uncut text the clipping was taken from', () => {
+    const long = 'z'.repeat(400);
+    expect(resultText(long)).toBe(long);
+    expect(clipResult(long).length).toBeLessThan(resultText(long).length);
+    expect(resultText('ok')).toBe(clipResult('ok'));
   });
 });
