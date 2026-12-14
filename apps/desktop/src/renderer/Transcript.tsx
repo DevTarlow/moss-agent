@@ -1,4 +1,4 @@
-import {useLayoutEffect, useRef} from 'react';
+import {memo, useEffect, useLayoutEffect, useMemo, useRef} from 'react';
 
 import type {
   ModelStatus,
@@ -7,7 +7,9 @@ import type {
   SessionEvent,
 } from '@moss/core';
 
-import {copyText} from './copy';
+import {CopyButton} from './CopyButton';
+import {clipResult, summarise, thoughtFor} from './format';
+import {Prose} from './prose';
 import type {Live} from './useAgent';
 
 /**
@@ -59,7 +61,22 @@ export function Transcript({
    */
   const stick = useRef(true);
   const shownSession = useRef<string | undefined>(undefined);
+  const frame = useRef<number | undefined>(undefined);
+  const seen = useRef({events: events.length, gates: gates.length});
 
+  /*
+   * One layout read per frame while the answer streams; immediately when the log moves.
+   *
+   * Reading `scrollHeight` after a mutation forces the browser to lay the pane out again,
+   * and this effect runs after every render — and a render used to arrive with every
+   * streamed token, so an answer of a thousand tokens asked for a thousand layouts on top
+   * of the thousand React had already done.
+   *
+   * But a card arriving is not a token: it is a discrete thing that must be on screen the
+   * moment it exists, because the turn is stopped until somebody answers it. So the log
+   * moving — a message stored, a card raised — scrolls now, and only growth inside a
+   * message waits for the next frame, which is the fastest a person can see it anyway.
+   */
   useLayoutEffect(() => {
     const node = pane.current;
     if (node === null) {
@@ -71,21 +88,67 @@ export function Transcript({
       shownSession.current = sessionId;
       stick.current = true;
     }
-    if (stick.current || gates.length > 0) {
-      node.scrollTop = node.scrollHeight;
+    const moved =
+      seen.current.events !== events.length || seen.current.gates !== gates.length;
+    seen.current = {events: events.length, gates: gates.length};
+
+    const follow = stick.current || gates.length > 0;
+    if (!follow) {
+      return;
     }
+    if (moved) {
+      /* Now, and whatever was queued for this frame is superseded by it. */
+      if (frame.current !== undefined) {
+        cancelAnimationFrame(frame.current);
+        frame.current = undefined;
+      }
+      node.scrollTop = node.scrollHeight;
+      return;
+    }
+    if (frame.current !== undefined) {
+      return;
+    }
+    frame.current = requestAnimationFrame(() => {
+      frame.current = undefined;
+      const paneNode = pane.current;
+      if (paneNode !== null) {
+        paneNode.scrollTop = paneNode.scrollHeight;
+      }
+    });
   });
 
-  const results = new Map<
-    string,
-    Extract<SessionEvent, {type: 'tool.result'}>
-  >();
-  for (const event of events) {
-    if (event.type === 'tool.result') {
-      results.set(event.callId, event);
+  useEffect(() => {
+    return () => {
+      if (frame.current !== undefined) {
+        cancelAnimationFrame(frame.current);
+      }
+    };
+  }, []);
+
+  /*
+   * Two lookups, rebuilt when the log changes rather than when the stream does.
+   *
+   * These were rebuilt on every render, and every render used to arrive with a token:
+   * a pass over the whole conversation, plus a `JSON.stringify` of every tool result on
+   * the way through, hundreds of times per answer. They are made of `events` and
+   * `gates`, so they are memoised on exactly those.
+   */
+  const results = useMemo(() => {
+    const found = new Map<
+      string,
+      Extract<SessionEvent, {type: 'tool.result'}>
+    >();
+    for (const event of events) {
+      if (event.type === 'tool.result') {
+        found.set(event.callId, event);
+      }
     }
-  }
-  const waiting = new Map(gates.map((gate) => [gate.callId, gate]));
+    return found;
+  }, [events]);
+  const waiting = useMemo(
+    () => new Map(gates.map((gate) => [gate.callId, gate])),
+    [gates],
+  );
 
   if (events.length === 0) {
     /*
@@ -122,15 +185,7 @@ export function Transcript({
             )}
             <div className="note-actions">
               {start === undefined ? null : (
-                <button
-                  type="button"
-                  className="button-quiet"
-                  onClick={() => {
-                    copyText(start.command);
-                  }}
-                >
-                  Copy the command
-                </button>
+                <CopyButton text={start.command} label="Copy the command" />
               )}
               <button type="button" className="button-primary" onClick={onRetry}>
                 Test again
@@ -214,12 +269,10 @@ export function Transcript({
                       <p>{event.reasoning}</p>
                     </details>
                   )}
-                  {event.text}
+                  <Prose text={event.text} />
                 </div>
               </div>
-            );
-
-          case 'tool.call': {
+            );          case 'tool.call': {
             const result = results.get(event.callId);
             const gate = waiting.get(event.callId);
             return (
@@ -303,7 +356,7 @@ export function Transcript({
           }
 
           case 'tool.result':
-            return resultRow(event, event.result);
+            return <ResultRow key={event.id} event={event} />;
 
           case 'turn.failed':
             return (
@@ -372,66 +425,33 @@ export function Transcript({
 
       {live.text.length > 0 ? (
         <div className="row row-agent">
-          <div className="bubble bubble-agent streaming">{live.text}</div>
+          <div className="bubble bubble-agent streaming">
+            <Prose text={live.text} />
+          </div>
         </div>
       ) : null}
     </div>
   );
 }
 
-function resultRow(
-  event: Extract<SessionEvent, {type: 'tool.result'}>,
-  result: unknown,
-) {
-  const text =
-    typeof result === 'string' ? result : JSON.stringify(result ?? '');
-  const short = text.length > 220 ? `${text.slice(0, 217)}…` : text;
+/**
+ * One tool result, and the row that does the formatting.
+ *
+ * `memo` rather than an inline call, because `clipResult` runs `JSON.stringify` over
+ * whatever the tool returned — kilobytes, for a file read — and this row used to do it
+ * again for every streamed token of the answer that came after it.
+ */
+const ResultRow = memo(function ResultRow({
+  event,
+}: {
+  event: Extract<SessionEvent, {type: 'tool.result'}>;
+}) {
   return (
-    <div className="row row-result" key={event.id}>
+    <div className="row row-result">
       <span className="result-text">
         {event.synthetic === true ? 'unanswered: ' : ''}
-        {short}
+        {clipResult(event.result)}
       </span>
     </div>
   );
-}
-
-/** A one-line rendering of a call's arguments, for the tool row. */
-function summarise(args: Record<string, unknown>): string {
-  const parts: string[] = [];
-  for (const [key, value] of Object.entries(args)) {
-    const rendered =
-      typeof value === 'string' ? value : JSON.stringify(value ?? '');
-    parts.push(
-      `${key}: ${rendered.length > 40 ? `${rendered.slice(0, 37)}…` : rendered}`,
-    );
-  }
-  return parts.join('  ');
-}
-
-/**
- * What a folded thought says about itself.
- *
- * Past tense with the number it cost — "Thought for 12s" — because the person is
- * looking at an answer that is already there, and "thinking" in front of a finished
- * reply claims something that is not happening. A thought whose length was never
- * measured, which is every message written before the number was stored, says what it
- * can and no more.
- */
-function thoughtFor(ms: number | undefined): string {
-  if (ms === undefined) {
-    return 'Thought';
-  }
-  const seconds = Math.round(ms / 1000);
-  if (seconds < 1) {
-    return 'Thought for a moment';
-  }
-  if (seconds < 60) {
-    return `Thought for ${String(seconds)}s`;
-  }
-  const minutes = Math.floor(seconds / 60);
-  const rest = seconds % 60;
-  return rest === 0
-    ? `Thought for ${String(minutes)}m`
-    : `Thought for ${String(minutes)}m ${String(rest)}s`;
-}
+});

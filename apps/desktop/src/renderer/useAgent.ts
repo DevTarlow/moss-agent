@@ -62,8 +62,94 @@ export function useAgent() {
   const selected = useRef<string | undefined>(undefined);
   const seen = useRef<Set<string>>(new Set());
 
+  /*
+   * Streamed text, collected and applied once per animation frame.
+   *
+   * A delta is one token, and one token used to be one render of the whole window: the
+   * rail's grouping and sort, the transcript's two maps, a date formatted per row. A
+   * small model streaming a paragraph is a thousand renders of a window that had nothing
+   * to change but one string. The tokens are accumulated here instead and committed on
+   * the next frame, which is the fastest the person can see them anyway.
+   *
+   * The two timestamps are taken when the token *arrives*, not when the frame is drawn,
+   * because `reasoningMs` is the interval between two moments in the stream and a frame
+   * boundary is not one of them.
+   */
+  const liveRef = useRef<Live>(NO_LIVE);
+  const batch = useRef<{
+    text: string;
+    reasoning: string;
+    began?: number;
+    spoke?: number;
+  }>({text: '', reasoning: ''});
+  const frame = useRef<number | undefined>(undefined);
+
+  /*
+   * These three only touch refs and a setter React guarantees to be stable, so the copy
+   * a `useCallback` captured on the first render is still correct years later — which is
+   * why `open` and `startNew` can keep their empty dependency lists.
+   */
+  const applyLive = (next: Live): void => {
+    liveRef.current = next;
+    setLive(next);
+  };
+
+  const resetLive = (): void => {
+    batch.current = {text: '', reasoning: ''};
+    if (frame.current !== undefined) {
+      cancelAnimationFrame(frame.current);
+      frame.current = undefined;
+    }
+    applyLive(NO_LIVE);
+  };
+
+  const commitLive = (): void => {
+    if (frame.current !== undefined) {
+      return;
+    }
+    frame.current = requestAnimationFrame(() => {
+      frame.current = undefined;
+      const {text, reasoning, began, spoke} = batch.current;
+      batch.current = {text: '', reasoning: ''};
+      if (text.length === 0 && reasoning.length === 0) {
+        return;
+      }
+      const previous = liveRef.current;
+      const started = previous.thoughtStartedAt ?? began;
+      /* The first word ends the thinking: from here the bubble is a record of something
+         that is over, so the number is measured once and then kept. */
+      const spent =
+        previous.thoughtMs ??
+        (spoke === undefined || started === undefined
+          ? undefined
+          : spoke - started);
+      applyLive({
+        text: previous.text + text,
+        reasoning: previous.reasoning + reasoning,
+        ...(started === undefined ? {} : {thoughtStartedAt: started}),
+        ...(spent === undefined ? {} : {thoughtMs: spent}),
+      });
+    });
+  };
+
+  useEffect(() => {
+    return () => {
+      if (frame.current !== undefined) {
+        cancelAnimationFrame(frame.current);
+      }
+    };
+  }, []);
+
   const refresh = useCallback(async () => {
-    setSessions(await window.moss.call('sessions.list', undefined));
+    /*
+     * Guarded, because this runs on a broadcast. An unhandled rejection here left the
+     * rail showing the list it had before and nothing on screen saying it was stale.
+     */
+    try {
+      setSessions(await window.moss.call('sessions.list', undefined));
+    } catch (error) {
+      setProblem((error as Error).message);
+    }
   }, []);
 
   const open = useCallback(async (sessionId: string) => {
@@ -74,7 +160,7 @@ export function useAgent() {
       setSelectedId(sessionId);
       setEvents(transcript.events);
       setGates(transcript.pendingGates);
-      setLive(NO_LIVE);
+      resetLive();
       setProblem(undefined);
     } catch (error) {
       setProblem(String((error as Error).message));
@@ -87,13 +173,22 @@ export function useAgent() {
     setSelectedId(undefined);
     setEvents([]);
     setGates([]);
-    setLive(NO_LIVE);
+    resetLive();
     setProblem(undefined);
   }, []);
 
   useEffect(() => {
     void (async () => {
-      setInfo(await window.moss.call('app.info', undefined));
+      /*
+       * Two attempts rather than one. `app.info` was the first call and the only one
+       * with no guard: a rejection there stopped the whole block, so the session list
+       * never loaded and the window sat on "Starting" for ever with nothing saying why.
+       */
+      try {
+        setInfo(await window.moss.call('app.info', undefined));
+      } catch (error) {
+        setProblem((error as Error).message);
+      }
       // The badge: one probe at launch, then only when the address changes.
       void window.moss.call('model.status', undefined).then((first) => {
         setModel(first);
@@ -104,16 +199,20 @@ export function useAgent() {
       void window.moss
         .call('spaces.list', undefined)
         .then(setSpaces, () => undefined);
-      const listed = await window.moss.call('sessions.list', undefined);
-      setSessions(listed);
-      /*
-       * Open the newest conversation on launch. A card that is waiting belongs to
-       * one, and a window that opened on an empty composer would leave the person
-       * to find it — the card exists in the log, but nothing on screen says so.
-       */
-      const newest = listed[0];
-      if (newest !== undefined) {
-        await open(newest.id);
+      try {
+        const listed = await window.moss.call('sessions.list', undefined);
+        setSessions(listed);
+        /*
+         * Open the newest conversation on launch. A card that is waiting belongs to
+         * one, and a window that opened on an empty composer would leave the person
+         * to find it — the card exists in the log, but nothing on screen says so.
+         */
+        const newest = listed[0];
+        if (newest !== undefined) {
+          await open(newest.id);
+        }
+      } catch (error) {
+        setProblem((error as Error).message);
       }
     })();
   }, [open]);
@@ -138,28 +237,14 @@ export function useAgent() {
       }
 
       if (event.type === 'turn.delta') {
-        const now = Date.now();
-        setLive((previous) => {
-          if (event.channel === 'reasoning') {
-            return {
-              ...previous,
-              reasoning: previous.reasoning + event.text,
-              ...(previous.thoughtStartedAt === undefined
-                ? {thoughtStartedAt: now}
-                : {}),
-            };
-          }
-          const began = previous.thoughtStartedAt;
-          return {
-            ...previous,
-            text: previous.text + event.text,
-            // The first word ends the thinking; from here the bubble is a record of
-            // something that is over, and stops saying "Thinking".
-            ...(previous.thoughtMs === undefined && began !== undefined
-              ? {thoughtMs: now - began}
-              : {}),
-          };
-        });
+        if (event.channel === 'reasoning') {
+          batch.current.reasoning += event.text;
+          batch.current.began ??= Date.now();
+        } else {
+          batch.current.text += event.text;
+          batch.current.spoke ??= Date.now();
+        }
+        commitLive();
         return;
       }
 
@@ -172,7 +257,7 @@ export function useAgent() {
 
       if (stored.type === 'assistant.message') {
         // The finished message replaces whatever streamed towards it.
-        setLive(NO_LIVE);
+        resetLive();
       }
       if (stored.type === 'approval.requested') {
         setGates((previous) => [
@@ -471,7 +556,13 @@ export function useAgent() {
     if (sessionId === undefined) {
       return;
     }
-    await window.moss.call('turn.abort', {sessionId});
+    /* The one control a person reaches for when a model loops. It must not be the one
+       that throws an unhandled rejection and changes nothing. */
+    try {
+      await window.moss.call('turn.abort', {sessionId});
+    } catch (error) {
+      setProblem((error as Error).message);
+    }
   }, []);
 
   /*

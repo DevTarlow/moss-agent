@@ -33,6 +33,18 @@
   --warn-line: #8a6c40;
   --warn-soft: rgba(212, 171, 114, 0.08);
   --radius: 10px;
+  /*
+   * Four sizes, and only one of them is small.
+   *
+   * There were nine — 10, 10.5, 11, 11.5, 12, 12.5, 13, 14, 15 — and a half-pixel
+   * ladder is not a scale, it is nine separate decisions that no longer agree. Weight
+   * and colour carry the hierarchy instead. `--text-xs` is the one step under 13px and
+   * it is spent on dense monospace rows: a rail sub-line, a tool call, a file path.
+   */
+  --text-xs: 11.5px;
+  --text-sm: 13px;
+  --text: 14px;
+  --text-lg: 15px;
   --font:
     -apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Roboto, sans-serif;
   --mono: ui-monospace, SFMono-Regular, 'SF Mono', Menlo, monospace;
@@ -78,7 +90,7 @@ body {
   background: var(--bg);
   color: var(--text);
   font-family: var(--font);
-  font-size: 14px;
+  font-size: var(--text);
   line-height: 1.5;
   -webkit-font-smoothing: antialiased;
 }
@@ -124,6 +136,12 @@ summary {
   display: grid;
   grid-template-rows: 48px 1fr 28px;
   height: 100%;
+  /*
+   * The query container for the panes below. On the shell rather than on `.panes`,
+   * because a container cannot query itself — and the grid that has to change is
+   * `.panes`, one level down.
+   */
+  container-type: inline-size;
 }
 
 .header {
@@ -169,7 +187,7 @@ summary {
   background: var(--bg-raised);
   color: var(--text-dim);
   font-family: var(--mono);
-  font-size: 11.5px;
+  font-size: var(--text-xs);
 }
 
 .chip-quiet {
@@ -182,6 +200,26 @@ summary {
   display: grid;
   grid-template-columns: 244px minmax(0, 1fr) 300px;
   min-height: 0;
+}
+
+/*
+ * A narrow window gives the two fixed columns less, so the conversation keeps the room.
+ *
+ * Both thresholds sit below the 1180px the window opens at, so the default size keeps the
+ * layout the pane fractions were chosen for and only a window somebody has deliberately
+ * made smaller trades width. The alternative — hiding the file pane below some width —
+ * would trade a cramped transcript for a feature that has silently gone.
+ */
+@container (max-width: 1100px) {
+  .panes {
+    grid-template-columns: 220px minmax(0, 1fr) 250px;
+  }
+}
+
+@container (max-width: 980px) {
+  .panes {
+    grid-template-columns: 200px minmax(0, 1fr) 210px;
+  }
 }
 
 .pane {
@@ -227,17 +265,20 @@ summary {
 .pane-head h2 {
   margin: 0;
   color: var(--text-faint);
-  font-size: 11px;
+  font-size: var(--text-sm);
   font-weight: 600;
-  letter-spacing: 0.07em;
-  text-transform: uppercase;
+  /*
+   * Sentence case. Five labels in this window used to be tracked-out capitals, and
+   * capitals at 11px are the hardest thing on a screen to read: they delete the word
+   * shape that a lowercase word gives you for free.
+   */
 }
 
 .empty {
   margin: 0;
   padding: 0 16px;
   color: var(--text-faint);
-  font-size: 12.5px;
+  font-size: var(--text-sm);
 }
 
 .session-list {
@@ -270,7 +311,7 @@ summary {
 .session-count {
   color: var(--text-faint);
   font-family: var(--mono);
-  font-size: 11px;
+  font-size: var(--text-xs);
 }
 
 /*
@@ -310,7 +351,7 @@ summary {
   background: transparent;
   color: var(--text-faint);
   font-family: var(--font);
-  font-size: 12px;
+  font-size: var(--text-sm);
   text-align: left;
   cursor: pointer;
 }
@@ -343,7 +384,7 @@ summary {
   background: var(--bg-panel);
   color: var(--text);
   font-family: var(--font);
-  font-size: 12.5px;
+  font-size: var(--text-sm);
 }
 
 .rail-search:focus {
@@ -363,7 +404,7 @@ summary {
   padding: 12px 16px;
   border-top: 1px solid var(--line-soft);
   color: var(--text-faint);
-  font-size: 11.5px;
+  font-size: var(--text-xs);
 }
 
 .rail-foot-line {
@@ -402,14 +443,14 @@ summary {
 
 .note h3 {
   margin: 0 0 8px;
-  font-size: 13px;
+  font-size: var(--text-sm);
   font-weight: 600;
 }
 
 .note p {
   margin: 0;
   color: var(--text-dim);
-  font-size: 13px;
+  font-size: var(--text-sm);
 }
 
 /*
@@ -432,12 +473,12 @@ summary {
   border-radius: 5px;
   background: var(--bg);
   font-family: var(--mono);
-  font-size: 12px;
+  font-size: var(--text-sm);
   color: var(--text);
 }
 
 .note-detail {
-  font-size: 12.5px;
+  font-size: var(--text-sm);
 }
 
 .note-command {
@@ -448,7 +489,7 @@ summary {
   border-radius: 8px;
   background: var(--bg);
   font-family: var(--mono);
-  font-size: 12px;
+  font-size: var(--text-sm);
   line-height: 1.5;
   white-space: pre-wrap;
   word-break: break-word;
@@ -497,7 +538,7 @@ summary {
   border: 1px solid var(--line);
   border-radius: 8px;
   background: var(--bg-raised);
-  font-size: 13px;
+  font-size: var(--text-sm);
   cursor: pointer;
 }
 
@@ -523,7 +564,7 @@ summary {
   border-top: 1px solid var(--line);
   background: var(--bg-panel);
   color: var(--text-faint);
-  font-size: 11.5px;
+  font-size: var(--text-xs);
 }
 
 /*
@@ -583,7 +624,7 @@ summary {
 
 .bubble-thinking {
   opacity: 0.85;
-  font-size: 13px;
+  font-size: var(--text-sm);
 }
 
 /* Streaming text is dimmed a touch, so it reads as not-yet-final. */
@@ -591,10 +632,72 @@ summary {
   color: var(--text-dim);
 }
 
+/*
+ * Code in an answer.
+ *
+ * The transcript is where this app's output lands, and for a coding agent that output
+ * is usually a patch. `pre` scrolls sideways rather than wrapping, because a wrapped
+ * line of code is a line whose indentation no longer means anything; the copy button is
+ * there because the next thing a person does with a block is put it somewhere else.
+ */
+.code {
+  margin: 8px 0;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--bg);
+}
+
+.code-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 4px 6px 4px 10px;
+  border-bottom: 1px solid var(--line-soft);
+}
+
+.code-lang {
+  color: var(--text-faint);
+  font-family: var(--mono);
+  font-size: var(--text-xs);
+}
+
+.code-body {
+  margin: 0;
+  padding: 10px 12px;
+  overflow-x: auto;
+  font-family: var(--mono);
+  font-size: var(--text-sm);
+  line-height: 1.55;
+  white-space: pre;
+}
+
+.inline-code {
+  padding: 1px 5px;
+  border-radius: 5px;
+  background: var(--bg);
+  font-family: var(--mono);
+  font-size: inherit;
+}
+
+/* The copy button is a control in a header, so it is quieter than a card's button. */
+.copy-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 9px;
+  font-size: var(--text-xs);
+}
+
+.copy-state {
+  color: var(--accent);
+}
+
 .thinking {
   margin-bottom: 8px;
   color: var(--text-dim);
-  font-size: 12.5px;
+  font-size: var(--text-sm);
 }
 
 .thinking summary {
@@ -625,7 +728,7 @@ summary {
  */
 .summary {
   color: var(--text-dim);
-  font-size: 12.5px;
+  font-size: var(--text-sm);
 }
 
 .summary summary {
@@ -659,7 +762,7 @@ summary {
   border-radius: 7px;
   background: var(--bg-panel);
   font-family: var(--mono);
-  font-size: 11.5px;
+  font-size: var(--text-xs);
 }
 
 .tool-name {
@@ -696,7 +799,7 @@ summary {
 
 .card-question {
   margin: 0 0 10px;
-  font-size: 13px;
+  font-size: var(--text-sm);
 }
 
 /*
@@ -720,9 +823,8 @@ summary {
 }
 
 .card-label {
-  font-size: 10.5px;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
+  font-size: var(--text-xs);
+  font-weight: 600;
   color: var(--text-faint);
 }
 
@@ -735,7 +837,7 @@ summary {
   border-radius: 8px;
   background: var(--bg);
   font-family: var(--mono);
-  font-size: 12px;
+  font-size: var(--text-sm);
   line-height: 1.45;
   white-space: pre-wrap;
   word-break: break-word;
@@ -743,7 +845,7 @@ summary {
 
 .card-note {
   margin: 0;
-  font-size: 12px;
+  font-size: var(--text-sm);
   color: var(--text-dim);
 }
 
@@ -758,7 +860,7 @@ summary {
   border-radius: 8px;
   background: var(--accent);
   color: var(--on-accent);
-  font-size: 12.5px;
+  font-size: var(--text-sm);
   font-weight: 600;
   cursor: pointer;
 }
@@ -769,7 +871,7 @@ summary {
   border-radius: 8px;
   background: transparent;
   color: var(--text-dim);
-  font-size: 12.5px;
+  font-size: var(--text-sm);
   cursor: pointer;
 }
 
@@ -784,19 +886,19 @@ summary {
 .result-text {
   color: var(--text-faint);
   font-family: var(--mono);
-  font-size: 11.5px;
+  font-size: var(--text-xs);
   white-space: pre-wrap;
   word-break: break-word;
 }
 
 .status-bad {
   color: var(--danger);
-  font-size: 12.5px;
+  font-size: var(--text-sm);
 }
 
 .status-quiet {
   color: var(--text-faint);
-  font-size: 12px;
+  font-size: var(--text-sm);
 }
 
 .chip-warn {
@@ -812,7 +914,7 @@ summary {
   border-radius: 8px;
   background: transparent;
   color: var(--text-dim);
-  font-size: 12.5px;
+  font-size: var(--text-sm);
   cursor: pointer;
 }
 
@@ -848,7 +950,7 @@ summary {
   border-radius: 4px;
   background: transparent;
   color: var(--text-faint);
-  font-size: 13px;
+  font-size: var(--text-sm);
   line-height: 1;
   cursor: pointer;
   opacity: 0;
@@ -893,7 +995,7 @@ summary {
   background: transparent;
   color: var(--text);
   font-family: var(--font);
-  font-size: 12.5px;
+  font-size: var(--text-sm);
   text-align: left;
   cursor: pointer;
 }
@@ -932,7 +1034,7 @@ summary {
   overflow: hidden;
   color: var(--text-faint);
   font-family: var(--mono);
-  font-size: 10.5px;
+  font-size: var(--text-xs);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -960,7 +1062,7 @@ summary {
   border: 1px solid var(--warn-line);
   border-radius: 999px;
   color: var(--warn);
-  font-size: 10px;
+  font-size: var(--text-xs);
   white-space: nowrap;
 }
 
@@ -991,13 +1093,11 @@ summary {
   color: var(--danger);
 }
 
-/* Two selectors deep, so the rule beats `.pane-head h2`'s uppercase. */
+/* Still two selectors deep: it beats the pane label's weight and colour, not its case. */
 .pane-head .chat-title {
   color: var(--text-dim);
-  font-size: 12.5px;
+  font-size: var(--text-sm);
   font-weight: 500;
-  letter-spacing: 0;
-  text-transform: none;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -1075,16 +1175,14 @@ summary {
 
 .sheet-head h2 {
   margin: 0;
-  font-size: 15px;
+  font-size: var(--text-lg);
   font-weight: 600;
-  letter-spacing: 0;
-  text-transform: none;
 }
 
 .sheet-note {
   margin: 0 0 16px;
   color: var(--text-dim);
-  font-size: 12.5px;
+  font-size: var(--text-sm);
 }
 
 .sheet-actions {
@@ -1101,12 +1199,12 @@ summary {
   border-radius: 8px;
   background: var(--warn-soft);
   color: var(--warn);
-  font-size: 12.5px;
+  font-size: var(--text-sm);
 }
 
 .sheet-warn code {
   font-family: var(--mono);
-  font-size: 11.5px;
+  font-size: var(--text-xs);
 }
 
 .field {
@@ -1117,9 +1215,8 @@ summary {
   display: block;
   margin-bottom: 6px;
   color: var(--text-faint);
-  font-size: 11.5px;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
+  font-size: var(--text-sm);
+  font-weight: 500;
 }
 
 .field-input {
@@ -1130,7 +1227,7 @@ summary {
   background: var(--bg);
   color: var(--text);
   font-family: var(--mono);
-  font-size: 12.5px;
+  font-size: var(--text-sm);
 }
 
 .field-input:focus {
@@ -1159,16 +1256,14 @@ summary {
 
 .group h3 {
   margin: 0 0 8px;
-  font-size: 12px;
+  font-size: var(--text-sm);
   font-weight: 600;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
   color: var(--text-faint);
 }
 
 .group-note {
   margin: 0 0 10px;
-  font-size: 12.5px;
+  font-size: var(--text-sm);
   line-height: 1.55;
   color: var(--text-dim);
 }
@@ -1181,7 +1276,7 @@ summary {
 
 .field-hint {
   margin-top: 3px;
-  font-size: 11.5px;
+  font-size: var(--text-xs);
   line-height: 1.45;
   color: var(--text-faint);
 }
@@ -1195,7 +1290,7 @@ summary {
   background: var(--bg-panel);
   color: var(--text);
   font-family: var(--mono);
-  font-size: 12px;
+  font-size: var(--text-sm);
   line-height: 1.55;
   resize: vertical;
 }
@@ -1212,10 +1307,8 @@ summary {
 
 .setup h3 {
   margin: 0 0 10px;
-  font-size: 12px;
+  font-size: var(--text-sm);
   font-weight: 600;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
   color: var(--text-faint);
 }
 
@@ -1258,13 +1351,13 @@ summary {
 
 .setup-title {
   margin: 0;
-  font-size: 13px;
+  font-size: var(--text-sm);
   color: var(--text);
 }
 
 .setup-detail {
   margin: 3px 0 0;
-  font-size: 12.5px;
+  font-size: var(--text-sm);
   line-height: 1.5;
   color: var(--text-dim);
 }
@@ -1285,7 +1378,7 @@ summary {
   border-radius: var(--radius);
   background: var(--bg-panel);
   font-family: var(--mono);
-  font-size: 12px;
+  font-size: var(--text-sm);
   white-space: pre-wrap;
   word-break: break-word;
   color: var(--text);
@@ -1294,7 +1387,7 @@ summary {
 .setup-notes {
   margin: 10px 0 0;
   padding-left: 18px;
-  font-size: 12.5px;
+  font-size: var(--text-sm);
   line-height: 1.55;
   color: var(--text-dim);
 }
@@ -1310,7 +1403,7 @@ summary {
   margin: 16px 0 0;
   padding-top: 14px;
   border-top: 1px solid var(--line-soft);
-  font-size: 12.5px;
+  font-size: var(--text-sm);
 }
 
 .facts dt {
@@ -1322,7 +1415,7 @@ summary {
   overflow: hidden;
   color: var(--text-dim);
   font-family: var(--mono);
-  font-size: 11.5px;
+  font-size: var(--text-xs);
   text-overflow: ellipsis;
 }
 
@@ -1349,7 +1442,7 @@ summary {
   overflow-y: auto;
   list-style: none;
   font-family: var(--mono);
-  font-size: 11.5px;
+  font-size: var(--text-xs);
 }
 
 .space-entry {
@@ -1379,7 +1472,7 @@ summary {
   border: 0;
   background: transparent;
   color: var(--text-faint);
-  font-size: 10px;
+  font-size: var(--text-xs);
   line-height: 1;
   cursor: pointer;
 }
@@ -1398,7 +1491,7 @@ summary {
   background: transparent;
   color: var(--text);
   font-family: var(--mono);
-  font-size: 11.5px;
+  font-size: var(--text-xs);
   text-align: left;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -1469,7 +1562,7 @@ summary {
   padding: 2px 8px;
   color: var(--text-faint);
   font-family: var(--mono);
-  font-size: 11px;
+  font-size: var(--text-xs);
   line-height: 1.5;
 }
 
@@ -1477,7 +1570,7 @@ summary {
   margin: 2px 0 6px;
   color: var(--danger);
   font-family: var(--mono);
-  font-size: 11px;
+  font-size: var(--text-xs);
   line-height: 1.5;
 }
 
@@ -1494,7 +1587,7 @@ summary {
   overflow: hidden;
   color: var(--text);
   font-family: var(--mono);
-  font-size: 12.5px;
+  font-size: var(--text-sm);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -1505,14 +1598,14 @@ summary {
   padding: 0 8px 8px;
   overflow-y: auto;
   font-family: var(--mono);
-  font-size: 11.5px;
+  font-size: var(--text-xs);
 }
 
 .files-path {
   overflow: hidden;
   color: var(--text-faint);
   font-family: var(--mono);
-  font-size: 10.5px;
+  font-size: var(--text-xs);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -1536,7 +1629,7 @@ summary {
 .space-plain-name {
   overflow: hidden;
   color: var(--text);
-  font-size: 12.5px;
+  font-size: var(--text-sm);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -1545,7 +1638,7 @@ summary {
   overflow: hidden;
   color: var(--text-faint);
   font-family: var(--mono);
-  font-size: 11px;
+  font-size: var(--text-xs);
   text-overflow: ellipsis;
   white-space: nowrap;
 }

@@ -1,0 +1,157 @@
+import {renderToStaticMarkup} from 'react-dom/server';
+import {describe, expect, it} from 'vitest';
+
+import type {Live} from '../../src/renderer/useAgent';
+import type {PendingGate, SessionEvent} from '@moss/core';
+import {Transcript} from '../../src/renderer/Transcript';
+
+const SESSION = 's1';
+const AT = '2026-06-01T12:00:00.000Z';
+const NOTHING_STREAMING: Live = {text: '', reasoning: ''};
+
+function render(
+  events: SessionEvent[],
+  gates: PendingGate[] = [],
+  live: Live = NOTHING_STREAMING,
+): string {
+  return renderToStaticMarkup(
+    <Transcript
+      events={events}
+      gates={gates}
+      live={live}
+      scripted={false}
+      onRetry={() => undefined}
+      onOpenSettings={() => undefined}
+      onAnswer={() => undefined}
+    />,
+  );
+}
+
+const said = (text: string, extra: Partial<SessionEvent> = {}): SessionEvent =>
+  ({
+    id: 'm1',
+    sessionId: SESSION,
+    at: AT,
+    turnId: 't1',
+    type: 'assistant.message',
+    author: 'Moss',
+    text,
+    ...extra,
+  }) as SessionEvent;
+
+const DELETE: SessionEvent = {
+  id: 'c1',
+  sessionId: SESSION,
+  at: AT,
+  turnId: 't1',
+  type: 'tool.call',
+  callId: 'call-1',
+  tool: 'delete_file',
+  args: {path: 'notes.txt'},
+};
+
+const GATE: PendingGate = {
+  callId: 'call-1',
+  tool: 'delete_file',
+  args: {path: 'notes.txt'},
+  hint: 'This removes notes.txt for good; there is no bin to get it back from.',
+  preview: {
+    beforeLabel: 'you have now',
+    before: 'line one\nline two',
+    note: '18 bytes',
+  },
+};
+
+describe('the transcript', () => {
+  it('draws an answer as it was said', () => {
+    expect(render([said('It has two lines.')])).toContain('It has two lines.');
+  });
+
+  it('folds a thought behind the number it cost', () => {
+    const html = render([
+      said('It has two lines.', {reasoning: 'counting', reasoningMs: 12_000}),
+    ]);
+    expect(html).toContain('Thought for 12s');
+    /* Folded, not shown: the reasoning is inside a <details>, not in front of the answer. */
+    expect(html).toContain('<details');
+    expect(html.indexOf('Thought for 12s')).toBeLessThan(
+      html.indexOf('It has two lines.'),
+    );
+  });
+
+  it('names the tool and its argument on one row', () => {
+    const html = render([DELETE]);
+    expect(html).toContain('delete_file');
+    expect(html).toContain('path: notes.txt');
+  });
+
+  /*
+   * The card is the whole reason the gate exists: a person approving a deletion has to
+   * see what is being deleted, and a card that named a file and a verb would be asking
+   * them to agree to something they cannot see.
+   */
+  it('shows the change the card is asking about', () => {
+    const html = render([DELETE], [GATE]);
+    expect(html).toContain('no bin to get it back from');
+    expect(html).toContain('you have now');
+    expect(html).toContain('line one');
+    expect(html).toContain('line two');
+    expect(html).toContain('18 bytes');
+    expect(html).toContain('Approve');
+    expect(html).toContain('Decline');
+  });
+
+  it('says a card is waiting once, outside the stream', () => {
+    expect(render([DELETE], [GATE])).toContain('1 approval is waiting');
+    expect(render([DELETE], [GATE, {...GATE, callId: 'x'}])).toContain(
+      '2 approvals are waiting',
+    );
+    expect(render([DELETE])).not.toContain('approval is waiting');
+  });
+
+  it('marks a tool result that nobody gave', () => {
+    const synthetic: SessionEvent = {
+      id: 'r1',
+      sessionId: SESSION,
+      at: AT,
+      turnId: 't1',
+      type: 'tool.result',
+      callId: 'call-9',
+      tool: 'read_file',
+      ok: true,
+      result: 'closed',
+      synthetic: true,
+    };
+    expect(render([synthetic])).toContain('unanswered:');
+  });
+
+  it('offers the command and the way out when nothing is listening', () => {
+    const html = renderToStaticMarkup(
+      <Transcript
+        events={[]}
+        gates={[]}
+        live={NOTHING_STREAMING}
+        scripted={false}
+        model={{
+          ok: false,
+          url: 'http://127.0.0.1:8080/v1',
+          error: 'fetch failed',
+          checkedAt: AT,
+        }}
+        start={{
+          label: 'llama.cpp',
+          command: 'llama-server -m model.gguf',
+          notes: [],
+        }}
+        onRetry={() => undefined}
+        onOpenSettings={() => undefined}
+        onAnswer={() => undefined}
+      />,
+    );
+    /* The address it tried, the reason, and the line to run. */
+    expect(html).toContain('http://127.0.0.1:8080/v1');
+    expect(html).toContain('fetch failed');
+    expect(html).toContain('llama-server -m model.gguf');
+    expect(html).toContain('Test again');
+  });
+});

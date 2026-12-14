@@ -1,6 +1,7 @@
 import {useState} from 'react';
 
 import {Composer} from './Composer';
+import {ErrorBoundary} from './ErrorBoundary';
 import {FilesPane} from './FilesPane';
 import {Rail} from './Rail';
 import {SettingsCard} from './SettingsCard';
@@ -91,48 +92,55 @@ export function App() {
       </header>
 
       <main className="panes">
-        <Rail agent={agent} />
+        {/*
+         * The boundary renders its children as they are, so the grid still has exactly
+         * three children. It is here rather than around the whole shell so a pane that
+         * throws leaves the header, the composer and the status line answering.
+         */}
+        <ErrorBoundary>
+          <Rail agent={agent} />
 
-        <section className="pane pane-chat">
-          <div className="pane-head">
-            <h2 className="chat-title">{title}</h2>
-            {agent.problem === undefined ? null : (
-              <span className="status-bad" role="alert">
-                {agent.problem}
-              </span>
-            )}
-          </div>
-          <Transcript
-            scripted={agent.info?.scripted === true}
-            events={agent.events}
-            gates={agent.gates}
-            live={agent.live}
-            model={agent.model}
-            start={agent.startServer}
-            onRetry={() => {
-              void agent.retryModel();
-            }}
-            onOpenSettings={() => {
-              setShowModel(true);
-            }}
-            onAnswer={(callId, confirmed) => {
-              void agent.answer(callId, confirmed);
-            }}
-          />
-          <Composer
-            running={agent.running}
-            onSend={(text) => {
-              void agent.send(text);
-            }}
-            onStop={() => {
-              void agent.stop();
-            }}
-          />
-        </section>
+          <section className="pane pane-chat">
+            <div className="pane-head">
+              <h2 className="chat-title">{title}</h2>
+              {agent.problem === undefined ? null : (
+                <span className="status-bad" role="alert">
+                  {agent.problem}
+                </span>
+              )}
+            </div>
+            <Transcript
+              scripted={agent.info?.scripted === true}
+              events={agent.events}
+              gates={agent.gates}
+              live={agent.live}
+              model={agent.model}
+              start={agent.startServer}
+              onRetry={() => {
+                void agent.retryModel();
+              }}
+              onOpenSettings={() => {
+                setShowModel(true);
+              }}
+              onAnswer={(callId, confirmed) => {
+                void agent.answer(callId, confirmed);
+              }}
+            />
+            <Composer
+              running={agent.running}
+              onSend={(text) => {
+                void agent.send(text);
+              }}
+              onStop={() => {
+                void agent.stop();
+              }}
+            />
+          </section>
 
-        <aside className="pane pane-files">
-          <FilesPane agent={agent} />
-        </aside>
+          <aside className="pane pane-files">
+            <FilesPane agent={agent} />
+          </aside>
+        </ErrorBoundary>
       </main>
 
       {showModel ? (

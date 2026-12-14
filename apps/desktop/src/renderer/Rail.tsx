@@ -1,9 +1,12 @@
-import {useEffect, useRef, useState} from 'react';
+import {useEffect, useMemo, useState} from 'react';
 import type {KeyboardEvent as ReactKeyboardEvent} from 'react';
 
-import type {SessionSummary} from '@moss/core';
+import type {SessionSummary, SpacesInfo} from '@moss/core';
 
 import {PlusIcon, SearchIcon} from './icons';
+import {RowMenu} from './RowMenu';
+import {SessionRow} from './SessionRow';
+import type {RowActions} from './SessionRow';
 import type {Agent} from './useAgent';
 
 /**
@@ -35,13 +38,13 @@ interface Group {
  * space with a mark on it would be the same list twice.
  */
 function groupsFor(
-  agent: Agent,
+  spaces: SpacesInfo,
+  sessions: SessionSummary[],
   filter: string,
 ): {
   groups: Group[];
   archived: SessionSummary[];
 } {
-  const {spaces, sessions} = agent;
   const wanted = filter.trim().toLowerCase();
   const matching =
     wanted.length === 0
@@ -115,7 +118,27 @@ export function Rail({agent}: {agent: Agent}) {
    */
   const [filter, setFilter] = useState('');
   const [filtering, setFiltering] = useState(false);
-  const {groups, archived} = groupsFor(agent, filter);
+  /*
+   * Memoised on the three things it is made of, not on `agent`.
+   *
+   * This ran on every render of the window and every render used to arrive with a
+   * streamed token: a filter over every conversation, a `.some` per session, a sort per
+   * group, and — below — a `findIndex` over the folders for each folder. On a rail of
+   * forty the ordering work alone was the most expensive thing in a frame that had
+   * nothing to do with the rail.
+   */
+  const {groups, archived} = useMemo(
+    () => groupsFor(agent.spaces, agent.sessions, filter),
+    [agent.spaces, agent.sessions, filter],
+  );
+  /* Where each folder sits in the document's list, which is what a drop means. */
+  const positions = useMemo(() => {
+    const map = new Map<string, number>();
+    agent.spaces.spaces.forEach((space, index) => {
+      map.set(space.id, index);
+    });
+    return map;
+  }, [agent.spaces.spaces]);
   const searching = filtering;
   /*
    * Where a new conversation lands, which is not the row that is marked.
@@ -169,6 +192,28 @@ export function Rail({agent}: {agent: Agent}) {
     agent.startNew();
   };
 
+  /*
+   * The four things a row can do, in one object with one identity.
+   *
+   * Each of them is already a `useCallback` with no dependencies, so this never
+   * changes — which is what lets `SessionRow`'s `memo` mean something. Passing `agent`
+   * instead made every row a new component on every token.
+   */
+  const rowActions: RowActions = useMemo(
+    () => ({
+      open: agent.open,
+      renameSession: agent.renameSession,
+      archiveSession: agent.archiveSession,
+      removeSession: agent.removeSession,
+    }),
+    [
+      agent.open,
+      agent.renameSession,
+      agent.archiveSession,
+      agent.removeSession,
+    ],
+  );
+
   const archivedGroup =
     archived.length === 0 ? null : (
       <li className="rail-group">
@@ -194,7 +239,12 @@ export function Rail({agent}: {agent: Agent}) {
         {archivedOpen || searching ? (
           <ul className="session-list">
             {archived.map((session) => (
-              <SessionRow key={session.id} agent={agent} session={session} />
+              <SessionRow
+                key={session.id}
+                session={session}
+                chosen={session.id === agent.selectedId}
+                actions={rowActions}
+              />
             ))}
           </ul>
         ) : null}
@@ -291,7 +341,12 @@ export function Rail({agent}: {agent: Agent}) {
             <ul className="session-list">
               {groups.map((group) =>
                 group.sessions.map((session) => (
-                  <SessionRow key={session.id} agent={agent} session={session} />
+                  <SessionRow
+                key={session.id}
+                session={session}
+                chosen={session.id === agent.selectedId}
+                actions={rowActions}
+              />
                 )),
               )}
               {archivedGroup}
@@ -311,9 +366,10 @@ export function Rail({agent}: {agent: Agent}) {
             const active =
               group.spaceId !== undefined && group.spaceId === agent.shownSpaceId;
             /* Where this folder sits in the document's list, which is what a drop means. */
-            const at = agent.spaces.spaces.findIndex(
-              (space) => space.id === group.spaceId,
-            );
+            const at =
+              group.spaceId === undefined
+                ? -1
+                : (positions.get(group.spaceId) ?? -1);
             const renamingThis =
               group.spaceId !== undefined && renaming === group.spaceId;
             const commitName = (): void => {
@@ -496,8 +552,9 @@ export function Rail({agent}: {agent: Agent}) {
                     {group.sessions.map((session) => (
                       <SessionRow
                         key={session.id}
-                        agent={agent}
                         session={session}
+                        chosen={session.id === agent.selectedId}
+                        actions={rowActions}
                       />
                     ))}
                     <li>
@@ -535,336 +592,3 @@ export function Rail({agent}: {agent: Agent}) {
   );
 }
 
-/**
- * One conversation, with the three verbs it has besides being talked to.
- *
- * The row is a button and the actions are a menu, which is a shape forced by the
- * markup: a menu button nested inside the button that opens the conversation is
- * invalid, and would swallow the click that opens it. Renaming happens in the row
- * itself — an input in place of the title — because a dialog for one line of text is
- * heavier than the thing it edits.
- */
-function SessionRow({agent, session}: {agent: Agent; session: SessionSummary}) {
-  /** The title being typed, or nothing while the row is not being renamed. */
-  const [draft, setDraft] = useState<string>();
-  const damaged = session.problem !== undefined;
-  const chosen = session.id === agent.selectedId;
-
-  const commit = (): void => {
-    const wanted = draft?.trim() ?? '';
-    setDraft(undefined);
-    if (wanted.length > 0 && wanted !== session.title) {
-      void agent.renameSession(session.id, wanted);
-    }
-  };
-
-  const classes = [
-    'session-item',
-    chosen ? 'is-selected' : '',
-    damaged ? 'is-damaged' : '',
-    session.waiting > 0 ? 'is-waiting' : '',
-  ]
-    .filter((part) => part.length > 0)
-    .join(' ');
-
-  /*
-   * The second line: how big the conversation is and how long ago it moved.
-   *
-   * A row with only a title makes a rail of twelve rows indistinguishable from a rail of
-   * twelve titles; the size says whether anything is in there and the time says which one
-   * I was last in. A reply that failed says so here too, because a conversation that
-   * died mid-answer otherwise looks exactly like one that finished.
-   */
-  const ending =
-    session.lastTurn === 'failed'
-      ? ' · failed'
-      : session.lastTurn === 'aborted'
-        ? ' · stopped'
-        : '';
-  const subtitle = damaged
-    ? 'cannot be read'
-    : `${String(session.messageCount)} ${session.messageCount === 1 ? 'message' : 'messages'} · ${when(session.updatedAt)}${ending}`;
-
-  return (
-    <li className={classes}>
-      {draft === undefined ? (
-        <button
-          type="button"
-          className="session-open"
-          aria-current={chosen ? 'page' : undefined}
-          /* The row is where a complaint is, because opening it is what explains it. */
-          title={session.problem ?? session.title}
-          onClick={() => {
-            void agent.open(session.id);
-          }}
-        >
-          {session.running ? <span className="run-dot" aria-hidden="true" /> : null}
-          <span className="session-text">
-            {/* The name line carries the chip, so the second line keeps its width. */}
-            <span className="session-line">
-              <span className="session-title">{session.title}</span>
-              {session.waiting > 0 ? (
-                /*
-                 * The signal the rail existed without: a card is a turn standing still,
-                 * and one raised in a conversation you are not looking at is a question
-                 * nobody hears.
-                 */
-                <span
-                  className="chip-waiting"
-                  title="A call is waiting for your answer"
-                >
-                  needs you
-                </span>
-              ) : null}
-            </span>
-            <span
-              className="session-sub"
-              title={new Date(session.updatedAt).toLocaleString()}
-            >
-              {subtitle}
-            </span>
-          </span>
-        </button>
-      ) : (
-        <input
-          className="session-rename"
-          value={draft}
-          aria-label="Conversation name"
-          autoFocus
-          onChange={(event) => {
-            setDraft(event.target.value);
-          }}
-          onKeyDown={(event) => {
-            if (event.key === 'Enter') {
-              event.preventDefault();
-              commit();
-            }
-            if (event.key === 'Escape') {
-              event.preventDefault();
-              setDraft(undefined);
-            }
-          }}
-          /* Enter is the deliberate save; a click elsewhere keeps what was typed. */
-          onBlur={commit}
-        />
-      )}
-      <RowMenu
-        label={`Actions for ${session.title}`}
-        items={[
-          {
-            text: 'Rename',
-            onPick: () => {
-              setDraft(session.title);
-            },
-          },
-          {
-            text: session.archived === true ? 'Put back in the rail' : 'Archive',
-            onPick: () => {
-              void agent.archiveSession(session.id, session.archived !== true);
-            },
-          },
-          {
-            text: 'Delete',
-            danger: true,
-            onPick: () => {
-              void agent.removeSession(session.id);
-            },
-          },
-        ]}
-      />
-    </li>
-  );
-}
-
-/**
- * The ⋯ on a row, and the menu it opens.
- *
- * One component for both kinds of row: a conversation and a folder answer the same
- * question — what can I do with this — and two copies of the positioning arithmetic
- * would drift apart. The menu is fixed to the window rather than laid out inside the
- * row, because the rail is a scroller and a menu inside it is cut off at the bottom
- * exactly when it is opened on the last row of a long list.
- */
-function RowMenu({
-  label,
-  items,
-}: {
-  label: string;
-  items: Array<{text: string; onPick: () => void; danger?: boolean}>;
-}) {
-  const [at, setAt] = useState<{top: number; left: number}>();
-  const trigger = useRef<HTMLButtonElement>(null);
-  const menu = useRef<HTMLDivElement>(null);
-
-  /*
-   * Closed by Escape, a click, a resize or a scroll — and by nothing else.
-   *
-   * The listener used to close on *any* keydown, so the first Tab unmounted the menu it
-   * had just been opened from, and every item behind `role="menuitem"` was reachable
-   * only with a mouse. Escape closes and hands focus back to the `⋯`, which is where a
-   * person looking at a closed menu expects to be.
-   */
-  useEffect(() => {
-    if (at === undefined) {
-      return;
-    }
-    const dismiss = (): void => {
-      setAt(undefined);
-      trigger.current?.focus();
-    };
-    const onKey = (event: KeyboardEvent): void => {
-      if (event.key === 'Escape') {
-        dismiss();
-      }
-    };
-    window.addEventListener('click', dismiss);
-    window.addEventListener('resize', dismiss);
-    window.addEventListener('scroll', dismiss, true);
-    window.addEventListener('keydown', onKey);
-    /* The first item takes focus, so the menu is usable the moment it opens. */
-    menu.current?.querySelector('button')?.focus();
-    return () => {
-      window.removeEventListener('click', dismiss);
-      window.removeEventListener('resize', dismiss);
-      window.removeEventListener('scroll', dismiss, true);
-      window.removeEventListener('keydown', onKey);
-    };
-  }, [at]);
-
-  /* Arrows walk the items, Home and End go to the ends, Tab leaves. */
-  const walk = (event: ReactKeyboardEvent<HTMLDivElement>): void => {
-    const entries = Array.from(
-      event.currentTarget.querySelectorAll('button'),
-    ) as HTMLButtonElement[];
-    if (entries.length === 0) {
-      return;
-    }
-    const index = entries.indexOf(document.activeElement as HTMLButtonElement);
-    const step =
-      event.key === 'ArrowDown'
-        ? (index + 1) % entries.length
-        : event.key === 'ArrowUp'
-          ? (index <= 0 ? entries.length : index) - 1
-          : event.key === 'Home'
-            ? 0
-            : event.key === 'End'
-              ? entries.length - 1
-              : -1;
-    if (step === -1) {
-      return;
-    }
-    event.preventDefault();
-    entries[step]?.focus();
-  };
-
-  return (
-    <>
-      <button
-        type="button"
-        className="row-more"
-        ref={trigger}
-        aria-haspopup="menu"
-        aria-expanded={at !== undefined}
-        aria-label={label}
-        title="More"
-        onClick={(event) => {
-          event.stopPropagation();
-          if (at !== undefined) {
-            setAt(undefined);
-            return;
-          }
-          const rect = event.currentTarget.getBoundingClientRect();
-          const height = items.length * MENU_ROW + 8;
-          const below = rect.bottom + 4;
-          setAt({
-            top:
-              below + height > window.innerHeight
-                ? Math.max(4, rect.top - height - 4)
-                : below,
-            left: Math.max(4, rect.right - MENU_WIDTH),
-          });
-        }}
-        onKeyDown={(event) => {
-          /* ArrowDown from the trigger opens onto the first item, as a menu should. */
-          if (event.key === 'ArrowDown') {
-            event.preventDefault();
-            event.currentTarget.click();
-          }
-        }}
-      >
-        ⋯
-      </button>
-      {at === undefined ? null : (
-        <div
-          className="row-menu"
-          ref={menu}
-          role="menu"
-          aria-label={label}
-          style={{top: at.top, left: at.left}}
-          onKeyDown={walk}
-        >
-          {items.map((item) => (
-            <button
-              key={item.text}
-              type="button"
-              role="menuitem"
-              tabIndex={-1}
-              className={item.danger === true ? 'menu-danger' : undefined}
-              onClick={() => {
-                /*
-                 * Focus goes back to the trigger before the action runs, so a menu
-                 * item that does not open a field of its own leaves the person where
-                 * they were rather than on a detached body. A rename input that mounts
-                 * with `autoFocus` takes it back a moment later.
-                 */
-                trigger.current?.focus();
-                setAt(undefined);
-                item.onPick();
-              }}
-            >
-              {item.text}
-            </button>
-          ))}
-        </div>
-      )}
-    </>
-  );
-}
-
-/* The menu's own measurements, so flipping it above a row is arithmetic, not a guess. */
-const MENU_ROW = 28;
-const MENU_WIDTH = 168;
-
-/**
- * When something happened, short enough for a rail row.
- *
- * Minutes and hours rather than a clock time, because the question a rail answers is
- * "which of these was I last in", and the difference between 14:02 and 14:07 is not the
- * answer. `Intl.RelativeTimeFormat` would say "2 hours ago" where the row has room for
- * "2h", and the full timestamp is in the sub-line's title for when it matters.
- */
-function when(iso: string, now = Date.now()): string {
-  const then = Date.parse(iso);
-  if (!Number.isFinite(then)) {
-    return '';
-  }
-  const minutes = Math.floor((now - then) / 60_000);
-  if (minutes < 1) {
-    return 'just now';
-  }
-  if (minutes < 60) {
-    return `${String(minutes)}m ago`;
-  }
-  const hours = Math.floor(minutes / 60);
-  if (hours < 24) {
-    return `${String(hours)}h ago`;
-  }
-  const days = Math.floor(hours / 24);
-  if (days < 30) {
-    return `${String(days)}d ago`;
-  }
-  const months = Math.floor(days / 30);
-  return months < 12
-    ? `${String(months)}mo ago`
-    : `${String(Math.floor(months / 12))}y ago`;
-}

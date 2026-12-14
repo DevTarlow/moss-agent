@@ -2,7 +2,7 @@ import {useEffect, useRef, useState} from 'react';
 
 import type {ModelStatus, Settings, SetupReport} from '@moss/core';
 
-import {copyText} from './copy';
+import {CopyButton} from './CopyButton';
 import type {Agent} from './useAgent';
 
 /**
@@ -233,9 +233,7 @@ export function SettingsCard({
             </p>
           )}
 
-          {report === undefined ? null : (
-            <Setup report={report} onCopy={copyText} />
-          )}
+          {report === undefined ? null : <Setup report={report} />}
         </section>
 
         <section className="group">
@@ -494,13 +492,7 @@ function NumberField({
  * report that is tested — a card that re-sorted would be a second copy of the rule,
  * and the copy that drifts is the one nobody runs.
  */
-function Setup({
-  report,
-  onCopy,
-}: {
-  report: SetupReport;
-  onCopy: (text: string) => void;
-}) {
+function Setup({report}: {report: SetupReport}) {
   return (
     <div className="setup">
       <h3>This server</h3>
@@ -527,15 +519,7 @@ function Setup({
       <h3>{report.start.label} — the server this app is built around</h3>
       <div className="setup-command">
         <pre>{report.start.command}</pre>
-        <button
-          type="button"
-          className="button-quiet"
-          onClick={() => {
-            onCopy(report.start.command);
-          }}
-        >
-          Copy the command
-        </button>
+        <CopyButton text={report.start.command} label="Copy the command" />
       </div>
       <ul className="setup-notes">
         {report.start.notes.map((note) => (

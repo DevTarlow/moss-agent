@@ -20,5 +20,10 @@
     "noUnusedParameters": true,
     "types": []
   },
-  "include": ["src/renderer/**/*.ts", "src/renderer/**/*.tsx"]
+  "include": [
+    "src/renderer/**/*.ts",
+    "src/renderer/**/*.tsx",
+    "tests/renderer/**/*.ts",
+    "tests/renderer/**/*.tsx"
+  ]
 }

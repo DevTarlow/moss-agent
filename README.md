@@ -18,6 +18,12 @@ between turns, so answering back is type and Enter rather than a click to get ba
 The header badge tells you what the server reports: the model, its context window, and
 whether its template can render tool calls at all.
 
+**An answer is drawn as it was written.** Fenced code arrives as a block — monospace,
+scrolling sideways rather than wrapping, with the language it named above it and a copy
+button beside that — and inline `code` in a sentence stays inline. Everything else is
+shown as the plain text it is. For an agent whose answers are mostly patches, a
+transcript that printed the backticks was a transcript you had to read past.
+
 For the model it is built around, MiniCPM5 15B A2.5B, it also sends that model's own
 sampling numbers on every request — the ones its authors recommend — so a turn does
 not inherit a server default that makes it repeat itself. For a model it does not
@@ -159,6 +165,10 @@ not by the model remembering to write it; and compaction, so a conversation that
 outgrows its window is summarised rather than refused. The summary is a new line
 in the conversation, folded in the transcript where the messages it replaced
 used to be, so you can open it and see what the app decided you had said.
+
+If the window ever runs into something it cannot draw, it says so and offers a reload
+rather than going blank — nothing is lost when you take it, because the conversation is
+a file and reloading reads it back.
 
 It also builds into an AppImage, so the last phase is done: `pnpm
 --filter @moss/desktop package` writes `apps/desktop/release/Moss Agent-0.2.0.AppImage`,

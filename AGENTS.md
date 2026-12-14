@@ -437,7 +437,13 @@ the tests that exercise it. `packages/core` and one renderer component at a time
 usually the whole of it.
 
 **Typecheck and test after each change.** `pnpm typecheck` and `pnpm test` are seconds,
-and both answer questions the compiler and the suite already know.
+and both answer questions the compiler and the suite already know. The renderer has a
+suite of its own — `apps/desktop/tests/renderer` — which reaches the formatting, the
+markdown parser and the markup the transcript draws without needing a window, by
+rendering to static markup. Anything that needs focus, scrolling, a key press or a
+layout still belongs in `verify`. The desktop package's include used to point at a
+`tests/` directory that did not exist and `passWithNoTests` made that a pass, so
+`pnpm test` said the whole package was green while it had never run a line of it.
 
 **`verify` at the end of a batch, not after every edit.** It builds the renderer and
 boots a real window, so it costs tens of seconds rather than one. Run it before any
