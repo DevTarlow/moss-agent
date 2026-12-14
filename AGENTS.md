@@ -54,7 +54,12 @@ listed, and each one is here because a build got it wrong once.
 4. **Reasoning is replayed.** The model here answers with `reasoning_content`
    populated on ordinary turns, and a template that expects its own block back
    and does not get it produces a worse turn. A thought part that arrived is
-   preserved and sent again.
+   preserved and sent again. **And it is stored with what it cost**: `reasoningMs`
+   is the time from the first reasoning token to the first word of the answer,
+   taken from the deltas rather than from the request, because a request includes
+   the server reading the prompt. That number is the only trace of the thinking the
+   person sees — the window folds the thought behind one line — so a conversation
+   reopened tomorrow would say "Thought" and lose the duration for good.
 5. **Gated means gated in code, not in the prompt.** Whether a call pauses is
    decided before the tool is offered to the model.
 6. **A refused path is refused after resolution.** `..`, an absolute path
@@ -297,6 +302,26 @@ listed, and each one is here because a build got it wrong once.
     and names the file to read, and a list of skills that was cut says how many it left
     out.
 
+32. **The window keeps up with the turn: it follows, it folds, and it holds the
+    cursor.** Three quiet failures in one place, and a booted window is the only thing
+    that can see any of them. *Following* is decided from the person's own scrolling, not
+    measured when content arrives — a streamed paragraph grows the pane by more than any
+    slack between two renders, so the question "was it at the bottom" was asked after
+    the growth and answered no, and the pane stopped following exactly while there was a
+    stream to follow. A card still overrides the person's scroll, because a turn is
+    waiting on that answer and a card below the fold is a card nobody clicks. *Folding*:
+    this model thinks on every ordinary turn, so an open bubble is a wall of working in
+    front of the answer it produced — the thought is folded and left to its own click,
+    and the line is past tense with the number (`Thought for 12s`) because by the time
+    the message is stored the thinking is over. *The cursor*: the textarea used to be
+    disabled for the length of a turn, which blurs it, and Stop is a button, so pressing
+    it dropped focus as well — one click back into the window per exchange, in a window
+    built for going back and forth. The box stays typable while a turn runs and
+    takes the cursor back when the turn ends, but only where focus was dropped to the
+    body: an element the person clicked keeps it. `verify` types into the composer and
+    reads back where the cursor is, how far the transcript is from its newest row, and
+    what the folded line says, because none of the three survives being assumed.
+
 ## The phases
 
 Each phase ends in something you can look at, and one commit.
@@ -457,7 +482,10 @@ both calls and an event arrived. A screenshot proves what a compositor drew;
 this proves what the app did. It also points the window at a port nothing listens
 on — before the first conversation exists, because that is when a person meets the
 panel — and asserts what the first-run panel says: the address it tried, a command
-containing `llama-server`, and a **Test again** button.
+containing `llama-server`, and a **Test again** button. At the end it types into
+the composer and presses Enter, because the cursor's place, the transcript's distance
+from its newest row and the wording of a folded thought are claims only a running
+window can answer.
 
 **In a sandbox that fails to find a Node library** — `GLIBCXX_... not found`,
 from a bundled Node on `PATH` — run the command as

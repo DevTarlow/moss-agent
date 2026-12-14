@@ -108,6 +108,17 @@ interface TurnState {
   text: string;
   visibleText: boolean;
   /**
+   * When the current response's first reasoning token arrived, and how long it
+   * took to reach its first word.
+   *
+   * Measured from the deltas rather than from the request, because the request
+   * includes the prompt being read — seconds of it, on a long conversation — which
+   * is the server working, not the model thinking. Reset at every step, since one
+   * step is one response and a second response thinks for itself.
+   */
+  thoughtStartedMs?: number;
+  thoughtMs?: number;
+  /**
    * The reasoning of a response that carried no words.
    *
    * Kept because it is the only thing a silent turn has to work from: in the
@@ -533,6 +544,8 @@ export class TurnEngine {
     switch (event.type) {
       case 'step': {
         state.steps += 1;
+        state.thoughtStartedMs = undefined;
+        state.thoughtMs = undefined;
         if (state.steps > state.budgets.maxSteps) {
           state.failure = {
             code: 'steps',
@@ -547,6 +560,17 @@ export class TurnEngine {
       }
       case 'text': {
         if (event.partial) {
+          /*
+           * The first word ends the thinking, and is the only moment the number
+           * can be taken: from here the response is writing, and everything after
+           * it is answer rather than thought.
+           */
+          if (
+            state.thoughtMs === undefined &&
+            state.thoughtStartedMs !== undefined
+          ) {
+            state.thoughtMs = this.now().getTime() - state.thoughtStartedMs;
+          }
           state.text += event.text;
           this.onUpdate(sessionId, {
             type: 'delta',
@@ -560,6 +584,7 @@ export class TurnEngine {
       }
       case 'reasoning': {
         if (event.partial) {
+          state.thoughtStartedMs ??= this.now().getTime();
           this.onUpdate(sessionId, {
             type: 'delta',
             channel: 'reasoning',
@@ -581,6 +606,10 @@ export class TurnEngine {
           state.silentReasoning = reasoning;
           return;
         }
+        const thought =
+          reasoning === undefined || reasoning.length === 0
+            ? undefined
+            : reasoning;
         await this.append(sessionId, [
           {
             ...this.base(sessionId),
@@ -588,9 +617,15 @@ export class TurnEngine {
             type: 'assistant.message',
             author: AGENT_NAME,
             text,
-            ...(reasoning === undefined || reasoning.length === 0
+            ...(thought === undefined ? {} : {reasoning: thought}),
+            /*
+             * Stored beside the thought it measures, so a conversation reopened
+             * tomorrow says how long it thought rather than losing the number with
+             * the stream that produced it.
+             */
+            ...(thought === undefined || state.thoughtMs === undefined
               ? {}
-              : {reasoning}),
+              : {reasoningMs: state.thoughtMs}),
           },
         ]);
         state.visibleText = true;

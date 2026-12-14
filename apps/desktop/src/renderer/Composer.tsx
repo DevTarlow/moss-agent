@@ -1,4 +1,4 @@
-import {useState} from 'react';
+import {useEffect, useRef, useState} from 'react';
 
 /**
  * Where the person types.
@@ -7,23 +7,42 @@ import {useState} from 'react';
  * does and the only keyboard behaviour worth teaching. While a turn is running the
  * send button becomes a stop button, because a model that loops needs a way out
  * that is not quitting the app.
+ *
+ * The box keeps the cursor. Sending used to disable it for the length of the turn,
+ * which blurs it, and Stop is a button, so pressing that moved focus again — one
+ * click back into the window per exchange, in a window built for going back and
+ * forth. It stays typable while the turn runs (the next question can be written
+ * during the answer) and takes the cursor back whenever the turn ends and nothing
+ * else has been clicked.
  */
 export function Composer({
-  disabled,
   running,
   onSend,
   onStop,
 }: {
-  disabled: boolean;
   running: boolean;
   onSend: (text: string) => void;
   onStop: () => void;
 }) {
   const [text, setText] = useState('');
+  const box = useRef<HTMLTextAreaElement>(null);
+
+  /*
+   * Focus is given back only where it has been dropped: an element that was clicked
+   * keeps it, because a rebuke of the person's clicking is worse than a cursor in the
+   * wrong place. The body is where focus lands when the control that had it unmounts,
+   * which is what happens to Send and to Stop.
+   */
+  useEffect(() => {
+    const active = document.activeElement;
+    if (active === null || active === document.body) {
+      box.current?.focus();
+    }
+  }, [running]);
 
   const submit = (): void => {
     const value = text.trim();
-    if (value.length === 0 || disabled) {
+    if (value.length === 0 || running) {
       return;
     }
     setText('');
@@ -33,12 +52,12 @@ export function Composer({
   return (
     <div className="composer">
       <textarea
+        ref={box}
         rows={2}
         value={text}
-        disabled={disabled}
         placeholder={
-          disabled
-            ? 'Wait for the turn to finish, or stop it.'
+          running
+            ? 'It is still answering. Enter sends when it finishes.'
             : 'Ask anything. Enter sends, Shift+Enter starts a line.'
         }
         aria-label="Message"

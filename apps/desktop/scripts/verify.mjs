@@ -26,6 +26,18 @@ const appRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const DEBUG_PORT = 9222;
 const TIMEOUT_MS = 20_000;
 
+/**
+ * A question long enough to push the transcript past the bottom of the window.
+ *
+ * The follow check below is worthless on a conversation that fits: everything is on
+ * screen, and a pane that never scrolls is indistinguishable from one that follows.
+ * Forty lines is more than the chat pane is tall at any sensible window size.
+ */
+const LONG_MESSAGE = [
+  'Composer check, line one.',
+  ...Array.from({length: 40}, (_, index) => `line ${String(index + 2)}.`),
+].join('\n');
+
 const sleep = cdp.sleep;
 const evaluate = (expression) => cdp.evaluate(DEBUG_PORT, expression);
 const waitForWindow = () => cdp.waitForWindow(DEBUG_PORT, TIMEOUT_MS);
@@ -621,6 +633,99 @@ try {
     `the failure was coded ${String(failed.code)}`,
   );
 
+  /*
+   * The composer keeps the cursor, and the pane keeps following.
+   *
+   * Both were quirks of a window that grows. The textarea was disabled for the length
+   * of the turn, which blurs it, so every exchange began with a click back into the
+   * box; and whether to follow the stream was measured after the streamed text had
+   * already grown the pane, which answered no while there was something to follow. So
+   * this types into the box, sends with Enter, and then asks where the cursor is and
+   * whether the newest row is on screen. The message is deliberately long: a transcript
+   * that fits in the pane cannot tell following from not following.
+   */
+  const composed = JSON.parse(
+    await evaluate(`(async () => {
+      const wait = (ms) => new Promise((ready) => setTimeout(ready, ms));
+      const box = document.querySelector('.composer textarea');
+      if (box === null) return JSON.stringify({found: false});
+      const typing = ${JSON.stringify(LONG_MESSAGE)};
+      box.focus();
+      const setter = Object.getOwnPropertyDescriptor(
+        HTMLTextAreaElement.prototype,
+        'value',
+      ).set;
+      setter.call(box, typing);
+      box.dispatchEvent(new Event('input', {bubbles: true}));
+      box.dispatchEvent(
+        new KeyboardEvent('keydown', {key: 'Enter', bubbles: true}),
+      );
+      await wait(250);
+      const during = document.activeElement === box;
+      await wait(2500);
+      const pane = document.querySelector('.transcript');
+      const thinking = [
+        ...document.querySelectorAll('.bubble-agent:not(.bubble-thinking) .thinking'),
+      ].at(-1);
+      return JSON.stringify({
+        found: true,
+        during,
+        after: document.activeElement === document.querySelector('.composer textarea'),
+        bottomGap:
+          pane === null
+            ? null
+            : Math.round(pane.scrollHeight - pane.scrollTop - pane.clientHeight),
+        folded: thinking === undefined
+          ? null
+          : {open: thinking.open, label: thinking.querySelector('summary')?.textContent ?? ''},
+      });
+    })()`),
+  );
+  check(composed.found === true, 'the window has no composer');
+  check(
+    composed.during === true,
+    'the cursor left the composer while the turn was answering',
+  );
+  check(
+    composed.after === true,
+    'the cursor did not come back to the composer when the turn ended',
+  );
+  check(
+    typeof composed.bottomGap === 'number' && composed.bottomGap <= 8,
+    `the transcript stopped ${String(composed.bottomGap)}px short of the newest row`,
+  );
+  check(
+    composed.folded?.open === false,
+    'the thinking of a finished reply was expanded by default',
+  );
+  check(
+    /^Thought/.test(composed.folded?.label ?? ''),
+    `the folded thinking said ${JSON.stringify(composed.folded?.label)} on a finished reply`,
+  );
+
+  /*
+   * And the other half: somebody who scrolled up to read is left where they are. The
+   * pane above is now taller than the window, so a turn that follows would move it.
+   */
+  const heldBack = JSON.parse(
+    await evaluate(`(async () => {
+      const wait = (ms) => new Promise((ready) => setTimeout(ready, ms));
+      const pane = document.querySelector('.transcript');
+      pane.scrollTop = 0;
+      await wait(60);
+      await window.moss.call('turn.start', {
+        sessionId: ${JSON.stringify(sessionId)},
+        text: 'Say hello again',
+      });
+      await wait(2000);
+      return JSON.stringify({top: Math.round(document.querySelector('.transcript').scrollTop)});
+    })()`),
+  );
+  check(
+    heldBack.top === 0,
+    `a scrolled-up transcript jumped to ${String(heldBack.top)}px when a turn ran`,
+  );
+
   console.log('window     ', `3 panes, endpoint ${info.modelUrl}`);
   console.log(
     'first run  ',
@@ -643,6 +748,14 @@ try {
     `beta for a click, ${String(follow.clickedConversation)} for the conversation`,
   );
   console.log('failure    ', `${failed.type} / ${String(failed.code)}`);
+  console.log(
+    'composer   ',
+    `cursor held during and after the turn, ${String(composed.bottomGap)}px from the end, thinking folded as “${String(composed.folded?.label)}”`,
+  );
+  console.log(
+    'scrolled up',
+    `left at ${String(heldBack.top)}px through a turn`,
+  );
   console.log('picture    ', shot);
 } catch (error) {
   problems.push(error instanceof Error ? error.message : String(error));

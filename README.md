@@ -12,9 +12,11 @@ a 32K context window.
 ## Where this is
 
 **A rewrite, finished for this scope.** Point it at your server and it answers,
-streams, and shows its thinking when the model thinks. The header badge tells you what
-the server reports: the model, its context window, and whether its template can render
-tool calls at all.
+streams, and keeps its working out of your way: the thinking folds behind one line —
+**Thought for 6s** — that you can open if you want to read it. The box keeps the cursor
+between turns, so answering back is type and Enter rather than a click to get back in.
+The header badge tells you what the server reports: the model, its context window, and
+whether its template can render tool calls at all.
 
 For the model it is built around, MiniCPM5 15B A2.5B, it also sends that model's own
 sampling numbers on every request — the ones its authors recommend — so a turn does
@@ -95,7 +97,9 @@ a setting that is covered.
 
 What it does: a conversation appended to a file that survives a reload, filed under
 the folder it was started in; answers
-streamed from your server with its reasoning kept and replayed; nine tools —
+streamed from your server with its reasoning kept and replayed and the transcript
+following the newest word, until you scroll up to read something, at which point it
+leaves you there; nine tools —
 read, list, search, write, edit, move, delete, the time and memory — the file
 ones confined to the folder of the conversation you are in, and a read cut short,
 with a note saying so and naming the line to carry on from, when a file is

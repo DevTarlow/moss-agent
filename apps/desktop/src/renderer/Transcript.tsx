@@ -1,4 +1,4 @@
-import {useEffect, useRef} from 'react';
+import {useLayoutEffect, useRef} from 'react';
 
 import type {
   ModelStatus,
@@ -8,6 +8,7 @@ import type {
 } from '@moss/core';
 
 import {copyText} from './copy';
+import type {Live} from './useAgent';
 
 /**
  * The conversation, drawn from the log.
@@ -31,7 +32,7 @@ export function Transcript({
 }: {
   events: SessionEvent[];
   gates: PendingGate[];
-  live: {text: string; reasoning: string};
+  live: Live;
   /** Whether the turn behind this conversation is the canned one. */
   scripted: boolean;
   /** What the server said about itself, when it has been asked. */
@@ -46,21 +47,34 @@ export function Transcript({
 
   /*
    * The conversation follows its newest row, unless the person has scrolled up to
-   * read something. A card is the exception: a turn is waiting on that answer, and a
-   * card pushed below the fold is a card nobody clicks — which is what a taller card
-   * did, since the pane had never scrolled itself at all.
+   * read something.
+   *
+   * Whether to follow is remembered from the person's own scrolling, not measured
+   * when something arrives — that was the bug. A streamed paragraph grows the pane by
+   * more than any slack there is between two renders, so "was it at the bottom" was
+   * asked after the growth and answered no, and the pane stopped following exactly
+   * while there was a stream worth following. A card is the exception and always
+   * wins: a turn is waiting on that answer, and a card pushed below the fold is a
+   * card nobody clicks.
    */
-  useEffect(() => {
+  const stick = useRef(true);
+  const shownSession = useRef<string | undefined>(undefined);
+
+  useLayoutEffect(() => {
     const node = pane.current;
     if (node === null) {
       return;
     }
-    const atBottom =
-      node.scrollHeight - node.scrollTop - node.clientHeight < 80;
-    if (atBottom || gates.length > 0) {
+    // Another conversation is not the same scroll position: it opens at its end.
+    const sessionId = events[0]?.sessionId;
+    if (sessionId !== shownSession.current) {
+      shownSession.current = sessionId;
+      stick.current = true;
+    }
+    if (stick.current || gates.length > 0) {
       node.scrollTop = node.scrollHeight;
     }
-  }, [events.length, gates.length]);
+  });
 
   const results = new Map<
     string,
@@ -149,7 +163,20 @@ export function Transcript({
   }
 
   return (
-    <div className="transcript" ref={pane}>
+    <div
+      className="transcript"
+      ref={pane}
+      /*
+       * The one place that decides whether the pane follows: the person's own hand. A
+       * programmatic scroll fires this too, and lands within the slack, so following
+       * stays on until somebody deliberately scrolls away.
+       */
+      onScroll={(event) => {
+        const node = event.currentTarget;
+        stick.current =
+          node.scrollHeight - node.scrollTop - node.clientHeight < 80;
+      }}
+    >
       {events.map((event) => {
         switch (event.type) {
           case 'user.message':
@@ -163,12 +190,19 @@ export function Transcript({
             return (
               <div className="row row-agent" key={event.id}>
                 <div className="bubble bubble-agent">
-                  {event.reasoning !== undefined ? (
+                  {event.reasoning === undefined ? null : (
+                    /*
+                     * Folded, and left to the person's own click: this model thinks on
+                     * every ordinary turn, so an open bubble would be a wall of working
+                     * in front of the answer it produced. The line says what it cost
+                     * instead of what it is doing, because by the time it is stored the
+                     * thinking is over.
+                     */
                     <details className="thinking">
-                      <summary>thinking</summary>
+                      <summary>{thoughtFor(event.reasoningMs)}</summary>
                       <p>{event.reasoning}</p>
                     </details>
-                  ) : null}
+                  )}
                   {event.text}
                 </div>
               </div>
@@ -307,8 +341,16 @@ export function Transcript({
       {live.reasoning.length > 0 ? (
         <div className="row row-agent">
           <div className="bubble bubble-agent bubble-thinking">
-            <details className="thinking" open>
-              <summary>thinking</summary>
+            {/*
+             * Folded while it happens too — the label is the whole thing on screen
+             * until the answer starts. "Thinking" is present tense and only true until
+             * the first word of the reply, when the bubble becomes the record of a
+             * thought that is over.
+             */}
+            <details className="thinking">
+              <summary>
+                {live.text.length > 0 ? thoughtFor(live.thoughtMs) : 'Thinking'}
+              </summary>
               <p>{live.reasoning}</p>
             </details>
           </div>
@@ -352,4 +394,31 @@ function summarise(args: Record<string, unknown>): string {
     );
   }
   return parts.join('  ');
+}
+
+/**
+ * What a folded thought says about itself.
+ *
+ * Past tense with the number it cost — "Thought for 12s" — because the person is
+ * looking at an answer that is already there, and "thinking" in front of a finished
+ * reply claims something that is not happening. A thought whose length was never
+ * measured, which is every message written before the number was stored, says what it
+ * can and no more.
+ */
+function thoughtFor(ms: number | undefined): string {
+  if (ms === undefined) {
+    return 'Thought';
+  }
+  const seconds = Math.round(ms / 1000);
+  if (seconds < 1) {
+    return 'Thought for a moment';
+  }
+  if (seconds < 60) {
+    return `Thought for ${String(seconds)}s`;
+  }
+  const minutes = Math.floor(seconds / 60);
+  const rest = seconds % 60;
+  return rest === 0
+    ? `Thought for ${String(minutes)}m`
+    : `Thought for ${String(minutes)}m ${String(rest)}s`;
 }

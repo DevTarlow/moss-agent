@@ -198,11 +198,21 @@ try {
     problems.push('the model said nothing');
   } else {
     console.log('answer     ', JSON.stringify(answer.text.slice(0, 200)));
-    console.log(
-      'reasoning  ',
+    /*
+     * The characters are what the request replays next turn; the seconds are what the
+     * window draws as "Thought for 4s" on a folded line. It is measured from the
+     * deltas, so a real run is the only place that proves the number is a duration
+     * rather than a zero.
+     */
+    const thinking =
       answer.reasoning === undefined
         ? 'none'
-        : `${String(answer.reasoning.length)} characters`,
+        : `${String(answer.reasoning.length)} characters`;
+    console.log(
+      'reasoning  ',
+      answer.reasoningMs === undefined
+        ? thinking
+        : `${thinking}, ${(answer.reasoningMs / 1000).toFixed(1)}s to the first word`,
     );
   }
 

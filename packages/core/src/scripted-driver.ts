@@ -34,17 +34,37 @@ function chunks(text: string): string[] {
   return out;
 }
 
+/**
+ * What a scripted response thought before it spoke.
+ *
+ * The model this app is built for fills `reasoning_content` on ordinary turns, so
+ * the window folds a thinking bubble and then says how long it took. A scripted turn
+ * with no thinking in it would be the one shape that never shows that, so it has
+ * some — canned, like everything else here.
+ */
+const THOUGHT =
+  'They asked about the file. Read it first, then say what the second line is ' +
+  'rather than guessing at it.';
+
+async function* thought(): AsyncGenerator<DriverEvent> {
+  for (const chunk of chunks(THOUGHT)) {
+    yield {type: 'reasoning', text: chunk, partial: true};
+    await sleep(CHUNK_MS);
+  }
+}
+
 export function createScriptedDriver(): TurnDriver {
   return {
     async *run(input: DriverRun): AsyncGenerator<DriverEvent> {
       yield {type: 'step'};
+      yield* thought();
 
       const opening = 'Let me look at that.';
       for (const chunk of chunks(opening)) {
         yield {type: 'text', text: chunk, partial: true};
         await sleep(CHUNK_MS);
       }
-      yield {type: 'message', text: opening};
+      yield {type: 'message', text: opening, reasoning: THOUGHT};
 
       if (/fail/i.test(input.text)) {
         yield {
@@ -98,12 +118,13 @@ export function createScriptedDriver(): TurnDriver {
         result: 'line one\nline two',
       };
 
+      yield* thought();
       const answer = 'It has two lines; the second one says "line two".';
       for (const chunk of chunks(answer)) {
         yield {type: 'text', text: chunk, partial: true};
         await sleep(CHUNK_MS);
       }
-      yield {type: 'message', text: answer};
+      yield {type: 'message', text: answer, reasoning: THOUGHT};
       yield {type: 'done'};
     },
 
@@ -126,11 +147,12 @@ export function createScriptedDriver(): TurnDriver {
       const answer = declined
         ? 'Fair enough — I left the file alone.'
         : 'Done: it is gone.';
+      yield* thought();
       for (const chunk of chunks(answer)) {
         yield {type: 'text', text: chunk, partial: true};
         await sleep(CHUNK_MS);
       }
-      yield {type: 'message', text: answer};
+      yield {type: 'message', text: answer, reasoning: THOUGHT};
       yield {type: 'done'};
     },
   };

@@ -16,9 +16,18 @@ import type {
 import {latestUiEvent, onUiEvent} from './events';
 
 /** Text that has arrived but is not in the log yet. */
-interface Live {
+export interface Live {
   text: string;
   reasoning: string;
+  /**
+   * When the reasoning began, and how long it had taken by the first word.
+   *
+   * Timed from the same deltas the harness times its own number from, so the folded
+   * bubble says the same thing while the answer is still streaming as it does a
+   * second later, when the message lands and its stored `reasoningMs` takes over.
+   */
+  thoughtStartedAt?: number;
+  thoughtMs?: number;
 }
 
 const NO_LIVE: Live = {text: '', reasoning: ''};
@@ -129,11 +138,28 @@ export function useAgent() {
       }
 
       if (event.type === 'turn.delta') {
-        setLive((previous) =>
-          event.channel === 'text'
-            ? {...previous, text: previous.text + event.text}
-            : {...previous, reasoning: previous.reasoning + event.text},
-        );
+        const now = Date.now();
+        setLive((previous) => {
+          if (event.channel === 'reasoning') {
+            return {
+              ...previous,
+              reasoning: previous.reasoning + event.text,
+              ...(previous.thoughtStartedAt === undefined
+                ? {thoughtStartedAt: now}
+                : {}),
+            };
+          }
+          const began = previous.thoughtStartedAt;
+          return {
+            ...previous,
+            text: previous.text + event.text,
+            // The first word ends the thinking; from here the bubble is a record of
+            // something that is over, and stops saying "Thinking".
+            ...(previous.thoughtMs === undefined && began !== undefined
+              ? {thoughtMs: now - began}
+              : {}),
+          };
+        });
         return;
       }
 

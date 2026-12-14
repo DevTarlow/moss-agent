@@ -102,6 +102,46 @@ describe('a turn', () => {
     expect(events[3]).toMatchObject({text: 'Hello there.', author: 'Moss'});
   });
 
+  /*
+   * The number the window draws as "Thought for 1s".
+   *
+   * It is taken from the deltas rather than from the request, because the request
+   * includes the server reading the prompt — time the model did not spend thinking.
+   * The clock here moves a second per reading, so the number is the measurement rather
+   * than merely present.
+   */
+  it('records how long a response thought before it spoke', async () => {
+    const {engine: turnEngine, store} = engine(
+      fixedDriver({
+        run: [
+          {type: 'step'},
+          {type: 'reasoning', text: 'They want a greeting.', partial: true},
+          {type: 'text', text: 'Hello', partial: true},
+          {
+            type: 'message',
+            text: 'Hello there.',
+            reasoning: 'They want a greeting.',
+          },
+          {type: 'done'},
+        ],
+      }),
+    );
+    const {sessionId} = await turnEngine.start({text: 'Say hello'});
+    const events = await store.read(sessionId);
+    expect(events[3]).toMatchObject({
+      type: 'assistant.message',
+      reasoning: 'They want a greeting.',
+      reasoningMs: 1000,
+    });
+  });
+
+  it('records no thinking time for a response that did not think', async () => {
+    const {engine: turnEngine, store} = engine(fixedDriver({run: ANSWER}));
+    const {sessionId} = await turnEngine.start({text: 'Say hello'});
+    const events = await store.read(sessionId);
+    expect(events[3]).not.toHaveProperty('reasoningMs');
+  });
+
   it('titles a conversation from its first line, not its first paragraph', async () => {
     const {engine: turnEngine, store} = engine(fixedDriver({run: ANSWER}));
     const {sessionId} = await turnEngine.start({

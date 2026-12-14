@@ -118,7 +118,6 @@ export function App() {
             }}
           />
           <Composer
-            disabled={agent.running}
             running={agent.running}
             onSend={(text) => {
               void agent.send(text);
