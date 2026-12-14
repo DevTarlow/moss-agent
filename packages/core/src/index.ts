@@ -109,6 +109,12 @@ export type {CompactorOptions} from './context/summarise.js';
 
 export {describeLocalTime} from './clock.js';
 export {CONTRACT, composeInstruction} from './prompt/instruction.js';
+export {
+  MAX_NOTES_CHARS,
+  MAX_SKILLS,
+  readSpaceNotes,
+} from './prompt/space-notes.js';
+export type {SpaceNotes, SpaceSkill} from './prompt/space-notes.js';
 export type {PromptContext, PromptTool} from './prompt/instruction.js';
 export {
   capturePersonal,

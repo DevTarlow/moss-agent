@@ -30,6 +30,7 @@ import {
   measureContext,
   normaliseEndpoint,
   probeModel,
+  readSpaceNotes,
   samplingFor,
   setupReport,
   renderForSummary,
@@ -209,10 +210,21 @@ function turnEngine(): TurnEngine {
            */
           system: async ({tools, workspaceRoot, history}) => {
             const summary = summaryOf(history);
+            /*
+             * The space's own notes and skills are read here, per request, so a file
+             * somebody just edited reaches the next step of the turn they are watching.
+             * Read, never written: the app puts nothing into a folder it was merely
+             * pointed at.
+             */
+            const space =
+              workspaceRoot === undefined
+                ? undefined
+                : await readSpaceNotes(workspaceRoot);
             return composeInstruction({
               agentName: 'Moss',
               tools,
               ...(workspaceRoot === undefined ? {} : {workspaceRoot}),
+              ...(space === undefined ? {} : {space}),
               ...(summary === undefined ? {} : {summary}),
               memory: await memoryStore().read(),
             });

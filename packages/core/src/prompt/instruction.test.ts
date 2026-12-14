@@ -41,3 +41,53 @@ describe('what the prompt says about changing a file', () => {
     );
   });
 });
+
+describe('what the prompt says about the folder', () => {
+  const withSpace = (space?: {
+    notes?: string;
+    skills: {name: string; description: string; path: string}[];
+    more?: number;
+  }): string =>
+    composeInstruction({
+      agentName: 'Moss',
+      workspaceRoot: '/space',
+      tools: [named('read_file')],
+      ...(space === undefined ? {} : {space}),
+    });
+
+  it('says nothing when the folder has written nothing down', () => {
+    const text = withSpace({skills: []});
+    expect(text).not.toContain('# This space');
+    expect(text).not.toContain('# Skills in this space');
+  });
+
+  it('carries the folder’s notes under the rules, not over them', () => {
+    /*
+     * A project's conventions are guidance about how to work in it, and they must not
+     * outrank the rules that exist because of a failure — a note saying "always reply
+     * with the file's whole contents" would otherwise undo the edit_file rule.
+     */
+    const text = withSpace({notes: 'Use tabs. Never mention the build.', skills: []});
+    expect(text).toContain('# This space');
+    expect(text).toContain('Use tabs.');
+    expect(text).toContain('your rules win');
+    expect(text.indexOf('# This space')).toBeGreaterThan(text.indexOf('How you work:'));
+  });
+
+  it('lists each skill as a file to read, with the count it left out', () => {
+    const text = withSpace({
+      skills: [
+        {
+          name: 'docs',
+          description: 'How this project writes its docs.',
+          path: '.agents/skills/docs/SKILL.md',
+        },
+      ],
+      more: 4,
+    });
+    expect(text).toContain(
+      '- docs — .agents/skills/docs/SKILL.md: How this project writes its docs.',
+    );
+    expect(text).toContain('(and 4 more, not listed.)');
+  });
+});
