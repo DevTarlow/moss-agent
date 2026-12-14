@@ -1,6 +1,8 @@
-# Moss Agent
-
-A local-first desktop AI agent that connects to a model server running on your own computer.
+<div align="center">
+  <img src="apps/desktop/assets/moss-logo.png" alt="Moss Agent icon" width="128" height="128" />
+  <h1>Moss Agent</h1>
+  <p>A local-first desktop AI agent that connects to a model server running on your own computer.</p>
+</div>
 
 Moss Agent keeps things focused: one window, one conversation at a time, and explicit access only to the folders (**Spaces**) you choose. It ships no model weights, downloads nothing in the background, and requires no cloud account or API keys—it simply talks to an OpenAI-compatible local server (such as `llama.cpp`) at `http://127.0.0.1:8080/v1` by default.
 
