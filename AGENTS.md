@@ -456,6 +456,13 @@ listed, and each one is here because a build got it wrong once.
     than a missing one — nobody can tell it is wrong. `verify` reads the drawn `<time>`, its
     `datetime` and its tooltip off a real window.
 
+    **A call that went fine is quiet; nothing else is.** The tool row's `ok` and its time
+    appear on hover, because a column of the same word teaches the eye to skip the column
+    — and the one thing that must never be skipped is sitting in it. A refused call, a
+    call still running and a card waiting keep their word and their colour at all times.
+    Invisible rather than absent, so a screen reader still reads the state, and revealed
+    on `:focus-within` as well, which is the same rule the rail's ⋯ follows.
+
 ## The phases
 
 Each phase ends in something you can look at, and one commit.

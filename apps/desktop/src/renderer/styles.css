@@ -865,6 +865,32 @@ summary {
   color: var(--danger);
 }
 
+/*
+ * A call that finished fine says so when it is looked at, and not before.
+ *
+ * "ok" on every row is a column of the same word with a clock beside it, and neither is
+ * what somebody scrolling back is reading for. Hiding both leaves the exception loud: a
+ * refused call, one still running and a card waiting all keep their word and their
+ * colour, so a failure is found in one pass down the transcript rather than by checking
+ * each row. A call that has not finished is never quiet, because "running" is the only
+ * thing on screen that says the turn is doing something.
+ *
+ * Revealed on hover and on focus within, like the rail's ⋯, and invisible rather than
+ * absent: the text is still in the accessibility tree, so the state a screen reader
+ * reads does not depend on a pointer being over the row.
+ */
+.tool-quiet .tool-state,
+.tool-quiet .stamp {
+  opacity: 0;
+}
+
+.tool-quiet:hover .tool-state,
+.tool-quiet:hover .stamp,
+.tool-quiet:focus-within .tool-state,
+.tool-quiet:focus-within .stamp {
+  opacity: 1;
+}
+
 .card {
   padding: 12px 14px;
   border: 1px solid var(--line);

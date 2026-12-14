@@ -139,6 +139,36 @@ describe('the transcript', () => {
   });
 
   /*
+   * A finished call is quiet, and everything that is not finished is not.
+   *
+   * The quietness is CSS, so what a test can hold is the decision that turns it on: a
+   * successful call, and only that. A refused call going quiet would hide the one word
+   * down the whole transcript worth finding, and a card waiting is the turn standing
+   * still waiting for an answer.
+   */
+  it('keeps a call that went fine quiet, and a refused one loud', () => {
+    const answered = (ok: boolean, id: string): SessionEvent[] => [
+      DELETE,
+      {
+        id,
+        sessionId: SESSION,
+        at: AT,
+        turnId: 't1',
+        type: 'tool.result',
+        callId: 'call-1',
+        tool: 'delete_file',
+        ok,
+        result: ok ? 'gone' : 'refused',
+      },
+    ];
+    expect(render(answered(true, 'r5'))).toContain('tool-quiet');
+    expect(render(answered(false, 'r6'))).not.toContain('tool-quiet');
+    /* Still running, and parked on a card: both say something the person needs. */
+    expect(render([DELETE])).not.toContain('tool-quiet');
+    expect(render([DELETE], [GATE])).not.toContain('tool-quiet');
+  });
+
+  /*
    * The card is the whole reason the gate exists: a person approving a deletion has to
    * see what is being deleted, and a card that named a file and a verb would be asking
    * them to agree to something they cannot see.

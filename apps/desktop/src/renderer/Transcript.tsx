@@ -334,11 +334,19 @@ export function Transcript({
           case 'tool.call': {
             const result = results.get(event.callId);
             const gate = waiting.get(event.callId);
+            /*
+             * A call that finished fine is the ordinary case, and saying "ok" on every
+             * one of them is a column of the same word with a clock beside it. It stays
+             * quiet until the row is looked at. What the quietness buys is the
+             * exception: a refused call, a call still running and a card waiting all
+             * keep their word and their colour, so the eye finds them in one pass.
+             */
+            const quiet = gate === undefined && result?.ok === true;
             return (
               <Fragment key={event.id}>
                 {dayOpens.has(event.id) ? <DayBreak at={event.at} /> : null}
                 <div className="row row-tool">
-                  <div className="tool">
+                  <div className={quiet ? 'tool tool-quiet' : 'tool'}>
                     <span className="tool-name">{event.tool}</span>
                     <span className="tool-args">{summarise(event.args)}</span>
                     {gate !== undefined ? (
