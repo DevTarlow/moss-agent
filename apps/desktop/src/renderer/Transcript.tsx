@@ -177,6 +177,17 @@ export function Transcript({
           node.scrollHeight - node.scrollTop - node.clientHeight < 80;
       }}
     >
+      {/*
+       * The one thing in this pane worth interrupting for. It changes when a card
+       * appears and when it is answered, and never with the stream — the answer itself
+       * is not a live region, because per-token updates would read it out a word at a
+       * time.
+       */}
+      <p className="sr-only" role="status">
+        {gates.length === 0
+          ? ''
+          : `${String(gates.length)} ${gates.length === 1 ? 'approval is' : 'approvals are'} waiting`}
+      </p>
       {events.map((event) => {
         switch (event.type) {
           case 'user.message':
@@ -297,7 +308,9 @@ export function Transcript({
           case 'turn.failed':
             return (
               <div className="row row-status" key={event.id}>
-                <span className="status-bad">{event.message}</span>
+                <span className="status-bad" role="alert">
+                  {event.message}
+                </span>
               </div>
             );
 

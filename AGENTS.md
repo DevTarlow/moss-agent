@@ -622,6 +622,26 @@ thing than type at it. A reply is read once, quickly, between other work.
 - **Explain, never condescend.** Plain words are not a smaller finding: the detail that
   decides something stays, in words that do not need a glossary.
 
+## Frontend & UI standards
+
+**Load `modern-web-guidance` before you touch markup, CSS or any `src/renderer`
+component.** It lives in `.agents/skills/modern-web-guidance/` and is searched with
+`env -u LD_LIBRARY_PATH npx -y modern-web-guidance@latest search "<2-5 word query>"`;
+the `env -u` is not optional here, because node fails on `GLIBCXX` otherwise. Retrieve
+the guide it returns and follow it instead of inventing the pattern.
+
+**Reach for the platform before writing the workaround.** Semantic markup, native
+`<dialog>`/`popover`/`<details>`, container queries, `:focus-visible`, `field-sizing`,
+`content-visibility` and the `:root` tokens beat a custom widget, a JS shim or a
+dependency. The window is one Chromium — 152 in Electron 44 — with no browser matrix to
+satisfy, so a feature the guide calls "Newly available" needs no fallback here. Write
+the modern thing directly, and do not add a polyfill nobody will delete.
+
+**Accessibility is a build step, not a review at the end.** Every control keeps a
+visible focus ring, every overlay traps focus, closes on Escape and hands focus back,
+streamed text is announced once when it lands rather than per token, and every colour
+pair is measured against 4.5:1 in both themes before it ships.
+
 ## House style
 
 - **Comments explain why.** The code says what it does. A comment that restates

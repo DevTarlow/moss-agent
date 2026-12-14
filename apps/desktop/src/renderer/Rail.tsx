@@ -1,4 +1,4 @@
-import {useEffect, useState} from 'react';
+import {useEffect, useRef, useState} from 'react';
 import type {KeyboardEvent as ReactKeyboardEvent} from 'react';
 
 import type {SessionSummary} from '@moss/core';
@@ -693,31 +693,76 @@ function RowMenu({
   items: Array<{text: string; onPick: () => void; danger?: boolean}>;
 }) {
   const [at, setAt] = useState<{top: number; left: number}>();
+  const trigger = useRef<HTMLButtonElement>(null);
+  const menu = useRef<HTMLDivElement>(null);
 
+  /*
+   * Closed by Escape, a click, a resize or a scroll — and by nothing else.
+   *
+   * The listener used to close on *any* keydown, so the first Tab unmounted the menu it
+   * had just been opened from, and every item behind `role="menuitem"` was reachable
+   * only with a mouse. Escape closes and hands focus back to the `⋯`, which is where a
+   * person looking at a closed menu expects to be.
+   */
   useEffect(() => {
     if (at === undefined) {
       return;
     }
-    const close = (): void => {
+    const dismiss = (): void => {
       setAt(undefined);
+      trigger.current?.focus();
     };
-    window.addEventListener('click', close);
-    window.addEventListener('resize', close);
-    window.addEventListener('scroll', close, true);
-    window.addEventListener('keydown', close);
+    const onKey = (event: KeyboardEvent): void => {
+      if (event.key === 'Escape') {
+        dismiss();
+      }
+    };
+    window.addEventListener('click', dismiss);
+    window.addEventListener('resize', dismiss);
+    window.addEventListener('scroll', dismiss, true);
+    window.addEventListener('keydown', onKey);
+    /* The first item takes focus, so the menu is usable the moment it opens. */
+    menu.current?.querySelector('button')?.focus();
     return () => {
-      window.removeEventListener('click', close);
-      window.removeEventListener('resize', close);
-      window.removeEventListener('scroll', close, true);
-      window.removeEventListener('keydown', close);
+      window.removeEventListener('click', dismiss);
+      window.removeEventListener('resize', dismiss);
+      window.removeEventListener('scroll', dismiss, true);
+      window.removeEventListener('keydown', onKey);
     };
   }, [at]);
+
+  /* Arrows walk the items, Home and End go to the ends, Tab leaves. */
+  const walk = (event: ReactKeyboardEvent<HTMLDivElement>): void => {
+    const entries = Array.from(
+      event.currentTarget.querySelectorAll('button'),
+    ) as HTMLButtonElement[];
+    if (entries.length === 0) {
+      return;
+    }
+    const index = entries.indexOf(document.activeElement as HTMLButtonElement);
+    const step =
+      event.key === 'ArrowDown'
+        ? (index + 1) % entries.length
+        : event.key === 'ArrowUp'
+          ? (index <= 0 ? entries.length : index) - 1
+          : event.key === 'Home'
+            ? 0
+            : event.key === 'End'
+              ? entries.length - 1
+              : -1;
+    if (step === -1) {
+      return;
+    }
+    event.preventDefault();
+    entries[step]?.focus();
+  };
 
   return (
     <>
       <button
         type="button"
         className="row-more"
+        ref={trigger}
         aria-haspopup="menu"
         aria-expanded={at !== undefined}
         aria-label={label}
@@ -739,23 +784,40 @@ function RowMenu({
             left: Math.max(4, rect.right - MENU_WIDTH),
           });
         }}
+        onKeyDown={(event) => {
+          /* ArrowDown from the trigger opens onto the first item, as a menu should. */
+          if (event.key === 'ArrowDown') {
+            event.preventDefault();
+            event.currentTarget.click();
+          }
+        }}
       >
         ⋯
       </button>
       {at === undefined ? null : (
         <div
           className="row-menu"
+          ref={menu}
           role="menu"
           aria-label={label}
           style={{top: at.top, left: at.left}}
+          onKeyDown={walk}
         >
           {items.map((item) => (
             <button
               key={item.text}
               type="button"
               role="menuitem"
+              tabIndex={-1}
               className={item.danger === true ? 'menu-danger' : undefined}
               onClick={() => {
+                /*
+                 * Focus goes back to the trigger before the action runs, so a menu
+                 * item that does not open a field of its own leaves the person where
+                 * they were rather than on a detached body. A rename input that mounts
+                 * with `autoFocus` takes it back a moment later.
+                 */
+                trigger.current?.focus();
                 setAt(undefined);
                 item.onPick();
               }}

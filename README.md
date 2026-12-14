@@ -49,6 +49,10 @@ has to be checked twice.
 
 **Settings** is one screen, opened from the cog in the top right — or by clicking the
 model badge, because a status you want to change should answer to being clicked. It
+closes on `Escape`, on the Close button, or on a click outside it, and while it is open
+it keeps the keyboard: `Tab` stays inside the screen and comes back out to the cog
+afterwards, because a panel that covers the window should not let you type into what is
+behind it. It
 has the server, the folders the file tools may work in, how the model is asked to
 sample, what a turn may spend, and memory — the last of which you can read and
 correct, because an agent that remembers things about you should show you what it
@@ -88,7 +92,9 @@ than disappearing from the list it belongs to.
 **The rail is a keyboard list.** Tab reaches a conversation, the arrows walk up and down
 it, Enter opens the one you are on, and `Ctrl`/`Cmd`+`N` starts a new conversation in the
 folder you are looking at. Every row and folder has a visible focus ring, so where you are
-is never a guess. The list is read from the conversation files and remembered between
+is never a guess, and the ⋯ menu on a row is a keyboard menu too: it opens onto its first
+item, the arrows walk it, `Enter` picks and `Escape` closes it and puts you back on the
+row you opened it from. The list is read from the conversation files and remembered between
 reads — a stat per conversation rather than a re-read — which is what keeps a hundred
 conversations from costing anything each time you send a message.
 

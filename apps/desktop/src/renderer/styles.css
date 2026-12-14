@@ -16,9 +16,22 @@
   --line-soft: #1d222a;
   --text: #e6e8ee;
   --text-dim: #9aa1b1;
-  --text-faint: #6a7383;
+  /*
+   * Measured, not chosen by eye: 5.06:1 against the lightest surface it sits on
+   * (--bg-raised). The old value was 3.49:1, which is why the rail's second line and
+   * every tool argument were the first thing to disappear for anybody with ordinary
+   * eyesight in a bright room.
+   */
+  --text-faint: #868e9d;
   --accent: #6ea86b;
   --accent-soft: rgba(110, 168, 107, 0.14);
+  /* The label on top of --accent. Dark ink on a light green, so it is per theme. */
+  --on-accent: #0d120c;
+  --danger: #d0796a;
+  --danger-line: #9d5c4b;
+  --warn: #d4ab72;
+  --warn-line: #8a6c40;
+  --warn-soft: rgba(212, 171, 114, 0.08);
   --radius: 10px;
   --font:
     -apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Roboto, sans-serif;
@@ -35,9 +48,18 @@
     --line-soft: #e9ecf1;
     --text: #16191f;
     --text-dim: #5b6373;
-    --text-faint: #8b93a3;
-    --accent: #3f7d3c;
-    --accent-soft: rgba(63, 125, 60, 0.1);
+    /* 4.64:1 against --bg-raised; the old #8b93a3 was 2.71:1, which is not text. */
+    --text-faint: #646c7a;
+    /* Darkened so the accent still reads as text on --bg-raised (5.24:1), which is
+       the selected space row and the one place accent-on-raised appears. */
+    --accent: #357031;
+    --accent-soft: rgba(53, 112, 49, 0.1);
+    --on-accent: #ffffff;
+    --danger: #a8492f;
+    --danger-line: #b4523f;
+    --warn: #806226;
+    --warn-line: #a07d3f;
+    --warn-soft: rgba(128, 98, 38, 0.08);
   }
 }
 
@@ -65,6 +87,36 @@ button,
 textarea {
   font: inherit;
   color: inherit;
+}
+
+/*
+ * The one focus ring, for everything the keyboard can reach.
+ *
+ * `:focus-visible` rather than `:focus`, so a click does not draw it. A real ring
+ * rather than a border recolour, because a 1px border at these contrasts is a focus
+ * indicator nobody can find. Four rules used to set `outline: none` and put nothing
+ * back — the composer among them, which is the one control this app exists for.
+ */
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+
+/*
+ * Brisk and explicit: 160ms, named properties only, on a curve that decelerates.
+ * `transition: all` would also animate sizes and colours that were never meant to
+ * move, and the rail's rows change size when a chip appears.
+ */
+button,
+input,
+textarea,
+summary {
+  transition:
+    background-color 160ms cubic-bezier(0.22, 1, 0.36, 1),
+    border-color 160ms cubic-bezier(0.22, 1, 0.36, 1),
+    color 160ms cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 160ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 /* The frame: a header, the panes, a status line. */
@@ -296,7 +348,6 @@ textarea {
 
 .rail-search:focus {
   border-color: var(--accent);
-  outline: none;
 }
 
 .icon-button.is-on {
@@ -425,7 +476,12 @@ textarea {
   border-radius: var(--radius);
   background: var(--bg-panel);
   resize: none;
-  outline: none;
+}
+
+/* The ring is the global one; the border goes green as well, because this box is
+   where the person's hands are and a ring alone is easy to lose at 14px. */
+.composer textarea:focus-visible {
+  border-color: var(--accent);
 }
 
 .composer textarea:disabled,
@@ -448,7 +504,7 @@ textarea {
 .composer button {
   border-color: var(--accent);
   background: var(--accent);
-  color: #0d120c;
+  color: var(--on-accent);
   font-weight: 600;
 }
 
@@ -470,12 +526,19 @@ textarea {
   font-size: 11.5px;
 }
 
+/*
+ * The data folder, truncated from its end like every other string.
+ *
+ * This was `direction: rtl` to keep the deepest segment on screen, which moved the
+ * leading slash to the end of the rendered text: `/tmp/moss-verify-D8U60f` showed as
+ * `tmp/moss-verify-D8U60f/`. A path with its root in the wrong place is worse than a
+ * path with its tail cut off, and `title` carries the whole one either way.
+ */
 .statusbar-path {
   overflow: hidden;
   font-family: var(--mono);
   text-overflow: ellipsis;
   white-space: nowrap;
-  direction: rtl;
 }
 
 /* A conversation, one row per stored event. */
@@ -621,7 +684,7 @@ textarea {
 }
 
 .tool-state-no {
-  color: #c2705f;
+  color: var(--danger);
 }
 
 .card {
@@ -694,7 +757,7 @@ textarea {
   border: 1px solid var(--accent);
   border-radius: 8px;
   background: var(--accent);
-  color: #0d120c;
+  color: var(--on-accent);
   font-size: 12.5px;
   font-weight: 600;
   cursor: pointer;
@@ -727,7 +790,7 @@ textarea {
 }
 
 .status-bad {
-  color: #c2705f;
+  color: var(--danger);
   font-size: 12.5px;
 }
 
@@ -737,8 +800,8 @@ textarea {
 }
 
 .chip-warn {
-  border-color: #7a5f38;
-  color: #c9a066;
+  border-color: var(--warn-line);
+  color: var(--warn);
 }
 
 /* The rail. */
@@ -840,7 +903,7 @@ textarea {
 }
 
 .row-menu .menu-danger {
-  color: #c2705f;
+  color: var(--danger);
 }
 
 /* The row's two lines: the name, then how big it is and how long ago it moved. */
@@ -894,9 +957,9 @@ textarea {
 .chip-waiting {
   flex: none;
   padding: 1px 6px;
-  border: 1px solid #7a5f38;
+  border: 1px solid var(--warn-line);
   border-radius: 999px;
-  color: #c9a066;
+  color: var(--warn);
   font-size: 10px;
   white-space: nowrap;
 }
@@ -921,11 +984,11 @@ textarea {
 
 /* A conversation whose file cannot be read: still a row, so it can be explained. */
 .session-item.is-damaged .session-title {
-  color: #c2705f;
+  color: var(--danger);
 }
 
 .session-item.is-damaged .session-count {
-  color: #c2705f;
+  color: var(--danger);
 }
 
 /* Two selectors deep, so the rule beats `.pane-head h2`'s uppercase. */
@@ -957,32 +1020,50 @@ textarea {
 }
 
 .chip-bad {
-  border-color: #7a4638;
-  color: #c2705f;
+  border-color: var(--danger-line);
+  color: var(--danger);
 }
 
-/* The sheet: the whole of Settings, because there is one setting. */
-.sheet-backdrop {
-  position: fixed;
-  inset: 0;
-  z-index: 20;
-  display: flex;
-  align-items: flex-start;
-  justify-content: center;
-  padding-top: 84px;
-  background: rgba(0, 0, 0, 0.42);
-}
-
-.sheet {
+/*
+ * The sheet: the whole of Settings, because there is one setting.
+ *
+ * It is a native `<dialog>`, so the frame and the scrim are drawn here but the
+ * behaviour is the platform's: focus goes in and comes back out, Tab cannot leave,
+ * Escape closes, and `closedby="any"` makes a click on the scrim do the same. A div
+ * with `role="dialog"` could claim all four and delivered none of them.
+ */
+.sheet-dialog {
   width: 560px;
   max-width: calc(100vw - 48px);
   max-height: calc(100vh - 140px);
-  overflow-y: auto;
-  padding: 18px 20px 20px;
+  margin: 84px auto auto;
+  padding: 0;
   border: 1px solid var(--line);
   border-radius: 14px;
   background: var(--bg-panel);
+  color: var(--text);
   box-shadow: 0 18px 50px rgba(0, 0, 0, 0.45);
+}
+
+/*
+ * The scrim, and the rule that keeps the panes behind it still: without
+ * `overscroll-behavior` a wheel over the sheet's end scrolls the transcript
+ * underneath, which reads as the window moving under your hands.
+ */
+.sheet-dialog::backdrop {
+  background: rgba(0, 0, 0, 0.42);
+  overscroll-behavior: contain;
+  overflow: hidden;
+}
+
+.sheet-dialog:modal {
+  overscroll-behavior: contain;
+}
+
+.sheet {
+  max-height: calc(100vh - 142px);
+  overflow-y: auto;
+  padding: 18px 20px 20px;
 }
 
 .sheet-head {
@@ -1016,10 +1097,10 @@ textarea {
 .sheet-warn {
   margin: 14px 0 0;
   padding: 10px 12px;
-  border: 1px solid #7a5f38;
+  border: 1px solid var(--warn-line);
   border-radius: 8px;
-  background: rgba(201, 160, 102, 0.08);
-  color: #c9a066;
+  background: var(--warn-soft);
+  color: var(--warn);
   font-size: 12.5px;
 }
 
@@ -1050,7 +1131,6 @@ textarea {
   color: var(--text);
   font-family: var(--mono);
   font-size: 12.5px;
-  outline: none;
 }
 
 .field-input:focus {
@@ -1121,7 +1201,6 @@ textarea {
 }
 
 .field-area:focus {
-  outline: none;
   border-color: var(--accent);
 }
 
@@ -1170,11 +1249,11 @@ textarea {
 }
 
 .setup-warn .setup-dot {
-  background: #cfa25a;
+  background: var(--warn);
 }
 
 .setup-problem .setup-dot {
-  background: #c96a5f;
+  background: var(--danger);
 }
 
 .setup-title {
@@ -1396,7 +1475,7 @@ textarea {
 
 .space-problem {
   margin: 2px 0 6px;
-  color: #c2705f;
+  color: var(--danger);
   font-family: var(--mono);
   font-size: 11px;
   line-height: 1.5;
@@ -1497,4 +1576,39 @@ textarea {
 
 .icon-button.is-busy {
   color: var(--accent);
+}
+
+/*
+ * Reduced motion.
+ *
+ * Nothing in this window moves: the transitions above change colour and opacity, and
+ * colour changes stay useful when somebody has asked for less motion, so they are left
+ * alone. The one thing that repeats for ever is the running dot, and a pulse that
+ * never ends is exactly what `prefers-reduced-motion` is for — it stays visible, it
+ * just stops breathing.
+ */
+@media (prefers-reduced-motion: reduce) {
+  .run-dot {
+    animation: none;
+    opacity: 1;
+  }
+}
+
+/*
+ * Said to a screen reader, not drawn.
+ *
+ * The transcript cannot be a live region: it re-renders per token, and a region that
+ * announced its own contents would read the answer out one word at a time. So the
+ * things worth interrupting for get a line of their own, here, and the transcript stays
+ * something the person reads at their own pace.
+ */
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
 }

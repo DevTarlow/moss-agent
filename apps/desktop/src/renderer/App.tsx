@@ -97,7 +97,9 @@ export function App() {
           <div className="pane-head">
             <h2 className="chat-title">{title}</h2>
             {agent.problem === undefined ? null : (
-              <span className="status-bad">{agent.problem}</span>
+              <span className="status-bad" role="alert">
+                {agent.problem}
+              </span>
             )}
           </div>
           <Transcript
@@ -143,7 +145,13 @@ export function App() {
       ) : null}
 
       <footer className="statusbar">
-        <span>{agent.status ?? 'Starting'}</span>
+        {/*
+         * The one line the main process pushes: "Ready." at load. A polite region
+         * rather than decoration, because it is the only thing that says the app came
+         * up, and a window that is silent is a window a screen reader user cannot
+         * tell from one that crashed.
+         */}
+        <span role="status">{agent.status ?? 'Starting'}</span>
         <span className="statusbar-path" title={agent.info?.dataDir}>
           {agent.info?.dataDir ?? ''}
         </span>

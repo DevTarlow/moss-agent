@@ -1,4 +1,4 @@
-import {useEffect, useState} from 'react';
+import {useEffect, useRef, useState} from 'react';
 
 import type {ModelStatus, Settings, SetupReport} from '@moss/core';
 
@@ -36,6 +36,40 @@ export function SettingsCard({
   const [saved, setSaved] = useState<string>();
 
   /*
+   * The sheet is a native modal.
+   *
+   * `showModal()` is what supplies the four things the div this replaced claimed and
+   * did not do: focus moves in, Tab cannot leave, Escape closes, and focus goes back
+   * to whatever opened it. `closedby="any"` adds the click on the scrim, which used to
+   * be the only dismissal and was the one that lost an unsaved memory draft.
+   *
+   * `onClose` is read through a ref so the effect can depend on nothing at all: a
+   * captured callback would re-run `showModal()` on every parent render, and calling
+   * it on a dialog that is already open throws.
+   */
+  const sheet = useRef<HTMLDialogElement>(null);
+  const close = useRef(onClose);
+
+  useEffect(() => {
+    close.current = onClose;
+  });
+
+  useEffect(() => {
+    const node = sheet.current;
+    if (node === null) {
+      return;
+    }
+    node.showModal();
+    const closed = (): void => {
+      close.current();
+    };
+    node.addEventListener('close', closed);
+    return () => {
+      node.removeEventListener('close', closed);
+    };
+  }, []);
+
+  /*
    * One read on open, rather than a form that saves what it half-loaded. The document
    * is the source of every field here, so a failed read leaves the fields empty and
    * the Save buttons unable to write a stale value over a good one.
@@ -70,7 +104,13 @@ export function SettingsCard({
     return () => {
       cancelled = true;
     };
-  }, [agent]);
+    /*
+     * The three callbacks, not `agent`. `agent` is a new object on every render of the
+     * window, and this effect re-ran on every streamed token: three IPC reads per
+     * token, and `setDraft(stored.text)` on the way through, which threw away whatever
+     * the person had typed into Memory without saying so.
+     */
+  }, [agent.settings, agent.memory, agent.setupReport]);
 
   const test = async (): Promise<void> => {
     setBusy(true);
@@ -108,28 +148,25 @@ export function SettingsCard({
   const mode = document?.samplingMode ?? report?.profile?.defaultMode ?? '';
 
   return (
-    <div
-      className="sheet-backdrop"
-      onClick={() => {
-        onClose();
-      }}
+    <dialog
+      className="sheet-dialog"
+      ref={sheet}
+      aria-labelledby="settings-title"
+      {...({closedby: 'any'} as Record<string, string>)}
     >
-      <div
-        className="sheet"
-        role="dialog"
-        aria-label="Settings"
-        onClick={(event) => {
-          event.stopPropagation();
-        }}
-      >
+      <div className="sheet">
         <div className="sheet-head">
-          <h2>Settings</h2>
+          <h2 id="settings-title">Settings</h2>
           <button type="button" className="button-quiet" onClick={onClose}>
             Close
           </button>
         </div>
 
-        {problem === undefined ? null : <p className="status-bad">{problem}</p>}
+        {problem === undefined ? null : (
+          <p className="status-bad" role="alert">
+            {problem}
+          </p>
+        )}
 
         <section className="group">
           <h3>Model server</h3>
@@ -279,14 +316,17 @@ export function SettingsCard({
         </section>
 
         <section className="group">
-          <h3>Memory</h3>
+          <h3 id="settings-memory">Memory</h3>
           <p className="group-note">
             Everything here goes into every prompt, so it is facts rather than
             notes. The app adds to it as you talk; you can correct it here at
             any time.
           </p>
+          {/* Named by its own heading rather than a second visible label, which would
+              be the word "Memory" twice in a row. */}
           <textarea
             className="field-area"
+            aria-labelledby="settings-memory"
             value={draft}
             spellCheck={false}
             rows={8}
@@ -377,9 +417,13 @@ export function SettingsCard({
           </div>
         </section>
 
-        {saved === undefined ? null : <p className="status-quiet">{saved}</p>}
+        {saved === undefined ? null : (
+          <p className="status-quiet" role="status">
+            {saved}
+          </p>
+        )}
       </div>
-    </div>
+    </dialog>
   );
 }
 

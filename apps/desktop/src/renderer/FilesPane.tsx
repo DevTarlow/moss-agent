@@ -48,7 +48,9 @@ export function FilesPane({agent}: {agent: Agent}) {
       );
       setNodes((previous) => ({...previous, [key]: tree}));
     },
-    [agent],
+    // The reader, not `agent`: every streamed token produced a new `agent`, so this
+    // callback — and the effect below that depends on it — was rebuilt per token.
+    [agent.readTree],
   );
 
   const spaceId = active?.id;
@@ -70,7 +72,7 @@ export function FilesPane({agent}: {agent: Agent}) {
     return () => {
       cancelled = true;
     };
-  }, [agent, spaceId]);
+  }, [agent.readTree, spaceId]);
 
   const toggle = useCallback(
     async (space: string, request: string) => {
