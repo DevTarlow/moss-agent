@@ -350,7 +350,9 @@ that builds beats a small one that does not.
 
 The subject is a sentence about behaviour — "The approval card shows the change it is
 asking about" — present tense, no `feat:` or `fix:`. The body says why, and prefers a
-number to an adjective. Then the two trailer lines naming what generated it.
+number to an adjective. Nothing goes after it: **no co-author trailer**, because GitHub
+resolves `Co-Authored-By:` to an account and one author's work then shows two, which is
+a claim the commit cannot support.
 
 **Pushing is the person's, not yours.** Work lands in the working tree and in commits on
 `main`; the push, a branch, a pull request all happen when they ask for one. CI runs on a
