@@ -1,5 +1,6 @@
 import {useEffect, useRef, useState} from 'react';
 import type {KeyboardEvent as ReactKeyboardEvent} from 'react';
+import {createPortal} from 'react-dom';
 
 /**
  * The ⋯ on a row, and the menu it opens.
@@ -9,6 +10,14 @@ import type {KeyboardEvent as ReactKeyboardEvent} from 'react';
  * would drift apart. The menu is fixed to the window rather than laid out inside the
  * row, because the rail is a scroller and a menu inside it is cut off at the bottom
  * exactly when it is opened on the last row of a long list.
+ *
+ * **And it is a portal, for the same reason one step further out.** `position: fixed`
+ * means "the viewport" only while no ancestor establishes a containing block, and
+ * several things do: `transform`, `filter`, `will-change`, and any layout or paint
+ * containment such as the `content-visibility: auto` on a rail group. When one did, the
+ * menu was laid out against the group instead of the window and then clipped to the
+ * group's own box — in the DOM, styled, visible, and painted nowhere. The arithmetic
+ * below is viewport coordinates, so the element has to live in the viewport's own tree.
  */
 export function RowMenu({
   label,
@@ -119,12 +128,14 @@ export function RowMenu({
       >
         ⋯
       </button>
-      {at === undefined ? null : (
-        <div
-          className="row-menu"
-          ref={menu}
-          role="menu"
-          aria-label={label}
+      {at === undefined
+        ? null
+        : createPortal(
+            <div
+              className="row-menu"
+              ref={menu}
+              role="menu"
+              aria-label={label}
           style={{top: at.top, left: at.left}}
           onKeyDown={walk}
         >
@@ -150,7 +161,8 @@ export function RowMenu({
               {item.text}
             </button>
           ))}
-        </div>
+        </div>,
+        document.body,
       )}
     </>
   );

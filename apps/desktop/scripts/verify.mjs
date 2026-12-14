@@ -717,9 +717,57 @@ try {
     ring.line !== 'none' && ring.width !== '0px',
     `the composer draws no focus ring (${String(ring.width)} ${String(ring.line)})`,
   );
+
+  /*
+   * The row menu, and whether it is where it says it is.
+   *
+   * `position: fixed` means the viewport only while no ancestor establishes a containing
+   * block, and a rail group with `content-visibility` does. That shipped once: the menu
+   * was laid out against the group, clipped to the group's box, and painted nowhere — in
+   * the DOM, styled, `visibility: visible`, and invisible. So the check is not that the
+   * element exists, which it did, but that a point inside it hit-tests to the menu.
+   */
+  await evaluate(`(() => {
+    const more = document.querySelector('.session-item .row-more');
+    if (more !== null) more.click();
+    return 'ok';
+  })()`);
+  await sleep(250);
+  const menu = JSON.parse(
+    await evaluate(`(() => {
+      const node = document.querySelector('.row-menu');
+      if (node === null) return JSON.stringify({drawn: false});
+      const box = node.getBoundingClientRect();
+      const hit = document.elementFromPoint(
+        Math.round(box.left + box.width / 2),
+        Math.round(box.top + box.height / 2),
+      );
+      return JSON.stringify({
+        drawn: true,
+        items: node.querySelectorAll('[role="menuitem"]').length,
+        onTop: hit !== null && (node === hit || node.contains(hit)),
+      });
+    })()`),
+  );
+  check(menu.drawn === true, 'the ⋯ menu did not open');
+  check(menu.items === 3, `the ⋯ menu listed ${String(menu.items)} actions`);
+  check(menu.onTop === true, 'the ⋯ menu is in the DOM and painted nowhere');
+  await cdp.send(DEBUG_PORT, 'Input.dispatchKeyEvent', {
+    type: 'keyDown',
+    ...ESCAPE,
+  });
+  await cdp.send(DEBUG_PORT, 'Input.dispatchKeyEvent', {
+    type: 'keyUp',
+    ...ESCAPE,
+  });
+  await sleep(250);
+  check(
+    (await evaluate(`document.querySelector('.row-menu') === null`)) === true,
+    'Escape did not close the ⋯ menu',
+  );
   console.log(
     'a11y       ',
-    `the sheet is a modal dialog with focus inside it, Escape closed it, the composer draws a ${String(ring.width)} ${String(ring.line)} ring, and a waiting card is announced`,
+    `the sheet is a modal dialog with focus inside it and Escape closes it, the composer draws a ${String(ring.width)} ${String(ring.line)} ring, the ⋯ menu lists ${String(menu.items)} actions and is on top of what it covers, Escape closes it too, and a waiting card is announced`,
   );
 
   const shot = resolve(appRoot, '.moss-verify/window.png');

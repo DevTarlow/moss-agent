@@ -416,6 +416,16 @@ listed, and each one is here because a build got it wrong once.
     place it can be discovered — and the menu cannot reach into React, so it travels to the
     window as an `app.command` over the one event channel rather than as a third one.
 
+    **A `position: fixed` menu is portalled to the body**, and the failure it prevents is
+    invisible in every cheap check. `fixed` means the viewport only while no ancestor
+    establishes a containing block: `transform`, `filter`, `will-change`, or the layout and
+    paint containment that `content-visibility` implies. A rail group carrying
+    `content-visibility: auto` does, and the ⋯ menu was therefore laid out against the group
+    instead of the window, then clipped to the group's own box — in the DOM, styled,
+    `visibility: visible`, `elementFromPoint` returning the rail, and painted nowhere.
+    `verify` now hit-tests a point inside the menu, because "the element exists" was true
+    the whole time it was broken.
+
 ## The phases
 
 Each phase ends in something you can look at, and one commit.
