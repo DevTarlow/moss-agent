@@ -538,8 +538,13 @@ summary {
    * writing. `field-sizing` is the platform doing what the resize handle was for, and
    * the cap is there because a draft longer than nine lines should scroll rather than
    * push the composer over the answer.
+   *
+   * `resize: none` stays, and it is load bearing: an explicit height overrides
+   * `field-sizing`, so one drag of the handle would pin the box at that size for the
+   * rest of the session and quietly undo the whole rule.
    */
   field-sizing: content;
+  resize: none;
   min-height: 2lh;
   max-height: 9lh;
 }
