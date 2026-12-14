@@ -6,20 +6,29 @@ import type {BotProfile, PermissionPreset, Settings} from '@moss/core';
 import {FilesPane} from './FilesPane';
 import type {Agent} from './useAgent';
 
-type InspectorTab = 'files' | 'bot';
+type InspectorTab = 'files' | 'bot' | 'activity';
 
 /**
- * Right-hand tabbed inspector: `Files` (Space tree) and `Bot` (white-box editor
- * for the active Bot's role, instructions, permissions, endpoint, and private memory).
+ * Right-hand tabbed inspector: `Files` (Space tree), `Bot` / `Room` (white-box
+ * profile & memory editor), and `Activity` (checkpoints & delegated handoffs).
  */
 export function InspectorPane({agent}: {agent: Agent}) {
   const [tab, setTab] = useState<InspectorTab>('files');
+  const activeSession = agent.sessions.find((s) => s.id === agent.selectedId);
+  const isRoom = activeSession?.kind === 'room';
   const activeBot = agent.bots.find((bot) => bot.id === agent.shownBotId);
+
+  const tabs: readonly InspectorTab[] = ['files', 'bot', 'activity'];
 
   const onTabKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>): void => {
     if (event.key === 'ArrowRight' || event.key === 'ArrowLeft') {
       event.preventDefault();
-      setTab((prev) => (prev === 'files' ? 'bot' : 'files'));
+      const idx = tabs.indexOf(tab);
+      const next =
+        event.key === 'ArrowRight'
+          ? (idx + 1) % tabs.length
+          : (idx - 1 + tabs.length) % tabs.length;
+      setTab(tabs[next] ?? 'files');
     }
   };
 
@@ -61,7 +70,23 @@ export function InspectorPane({agent}: {agent: Agent}) {
             setTab('bot');
           }}
         >
-          {activeBot?.name ?? 'Bot'}
+          {isRoom ? 'Room' : (activeBot?.name ?? 'Bot')}
+        </button>
+        <button
+          type="button"
+          role="tab"
+          id="tab-activity"
+          aria-selected={tab === 'activity'}
+          aria-controls="panel-activity"
+          tabIndex={tab === 'activity' ? 0 : -1}
+          className={
+            tab === 'activity' ? 'inspector-tab is-active' : 'inspector-tab'
+          }
+          onClick={() => {
+            setTab('activity');
+          }}
+        >
+          Activity
         </button>
       </div>
 
@@ -74,6 +99,15 @@ export function InspectorPane({agent}: {agent: Agent}) {
         >
           <FilesPane agent={agent} />
         </div>
+      ) : tab === 'activity' ? (
+        <div
+          id="panel-activity"
+          role="tabpanel"
+          aria-labelledby="tab-activity"
+          className="inspector-panel inspector-scroll"
+        >
+          <ActivityPanel agent={agent} />
+        </div>
       ) : (
         <div
           id="panel-bot"
@@ -81,13 +115,199 @@ export function InspectorPane({agent}: {agent: Agent}) {
           aria-labelledby="tab-bot"
           className="inspector-panel inspector-scroll"
         >
-          {activeBot === undefined ? (
+          {isRoom && activeSession !== undefined ? (
+            <RoomPanel
+              key={activeSession.id}
+              agent={agent}
+              sessionId={activeSession.id}
+              memberBotIds={activeSession.memberBotIds ?? []}
+              leadBotId={activeSession.leadBotId}
+            />
+          ) : activeBot === undefined ? (
             <p className="empty">Loading bot profile…</p>
           ) : (
             <BotPanel key={activeBot.id} agent={agent} bot={activeBot} />
           )}
         </div>
       )}
+    </div>
+  );
+}
+
+function RoomPanel({
+  agent,
+  sessionId,
+  memberBotIds,
+  leadBotId,
+}: {
+  agent: Agent;
+  sessionId: string;
+  memberBotIds: readonly string[];
+  leadBotId?: string;
+}) {
+  const [memDraft, setMemDraft] = useState('');
+  const [memPath, setMemPath] = useState('');
+  const [saved, setSaved] = useState<string>();
+  const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    let cancelled = false;
+    void agent.getRoomMemory(sessionId).then(
+      (res) => {
+        if (!cancelled) {
+          setMemDraft(res.text);
+          setMemPath(res.path);
+        }
+      },
+      () => undefined,
+    );
+    return () => {
+      cancelled = true;
+    };
+  }, [agent.getRoomMemory, sessionId]);
+
+  return (
+    <div className="bot-inspector">
+      <h3 className="inspector-heading">Members</h3>
+      <ul className="space-plain">
+        {memberBotIds.map((id) => {
+          const bot = agent.bots.find((b) => b.id === id);
+          return (
+            <li key={id}>
+              <span className="space-plain-name">
+                {bot?.name ?? id}
+                {id === leadBotId ? (
+                  <span className="status-quiet"> · lead</span>
+                ) : null}
+              </span>
+              {bot !== undefined && bot.role.length > 0 ? (
+                <span className="space-plain-path">{bot.role}</span>
+              ) : null}
+            </li>
+          );
+        })}
+      </ul>
+
+      <div className="bot-memory-section">
+        <label className="field">
+          <span>Shared room memory</span>
+          <textarea
+            className="field-area"
+            rows={6}
+            value={memDraft}
+            placeholder="Shared notes visible to every bot in this room."
+            spellCheck={false}
+            onChange={(event) => {
+              setMemDraft(event.target.value);
+            }}
+          />
+        </label>
+        <div className="sheet-actions">
+          <button
+            type="button"
+            className="button-quiet"
+            disabled={busy}
+            onClick={() => {
+              setBusy(true);
+              setSaved(undefined);
+              void agent
+                .setRoomMemory(sessionId, memDraft)
+                .then((res) => {
+                  setMemDraft(res.text);
+                  setSaved('Room memory saved.');
+                })
+                .finally(() => {
+                  setBusy(false);
+                });
+            }}
+          >
+            Save room memory
+          </button>
+        </div>
+        {memPath.length > 0 ? (
+          <p className="status-quiet bot-mem-path" title={memPath}>
+            {memPath}
+          </p>
+        ) : null}
+        {saved === undefined ? null : (
+          <p className="status-quiet" role="status">
+            {saved}
+          </p>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function ActivityPanel({agent}: {agent: Agent}) {
+  const handoffs = agent.events.filter((e) => e.type === 'bot.handoff');
+  const checkpoints = agent.events.filter(
+    (e) => e.type === 'checkpoint.created',
+  );
+  const reverted = new Set(
+    agent.events
+      .filter((e) => e.type === 'checkpoint.reverted')
+      .map((e) => e.checkpointId),
+  );
+
+  return (
+    <div className="bot-inspector">
+      <h3 className="inspector-heading">Delegated tasks</h3>
+      {handoffs.length === 0 ? (
+        <p className="status-quiet">No delegated tasks in this thread yet.</p>
+      ) : (
+        <ul className="space-plain">
+          {handoffs.map((h) => (
+            <li key={h.id}>
+              <span className="space-plain-name">
+                {h.toBotName} · {h.status}
+              </span>
+              <span className="space-plain-path">{h.task}</span>
+              <button
+                type="button"
+                className="button-quiet"
+                onClick={() => {
+                  void agent.open(h.childSessionId);
+                }}
+              >
+                Open
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+
+      <div className="bot-memory-section">
+        <h3 className="inspector-heading">File checkpoints</h3>
+        {checkpoints.length === 0 ? (
+          <p className="status-quiet">No file checkpoints recorded yet.</p>
+        ) : (
+          <ul className="space-plain">
+            {[...checkpoints].reverse().map((c) => {
+              const undone = reverted.has(c.checkpointId);
+              return (
+                <li key={c.id}>
+                  <span className="space-plain-name">{c.tool}</span>
+                  <span className="space-plain-path">{c.paths.join(', ')}</span>
+                  {undone ? (
+                    <span className="status-quiet">undone</span>
+                  ) : (
+                    <button
+                      type="button"
+                      className="button-quiet"
+                      onClick={() => {
+                        void agent.undoCheckpoint(c.checkpointId);
+                      }}
+                    >
+                      Undo
+                    </button>
+                  )}
+                </li>
+              );
+            })}
+          </ul>
+        )}
+      </div>
     </div>
   );
 }

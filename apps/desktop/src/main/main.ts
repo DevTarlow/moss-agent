@@ -35,6 +35,7 @@ import {
   MemoryStore,
   PluginHost,
   SettingsStore,
+  TeamOrchestrator,
   TurnEngine,
   FALLBACK_WINDOW,
   activeEvents,
@@ -59,6 +60,7 @@ import {
   resolveInsideWorkspace,
   summarise,
   summaryOf,
+  teamPlugin,
   workspaceIn,
 } from '@moss/core';
 import {randomUUID} from 'node:crypto';
@@ -70,8 +72,10 @@ import type {
   BotProfile,
   BudgetSettings,
   CreateBotInput,
+  CreateRoomInput,
   DiscoveredPlugin,
   ModelStatus,
+  MossPlugin,
   PluginSummary,
   Settings,
   SpaceSummary,
@@ -123,9 +127,36 @@ let settings: SettingsStore | undefined;
 let memory: MemoryStore | undefined;
 let checkpoints: CheckpointStore | undefined;
 let bots: BotStore | undefined;
+let team: TeamOrchestrator | undefined;
 let secrets: SecretVault | undefined;
 const scheduler = new EndpointScheduler({defaultMaxConcurrent: 1});
 const pluginHost = new PluginHost();
+
+interface BuiltinPluginSpec {
+  plugin: MossPlugin;
+  defaultEnabled: boolean;
+}
+
+const BUILTIN_PLUGINS: BuiltinPluginSpec[] = [
+  {plugin: teamPlugin, defaultEnabled: true},
+];
+
+function teamOrchestrator(): TeamOrchestrator {
+  if (team === undefined) {
+    team = new TeamOrchestrator({
+      store: sessionStore(),
+      engine: turnEngine(),
+      bots: botStore(),
+      roomsRoot: join(app.getPath('userData'), 'rooms'),
+      botsRoot: join(app.getPath('userData'), 'bots'),
+      onSessionChanged: (sessionId) => {
+        broadcast({type: 'session.changed', sessionId});
+      },
+    });
+    pluginHost.provide('team', team);
+  }
+  return team;
+}
 
 function botStore(): BotStore {
   if (bots === undefined) {
@@ -179,19 +210,44 @@ async function reconcilePlugins(forceReload = false): Promise<{
   plugins: PluginSummary[];
   pluginsDir: string;
 }> {
+  // Ensure core services (`bots`, `team`) exist before mounting built-in plugins.
+  botStore();
+  teamOrchestrator();
+
   const current = await settingsStore().load();
   const prefs = current.plugins ?? {};
   const discovered = await discoverAllPlugins();
   const mounted = new Map(pluginHost.statuses().map((s) => [s.name, s]));
 
-  const discoveredNames = new Set(discovered.map((d) => d.name));
+  const builtinNames = new Set(BUILTIN_PLUGINS.map((b) => b.plugin.name));
+  const discoveredNames = new Set([
+    ...builtinNames,
+    ...discovered.map((d) => d.name),
+  ]);
   for (const name of mounted.keys()) {
     if (!discoveredNames.has(name)) {
       await pluginHost.unload(name);
     }
   }
 
+  for (const spec of BUILTIN_PLUGINS) {
+    const pref = prefs[spec.plugin.name];
+    const enabled = pref?.enabled ?? spec.defaultEnabled;
+    if (!enabled) {
+      if (mounted.has(spec.plugin.name)) {
+        await pluginHost.unload(spec.plugin.name);
+      }
+      continue;
+    }
+    if (forceReload || !mounted.has(spec.plugin.name)) {
+      await pluginHost.mount(spec.plugin, pref?.config ?? {});
+    }
+  }
+
   for (const item of discovered) {
+    if (builtinNames.has(item.name)) {
+      continue;
+    }
     const pref = prefs[item.name];
     const enabled = pref?.enabled === true;
     const approved = !item.requiresApproval || pref?.approved === true;
@@ -215,25 +271,52 @@ async function reconcilePlugins(forceReload = false): Promise<{
   }
 
   const statuses = new Map(pluginHost.statuses().map((s) => [s.name, s]));
-  const summaries: PluginSummary[] = discovered.map((item) => {
-    const pref = prefs[item.name];
-    const enabled = pref?.enabled === true;
-    const approved = !item.requiresApproval || pref?.approved === true;
-    const live = statuses.get(item.name);
-    const error = item.manifestError ?? live?.error;
-    return {
-      name: item.name,
-      ...(item.version === undefined ? {} : {version: item.version}),
-      ...(item.description === undefined ? {} : {description: item.description}),
-      origin: item.origin,
-      enabled,
-      approved,
-      requiresApproval: item.requiresApproval,
-      state: live?.state ?? 'disabled',
-      tools: live?.tools ?? [],
-      ...(error === undefined ? {} : {error}),
-    };
-  });
+  const summaries: PluginSummary[] = [
+    ...BUILTIN_PLUGINS.map((spec): PluginSummary => {
+      const pref = prefs[spec.plugin.name];
+      const enabled = pref?.enabled ?? spec.defaultEnabled;
+      const live = statuses.get(spec.plugin.name);
+      return {
+        name: spec.plugin.name,
+        ...(spec.plugin.version === undefined
+          ? {}
+          : {version: spec.plugin.version}),
+        ...(spec.plugin.description === undefined
+          ? {}
+          : {description: spec.plugin.description}),
+        origin: 'builtin',
+        enabled,
+        approved: true,
+        requiresApproval: false,
+        state: live?.state ?? 'disabled',
+        tools: live?.tools ?? [],
+        ...(live?.error === undefined ? {} : {error: live.error}),
+      };
+    }),
+    ...discovered
+      .filter((item) => !builtinNames.has(item.name))
+      .map((item): PluginSummary => {
+        const pref = prefs[item.name];
+        const enabled = pref?.enabled === true;
+        const approved = !item.requiresApproval || pref?.approved === true;
+        const live = statuses.get(item.name);
+        const error = item.manifestError ?? live?.error;
+        return {
+          name: item.name,
+          ...(item.version === undefined ? {} : {version: item.version}),
+          ...(item.description === undefined
+            ? {}
+            : {description: item.description}),
+          origin: item.origin,
+          enabled,
+          approved,
+          requiresApproval: item.requiresApproval,
+          state: live?.state ?? 'disabled',
+          tools: live?.tools ?? [],
+          ...(error === undefined ? {} : {error}),
+        };
+      }),
+  ];
 
   return {plugins: summaries, pluginsDir: pluginsDir()};
 }
@@ -402,6 +485,13 @@ function turnEngine(): TurnEngine {
             const botMemText = await botStore()
               .memoryStoreFor(bot.id)
               .read();
+            const created = history.find((e) => e.type === 'session.created');
+            const roomMemText =
+              created?.kind === 'room'
+                ? await teamOrchestrator()
+                    .roomMemoryFor(created.sessionId)
+                    .read()
+                : '';
             /*
              * The space's own notes and skills are read here, per request, so a file
              * somebody just edited reaches the next step of the turn they are watching.
@@ -419,6 +509,7 @@ function turnEngine(): TurnEngine {
                 ? {}
                 : {botInstructions: bot.instructions}),
               ...(botMemText.length === 0 ? {} : {botMemory: botMemText}),
+              ...(roomMemText.length === 0 ? {} : {roomMemory: roomMemText}),
               tools,
               ...(workspaceRoot === undefined ? {} : {workspaceRoot}),
               ...(space === undefined ? {} : {space}),
@@ -825,6 +916,19 @@ ipcMain.handle(
           sessionId === undefined
             ? []
             : await sessionStore().read(sessionId).catch(() => []);
+        const createdMeta = existingEvents.find(
+          (e) => e.type === 'session.created',
+        );
+        const mode = input.mode === 'plan' ? 'plan' : 'normal';
+        if (sessionId !== undefined && createdMeta?.kind === 'room') {
+          await teamOrchestrator().sendRoomMessage({
+            sessionId,
+            text: message,
+            mode,
+          });
+          broadcast({type: 'session.changed', sessionId});
+          return {sessionId};
+        }
         const wantedBotId =
           typeof input.botId === 'string' && input.botId.length > 0
             ? input.botId
@@ -836,7 +940,6 @@ ipcMain.handle(
             : (bot.defaultSpaceId ??
               current.activeSpaceId ??
               current.spaces[0]?.id);
-        const mode = input.mode === 'plan' ? 'plan' : 'normal';
         const started = await turn.start({
           ...(sessionId === undefined ? {} : {sessionId}),
           ...(spaceId === undefined ? {} : {spaceId}),
@@ -1264,6 +1367,27 @@ ipcMain.handle(
         const botId =
           typeof input.botId === 'string' ? input.botId.trim() : DEFAULT_BOT_ID;
         const mem = botStore().memoryStoreFor(botId);
+        await mem.save(typeof input.text === 'string' ? input.text : '');
+        return {text: await mem.read()};
+      }
+
+      case 'rooms.create': {
+        const created = await teamOrchestrator().createRoom(
+          input as unknown as CreateRoomInput,
+        );
+        broadcast({type: 'session.changed', sessionId: created.sessionId});
+        return created;
+      }
+
+      case 'rooms.memoryGet': {
+        const sessionId = id(input.sessionId);
+        const mem = teamOrchestrator().roomMemoryFor(sessionId);
+        return {text: await mem.read(), path: mem.filePath()};
+      }
+
+      case 'rooms.memorySet': {
+        const sessionId = id(input.sessionId);
+        const mem = teamOrchestrator().roomMemoryFor(sessionId);
         await mem.save(typeof input.text === 'string' ? input.text : '');
         return {text: await mem.read()};
       }

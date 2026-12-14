@@ -489,7 +489,9 @@ export function createOpenAiDriver(options: OpenAiDriverOptions): TurnDriver {
       let calls: OpenAiToolCall[] = [];
 
       const wireMessages = trimToolOutputsForBudget(
-        messagesFrom(working, system),
+        messagesFrom(working, system, {
+          ...(input.botId === undefined ? {} : {viewerBotId: input.botId}),
+        }),
         wireTokenBudget,
       );
       const releaseSlot =
@@ -908,7 +910,9 @@ export function createOpenAiDriver(options: OpenAiDriverOptions): TurnDriver {
         ...(resolved.model === undefined ? {} : {model: resolved.model}),
         ...(resolved.apiKey === undefined ? {} : {apiKey: resolved.apiKey}),
         messages: [
-          ...messagesFrom(input.history, system),
+          ...messagesFrom(input.history, system, {
+            ...(input.botId === undefined ? {} : {viewerBotId: input.botId}),
+          }),
           {role: 'user', content: nudge},
         ],
         /*

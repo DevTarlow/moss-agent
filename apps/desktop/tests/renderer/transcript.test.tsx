@@ -349,4 +349,68 @@ describe('the transcript', () => {
     expect(html).toContain('Resume');
     expect(html).toContain('Dismiss');
   });
+
+  it('draws a collapsible delegation handoff card with trace button', () => {
+    const handoff: SessionEvent = {
+      id: 'h1',
+      sessionId: SESSION,
+      at: AT,
+      turnId: 't1',
+      type: 'bot.handoff',
+      callId: 'c-handoff',
+      fromBotId: 'moss',
+      toBotId: 'ada',
+      toBotName: 'Ada',
+      task: 'Refactor the parser module',
+      childSessionId: 'child-1',
+      status: 'completed',
+      summary: 'Refactored parse() and updated unit tests.',
+    };
+    const html = renderToStaticMarkup(
+      <Transcript
+        events={[handoff]}
+        gates={[]}
+        live={NOTHING_STREAMING}
+        scripted={false}
+        onRetry={() => undefined}
+        onOpenSettings={() => undefined}
+        onAnswer={() => undefined}
+        onOpenSession={() => undefined}
+      />,
+    );
+    expect(html).toContain('Ada');
+    expect(html).toContain('Refactor the parser module');
+    expect(html).toContain('Refactored parse() and updated unit tests.');
+    expect(html).toContain('View delegated trace');
+  });
+
+  it('draws a structured question card when a bot asks the user', () => {
+    const question: Extract<SessionEvent, {type: 'question.requested'}> = {
+      id: 'qe1',
+      sessionId: SESSION,
+      at: AT,
+      turnId: 't1',
+      type: 'question.requested',
+      callId: 'q1',
+      question: 'Which target format should I emit?',
+      options: ['JSON', 'YAML'],
+      allowFreeform: true,
+    };
+    const html = renderToStaticMarkup(
+      <Transcript
+        events={[question]}
+        gates={[]}
+        questions={[question]}
+        live={NOTHING_STREAMING}
+        scripted={false}
+        onRetry={() => undefined}
+        onOpenSettings={() => undefined}
+        onAnswer={() => undefined}
+        onAnswerQuestion={() => undefined}
+      />,
+    );
+    expect(html).toContain('Which target format should I emit?');
+    expect(html).toContain('JSON');
+    expect(html).toContain('YAML');
+  });
 });

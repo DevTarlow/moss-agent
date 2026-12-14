@@ -48,6 +48,7 @@ const UNANSWERED =
 export function messagesFrom(
   history: readonly SessionEvent[],
   system: string,
+  options: {viewerBotId?: string} = {},
 ): ChatMessage[] {
   const messages: ChatMessage[] = [{role: 'system', content: system}];
 
@@ -64,6 +65,22 @@ export function messagesFrom(
       continue;
     }
     if (event.type === 'assistant.message') {
+      /*
+       * In a multi-bot Team Room, messages from *other* teammates are presented as
+       * clearly attributed user-role context so a small local model never confuses
+       * a teammate's reply with its own prior output.
+       */
+      const isTeammate =
+        options.viewerBotId !== undefined &&
+        event.botId !== undefined &&
+        event.botId !== options.viewerBotId;
+      if (isTeammate) {
+        messages.push({
+          role: 'user',
+          content: `[${event.author}]: ${event.text}`,
+        });
+        continue;
+      }
       messages.push({
         role: 'assistant',
         content: event.text,

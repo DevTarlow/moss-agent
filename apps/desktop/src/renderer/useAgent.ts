@@ -696,6 +696,25 @@ export function useAgent() {
       window.moss.call('bots.memorySet', {botId, text}),
     [],
   );
+  const createRoom = useCallback(
+    async (input: AgentCallParams<'rooms.create'>) => {
+      const room = await window.moss.call('rooms.create', input);
+      await refresh();
+      await open(room.sessionId);
+      return room;
+    },
+    [open, refresh],
+  );
+  const getRoomMemory = useCallback(
+    async (sessionId: string) =>
+      window.moss.call('rooms.memoryGet', {sessionId}),
+    [],
+  );
+  const setRoomMemory = useCallback(
+    async (sessionId: string, text: string) =>
+      window.moss.call('rooms.memorySet', {sessionId, text}),
+    [],
+  );
 
   /**
    * A conversation's three verbs.
@@ -851,6 +870,9 @@ export function useAgent() {
     removeBot,
     getBotMemory,
     setBotMemory,
+    createRoom,
+    getRoomMemory,
+    setRoomMemory,
     reloadSpaces,
     addSpace,
     removeSpace,

@@ -487,6 +487,7 @@ Each phase ends in something you can look at, and one commit.
 | 19  | Cordis-inspired plugin kernel, policy & channels   | done |
 | 20  | Multi-endpoint model pool & extensible profiles    | done |
 | 21  | Specialist bots, layered memory, ask_user & panel  | done |
+| 22  | Bot-to-bot collaboration & Team Rooms (plugin-team)| done |
 
 ## The loop
 

@@ -1,19 +1,19 @@
-import {useEffect, useRef, useState} from 'react';
+import {useEffect, useMemo, useRef, useState} from 'react';
+
+import type {BotProfile} from '@moss/core';
 
 /**
  * Where the person types.
  *
- * Enter sends and Shift+Enter breaks the line. While a turn is running, typing a
- * follow-up and pressing Enter (or Steer) redirects the active turn between steps
- * without throwing away the work it has already done, while Stop aborts it outright.
- * Plan mode toggles read-only exploration for the next turn.
- *
- * The box keeps the cursor: it stays typable while the turn runs and takes focus
- * back whenever the turn ends and focus was dropped to the body.
+ * Enter sends and Shift+Enter breaks the line. Typing `@` opens a lightweight
+ * teammate mention menu (navigable by Arrow keys + Enter/Tab) for Team Rooms
+ * and multi-bot mentions. While a turn is running, Enter/Steer sends a mid-turn
+ * redirect without aborting the work in progress.
  */
 export function Composer({
   running,
   planMode = false,
+  mentionBots = [],
   onTogglePlan,
   onSend,
   onSteer,
@@ -21,12 +21,14 @@ export function Composer({
 }: {
   running: boolean;
   planMode?: boolean;
+  mentionBots?: readonly BotProfile[];
   onTogglePlan?: () => void;
   onSend: (text: string) => void;
   onSteer?: (text: string) => void;
   onStop: () => void;
 }) {
   const [text, setText] = useState('');
+  const [mentionIdx, setMentionIdx] = useState(0);
   const box = useRef<HTMLTextAreaElement>(null);
 
   useEffect(() => {
@@ -35,6 +37,33 @@ export function Composer({
       box.current?.focus();
     }
   }, [running]);
+
+  const mentionMatch = useMemo(() => {
+    if (mentionBots.length === 0) {
+      return undefined;
+    }
+    const match = /(?:^|\s)@([a-z0-9_-]*)$/iu.exec(text);
+    if (match === null) {
+      return undefined;
+    }
+    const query = (match[1] ?? '').toLowerCase();
+    const candidates = mentionBots.filter(
+      (b) =>
+        query.length === 0 ||
+        b.name.toLowerCase().startsWith(query) ||
+        b.id.toLowerCase().startsWith(query),
+    );
+    if (candidates.length === 0) {
+      return undefined;
+    }
+    return {query, candidates};
+  }, [mentionBots, text]);
+
+  const insertMention = (bot: BotProfile): void => {
+    setText((prev) => prev.replace(/@([a-z0-9_-]*)$/iu, `@${bot.name} `));
+    setMentionIdx(0);
+    box.current?.focus();
+  };
 
   const submit = (): void => {
     const value = text.trim();
@@ -52,6 +81,38 @@ export function Composer({
   return (
     <div className="composer">
       <div className="composer-field">
+        {mentionMatch !== undefined ? (
+          <div className="mention-popup" role="listbox" aria-label="Mention a bot">
+            {mentionMatch.candidates.map((bot, idx) => (
+              <button
+                key={bot.id}
+                type="button"
+                role="option"
+                aria-selected={idx === mentionIdx % mentionMatch.candidates.length}
+                className={
+                  idx === mentionIdx % mentionMatch.candidates.length
+                    ? 'mention-option is-active'
+                    : 'mention-option'
+                }
+                onMouseDown={(event) => {
+                  event.preventDefault();
+                  insertMention(bot);
+                }}
+              >
+                <span
+                  className={`bot-dot bot-dot-xs bot-color-${bot.avatar.color}`}
+                  aria-hidden="true"
+                >
+                  {bot.avatar.glyph}
+                </span>
+                <strong>{bot.name}</strong>
+                {bot.role.length > 0 ? (
+                  <span className="status-quiet">{bot.role}</span>
+                ) : null}
+              </button>
+            ))}
+          </div>
+        ) : null}
         <textarea
           ref={box}
           rows={2}
@@ -61,13 +122,48 @@ export function Composer({
               ? 'Send a follow-up to steer this turn, or press Stop.'
               : planMode
                 ? 'Plan mode (read-only). Enter sends, Shift+Enter starts a line.'
-                : 'Ask anything. Enter sends, Shift+Enter starts a line.'
+                : mentionBots.length > 1
+                  ? 'Ask anything, or @mention a teammate. Enter sends, Shift+Enter starts a line.'
+                  : 'Ask anything. Enter sends, Shift+Enter starts a line.'
           }
           aria-label="Message"
           onChange={(event) => {
             setText(event.target.value);
+            setMentionIdx(0);
           }}
           onKeyDown={(event) => {
+            if (mentionMatch !== undefined) {
+              if (event.key === 'ArrowDown') {
+                event.preventDefault();
+                setMentionIdx((i) => (i + 1) % mentionMatch.candidates.length);
+                return;
+              }
+              if (event.key === 'ArrowUp') {
+                event.preventDefault();
+                setMentionIdx(
+                  (i) =>
+                    (i - 1 + mentionMatch.candidates.length) %
+                    mentionMatch.candidates.length,
+                );
+                return;
+              }
+              if (event.key === 'Enter' || event.key === 'Tab') {
+                const chosen =
+                  mentionMatch.candidates[
+                    mentionIdx % mentionMatch.candidates.length
+                  ];
+                if (chosen !== undefined) {
+                  event.preventDefault();
+                  insertMention(chosen);
+                  return;
+                }
+              }
+              if (event.key === 'Escape') {
+                event.preventDefault();
+                setText((prev) => prev.replace(/@([a-z0-9_-]*)$/iu, ''));
+                return;
+              }
+            }
             if (event.key === 'Enter' && !event.shiftKey) {
               if (!running || (onSteer !== undefined && text.trim().length > 0)) {
                 event.preventDefault();

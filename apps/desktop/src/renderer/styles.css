@@ -2239,3 +2239,122 @@ summary {
 .question-freeform .field-input {
   flex: 1;
 }
+
+/* Team Rooms, @mention popup, Handoff cards, and Activity inspector. */
+.rail-rooms {
+  padding: 6px 8px;
+  border-bottom: 1px solid var(--line-soft);
+}
+
+.composer-field {
+  position: relative;
+}
+
+.mention-popup {
+  position: absolute;
+  bottom: calc(100% + 6px);
+  left: 0;
+  z-index: 30;
+  display: flex;
+  flex-direction: column;
+  min-width: 220px;
+  max-width: 340px;
+  padding: 4px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: var(--bg-raised);
+  box-shadow: 0 12px 28px rgb(0 0 0 / 35%);
+}
+
+.composer .mention-option {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 8px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text);
+  font-size: var(--text-sm);
+  font-weight: 400;
+  text-align: left;
+  cursor: pointer;
+}
+
+.composer .mention-option.is-active,
+.composer .mention-option:hover {
+  background: var(--bg-panel);
+}
+
+.handoff-card {
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--bg-panel);
+  font-size: var(--text-xs);
+}
+
+.handoff-summary {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 10px;
+  cursor: pointer;
+  list-style: none;
+}
+
+.handoff-task {
+  flex: 1;
+  overflow: hidden;
+  color: var(--text-dim);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.handoff-body {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 0 10px 10px;
+  border-top: 1px solid var(--line-soft);
+}
+
+.handoff-text {
+  margin: 8px 0 0;
+  color: var(--text-dim);
+  white-space: pre-wrap;
+}
+
+.room-members-fieldset {
+  margin: 12px 0;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+
+.room-members-fieldset legend {
+  padding: 0 6px;
+  color: var(--text-dim);
+  font-size: var(--text-xs);
+}
+
+.room-member-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.room-member-check {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: var(--text-sm);
+  cursor: pointer;
+}
+
+.inspector-heading {
+  margin: 0;
+  color: var(--text-faint);
+  font-size: var(--text-xs);
+  font-weight: 600;
+}

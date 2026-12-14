@@ -55,8 +55,15 @@ function groupsFor(
       : sessions.filter((session) =>
           session.title.toLowerCase().includes(wanted),
         );
-  const kept = matching.filter((session) => session.archived !== true);
-  const archived = matching.filter((session) => session.archived === true);
+  const kept = matching.filter(
+    (session) =>
+      session.archived !== true &&
+      session.kind !== 'room' &&
+      session.kind !== 'delegation',
+  );
+  const archived = matching.filter(
+    (session) => session.archived === true && session.kind !== 'delegation',
+  );
 
   const groups: Group[] = spaces.spaces.map((space) => ({
     key: space.id,
@@ -105,9 +112,11 @@ function groupsFor(
 export function Rail({
   agent,
   onNewBot,
+  onNewRoom,
 }: {
   agent: Agent;
   onNewBot?: () => void;
+  onNewRoom?: () => void;
 }) {
   const [folded, setFolded] = useState<Record<string, boolean>>({});
   /* Its own flag: a space starts open, and the archived group starts folded. */
@@ -140,6 +149,15 @@ export function Rail({
     () => groupsFor(agent.spaces, agent.sessions, filter),
     [agent.spaces, agent.sessions, filter],
   );
+  const rooms = useMemo(() => {
+    const wanted = filter.trim().toLowerCase();
+    return agent.sessions.filter(
+      (session) =>
+        session.kind === 'room' &&
+        session.archived !== true &&
+        (wanted.length === 0 || session.title.toLowerCase().includes(wanted)),
+    );
+  }, [agent.sessions, filter]);
   /* Where each folder sits in the document's list, which is what a drop means. */
   const positions = useMemo(() => {
     const map = new Map<string, number>();
@@ -177,6 +195,9 @@ export function Rail({
   const [focusId, setFocusId] = useState<string>();
   const visibleIds = useMemo(() => {
     const ids: string[] = [];
+    for (const room of rooms) {
+      ids.push(room.id);
+    }
     for (const group of groups) {
       for (const session of group.sessions) {
         ids.push(session.id);
@@ -188,7 +209,7 @@ export function Rail({
       }
     }
     return ids;
-  }, [groups, archived, archivedOpen, searching]);
+  }, [rooms, groups, archived, archivedOpen, searching]);
   const tabStop =
     focusId !== undefined && visibleIds.includes(focusId)
       ? focusId
@@ -416,6 +437,38 @@ export function Rail({
           })}
         </ul>
       </div>
+
+      {agent.bots.length >= 2 || rooms.length > 0 ? (
+        <div className="rail-rooms" aria-label="Team Rooms">
+          <div className="rail-subhead">
+            <span>Rooms</span>
+            {onNewRoom === undefined ? null : (
+              <button
+                type="button"
+                className="icon-button"
+                title="New Team Room"
+                aria-label="New Team Room"
+                onClick={onNewRoom}
+              >
+                <PlusIcon />
+              </button>
+            )}
+          </div>
+          {rooms.length === 0 ? null : (
+            <ul className="session-list">
+              {rooms.map((room) => (
+                <SessionRow
+                  key={room.id}
+                  session={room}
+                  chosen={room.id === agent.selectedId}
+                  tabbable={room.id === tabStop}
+                  actions={rowActions}
+                />
+              ))}
+            </ul>
+          )}
+        </div>
+      ) : null}
 
       <div className="pane-head">
         <h2>Spaces</h2>

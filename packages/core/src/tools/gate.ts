@@ -232,6 +232,31 @@ export async function describeGate(
       };
     }
 
+    case 'propose_bot': {
+      const name = asText(args.name) ?? 'New bot';
+      const role = asText(args.role) ?? '';
+      const preset = asText(args.permissionPreset) ?? 'ask-writes';
+      const instructions = asText(args.instructions);
+      return {
+        hint: `This creates a new specialist bot "${name}"${role.length > 0 ? ` (${role})` : ''} with ${preset} permissions.`,
+        preview: previewOf({
+          after: instructions === undefined ? undefined : excerpt(instructions),
+          afterLabel: 'instructions',
+          note: `Permissions: ${preset}`,
+        }),
+      };
+    }
+
+    case 'propose_room': {
+      const name = asText(args.name) ?? 'Team Room';
+      const members = Array.isArray(args.memberBotIds)
+        ? args.memberBotIds.filter((x): x is string => typeof x === 'string').join(', ')
+        : '';
+      return {
+        hint: `This creates a Team Room "${name}" with bots: ${members || '(none listed)'}.`,
+      };
+    }
+
     default:
       return {
         hint: `${definition.name} would change something in the Space.`,

@@ -12,6 +12,7 @@
  */
 import type {BotProfile, BotTemplate} from './bots/presets.js';
 import type {CreateBotInput, UpdateBotPatch} from './bots/store.js';
+import type {CreateRoomInput, RoomInfo} from './team/orchestrator.js';
 import type {QuestionRequested, SessionEvent, TurnMode} from './events.js';
 import type {ModelStatus} from './model/probe.js';
 import type {SetupReport} from './model/setup.js';
@@ -385,6 +386,18 @@ export interface AgentCallMap {
   /** Replaces a Bot's private Markdown memory. */
   'bots.memorySet': {
     params: {botId: string; text: string};
+    result: {text: string};
+  };
+  /** Creates a multi-bot Team Room bound to an optional Space. */
+  'rooms.create': {params: CreateRoomInput; result: RoomInfo};
+  /** Reads shared white-box memory for a Team Room. */
+  'rooms.memoryGet': {
+    params: {sessionId: string};
+    result: {text: string; path: string};
+  };
+  /** Updates shared white-box memory for a Team Room. */
+  'rooms.memorySet': {
+    params: {sessionId: string; text: string};
     result: {text: string};
   };
 }

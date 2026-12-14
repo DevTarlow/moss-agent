@@ -71,6 +71,7 @@ export function Transcript({
   onOpenSettings,
   onAnswer,
   onAnswerQuestion,
+  onOpenSession,
   onUndo,
   onResumeInterrupted,
   onDismissInterrupted,
@@ -92,6 +93,7 @@ export function Transcript({
   onOpenSettings: () => void;
   onAnswer: (callId: string, confirmed: boolean) => void;
   onAnswerQuestion?: (callId: string, answer: string) => void;
+  onOpenSession?: (sessionId: string) => void;
   onUndo?: (checkpointId: string, force?: boolean) => Promise<RestoreResult>;
   onResumeInterrupted?: () => void;
   onDismissInterrupted?: () => void;
@@ -620,6 +622,57 @@ export function Transcript({
                 </span>
               </div>
             );
+
+          case 'bot.handoff': {
+            const targetBot = botsById.get(event.toBotId);
+            return (
+              <div className="row row-tool" key={event.id}>
+                <details className="handoff-card">
+                  <summary className="handoff-summary">
+                    {targetBot === undefined ? null : (
+                      <span
+                        className={`bot-dot bot-dot-xs bot-color-${targetBot.avatar.color}`}
+                        aria-hidden="true"
+                      >
+                        {targetBot.avatar.glyph}
+                      </span>
+                    )}
+                    <strong>Delegated to {event.toBotName}</strong>
+                    <span className="handoff-task">{event.task}</span>
+                    <span
+                      className={
+                        event.status === 'failed'
+                          ? 'tool-state tool-state-no'
+                          : event.status === 'waiting'
+                            ? 'tool-state tool-state-waiting'
+                            : 'tool-state'
+                      }
+                    >
+                      {event.status}
+                    </span>
+                  </summary>
+                  <div className="handoff-body">
+                    {event.summary === undefined ? null : (
+                      <p className="handoff-text">{event.summary}</p>
+                    )}
+                    {onOpenSession === undefined ? null : (
+                      <button
+                        type="button"
+                        className="button-quiet"
+                        onClick={() => {
+                          onOpenSession(event.childSessionId);
+                        }}
+                      >
+                        {event.status === 'waiting'
+                          ? 'Open delegated approval'
+                          : 'View delegated trace'}
+                      </button>
+                    )}
+                  </div>
+                </details>
+              </div>
+            );
+          }
 
           default:
             // session.created, turn.started and turn.completed are bookkeeping

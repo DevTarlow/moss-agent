@@ -225,6 +225,20 @@ export const questionAnsweredSchema = z.object({
   synthetic: z.boolean().optional(),
 });
 
+/** Recorded when one specialist Bot delegates a scoped task to another Bot. */
+export const botHandoffSchema = z.object({
+  ...turnBase,
+  type: z.literal('bot.handoff'),
+  callId: z.string().min(1),
+  fromBotId: z.string().min(1),
+  toBotId: z.string().min(1),
+  toBotName: z.string().min(1),
+  childSessionId: z.string().min(1),
+  task: z.string().min(1),
+  status: z.enum(['completed', 'waiting', 'failed']),
+  summary: z.string().optional(),
+});
+
 /**
  * What a turn cost, on the event that ends it.
  *
@@ -278,6 +292,7 @@ export const sessionEventSchema = z.discriminatedUnion('type', [
   checkpointRevertedSchema,
   questionRequestedSchema,
   questionAnsweredSchema,
+  botHandoffSchema,
   turnCompletedSchema,
   turnFailedSchema,
   turnAbortedSchema,

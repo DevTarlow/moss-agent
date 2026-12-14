@@ -80,6 +80,25 @@ export {
 } from './bots/store.js';
 export type {CreateBotInput, UpdateBotPatch} from './bots/store.js';
 export {ASK_USER_TOOL_NAME, askUserTool} from './tools/ask-user.js';
+export {
+  BotInboxStore,
+  MAX_INBOX_NOTES,
+  MAX_NOTE_CHARS,
+} from './team/inbox.js';
+export type {BotNote} from './team/inbox.js';
+export {
+  MAX_DELEGATION_DEPTH,
+  MAX_ROOM_HOPS,
+  TeamOrchestrator,
+  mentionsIn,
+} from './team/orchestrator.js';
+export type {
+  CreateRoomInput,
+  DelegationInput,
+  DelegationResult,
+  RoomInfo,
+} from './team/orchestrator.js';
+export {TEAM_PLUGIN_NAME, teamPlugin} from './plugins/builtin/team-plugin.js';
 
 export {createScriptedDriver} from './scripted-driver.js';
 

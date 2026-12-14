@@ -5,6 +5,7 @@ import {Composer} from './Composer';
 import {ErrorBoundary} from './ErrorBoundary';
 import {InspectorPane} from './InspectorPane';
 import {Rail} from './Rail';
+import {RoomDialog} from './RoomDialog';
 import {SettingsCard} from './SettingsCard';
 import {Transcript} from './Transcript';
 import {GearIcon} from './icons';
@@ -23,6 +24,7 @@ export function App() {
   const agent = useAgent();
   const [showModel, setShowModel] = useState(false);
   const [showNewBot, setShowNewBot] = useState(false);
+  const [showNewRoom, setShowNewRoom] = useState(false);
   const activeBot = agent.bots.find((bot) => bot.id === agent.shownBotId);
   const model = agent.model;
   const window2048 =
@@ -45,6 +47,10 @@ export function App() {
     (session) => session.id === agent.selectedId,
   );
   const title = selected?.title ?? 'New conversation';
+  const roomMembers =
+    selected?.kind === 'room' && selected.memberBotIds !== undefined
+      ? agent.bots.filter((b) => selected.memberBotIds!.includes(b.id))
+      : agent.bots;
 
   return (
     <div className="shell">
@@ -102,6 +108,9 @@ export function App() {
             onNewBot={() => {
               setShowNewBot(true);
             }}
+            onNewRoom={() => {
+              setShowNewRoom(true);
+            }}
           />
 
           <section className="pane pane-chat">
@@ -148,6 +157,9 @@ export function App() {
               onAnswerQuestion={(callId, answerText) => {
                 void agent.answerQuestion(callId, answerText);
               }}
+              onOpenSession={(sessionId) => {
+                void agent.open(sessionId);
+              }}
               onUndo={(checkpointId, force) =>
                 agent.undoCheckpoint(checkpointId, force)
               }
@@ -161,6 +173,7 @@ export function App() {
             <Composer
               running={agent.running}
               planMode={agent.planMode}
+              mentionBots={roomMembers}
               onTogglePlan={() => {
                 agent.setPlanMode((prev) => !prev);
               }}
@@ -196,6 +209,15 @@ export function App() {
           agent={agent}
           onClose={() => {
             setShowNewBot(false);
+          }}
+        />
+      ) : null}
+
+      {showNewRoom ? (
+        <RoomDialog
+          agent={agent}
+          onClose={() => {
+            setShowNewRoom(false);
           }}
         />
       ) : null}
