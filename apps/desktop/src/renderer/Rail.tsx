@@ -1,4 +1,5 @@
 import {useEffect, useState} from 'react';
+import type {KeyboardEvent as ReactKeyboardEvent} from 'react';
 
 import type {SessionSummary} from '@moss/core';
 
@@ -128,10 +129,42 @@ export function Rail({agent}: {agent: Agent}) {
     (space) => space.id === agent.spaces.activeId,
   )?.name;
 
-  const startIn = async (group: Group): Promise<void> => {
-    if (group.spaceId !== undefined && group.spaceId !== agent.spaces.activeId) {
-      // Selecting first, so the turn that follows is confined to this folder.
-      await agent.selectSpace(group.spaceId);
+  /*
+   * The keyboard's way round the rail.
+   *
+   * Arrow keys move between conversations because a rail of forty rows is a list, and a
+   * list that can only be walked with Tab is forty presses. The handler is on the rail and
+   * only acts when a conversation row already has focus, so it never steals an arrow from
+   * the search box, from a text field, or from Alt+Arrow, which reorders a folder.
+   */
+  const onKeyDown = (event: ReactKeyboardEvent<HTMLElement>): void => {
+    if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') {
+      return;
+    }
+    const rows = [
+      ...event.currentTarget.querySelectorAll<HTMLElement>('.session-open'),
+    ];
+    const at = rows.indexOf(document.activeElement as HTMLElement);
+    if (at === -1) {
+      return;
+    }
+    const next = rows[event.key === 'ArrowDown' ? at + 1 : at - 1];
+    if (next === undefined) {
+      return;
+    }
+    event.preventDefault();
+    next.focus();
+  };
+
+  /**
+   * Starts a conversation in a folder, selecting it first.
+   *
+   * Selecting is what confines the turn that follows to that folder, and it is why a click
+   * on a space means "work here" rather than "look here".
+   */
+  const startIn = async (spaceId: string | undefined): Promise<void> => {
+    if (spaceId !== undefined && spaceId !== agent.spaces.activeId) {
+      await agent.selectSpace(spaceId);
     }
     agent.startNew();
   };
@@ -168,8 +201,32 @@ export function Rail({agent}: {agent: Agent}) {
       </li>
     );
 
+  /*
+   * Ctrl or Command with N, which is where a new conversation lives in every window that
+   * has one. It starts the conversation in the folder you are looking at, which is what
+   * that folder's own New conversation row does — a shortcut that quietly wrote into
+   * another project would be a worse version of the click.
+   */
+  useEffect(() => {
+    const onShortcut = (event: KeyboardEvent): void => {
+      if (!(event.ctrlKey || event.metaKey) || event.key.toLowerCase() !== 'n') {
+        return;
+      }
+      event.preventDefault();
+      void startIn(agent.shownSpaceId);
+    };
+    window.addEventListener('keydown', onShortcut);
+    return () => {
+      window.removeEventListener('keydown', onShortcut);
+    };
+  }, [agent.shownSpaceId, agent.spaces.activeId, agent.selectSpace, agent.startNew]);
+
   return (
-    <aside className="pane pane-rail" aria-label="Spaces and conversations">
+    <aside
+      className="pane pane-rail"
+      aria-label="Spaces and conversations"
+      onKeyDown={onKeyDown}
+    >
       <div className="pane-head">
         <h2>Spaces</h2>
         <div className="rail-actions">
@@ -374,7 +431,7 @@ export function Rail({agent}: {agent: Agent}) {
                          * click that did nothing.
                          */
                         setFolded((previous) => ({...previous, [group.key]: false}));
-                        void startIn(group);
+                        void startIn(group.spaceId);
                       }}
                       /* The keyboard's half of the drag: Alt with an arrow moves the row. */
                       onKeyDown={(event) => {
@@ -448,7 +505,7 @@ export function Rail({agent}: {agent: Agent}) {
                         type="button"
                         className="rail-new-in"
                         onClick={() => {
-                          void startIn(group);
+                          void startIn(group.spaceId);
                         }}
                       >
                         New conversation

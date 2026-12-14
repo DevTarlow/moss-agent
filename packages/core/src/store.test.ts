@@ -193,6 +193,36 @@ describe('the conversation files', () => {
     expect((await store.list())[0]?.lastTurn).toBeUndefined();
   });
 
+  /*
+   * The memo is keyed by the file, not by a promise that nothing changed.
+   *
+   * `list()` runs on every turn start, approval and compaction, and re-reading every
+   * conversation each time is megabytes of JSON per message on a full install. The cache
+   * is invalidated by mtime and size, so a file written by another program — which is what
+   * this test does — is still read.
+   */
+  it('answers from the last read until the file itself changes', async () => {
+    const sessionId = idFor(9);
+    await conversation(sessionId, 'Say hello');
+    expect((await store.list())[0]?.messageCount).toBe(1);
+
+    const file = store.filePath(sessionId);
+    const body = await readFile(file, 'utf8');
+    await writeFile(
+      file,
+      `${body}${JSON.stringify({
+        id: 'later',
+        sessionId,
+        at,
+        turnId: 't2',
+        type: 'user.message',
+        text: 'and another thing',
+      })}\n`,
+      'utf8',
+    );
+    expect((await store.list())[0]?.messageCount).toBe(2);
+  });
+
   it('names the file a conversation lives in, for the sentence that deletes it', async () => {
     const sessionId = idFor(6);
     await conversation(sessionId, 'Say hello');

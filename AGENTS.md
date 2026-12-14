@@ -386,6 +386,26 @@ listed, and each one is here because a build got it wrong once.
     never appeared. `turn.started` is the event that says otherwise, and it is broadcast
     from the engine's own update hook rather than from a second place that would drift.
 
+35. **The rail is a list of buttons, and the list is memoised by the file.** Every row is a
+    `<button>` with `aria-current="page"` on the one on screen, arrows walk between them
+    from wherever the focus is, and `Ctrl`/`Cmd`+`N` starts a conversation in the folder you
+    are looking at — the same thing that folder's own row does, because a shortcut that
+    quietly wrote into another project would be a worse version of the click. The arrow
+    handler only acts when a conversation row already has focus, so it cannot steal an
+    arrow from the search box or from `Alt`+arrow, which reorders a folder. A list that can
+    only be walked with Tab is forty presses on a rail of forty.
+
+    **And `list()` is memoised, which is not the index.** It ran on every turn start, every
+    approval and every compaction, and it read and parsed every conversation in full each
+    time: forty conversations of 200 KB is eight megabytes of JSON per message, on the same
+    process that runs the turn. The memo is keyed by the file's own mtime and size, holds
+    nothing the file does not, is invalidated by this store's own appends and deletes, and
+    is thrown away with the process — which is why it is not the sidecar index that
+    invariant 12 exists to forbid. It is also why a file another program wrote is still
+    read: the key is the file, not a promise that nothing changed. `verify` prints the pair
+    (6.8ms cold, 1.6ms warm over 52 seeded conversations on this machine) and asserts only
+    that both answers agree, because a timing is evidence rather than a check.
+
 ## The phases
 
 Each phase ends in something you can look at, and one commit.

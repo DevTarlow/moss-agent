@@ -1201,6 +1201,100 @@ try {
     `clearing the filter left ${String(filtered.cleared)} rows`,
   );
 
+  /*
+   * The keyboard's half, and what the rail costs when it is long.
+   *
+   * Arrow moves between conversations, because a rail of forty rows is a list and a list
+   * you can only walk with Tab is forty presses. The two timings are the other half:
+   * `sessions.list` runs on every turn start, approval and compaction, and it used to read
+   * and parse every conversation in full each time. Fifty files are seeded here; the first
+   * call does the work and the second answers from the memo it kept.
+   */
+  const keyboard = JSON.parse(
+    await evaluate(`(async () => {
+      const wait = (ms) => new Promise((ready) => setTimeout(ready, ms));
+      const rows = [...document.querySelectorAll('.pane-rail .session-open')];
+      if (rows.length < 2) return JSON.stringify({rows: rows.length});
+      rows[0].focus();
+      rows[0].dispatchEvent(
+        new KeyboardEvent('keydown', {key: 'ArrowDown', bubbles: true}),
+      );
+      await wait(150);
+      return JSON.stringify({
+        rows: rows.length,
+        moved: document.activeElement === rows[1],
+        current: document.querySelectorAll(
+          '.pane-rail .session-open[aria-current="page"]',
+        ).length,
+      });
+    })()`),
+  );
+  check(
+    keyboard.moved === true,
+    `ArrowDown did not move the focus on: ${JSON.stringify(keyboard)}`,
+  );
+  check(
+    keyboard.current === 1,
+    `the rail marked ${String(keyboard.current)} conversations as the one on screen`,
+  );
+
+  for (let index = 0; index < 50; index += 1) {
+    const id = `22222222-2222-4222-8222-${String(index).padStart(12, '0')}`;
+    const created = {
+      id: `${id}-1`,
+      sessionId: id,
+      at: new Date(2024, 0, 1, 0, 0, index).toISOString(),
+      type: 'session.created',
+      title: `Seeded conversation ${String(index)}`,
+    };
+    const said = {
+      id: `${id}-2`,
+      sessionId: id,
+      at: new Date(2024, 0, 1, 0, 0, index).toISOString(),
+      turnId: 'seeded',
+      type: 'user.message',
+      text: 'A line of the seeded conversation, so the file has something in it to read.',
+    };
+    const turn = {
+      id: `${id}-3`,
+      sessionId: id,
+      at: new Date(2024, 0, 1, 0, 0, index).toISOString(),
+      turnId: 'seeded',
+      type: 'turn.started',
+      agentName: 'Moss',
+    };
+    await writeFile(
+      join(userDataDir, 'sessions', `${id}.jsonl`),
+      `${[created, said, turn].map((event) => JSON.stringify(event)).join('\n')}\n`,
+      'utf8',
+    );
+  }
+
+  const listing = JSON.parse(
+    await evaluate(`(async () => {
+      const once = async () => {
+        const started = performance.now();
+        const rows = await window.moss.call('sessions.list', undefined);
+        return {ms: Math.round((performance.now() - started) * 100) / 100, rows: rows.length};
+      };
+      const cold = await once();
+      const warm = await once();
+      return JSON.stringify({cold, warm});
+    })()`),
+  );
+  check(
+    listing.cold.rows === listing.warm.rows && listing.cold.rows >= 52,
+    `listing ${String(listing.cold.rows)} conversations twice gave ${String(listing.warm.rows)}`,
+  );
+
+  console.log(
+    'keyboard   ',
+    `Arrow moved between ${String(keyboard.rows)} rows, one marked as the one on screen`,
+  );
+  console.log(
+    'rail cost  ',
+    `${String(listing.cold.ms)}ms to read ${String(listing.cold.rows)} conversations, ${String(listing.warm.ms)}ms to answer the same question again`,
+  );
   console.log(
     'signals    ',
     `a parked card marked in the rail while another conversation was open, the row floated first, a failed turn said so, and the filter found one row of two`,

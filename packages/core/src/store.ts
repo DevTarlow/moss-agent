@@ -54,6 +54,20 @@ export class FileSessionStore {
   private readonly root: string;
   /** One append at a time per file, so two turns cannot interleave lines. */
   private readonly queues = new Map<string, Promise<void>>();
+  /**
+   * What each file said last time it was read, keyed by what it said it was.
+   *
+   * Not the index beside the files that invariant 12 is about: this holds nothing the
+   * files do not, it is thrown away when the process ends, and it is invalidated by the
+   * file's own mtime and size rather than by anybody remembering to update it. It exists
+   * because `list()` runs on every turn start, approval and compaction, and it used to
+   * read and parse every conversation in full each time. Forty conversations of 200 KB
+   * is eight megabytes of JSON per message, in the process that runs the turn.
+   */
+  private readonly summaries = new Map<
+    string,
+    {mtimeMs: number; size: number; summary: SessionSummary}
+  >();
 
   constructor(root: string) {
     this.root = root;
@@ -129,6 +143,8 @@ export class FileSessionStore {
     const next = previous.then(async () => {
       await mkdir(this.root, {recursive: true});
       await appendFile(path, body, 'utf8');
+      // The file just changed, so what it said is no longer what it says.
+      this.summaries.delete(sessionId);
     });
     // A failed append must not poison the queue for the next one.
     this.queues.set(
@@ -192,6 +208,7 @@ export class FileSessionStore {
   async remove(sessionId: string): Promise<void> {
     try {
       await unlink(this.pathFor(sessionId));
+      this.summaries.delete(sessionId);
     } catch (error) {
       if ((error as {code?: string}).code === 'ENOENT') {
         return;
@@ -226,10 +243,20 @@ export class FileSessionStore {
       if (!isSessionId(sessionId)) {
         continue;
       }
-      let grown: Date;
+      let changed: Awaited<ReturnType<typeof stat>>;
       try {
-        grown = (await stat(this.pathFor(sessionId))).mtime;
+        changed = await stat(this.pathFor(sessionId));
       } catch {
+        continue;
+      }
+      const grown = changed.mtime;
+      const known = this.summaries.get(sessionId);
+      if (
+        known !== undefined &&
+        known.mtimeMs === changed.mtimeMs &&
+        known.size === changed.size
+      ) {
+        summaries.push(known.summary);
         continue;
       }
       try {
@@ -259,7 +286,7 @@ export class FileSessionStore {
             archived = event.archived;
           }
         }
-        summaries.push({
+        const summary: SessionSummary = {
           id: sessionId,
           title,
           ...(created.spaceId === undefined ? {} : {spaceId: created.spaceId}),
@@ -280,7 +307,13 @@ export class FileSessionStore {
               event.type === 'assistant.message',
           ).length,
           updatedAt: grown.toISOString(),
+        };
+        this.summaries.set(sessionId, {
+          mtimeMs: changed.mtimeMs,
+          size: changed.size,
+          summary,
         });
+        summaries.push(summary);
       } catch (error) {
         /*
          * A damaged file is listed with the line it is damaged at, not skipped.
@@ -301,6 +334,14 @@ export class FileSessionStore {
           problem:
             error instanceof Error ? error.message : String(error),
         });
+      }
+    }
+
+    /* A conversation that is no longer there must not be remembered as one that is. */
+    const present = new Set(summaries.map((summary) => summary.id));
+    for (const id of [...this.summaries.keys()]) {
+      if (!present.has(id)) {
+        this.summaries.delete(id);
       }
     }
 

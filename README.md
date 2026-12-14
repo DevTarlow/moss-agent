@@ -85,6 +85,13 @@ always the one the mark is on: the mark follows what you are reading. A conversa
 whose file cannot be read is listed as damaged with the line it is damaged at, rather
 than disappearing from the list it belongs to.
 
+**The rail is a keyboard list.** Tab reaches a conversation, the arrows walk up and down
+it, Enter opens the one you are on, and `Ctrl`/`Cmd`+`N` starts a new conversation in the
+folder you are looking at. Every row and folder has a visible focus ring, so where you are
+is never a guess. The list is read from the conversation files and remembered between
+reads — a stat per conversation rather than a re-read — which is what keeps a hundred
+conversations from costing anything each time you send a message.
+
 **A row says what it is doing.** Under each name is how many messages it holds and how
 long ago it moved; a small dot means a turn is running in it, and **needs you** means a
 card is waiting for an answer — including in a conversation you are not looking at, which
