@@ -11,6 +11,22 @@ const indent = (depth: number) => ({
 });
 
 /**
+ * A folder that could not be read, as a tree that says so.
+ *
+ * Both reads used to swallow the error and leave the key absent, and `Branch` draws an
+ * absent key as "Reading…" — so a folder that could not be read stayed "Reading…" for
+ * the rest of the session, and looked exactly like one that had not answered yet. The
+ * pane already has a row for a folder's own complaint; this is the same row.
+ */
+function couldNotRead(request: string, error: unknown): SpaceTree {
+  return {
+    path: request,
+    entries: [],
+    problem: error instanceof Error ? error.message : String(error),
+  };
+}
+
+/**
  * The files in the space the selected conversation works in.
  *
  * A file manager and nothing more: which folder, and what is in it, one directory at
@@ -42,11 +58,18 @@ export function FilesPane({agent}: {agent: Agent}) {
   const load = useCallback(
     async (spaceId: string, request: string) => {
       const key = `${spaceId}:${request}`;
-      const tree = await agent.readTree(
-        spaceId,
-        request.length === 0 ? undefined : request,
-      );
-      setNodes((previous) => ({...previous, [key]: tree}));
+      try {
+        const tree = await agent.readTree(
+          spaceId,
+          request.length === 0 ? undefined : request,
+        );
+        setNodes((previous) => ({...previous, [key]: tree}));
+      } catch (error) {
+        setNodes((previous) => ({
+          ...previous,
+          [key]: couldNotRead(request, error),
+        }));
+      }
     },
     // The reader, not `agent`: every streamed token produced a new `agent`, so this
     // callback — and the effect below that depends on it — was rebuilt per token.
@@ -65,8 +88,13 @@ export function FilesPane({agent}: {agent: Agent}) {
         if (!cancelled) {
           setNodes((previous) => ({...previous, [`${spaceId}:`]: tree}));
         }
-      } catch {
-        // A folder that cannot be read says so in its own row; the pane stays.
+      } catch (error) {
+        if (!cancelled) {
+          setNodes((previous) => ({
+            ...previous,
+            [`${spaceId}:`]: couldNotRead('', error),
+          }));
+        }
       }
     })();
     return () => {
@@ -233,6 +261,7 @@ function Branch({
                 <button
                   type="button"
                   className="space-twisty"
+                  aria-expanded={expanded}
                   aria-label={expanded ? 'Fold this folder' : 'Open this folder'}
                   onClick={() => {
                     void onToggle(spaceId, child);
