@@ -20,6 +20,13 @@ sampling numbers on every request — the ones its authors recommend — so a tu
 not inherit a server default that makes it repeat itself. For a model it does not
 recognise it sends none at all, and your server's settings stand.
 
+**The first window says what is missing.** Nothing answers on a fresh install, because
+the app starts no server and downloads no model, so instead of an empty chat it shows
+one panel: the address it tried, the command that starts the server this app is built
+around with **Copy the command** beneath it, and **Test again**, which asks that
+address once more. Start a server, press it, and the panel is gone — no restart of the
+app. Settings holds the same command, and points the app at a server you already run.
+
 Changing part of a file is its own tool. `write_file` sends a whole file back — fine
 for something short, wrong for anything long: it costs the file's tokens a second time,
 and a file bigger than one read cannot be sent back at all, which the app refuses rather
@@ -96,10 +103,11 @@ and the log are working, and `live` is what proves the model half against your
 server.
 
 `eval` is the one that tells you how good the agent is rather than whether it is
-sound. Ten jobs — rename a file, fix a typo in one line, find a word, list a folder, add
-a line, refuse a path outside the folder, remember a name across conversations, cope
-with a file too big to read, read two files, and survive a conversation longer than the
-window — each scored against what ended up on disk. It reports the tools each turn
+sound. Eleven jobs — rename a file, fix a typo in one line, find a word, list a folder,
+add a line, refuse a path outside the folder, remember a name across conversations,
+cope with a file too big to read, read two files, change one line of a 117 KB document
+without resending the whole file, and survive a conversation longer than the window —
+each scored against what ended up on disk. It reports the tools each turn
 called and the steps it took, so a change to the prompt or the budgets has a number
 next to it. It needs your server and a loaded model, and it is not run in CI; a failure
 is a finding about that model, not a check to loosen.

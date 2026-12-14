@@ -108,6 +108,65 @@ try {
     `the endpoint was ${String(info.modelUrl)}`,
   );
 
+  /*
+   * The first window, when nothing is listening.
+   *
+   * A port nothing listens on, then a reload: the panel is drawn from what the probe
+   * said when the window opened, and that is exactly the state a fresh install is in.
+   * What is asserted is what the person needs at that moment — the address, the line to
+   * paste, and a button that looks again — because "ask for something" is advice that
+   * assumes the half they do not have.
+   *
+   * Before the first conversation exists, because that is when a person meets it: the
+   * panel replaces the empty transcript, and a window that reopened a conversation has
+   * a transcript to draw instead.
+   */
+  await evaluate(
+    `(async () => { await window.moss.call('model.set', {url: 'http://127.0.0.1:9/v1'}); return 'ok'; })()`,
+  );
+  await evaluate('location.reload()');
+  await waitForWindow();
+  await sleep(900);
+  const firstRun = JSON.parse(
+    await evaluate(`(() => {
+      const panel = document.querySelector('.note-first');
+      if (panel === null) return JSON.stringify({panel: false});
+      return JSON.stringify({
+        panel: true,
+        title: panel.querySelector('h3')?.textContent ?? '',
+        address: panel.querySelector('code')?.textContent ?? '',
+        command: panel.querySelector('.note-command')?.textContent ?? '',
+        buttons: [...panel.querySelectorAll('button')].map((button) => button.textContent),
+      });
+    })()`),
+  );
+  check(firstRun.panel === true, 'the first window drew no first-run panel');
+  check(
+    String(firstRun.title).includes('No model server is answering'),
+    `the panel was titled ${String(firstRun.title)}`,
+  );
+  check(
+    firstRun.address === 'http://127.0.0.1:9/v1',
+    `the panel named ${String(firstRun.address)} instead of the address it tried`,
+  );
+  check(
+    String(firstRun.command).includes('llama-server'),
+    'the panel offered no command to start a server',
+  );
+  check(
+    Array.isArray(firstRun.buttons) && firstRun.buttons.includes('Test again'),
+    `the panel offered ${JSON.stringify(firstRun.buttons)}`,
+  );
+  const firstShot = resolve(appRoot, '.moss-verify/first-run.png');
+  await screenshot(firstShot).catch(() => undefined);
+  // Back to the endpoint the rest of this run was told about, and out of the panel.
+  await evaluate(
+    `(async () => { await window.moss.call('model.set', {url: ${JSON.stringify('http://127.0.0.1:8080/v1')}}); return 'ok'; })()`,
+  );
+  await evaluate('location.reload()');
+  await waitForWindow();
+  await sleep(400);
+
   // A turn: the log gets a question, an answer and an ending.
   const started = JSON.parse(
     await evaluate(
@@ -384,6 +443,10 @@ try {
   );
 
   console.log('window     ', `3 panes, endpoint ${info.modelUrl}`);
+  console.log(
+    'first run  ',
+    `${String(firstRun.title)} · ${String(firstRun.buttons?.length ?? 0)} buttons, command copied by button`,
+  );
   console.log(
     'turn       ',
     `${answered.events} events, tool ${answered.tools.join(', ')}`,

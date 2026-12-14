@@ -215,6 +215,10 @@ listed, and each one is here because a build got it wrong once.
     calls it made, with the arguments cut short**, because a count is not a finding
     until it says what was asked: "six calls" hid a search whose `path` was a file
     rather than a folder, and the arguments showed it in one line.
+27. **`/props` is above `/v1`.** It is an engine endpoint at the server's root, so
+    asking `<url>/props` is a 404 and the window would report an unknown window and
+    an unknown template with nothing to explain why. A failed `/props` is not a
+    failed probe — the model list alone answers what Test connection is asked.
 28. **The card shows the change, and there is one shape of a card.** A gate that says
     `edit_file would change something in the Space` asks somebody to approve a change
     they cannot see, on the tool that exists to change part of a file, with no undo
@@ -238,10 +242,20 @@ listed, and each one is here because a build got it wrong once.
     construction. `verify` reads the drawn card and asserts its text and its note, so
     the window's half is proved rather than assumed.
 
-27. **`/props` is above `/v1`.** It is an engine endpoint at the server's root, so
-    asking `<url>/props` is a 404 and the window would report an unknown window and
-    an unknown template with nothing to explain why. A failed `/props` is not a
-    failed probe — the model list alone answers what Test connection is asked.
+29. **The first window is the only one with nothing to go on, and it carries the
+    command.** The app starts no server and downloads no model, so a fresh install's
+    first sentence is "No model server is answering" — which used to be a dead end,
+    because the launch line lived inside the matched-profile block and a fresh install
+    has no model to match. The reference server is therefore part of the setup report
+    (`start`) rather than of a profile, and both the panel and Settings draw it from
+    that one string. The panel names the address it tried, shows the reason the probe
+    gave — with `cause` included, because `fetch failed` on its own names nothing to
+    check — and offers **Test again**, which re-probes: `model.status` always probes and
+    a failed probe is never cached, so starting a server is visible without restarting
+    the app. **The reason and the advice are different sentences.** A probe reports what
+    happened; the card has a sentence and a fix; the panel says what to run. A message
+    that carried its own instructions was printed twice, in two voices, under the
+    heading it repeated.
 
 ## The phases
 
@@ -353,7 +367,10 @@ old instance before starting another, or two windows race for the same port.
 `pnpm verify` is the check worth trusting: it boots the built window, attaches
 over the DevTools protocol and asserts that React mounted, the bridge answers
 both calls and an event arrived. A screenshot proves what a compositor drew;
-this proves what the app did.
+this proves what the app did. It also points the window at a port nothing listens
+on — before the first conversation exists, because that is when a person meets the
+panel — and asserts what the first-run panel says: the address it tried, a command
+containing `llama-server`, and a **Test again** button.
 
 **In a sandbox that fails to find a Node library** — `GLIBCXX_... not found`,
 from a bundled Node on `PATH` — run the command as

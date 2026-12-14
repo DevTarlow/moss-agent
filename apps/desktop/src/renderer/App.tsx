@@ -121,6 +121,14 @@ export function App() {
             events={agent.events}
             gates={agent.gates}
             live={agent.live}
+            model={agent.model}
+            start={agent.startServer}
+            onRetry={() => {
+              void agent.retryModel();
+            }}
+            onOpenSettings={() => {
+              setShowModel(true);
+            }}
             onAnswer={(callId, confirmed) => {
               void agent.answer(callId, confirmed);
             }}

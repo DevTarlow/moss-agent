@@ -2,6 +2,7 @@ import {useEffect, useState} from 'react';
 
 import type {ModelStatus, Settings, SetupReport} from '@moss/core';
 
+import {copyText} from './copy';
 import type {Agent} from './useAgent';
 
 /**
@@ -17,11 +18,6 @@ import type {Agent} from './useAgent';
  * an agent narrate edits it cannot make. What cannot be fixed from here is separated
  * from what already has been, and the fix arrives with the command to paste.
  */
-/** Copying without a permission prompt: the window is the only writer here. */
-function copy(text: string): void {
-  void navigator.clipboard.writeText(text).catch(() => undefined);
-}
-
 export function SettingsCard({
   agent,
   onClose,
@@ -201,7 +197,7 @@ export function SettingsCard({
           )}
 
           {report === undefined ? null : (
-            <Setup report={report} onCopy={copy} />
+            <Setup report={report} onCopy={copyText} />
           )}
         </section>
 
@@ -452,6 +448,30 @@ function Setup({
         ))}
       </ul>
 
+      {/*
+       * Drawn whether or not anything answered. The command used to live inside the
+       * matched-profile block, which is the block a fresh install cannot draw — so
+       * the one window that needed a launch line had none.
+       */}
+      <h3>{report.start.label} — the server this app is built around</h3>
+      <div className="setup-command">
+        <pre>{report.start.command}</pre>
+        <button
+          type="button"
+          className="button-quiet"
+          onClick={() => {
+            onCopy(report.start.command);
+          }}
+        >
+          Copy the command
+        </button>
+      </div>
+      <ul className="setup-notes">
+        {report.start.notes.map((note) => (
+          <li key={note}>{note}</li>
+        ))}
+      </ul>
+
       {report.profile === undefined ? null : (
         <>
           <h3>What a turn sends for this model</h3>
@@ -460,23 +480,6 @@ function Setup({
               <strong>{report.mode.label}.</strong> {report.mode.note}
             </p>
           )}
-          <div className="setup-command">
-            <pre>{report.profile.server.command}</pre>
-            <button
-              type="button"
-              className="button-quiet"
-              onClick={() => {
-                onCopy(report.profile?.server.command ?? '');
-              }}
-            >
-              Copy the command
-            </button>
-          </div>
-          <ul className="setup-notes">
-            {report.profile.server.notes.map((note) => (
-              <li key={note}>{note}</li>
-            ))}
-          </ul>
         </>
       )}
     </div>

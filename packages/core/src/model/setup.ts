@@ -14,7 +14,7 @@
  * person to restart their server for something the app has already worked around.
  */
 import type {ModelStatus} from './probe.js';
-import {profileFor} from './profiles.js';
+import {REFERENCE_MODEL, profileFor} from './profiles.js';
 import type {ModelProfile, SamplingMode} from './profiles.js';
 import {readLimitBytes} from '../tools/limits.js';
 
@@ -35,6 +35,21 @@ export interface SetupCheck {
   fix?: string;
 }
 
+/**
+ * The server this app is built around, drawn whether or not anything answered.
+ *
+ * A fresh install has no server, so it has no model, so it matches no profile — and
+ * the command that would fix the situation was inside the matched-profile block,
+ * which is exactly the block that could not be drawn. The reference is part of the
+ * report rather than part of the profile because of that ordering, not because the
+ * first window is special.
+ */
+export interface ReferenceServer {
+  label: string;
+  command: string;
+  notes: readonly string[];
+}
+
 export interface SetupReport {
   checks: SetupCheck[];
   /** The profile this model matched, when it matched one. */
@@ -43,6 +58,8 @@ export interface SetupReport {
   mode?: SamplingMode;
   /** What one `read_file` may return under this window. */
   readLimit: number;
+  /** What to start when there is nothing to talk to. */
+  start: ReferenceServer;
 }
 
 /** A window below this leaves too little room for a conversation to be worth it. */
@@ -110,6 +127,11 @@ export function setupReport(
     ),
     readLimit,
     ...(profile === undefined ? {} : {profile}),
+    start: {
+      label: REFERENCE_MODEL.label,
+      command: REFERENCE_MODEL.server.command,
+      notes: REFERENCE_MODEL.server.notes,
+    },
     ...(mode === undefined ? {} : {mode}),
   };
 }
@@ -131,8 +153,13 @@ function reachable(status: ModelStatus): SetupCheck {
     owner: 'person',
     state: 'problem',
     title: 'Nothing answered at that address',
-    detail: status.error ?? 'The address did not answer.',
-    fix: 'Start your model server, then press Test connection again.',
+    detail: `Nothing answered at ${status.url}${
+      status.error === undefined ? '.' : `: ${status.error}.`
+    }`,
+    fix:
+      'Start a model server, then press Test connection again. Below is the one ' +
+      'this app is built around, ready to paste; any server that speaks the OpenAI ' +
+      'API will do instead.',
   };
 }
 

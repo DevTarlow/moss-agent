@@ -92,7 +92,25 @@ describe('what the probe reads', () => {
     );
     const status = await probeModel(URL_BASE, {fallbackTokens: 32_768});
     expect(status.ok).toBe(false);
-    expect(status.error).toContain('Start your model server');
+    expect(status.error).toBe('ECONNREFUSED');
+  });
+
+  it('names the cause, because fetch keeps the port in one', async () => {
+    // `fetch failed` on its own is a sentence with nothing to act on.
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => {
+        throw Object.assign(new Error('fetch failed'), {
+          cause: new Error('connect ECONNREFUSED 127.0.0.1:9'),
+        });
+      }),
+    );
+    const status = await probeModel(URL_BASE, {fallbackTokens: 32_768});
+    expect(status.ok).toBe(false);
+    // The reason, not the advice: the card and the first-run panel say what to do.
+    expect(status.error).toBe(
+      'fetch failed: connect ECONNREFUSED 127.0.0.1:9',
+    );
   });
 
   it('falls back to the given window when /props does not answer', async () => {

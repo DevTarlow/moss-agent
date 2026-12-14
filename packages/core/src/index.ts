@@ -79,6 +79,7 @@ export {MODEL_PROFILES, profileFor, samplingFor} from './model/profiles.js';
 export type {ModelProfile, SamplingMode} from './model/profiles.js';
 export {setupReport} from './model/setup.js';
 export type {
+  ReferenceServer,
   SetupCheck,
   SetupOwner,
   SetupReport,

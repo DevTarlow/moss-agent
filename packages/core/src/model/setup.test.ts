@@ -61,10 +61,28 @@ describe('the setup report', () => {
     );
     const reachable = report.checks.find((check) => check.id === 'reachable');
     expect(reachable?.state).toBe('problem');
-    expect(reachable?.fix).toContain('Start your model server');
+    expect(reachable?.fix).toContain('Start a model server');
+    /*
+     * And the command to start is there anyway. It used to live inside the matched
+     * profile, which is the one thing a fresh install cannot have — so the window that
+     * needed a launch line had none, and the person was told to go and find one.
+     */
+    expect(report.profile).toBeUndefined();
+    expect(report.start.command).toContain('llama-server');
+    expect(report.start.command).toContain('--jinja');
+    expect(report.start.label).toContain('MiniCPM5');
     // And nothing else claims a pass: the window, tools and sampling are unknown.
     expect(ids(report.checks)).not.toContain('tools');
     expect(ids(report.checks)).not.toContain('sampling');
+  });
+
+  it('offers the same server whether one answered or not', () => {
+    // The card draws one command block, so the reference cannot depend on a match.
+    const down = setupReport(status({ok: false, model: undefined}));
+    const up = setupReport(status({model: 'MiniCPM5-15B-A2.5B-Q4_K_M.gguf'}));
+    expect(up.profile).not.toBeUndefined();
+    expect(up.start.command).toBe(down.start.command);
+    expect(up.start.notes).toEqual(down.start.notes);
   });
 
   it('says the window is an assumption when the server did not report one', () => {

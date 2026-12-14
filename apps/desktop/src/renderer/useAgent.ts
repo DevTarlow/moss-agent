@@ -5,6 +5,7 @@ import type {
   AppInfo,
   ModelStatus,
   PendingGate,
+  ReferenceServer,
   SessionEvent,
   SessionSummary,
   Settings,
@@ -45,6 +46,7 @@ export function useAgent() {
   const [problem, setProblem] = useState<string>();
   const [model, setModel] = useState<ModelStatus>();
   const [space, setSpace] = useState<SpaceInfo>({entries: []});
+  const [startServer, setStartServer] = useState<ReferenceServer>();
 
   /** The listener is registered once, so it reads the selection from a ref. */
   const selected = useRef<string | undefined>(undefined);
@@ -83,9 +85,12 @@ export function useAgent() {
     void (async () => {
       setInfo(await window.moss.call('app.info', undefined));
       // The badge: one probe at launch, then only when the address changes.
-      void window.moss
-        .call('model.status', undefined)
-        .then(setModel, () => undefined);
+      void window.moss.call('model.status', undefined).then((first) => {
+        setModel(first);
+        if (!first.ok) {
+          void loadStart();
+        }
+      }, () => undefined);
       void window.moss
         .call('space.info', undefined)
         .then(setSpace, () => undefined);
@@ -226,6 +231,40 @@ export function useAgent() {
    * and a window that asks every twenty seconds for a badge nobody requested is
    * traffic the person pays for.
    */
+  /**
+   * The launch line for the server this app is built around, read when nothing
+   * answered.
+   *
+   * Only then: on a working server the card has a profile and draws the same command,
+   * and asking a question whose answer nobody is waiting for is a probe for nothing.
+   */
+  const loadStart = useCallback(async () => {
+    try {
+      const report = await window.moss.call('model.setup', undefined);
+      setStartServer(report.start);
+    } catch {
+      // A report that cannot be read costs the panel its command, not the window.
+    }
+  }, []);
+
+  /**
+   * A fresh probe, for the panel's "Test connection again".
+   *
+   * `model.status` probes rather than reading the cache, and a failed probe is never
+   * cached, so pressing this after starting a server is answered by that server.
+   */
+  const retryModel = useCallback(async () => {
+    try {
+      const again = await window.moss.call('model.status', undefined);
+      setModel(again);
+      if (!again.ok) {
+        await loadStart();
+      }
+    } catch {
+      // The badge says the server is not answering; a thrown probe adds nothing to it.
+    }
+  }, [loadStart]);
+
   const testModel = useCallback(async (url: string) => {
     const status = await window.moss.call('model.set', {url});
     setModel(status);
@@ -276,6 +315,8 @@ export function useAgent() {
     running,
     problem,
     model,
+    startServer,
+    retryModel,
     space,
     open,
     startNew,

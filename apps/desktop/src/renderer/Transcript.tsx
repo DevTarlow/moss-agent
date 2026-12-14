@@ -1,6 +1,13 @@
 import {useEffect, useRef} from 'react';
 
-import type {PendingGate, SessionEvent} from '@moss/core';
+import type {
+  ModelStatus,
+  PendingGate,
+  ReferenceServer,
+  SessionEvent,
+} from '@moss/core';
+
+import {copyText} from './copy';
 
 /**
  * The conversation, drawn from the log.
@@ -16,6 +23,10 @@ export function Transcript({
   gates,
   live,
   scripted,
+  model,
+  start,
+  onRetry,
+  onOpenSettings,
   onAnswer,
 }: {
   events: SessionEvent[];
@@ -23,6 +34,12 @@ export function Transcript({
   live: {text: string; reasoning: string};
   /** Whether the turn behind this conversation is the canned one. */
   scripted: boolean;
+  /** What the server said about itself, when it has been asked. */
+  model?: ModelStatus;
+  /** The server this app is built around, to start when nothing answered. */
+  start?: ReferenceServer;
+  onRetry: () => void;
+  onOpenSettings: () => void;
   onAnswer: (callId: string, confirmed: boolean) => void;
 }) {
   const pane = useRef<HTMLDivElement>(null);
@@ -57,6 +74,66 @@ export function Transcript({
   const waiting = new Map(gates.map((gate) => [gate.callId, gate]));
 
   if (events.length === 0) {
+    /*
+     * The first window, when nothing is listening.
+     *
+     * This is the one moment a person has nothing to go on: the app starts no server
+     * and downloads no model, so the useful thing to say is what to run and the line to
+     * paste — not "ask for something", which is advice that assumes the missing half is
+     * already there. It replaces the empty note rather than sitting beside it.
+     */
+    if (model !== undefined && !model.ok) {
+      return (
+        <div className="transcript">
+          <div className="note note-first">
+            <h3>No model server is answering</h3>
+            <p>
+              Moss Agent starts nothing and downloads no model: it sends each turn to
+              a server you run, at <code>{model.url}</code>. Start one there — or
+              point Settings at the one you already run — and press Test again.
+            </p>
+            {model.error === undefined ? null : (
+              <p className="note-detail">
+                <code>{model.error}</code>
+              </p>
+            )}
+            {start === undefined ? null : (
+              <>
+                <p>
+                  This is the setup the app is built around ({start.label}). Paste it
+                  wherever your model files live:
+                </p>
+                <pre className="note-command">{start.command}</pre>
+              </>
+            )}
+            <div className="note-actions">
+              {start === undefined ? null : (
+                <button
+                  type="button"
+                  className="button-quiet"
+                  onClick={() => {
+                    copyText(start.command);
+                  }}
+                >
+                  Copy the command
+                </button>
+              )}
+              <button type="button" className="button-primary" onClick={onRetry}>
+                Test again
+              </button>
+              <button
+                type="button"
+                className="button-quiet"
+                onClick={onOpenSettings}
+              >
+                Settings
+              </button>
+            </div>
+          </div>
+        </div>
+      );
+    }
+
     return (
       <div className="transcript">
         <div className="note">

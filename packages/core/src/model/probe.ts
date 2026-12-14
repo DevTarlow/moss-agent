@@ -123,9 +123,13 @@ export async function probeModel(
       url,
       ok: false,
       checkedAt,
-      error:
-        'Nothing answered at that address. Start your model server, then try ' +
-        `again. (${describe(error)})`,
+      /*
+       * The reason, and only the reason. Advice lives where it is read — the setup
+       * check has a sentence and a fix, and the first-run panel says what to run — so a
+       * message that carried its own instructions was printed twice, in two voices,
+       * one of them under the heading it repeated.
+       */
+      error: describe(error),
     };
   }
 
@@ -193,6 +197,18 @@ function samplingFrom(params: unknown): SamplingDefaults | undefined {
   };
 }
 
+/**
+ * Why a probe failed, with the cause when there is one.
+ *
+ * `fetch` reports a refused connection as `fetch failed` and puts the port in `cause`,
+ * so the message alone leaves a person with nothing to check. `fetch failed: connect
+ * ECONNREFUSED 127.0.0.1:9` names the thing that is not listening.
+ */
 function describe(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
+  if (!(error instanceof Error)) {
+    return String(error);
+  }
+  const cause = (error as {cause?: unknown}).cause;
+  const inner = cause instanceof Error ? cause.message : undefined;
+  return inner === undefined ? error.message : `${error.message}: ${inner}`;
 }

@@ -54,42 +54,51 @@ export interface ModelProfile {
   };
 }
 
-export const MODEL_PROFILES: readonly ModelProfile[] = [
-  {
-    id: 'minicpm5-15b-a2p5b',
-    label: 'MiniCPM5 15B A2.5B',
-    match: ['minicpm5', 'minicpm-5'],
-    defaultMode: 'thinking',
-    modes: {
-      thinking: {
-        label: 'Thinking',
-        note: 'The model reasons before it answers. Best for anything that needs a plan or a tool.',
-        sampling: {temperature: 1, topP: 0.95, minP: 0},
-      },
-      creative: {
-        label: 'Creative',
-        note: 'For prose, names and wording, where a flatter answer is the wrong one.',
-        sampling: {temperature: 0.7, topP: 0.95, minP: 0, repeatPenalty: 1.05},
-      },
-      direct: {
-        label: 'Direct',
-        note: 'Skips the reasoning block. Faster for a question with one right answer.',
-        sampling: {temperature: 0.7, topP: 0.8, minP: 0, topK: 20},
-      },
+/**
+ * The setup this app is built around, and the only one it has anything to say about.
+ *
+ * Named separately from the list because a fresh install has nothing to talk to yet:
+ * the first window's job is to get a server running, and "start your model server"
+ * with no command attached is an instruction to go and read a manual. Everything in
+ * `server` is drawn before any server has answered, and again once one has.
+ */
+export const REFERENCE_MODEL: ModelProfile = {
+  id: 'minicpm5-15b-a2p5b',
+  label: 'MiniCPM5 15B A2.5B',
+  match: ['minicpm5', 'minicpm-5'],
+  defaultMode: 'thinking',
+  modes: {
+    thinking: {
+      label: 'Thinking',
+      note: 'The model reasons before it answers. Best for anything that needs a plan or a tool.',
+      sampling: {temperature: 1, topP: 0.95, minP: 0},
     },
-    server: {
-      command:
-        'llama-server -m MiniCPM5-15B-A2.5B-Q4_K_M.gguf -a MiniCPM5-15B-A2.5B ' +
-        '--port 8080 -ngl 99 -fa on --min-p 0 -c 32768 --jinja',
-      notes: [
-        '`--min-p 0` is not optional. llama.cpp’s own default is 0.05, and this model repeats itself at that value.',
-        '`--jinja` is what lets the template render tool calls. Without it a request that carries tools is refused outright.',
-        '`-c` is the window, and it is what your free memory decides: the Q4_K_M weights are 8.49 GiB, and the cache comes out of what is left.',
-        'Tool calls need a llama.cpp build with the MiniCPM5 XML tool parser. A stock build without it answers prose where a call was wanted.',
-      ],
+    creative: {
+      label: 'Creative',
+      note: 'For prose, names and wording, where a flatter answer is the wrong one.',
+      sampling: {temperature: 0.7, topP: 0.95, minP: 0, repeatPenalty: 1.05},
+    },
+    direct: {
+      label: 'Direct',
+      note: 'Skips the reasoning block. Faster for a question with one right answer.',
+      sampling: {temperature: 0.7, topP: 0.8, minP: 0, topK: 20},
     },
   },
-];
+  server: {
+    command:
+      'llama-server -m MiniCPM5-15B-A2.5B-Q4_K_M.gguf -a MiniCPM5-15B-A2.5B ' +
+      '--port 8080 -ngl 99 -fa on --min-p 0 -c 32768 --jinja',
+    notes: [
+      '`--min-p 0` is not optional. llama.cpp’s own default is 0.05, and this model repeats itself at that value.',
+      '`--jinja` is what lets the template render tool calls. Without it a request that carries tools is refused outright.',
+      '`-c` is the window, and it is what your free memory decides: the Q4_K_M weights are 8.49 GiB, and the cache comes out of what is left.',
+      'Tool calls need a llama.cpp build with the MiniCPM5 XML tool parser. A stock build without it answers prose where a call was wanted.',
+    ],
+  },
+};
+
+/** Every model this app has an opinion about. One entry, and that is the point. */
+export const MODEL_PROFILES: readonly ModelProfile[] = [REFERENCE_MODEL];
 
 /**
  * The profile for a model the server named, or undefined.
