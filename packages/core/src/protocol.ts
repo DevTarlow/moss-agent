@@ -50,6 +50,30 @@ export interface SessionSummary {
    */
   archived: boolean;
   /**
+   * True while a turn is running in this conversation.
+   *
+   * Set by the main process, which is the only thing that knows: `list()` reads files and
+   * a running turn is not in a file. Without it a turn in a conversation you are not
+   * looking at is completely invisible, because the event stream is filtered to the
+   * conversation on screen.
+   */
+  running: boolean;
+  /**
+   * How many calls are waiting for the person's answer right now.
+   *
+   * Read from the newest turn's `approval.requested` lines that have no decision and no
+   * result. A card in another conversation is a turn standing still, and the rail saying
+   * nothing about it is how a person leaves the app waiting on a question they never saw.
+   */
+  waiting: number;
+  /**
+   * How the newest finished turn ended, when it ended badly.
+   *
+   * Absent when it completed, or when no turn has ended yet. Only the bad endings are
+   * carried: a conversation that worked is the default and needs no mark.
+   */
+  lastTurn?: 'failed' | 'aborted';
+  /**
    * Why this conversation cannot be read, when it cannot.
    *
    * It is listed anyway. A file that fails to parse is the one conversation a person

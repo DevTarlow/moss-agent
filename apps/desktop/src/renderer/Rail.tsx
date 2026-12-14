@@ -2,7 +2,7 @@ import {useEffect, useState} from 'react';
 
 import type {SessionSummary} from '@moss/core';
 
-import {PlusIcon} from './icons';
+import {PlusIcon, SearchIcon} from './icons';
 import type {Agent} from './useAgent';
 
 /**
@@ -33,13 +33,23 @@ interface Group {
  * the foot of the rail, where a person goes on purpose. A row that stayed under its
  * space with a mark on it would be the same list twice.
  */
-function groupsFor(agent: Agent): {
+function groupsFor(
+  agent: Agent,
+  filter: string,
+): {
   groups: Group[];
   archived: SessionSummary[];
 } {
   const {spaces, sessions} = agent;
-  const kept = sessions.filter((session) => session.archived !== true);
-  const archived = sessions.filter((session) => session.archived === true);
+  const wanted = filter.trim().toLowerCase();
+  const matching =
+    wanted.length === 0
+      ? sessions
+      : sessions.filter((session) =>
+          session.title.toLowerCase().includes(wanted),
+        );
+  const kept = matching.filter((session) => session.archived !== true);
+  const archived = matching.filter((session) => session.archived === true);
 
   const groups: Group[] = spaces.spaces.map((space) => ({
     key: space.id,
@@ -64,6 +74,16 @@ function groupsFor(agent: Agent): {
       sessions: loose,
     });
   }
+  /*
+   * A card waiting for an answer is a turn standing still, so it goes to the top of its
+   * space while it waits. Not persisted, and not the order anybody chose: it is the one
+   * row that needs the person and the rest keep the newest-first they were read in.
+   */
+  for (const group of groups) {
+    group.sessions = [...group.sessions].sort(
+      (left, right) => right.waiting - left.waiting,
+    );
+  }
   return {groups, archived};
 }
 
@@ -85,7 +105,17 @@ export function Rail({agent}: {agent: Agent}) {
   /** The folder being renamed, and what is being typed. */
   const [renaming, setRenaming] = useState<string>();
   const [nameDraft, setNameDraft] = useState('');
-  const {groups, archived} = groupsFor(agent);
+  /*
+   * The filter, and whether the box for it is open.
+   *
+   * A window-side filter over the list the main process already sent: the rail is a few
+   * hundred rows at the outside, and asking the disk again for a substring would be a
+   * second search to keep in step with the first.
+   */
+  const [filter, setFilter] = useState('');
+  const [filtering, setFiltering] = useState(false);
+  const {groups, archived} = groupsFor(agent, filter);
+  const searching = filtering;
   /*
    * Where a new conversation lands, which is not the row that is marked.
    *
@@ -123,12 +153,12 @@ export function Rail({agent}: {agent: Agent}) {
               setArchivedOpen((open) => !open);
             }}
           >
-            {archivedOpen ? '▾' : '▸'}
+            {archivedOpen || searching ? '▾' : '▸'}
           </button>
           <span className="space-name is-fixed">Archived</span>
           <span className="session-count">{archived.length}</span>
         </div>
-        {archivedOpen ? (
+        {archivedOpen || searching ? (
           <ul className="session-list">
             {archived.map((session) => (
               <SessionRow key={session.id} agent={agent} session={session} />
@@ -142,18 +172,53 @@ export function Rail({agent}: {agent: Agent}) {
     <aside className="pane pane-rail" aria-label="Spaces and conversations">
       <div className="pane-head">
         <h2>Spaces</h2>
-        <button
-          type="button"
-          className="icon-button"
-          title="Add a folder"
-          aria-label="Add a folder"
-          onClick={() => {
-            void agent.addSpace();
-          }}
-        >
-          <PlusIcon />
-        </button>
+        <div className="rail-actions">
+          <button
+            type="button"
+            className={searching ? 'icon-button is-on' : 'icon-button'}
+            title="Find a conversation"
+            aria-label="Find a conversation"
+            aria-expanded={searching}
+            onClick={() => {
+              setFiltering((open) => !open);
+              setFilter('');
+            }}
+          >
+            <SearchIcon />
+          </button>
+          <button
+            type="button"
+            className="icon-button"
+            title="Add a folder"
+            aria-label="Add a folder"
+            onClick={() => {
+              void agent.addSpace();
+            }}
+          >
+            <PlusIcon />
+          </button>
+        </div>
       </div>
+
+      {searching ? (
+        <input
+          className="rail-search"
+          value={filter}
+          autoFocus
+          placeholder="Find a conversation"
+          aria-label="Find a conversation"
+          onChange={(event) => {
+            setFilter(event.target.value);
+          }}
+          onKeyDown={(event) => {
+            if (event.key === 'Escape') {
+              event.preventDefault();
+              setFiltering(false);
+              setFilter('');
+            }
+          }}
+        />
+      ) : null}
 
       {agent.spaces.spaces.length === 0 ? (
         <>
@@ -179,7 +244,8 @@ export function Rail({agent}: {agent: Agent}) {
       ) : (
         <ul className="rail-spaces">
           {groups.map((group) => {
-            const open = folded[group.key] !== true;
+            /* A search hides what does not match, so it also opens what does. */
+            const open = searching || folded[group.key] !== true;
             /*
              * The row marked is the space whose files are on the right, which is the
              * conversation's space rather than the last one clicked — two marks
@@ -439,9 +505,28 @@ function SessionRow({agent, session}: {agent: Agent; session: SessionSummary}) {
     'session-item',
     chosen ? 'is-selected' : '',
     damaged ? 'is-damaged' : '',
+    session.waiting > 0 ? 'is-waiting' : '',
   ]
     .filter((part) => part.length > 0)
     .join(' ');
+
+  /*
+   * The second line: how big the conversation is and how long ago it moved.
+   *
+   * A row with only a title makes a rail of twelve rows indistinguishable from a rail of
+   * twelve titles; the size says whether anything is in there and the time says which one
+   * I was last in. A reply that failed says so here too, because a conversation that
+   * died mid-answer otherwise looks exactly like one that finished.
+   */
+  const ending =
+    session.lastTurn === 'failed'
+      ? ' · failed'
+      : session.lastTurn === 'aborted'
+        ? ' · stopped'
+        : '';
+  const subtitle = damaged
+    ? 'cannot be read'
+    : `${String(session.messageCount)} ${session.messageCount === 1 ? 'message' : 'messages'} · ${when(session.updatedAt)}${ending}`;
 
   return (
     <li className={classes}>
@@ -456,7 +541,32 @@ function SessionRow({agent, session}: {agent: Agent; session: SessionSummary}) {
             void agent.open(session.id);
           }}
         >
-          <span className="session-title">{session.title}</span>
+          {session.running ? <span className="run-dot" aria-hidden="true" /> : null}
+          <span className="session-text">
+            {/* The name line carries the chip, so the second line keeps its width. */}
+            <span className="session-line">
+              <span className="session-title">{session.title}</span>
+              {session.waiting > 0 ? (
+                /*
+                 * The signal the rail existed without: a card is a turn standing still,
+                 * and one raised in a conversation you are not looking at is a question
+                 * nobody hears.
+                 */
+                <span
+                  className="chip-waiting"
+                  title="A call is waiting for your answer"
+                >
+                  needs you
+                </span>
+              ) : null}
+            </span>
+            <span
+              className="session-sub"
+              title={new Date(session.updatedAt).toLocaleString()}
+            >
+              {subtitle}
+            </span>
+          </span>
         </button>
       ) : (
         <input
@@ -481,9 +591,6 @@ function SessionRow({agent, session}: {agent: Agent; session: SessionSummary}) {
           onBlur={commit}
         />
       )}
-      <span className="session-count">
-        {damaged ? '!' : session.messageCount}
-      </span>
       <RowMenu
         label={`Actions for ${session.title}`}
         items={[
@@ -608,3 +715,37 @@ function RowMenu({
 /* The menu's own measurements, so flipping it above a row is arithmetic, not a guess. */
 const MENU_ROW = 28;
 const MENU_WIDTH = 168;
+
+/**
+ * When something happened, short enough for a rail row.
+ *
+ * Minutes and hours rather than a clock time, because the question a rail answers is
+ * "which of these was I last in", and the difference between 14:02 and 14:07 is not the
+ * answer. `Intl.RelativeTimeFormat` would say "2 hours ago" where the row has room for
+ * "2h", and the full timestamp is in the sub-line's title for when it matters.
+ */
+function when(iso: string, now = Date.now()): string {
+  const then = Date.parse(iso);
+  if (!Number.isFinite(then)) {
+    return '';
+  }
+  const minutes = Math.floor((now - then) / 60_000);
+  if (minutes < 1) {
+    return 'just now';
+  }
+  if (minutes < 60) {
+    return `${String(minutes)}m ago`;
+  }
+  const hours = Math.floor(minutes / 60);
+  if (hours < 24) {
+    return `${String(hours)}h ago`;
+  }
+  const days = Math.floor(hours / 24);
+  if (days < 30) {
+    return `${String(days)}d ago`;
+  }
+  const months = Math.floor(days / 30);
+  return months < 12
+    ? `${String(months)}mo ago`
+    : `${String(Math.floor(months / 12))}y ago`;
+}

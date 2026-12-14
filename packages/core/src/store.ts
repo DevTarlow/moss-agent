@@ -17,7 +17,7 @@ import {randomUUID} from 'node:crypto';
 import {appendFile, mkdir, readFile, readdir, stat, unlink} from 'node:fs/promises';
 import {join} from 'node:path';
 
-import {parseSessionEvent} from './events.js';
+import {parseSessionEvent, pendingGatesIn} from './events.js';
 import type {SessionEvent} from './events.js';
 import type {SessionSummary} from './protocol.js';
 
@@ -264,6 +264,16 @@ export class FileSessionStore {
           title,
           ...(created.spaceId === undefined ? {} : {spaceId: created.spaceId}),
           archived,
+          /*
+           * A running turn is the engine's fact and not a file's, so the main process
+           * fills this in. The store cannot see one, which is why it says none is
+           * running rather than leaving the field to be remembered.
+           */
+          running: false,
+          waiting: pendingGatesIn(events).length,
+          ...(badEnding(events) === undefined
+            ? {}
+            : {lastTurn: badEnding(events)}),
           messageCount: events.filter(
             (event) =>
               event.type === 'user.message' ||
@@ -284,6 +294,8 @@ export class FileSessionStore {
           id: sessionId,
           title: 'Damaged conversation',
           archived: false,
+          running: false,
+          waiting: 0,
           messageCount: 0,
           updatedAt: grown.toISOString(),
           problem:
@@ -296,4 +308,32 @@ export class FileSessionStore {
       right.updatedAt.localeCompare(left.updatedAt),
     );
   }
+}
+
+/**
+ * How the newest finished turn ended, when it ended badly.
+ *
+ * Walking backwards rather than forwards, because the answer is about the end of the
+ * conversation: a failure five turns ago that was followed by three good answers is not
+ * something a row should still be saying.
+ */
+function badEnding(
+  events: readonly SessionEvent[],
+): 'failed' | 'aborted' | undefined {
+  for (let index = events.length - 1; index >= 0; index -= 1) {
+    const event = events[index];
+    if (event === undefined) {
+      continue;
+    }
+    if (event.type === 'turn.failed') {
+      return 'failed';
+    }
+    if (event.type === 'turn.aborted') {
+      return 'aborted';
+    }
+    if (event.type === 'turn.completed') {
+      return undefined;
+    }
+  }
+  return undefined;
 }

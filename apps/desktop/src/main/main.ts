@@ -256,6 +256,15 @@ function turnEngine(): TurnEngine {
         });
         return;
       }
+      /*
+       * A turn's opening line is a fact the rail needs. Everything else about a turn is
+       * filtered to the conversation on screen, so without this a row for another
+       * conversation never learns that it is working — and the end is already covered by
+       * the broadcast after `turn.start` and `turn.approve` resolve.
+       */
+      if (update.event.type === 'turn.started') {
+        broadcast({type: 'session.changed', sessionId});
+      }
       broadcast({type: 'turn.event', sessionId, event: update.event});
     },
   });
@@ -577,7 +586,19 @@ ipcMain.handle(
       case 'app.info':
         return appInfo();
 
-      case 'sessions.list':
+      case 'sessions.list': {
+        /*
+         * The one field the file cannot answer. Everything else on a summary comes out of
+         * the conversation's own log; whether a turn is running comes out of the engine,
+         * and merging it here is what lets the rail mark a conversation you are not
+         * looking at.
+         */
+        const turn = turnEngine();
+        return (await sessionStore().list()).map((row) => ({
+          ...row,
+          running: turn.isRunning(row.id),
+        }));
+      }
         return sessionStore().list();
 
       case 'sessions.get':

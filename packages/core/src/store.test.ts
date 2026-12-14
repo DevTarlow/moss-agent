@@ -120,6 +120,79 @@ describe('the conversation files', () => {
     await expect(store.read(sessionId)).rejects.toBeInstanceOf(SessionLogError);
   });
 
+  /*
+   * The two signals a row needs and a file can answer: is a card waiting, and did the
+   * newest turn die. Both are read from the log the rail already reads.
+   */
+  it('counts the calls waiting for an answer, and only in the newest turn', async () => {
+    const sessionId = idFor(7);
+    await store.append(sessionId, [
+      {id: 'a', sessionId, at, type: 'session.created', title: 'Parked'},
+      {id: 'b', sessionId, at, turnId: 't1', type: 'user.message', text: 'go'},
+      {id: 'c', sessionId, at, turnId: 't1', type: 'turn.started', agentName: 'Moss'},
+      {
+        id: 'd',
+        sessionId,
+        at,
+        turnId: 't1',
+        type: 'approval.requested',
+        callId: 'call_1',
+        tool: 'delete_file',
+        args: {},
+      },
+    ]);
+    expect((await store.list())[0]?.waiting).toBe(1);
+
+    await store.append(sessionId, [
+      {
+        id: 'e',
+        sessionId,
+        at,
+        turnId: 't1',
+        type: 'approval.decided',
+        callId: 'call_1',
+        confirmed: true,
+      },
+      {
+        id: 'f',
+        sessionId,
+        at,
+        turnId: 't1',
+        type: 'tool.result',
+        callId: 'call_1',
+        tool: 'delete_file',
+        ok: true,
+        result: 'Deleted.',
+      },
+      {id: 'g', sessionId, at, turnId: 't1', type: 'turn.completed'},
+    ]);
+    const listed = await store.list();
+    expect(listed[0]?.waiting).toBe(0);
+    expect(listed[0]?.lastTurn).toBeUndefined();
+  });
+
+  it('marks the newest turn when it ended badly, and drops the mark after a good one', async () => {
+    const sessionId = idFor(8);
+    await conversation(sessionId, 'Say hello');
+    await store.append(sessionId, [
+      {
+        id: 'a',
+        sessionId,
+        at,
+        turnId: 't1',
+        type: 'turn.failed',
+        message: 'The model returned no reply.',
+      },
+    ]);
+    expect((await store.list())[0]?.lastTurn).toBe('failed');
+
+    await store.append(sessionId, [
+      {id: 'b', sessionId, at, turnId: 't2', type: 'turn.completed'},
+    ]);
+    // The answer is about the end of the conversation, not its history.
+    expect((await store.list())[0]?.lastTurn).toBeUndefined();
+  });
+
   it('names the file a conversation lives in, for the sentence that deletes it', async () => {
     const sessionId = idFor(6);
     await conversation(sessionId, 'Say hello');

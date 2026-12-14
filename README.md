@@ -85,6 +85,14 @@ always the one the mark is on: the mark follows what you are reading. A conversa
 whose file cannot be read is listed as damaged with the line it is damaged at, rather
 than disappearing from the list it belongs to.
 
+**A row says what it is doing.** Under each name is how many messages it holds and how
+long ago it moved; a small dot means a turn is running in it, and **needs you** means a
+card is waiting for an answer — including in a conversation you are not looking at, which
+is otherwise a question you would never hear. A reply that failed or was stopped says so
+there too. A conversation with a card waiting moves to the top of its folder while it
+waits. The magnifier beside the plus finds a conversation by name, which is the difference
+between a rail of twelve and a rail of two hundred.
+
 **A folder has a name, a position and a menu.** The ⋯ on a folder's row renames it, shows
 it in your desktop's file manager, or forgets it. Renaming changes the label and nothing
 else: the row is a name over a path, and a conversation records the folder, so a rename

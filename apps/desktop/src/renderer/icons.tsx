@@ -1,5 +1,5 @@
 /**
- * The three glyphs the window draws as shapes.
+ * The four glyphs the window draws as shapes.
  *
  * They are drawn rather than typed: a gear character and a refresh arrow are
  * different shapes in every font that has them, and one of those fonts is on the
@@ -67,6 +67,25 @@ export function RefreshIcon() {
     >
       <path d="M20 12a8 8 0 1 1-2.35-5.65" />
       <path d="M20 4.2v4.4h-4.4" />
+    </svg>
+  );
+}
+
+/** A magnifier: finds a conversation in a rail that has grown past one screen. */
+export function SearchIcon() {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      width="14"
+      height="14"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.9"
+      strokeLinecap="round"
+      aria-hidden="true"
+    >
+      <circle cx="11" cy="11" r="6.2" />
+      <path d="M15.6 15.6 20 20" />
     </svg>
   );
 }

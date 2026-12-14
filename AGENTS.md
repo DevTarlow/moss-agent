@@ -368,6 +368,24 @@ listed, and each one is here because a build got it wrong once.
     in front of forgetting a folder — which names the path and how many conversations it
     will leave under **No folder**, because that consequence is not visible on the rail.
 
+34. **A row says what it is doing, and one of those facts is the engine's.** How many
+    calls are waiting, how the newest turn ended, and when the file last moved all come
+    out of the log the rail already reads. Whether a turn is *running* cannot: `list()`
+    reads files and a running turn is not in a file, which is why `main.ts` merges
+    `isRunning` into `sessions.list` and why the store says `running: false` rather than
+    leaving the field to be remembered. A card in a conversation you are not looking at is
+    a turn standing still, and the event stream is filtered to the conversation on screen,
+    so the rail is the only thing that can say a question is waiting — that mark, not the
+    count, is what this field list is for. A waiting row floats to the top of its space
+    while it waits: the one order in this app that is about right now rather than about
+    what the person chose, and not persisted for that reason.
+
+    **A turn's start is a broadcast too.** The end of a turn has always told the rail (the
+    `session.changed` after `turn.start` and `turn.approve` resolve), and the beginning did
+    not, so a row could only ever learn that a turn had finished — a running dot that
+    never appeared. `turn.started` is the event that says otherwise, and it is broadcast
+    from the engine's own update hook rather than from a second place that would drift.
+
 ## The phases
 
 Each phase ends in something you can look at, and one commit.

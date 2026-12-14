@@ -1068,6 +1068,143 @@ try {
     'reordering a folder changed its id, which a conversation records',
   );
 
+  /*
+   * The signals a row carries, which the rail used to have none of.
+   *
+   * A card raised in a conversation you are not looking at is a turn standing still: the
+   * event stream is filtered to the conversation on screen, so without a mark in the rail
+   * the question is invisible. That is the assertion here — park a card in one
+   * conversation, look at another, and find the mark still drawn. The same block checks
+   * that a waiting row floats to the top of its space, that a failed turn says so, and
+   * that a filter hides what does not match.
+   */
+  const signals = JSON.parse(
+    await evaluate(`(async () => {
+      const wait = (ms) => new Promise((ready) => setTimeout(ready, ms));
+      const listed = await window.moss.call('spaces.list', undefined);
+      const alpha = listed.spaces.find((space) => space.name === 'alpha project');
+      // A second conversation in the same folder, so the two rows share a group.
+      const second = await window.moss.call('turn.start', {
+        spaceId: alpha.id,
+        text: 'A second conversation',
+      });
+      await wait(400);
+      await window.moss.call('turn.start', {
+        sessionId: ${JSON.stringify(sessionId)},
+        text: 'Please delete notes.txt',
+      });
+      await wait(900);
+      const rows = [...document.querySelectorAll('.pane-rail .session-item')].map(
+        (node) => ({
+          title: node.querySelector('.session-title')?.textContent ?? '',
+          sub: node.querySelector('.session-sub')?.textContent ?? '',
+          chip: node.querySelector('.chip-waiting') !== null,
+          running: node.querySelector('.run-dot') !== null,
+        }),
+      );
+      const afterPark = await window.moss.call('sessions.list', undefined);
+      // Look elsewhere: the mark has to survive the window showing another conversation.
+      const other = [...document.querySelectorAll('.session-open')].find(
+        (node) => node.textContent?.includes('A second conversation'),
+      );
+      if (other !== undefined) other.click();
+      await wait(400);
+      const chipsWhileLooking = document.querySelectorAll(
+        '.pane-rail .session-item.is-waiting .chip-waiting',
+      ).length;
+      return JSON.stringify({
+        first: second.sessionId,
+        rows,
+        parked: afterPark.find((row) => row.id === ${JSON.stringify(sessionId)}) ?? null,
+        second: afterPark.find((row) => row.id === second.sessionId) ?? null,
+        chipsWhileLooking,
+      });
+    })()`),
+  );
+  check(
+    signals.parked?.waiting === 1,
+    `the parked conversation reported ${JSON.stringify(signals.parked?.waiting)} waiting`,
+  );
+  check(
+    Array.isArray(signals.rows) &&
+      signals.rows[0]?.chip === true &&
+      signals.rows[0]?.title === 'A better name',
+    `the waiting row was not first in its space: ${JSON.stringify(signals.rows)}`,
+  );
+  check(
+    signals.chipsWhileLooking === 1,
+    `the rail drew ${String(signals.chipsWhileLooking)} waiting marks while another conversation was open`,
+  );
+
+  const failedNext = JSON.parse(
+    await evaluate(`(async () => {
+      const wait = (ms) => new Promise((ready) => setTimeout(ready, ms));
+      const sessionId = ${JSON.stringify(sessionId)};
+      await window.moss.call('turn.start', {sessionId, text: 'this will fail'});
+      await wait(600);
+      const listed = await window.moss.call('sessions.list', undefined);
+      const row = listed.find((entry) => entry.id === sessionId) ?? null;
+      const drawn = [...document.querySelectorAll('.pane-rail .session-item')].find(
+        (node) => node.querySelector('.session-title')?.textContent === 'A better name',
+      );
+      return JSON.stringify({
+        lastTurn: row === null ? null : (row.lastTurn ?? null),
+        sub: drawn?.querySelector('.session-sub')?.textContent ?? null,
+      });
+    })()`),
+  );
+  check(
+    failedNext.lastTurn === 'failed',
+    `a failed turn was reported as ${JSON.stringify(failedNext.lastTurn)}`,
+  );
+  check(
+    String(failedNext.sub).includes('failed'),
+    `the row for a conversation whose turn failed said ${JSON.stringify(failedNext.sub)}`,
+  );
+
+  const filtered = JSON.parse(
+    await evaluate(`(async () => {
+      const wait = (ms) => new Promise((ready) => setTimeout(ready, ms));
+      const find = document.querySelector('.pane-rail .rail-actions .icon-button');
+      if (find === null) return JSON.stringify({found: false});
+      find.click();
+      await wait(150);
+      const box = document.querySelector('.pane-rail .rail-search');
+      if (box === null) return JSON.stringify({found: false});
+      const setter = Object.getOwnPropertyDescriptor(
+        HTMLInputElement.prototype,
+        'value',
+      ).set;
+      setter.call(box, 'second');
+      box.dispatchEvent(new Event('input', {bubbles: true}));
+      await wait(250);
+      const titles = [...document.querySelectorAll('.pane-rail .session-title')].map(
+        (node) => node.textContent,
+      );
+      setter.call(box, '');
+      box.dispatchEvent(new Event('input', {bubbles: true}));
+      await wait(250);
+      return JSON.stringify({
+        found: true,
+        titles,
+        cleared: [...document.querySelectorAll('.pane-rail .session-title')].length,
+      });
+    })()`),
+  );
+  check(filtered.found === true, 'the rail has no search box to find a conversation with');
+  check(
+    Array.isArray(filtered.titles) && filtered.titles.join(',') === 'A second conversation',
+    `filtering the rail for "second" drew ${JSON.stringify(filtered.titles)}`,
+  );
+  check(
+    filtered.cleared === 2,
+    `clearing the filter left ${String(filtered.cleared)} rows`,
+  );
+
+  console.log(
+    'signals    ',
+    `a parked card marked in the rail while another conversation was open, the row floated first, a failed turn said so, and the filter found one row of two`,
+  );
   console.log(
     'folders    ',
     `renamed to ${JSON.stringify(renamedSpace.name)} with its path intact, moved to the front and stayed there, ${afterMove.ids.length} ids unchanged`,
