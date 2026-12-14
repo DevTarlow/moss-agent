@@ -325,28 +325,55 @@ export function SettingsCard({
         </section>
 
         <section className="group">
-          <h3>Space</h3>
+          <h3>Spaces</h3>
           <p className="group-note">
-            Every file tool is confined to this folder. A path that leaves it is
-            refused, and that refusal is an answer rather than something to work
-            around.
+            Every file tool is confined to the folder a conversation is working
+            in. A path that leaves it is refused, and that refusal is an answer
+            rather than something to work around. Forgetting a folder here takes
+            it out of the list; nothing on disk is removed.
           </p>
+
+          {agent.spaces.spaces.length === 0 ? (
+            <p className="group-note">
+              No folder added yet, so a turn has no file tools at all.
+            </p>
+          ) : (
+            <ul className="space-plain">
+              {agent.spaces.spaces.map((space) => (
+                <li key={space.id}>
+                  <span className="space-plain-name">
+                    {space.name}
+                    {space.id === agent.spaces.activeId ? (
+                      <span className="status-quiet"> · the one in use</span>
+                    ) : null}
+                  </span>
+                  <span className="space-plain-path" title={space.path}>
+                    {space.path}
+                  </span>
+                  <button
+                    type="button"
+                    className="button-quiet"
+                    onClick={() => {
+                      void agent.removeSpace(space.id);
+                    }}
+                  >
+                    Forget
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+
           <div className="sheet-actions">
             <button
               type="button"
               className="button-quiet"
               onClick={() => {
-                void agent.chooseSpace();
+                void agent.addSpace();
               }}
             >
-              {agent.space.root === undefined
-                ? 'Choose a folder'
-                : 'Change folder'}
+              Add a folder
             </button>
-            <span className="status-quiet">
-              {agent.space.root ??
-                'No folder chosen, so a turn has no file tools.'}
-            </span>
           </div>
         </section>
 

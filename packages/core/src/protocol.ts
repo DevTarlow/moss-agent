@@ -32,6 +32,13 @@ export interface AppInfo {
 export interface SessionSummary {
   id: string;
   title: string;
+  /**
+   * The space this conversation works in, recorded when it was created.
+   *
+   * Absent for a conversation written before spaces existed, which is why the rail
+   * has a group for those rather than a rule that guesses which folder they meant.
+   */
+  spaceId?: string;
   messageCount: number;
   updatedAt: string;
 }
@@ -77,13 +84,54 @@ export interface SessionTranscript {
   running: boolean;
 }
 
-/** The folder the file tools are confined to, and what is in it. */
-export interface SpaceInfo {
-  /** Absent until the person chooses one. */
-  root?: string;
-  /** The top level only; the transcript is where depth belongs. */
-  entries: Array<{name: string; dir: boolean}>;
-  /** True when the folder could not be read, with the reason. */
+/** One folder the file tools may work in, as the pane lists it. */
+export interface SpaceSummary {
+  id: string;
+  name: string;
+  path: string;
+  /**
+   * False when the folder has gone since it was added.
+   *
+   * A drive that was unmounted, a folder that was moved: the row stays, because a
+   * list that silently forgets a project is a list nobody can reason about, and
+   * the row says what is wrong with it.
+   */
+  exists: boolean;
+  /** Why it could not be read, when it could not. */
+  problem?: string;
+}
+
+/**
+ * Every space, and which one a new conversation lands in.
+ *
+ * The selected id is answered rather than derived in the window, so the rule that
+ * it always names a space in the list is enforced in one place — the document.
+ */
+export interface SpacesInfo {
+  spaces: SpaceSummary[];
+  /** The first space when nothing has been chosen, so the composer always has one. */
+  activeId?: string;
+}
+
+/**
+ * One folder's contents, read on demand.
+ *
+ * A directory at a time rather than the whole tree: a project folder can hold tens
+ * of thousands of files, and a listing that recursed would be a 40-second stall on
+ * a pane that is meant to answer in one.
+ */
+export interface SpaceTree {
+  /** The folder that was read, absolute. */
+  path: string;
+  entries: Array<{
+    name: string;
+    /** Whether the pane may expand it, which is not the same as whether it is a folder. */
+    dir: boolean;
+    /** A symlink, drawn as one because it may point somewhere the tools cannot go. */
+    link: boolean;
+  }>;
+  /** Entries that were there and were not sent, so a cut listing can say so. */
+  more?: number;
   problem?: string;
 }
 
@@ -100,7 +148,7 @@ export interface AgentCallMap {
   'sessions.get': {params: {sessionId: string}; result: SessionTranscript};
   /** Answers with the conversation's id, so a first message can navigate to it. */
   'turn.start': {
-    params: {sessionId?: string; text: string};
+    params: {sessionId?: string; text: string; spaceId?: string};
     result: {sessionId: string};
   };
   'turn.approve': {
@@ -117,7 +165,24 @@ export interface AgentCallMap {
    * fixes it. Computed in the main process, beside the values it describes.
    */
   'model.setup': {params: undefined; result: SetupReport};
-  'space.info': {params: undefined; result: SpaceInfo};
+  /** Every space, with which one a new conversation would land in. */
+  'spaces.list': {params: undefined; result: SpacesInfo};
+  /** Opens the folder picker, adds what was picked, and answers with the list. */
+  'spaces.add': {params: undefined; result: SpacesInfo};
+  /** Forgets a folder. Nothing on disk is removed. */
+  'spaces.remove': {params: {spaceId: string}; result: SpacesInfo};
+  /** Chooses the space a new conversation lands in. */
+  'spaces.select': {params: {spaceId: string}; result: SpacesInfo};
+  /**
+   * One folder's contents, for the tree.
+   *
+   * `path` is relative to the space, and is resolved inside it — the pane is a
+   * read of a folder the person chose, not a way to browse the machine.
+   */
+  'spaces.tree': {
+    params: {spaceId: string; path?: string};
+    result: SpaceTree;
+  };
   /** The settings document as it stands, for the one settings screen. */
   'settings.get': {params: undefined; result: Settings};
   /**
@@ -125,12 +190,13 @@ export interface AgentCallMap {
    *
    * A patch rather than a document, so the window cannot save a field it never
    * loaded — a stale form overwriting a newer value is exactly the failure the
-   * refusal on a newer file exists to prevent.
+   * refusal on a newer file exists to prevent. The spaces are not in the patch:
+   * a list is changed by adding to it or removing from it, and both of those are
+   * their own call above.
    */
   'settings.save': {
     params: {
       modelUrl?: string;
-      spaceRoot?: string;
       samplingMode?: string;
       budgets?: BudgetSettings;
     };
@@ -140,8 +206,6 @@ export interface AgentCallMap {
   'memory.get': {params: undefined; result: {text: string; path: string}};
   /** Replaces it. Answers with what was stored. */
   'memory.set': {params: {text: string}; result: {text: string}};
-  /** Opens the folder picker; answers with the folder as it stands afterwards. */
-  'space.choose': {params: undefined; result: SpaceInfo};
 }
 
 export type AgentCallMethod = keyof AgentCallMap;

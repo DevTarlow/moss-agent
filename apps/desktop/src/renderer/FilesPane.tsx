@@ -1,0 +1,260 @@
+import {useCallback, useEffect, useState} from 'react';
+
+import type {SpaceTree} from '@moss/core';
+
+import {RefreshIcon} from './icons';
+import type {Agent} from './useAgent';
+
+/** One row's left edge, by depth: a tree reads by its indentation and nothing else. */
+const indent = (depth: number) => ({
+  paddingLeft: `${String(8 + depth * 12)}px`,
+});
+
+/**
+ * The files in the space the selected conversation works in.
+ *
+ * A file manager and nothing more: which folder, and what is in it, one directory at
+ * a time. The folder is not chosen here — it belongs to the space, and the space
+ * belongs to the conversation — so this pane has one subject and no list of its own,
+ * which is what makes clicking a conversation on the left change the right.
+ *
+ * Everything held here is view state: which folders are open, and what each of them
+ * answered. A reload draws the same pane from the same folder because the folder is
+ * the settings document's and the tree is read from disk.
+ */
+export function FilesPane({agent}: {agent: Agent}) {
+  const [nodes, setNodes] = useState<Record<string, SpaceTree>>({});
+  const [open, setOpen] = useState<Record<string, boolean>>({});
+  const [busy, setBusy] = useState(false);
+
+  const active =
+    agent.spaces.spaces.find((space) => space.id === agent.shownSpaceId) ??
+    agent.spaces.spaces[0];
+
+  const load = useCallback(
+    async (spaceId: string, request: string) => {
+      const key = `${spaceId}:${request}`;
+      const tree = await agent.readTree(
+        spaceId,
+        request.length === 0 ? undefined : request,
+      );
+      setNodes((previous) => ({...previous, [key]: tree}));
+    },
+    [agent],
+  );
+
+  const spaceId = active?.id;
+  useEffect(() => {
+    if (spaceId === undefined) {
+      return;
+    }
+    let cancelled = false;
+    void (async () => {
+      try {
+        const tree = await agent.readTree(spaceId);
+        if (!cancelled) {
+          setNodes((previous) => ({...previous, [`${spaceId}:`]: tree}));
+        }
+      } catch {
+        // A folder that cannot be read says so in its own row; the pane stays.
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [agent, spaceId]);
+
+  const toggle = useCallback(
+    async (space: string, request: string) => {
+      const key = `${space}:${request}`;
+      const opening = open[key] !== true;
+      setOpen((previous) => ({...previous, [key]: opening}));
+      if (opening && nodes[key] === undefined) {
+        await load(space, request).catch(() => undefined);
+      }
+    },
+    [load, nodes, open],
+  );
+
+  /**
+   * Reads every folder that is on screen again.
+   *
+   * Every open one, not just the root: the button is for a file another program
+   * added, and it may be four levels down in a folder somebody is looking at. A
+   * folder that has since gone answers with its own complaint rather than vanishing.
+   */
+  const refresh = useCallback(async () => {
+    if (spaceId === undefined) {
+      return;
+    }
+    setBusy(true);
+    try {
+      const wanted = Object.keys(nodes).filter((key) =>
+        key.startsWith(`${spaceId}:`),
+      );
+      await Promise.all(
+        (wanted.length === 0 ? [`${spaceId}:`] : wanted).map((key) =>
+          load(spaceId, key.slice(spaceId.length + 1)),
+        ),
+      );
+    } catch {
+      // A folder that cannot be read answers with its problem; the pane stays.
+    } finally {
+      setBusy(false);
+    }
+  }, [load, nodes, spaceId]);
+
+  return (
+    <>
+      <div className="pane-head">
+        <h2>Files</h2>
+        <button
+          type="button"
+          className={busy ? 'icon-button is-busy' : 'icon-button'}
+          title="Read the folder again"
+          aria-label="Refresh the files"
+          disabled={spaceId === undefined}
+          onClick={() => {
+            void refresh();
+          }}
+        >
+          <RefreshIcon />
+        </button>
+      </div>
+
+      {active === undefined ? (
+        <p className="empty">
+          No folder chosen. Add one on the left, and every file tool is confined
+          to it — a path that leaves it is refused rather than resolved.
+        </p>
+      ) : (
+        <>
+          <p className="files-name">{active.name}</p>
+          {active.problem === undefined ? null : (
+            <p className="space-problem" style={indent(0)}>
+              {active.problem}
+            </p>
+          )}
+          <div className="files-tree">
+            <Branch
+              spaceId={active.id}
+              request=""
+              depth={0}
+              nodes={nodes}
+              open={open}
+              onToggle={toggle}
+            />
+          </div>
+        </>
+      )}
+
+      <div className="pane-foot files-path" title={active?.path ?? ''}>
+        {active?.path ?? 'No folder'}
+      </div>
+    </>
+  );
+}
+
+/**
+ * One folder's rows, and the folders inside it.
+ *
+ * Recursive rather than flattened, because the depth is what tells a person which
+ * part of a project they are looking at. `request` is the path that was asked for —
+ * the empty string at the space's root — and each child's is the parent's real path
+ * joined with its own name, so a row whose folder has moved is answered by the path
+ * it was read from rather than by a name guessed here.
+ */
+function Branch({
+  spaceId,
+  request,
+  depth,
+  nodes,
+  open,
+  onToggle,
+}: {
+  spaceId: string;
+  request: string;
+  depth: number;
+  nodes: Record<string, SpaceTree>;
+  open: Record<string, boolean>;
+  onToggle: (spaceId: string, request: string) => Promise<void>;
+}) {
+  const tree = nodes[`${spaceId}:${request}`];
+
+  if (tree === undefined) {
+    return (
+      <p className="space-quiet" style={indent(depth)}>
+        Reading…
+      </p>
+    );
+  }
+  if (tree.problem !== undefined) {
+    return (
+      <p className="space-problem" style={indent(depth)}>
+        {tree.problem}
+      </p>
+    );
+  }
+  if (tree.entries.length === 0) {
+    return (
+      <p className="space-quiet" style={indent(depth)}>
+        Empty.
+      </p>
+    );
+  }
+
+  return (
+    <ul className="space-branch">
+      {tree.entries.map((entry) => {
+        const child =
+          request.length === 0
+            ? `${tree.path}/${entry.name}`
+            : `${request}/${entry.name}`;
+        const expanded = entry.dir && open[`${spaceId}:${child}`] === true;
+        return (
+          <li key={entry.name}>
+            <div
+              className={entry.dir ? 'space-leaf is-dir' : 'space-leaf'}
+              style={indent(depth)}
+              title={entry.link === true ? `${child} — a link` : child}
+            >
+              {entry.dir ? (
+                <button
+                  type="button"
+                  className="space-twisty"
+                  aria-label={expanded ? 'Fold this folder' : 'Open this folder'}
+                  onClick={() => {
+                    void onToggle(spaceId, child);
+                  }}
+                >
+                  {expanded ? '▾' : '▸'}
+                </button>
+              ) : (
+                <span className="space-twisty" aria-hidden="true">
+                  ·
+                </span>
+              )}
+              <span className="space-leaf-name">{entry.name}</span>
+            </div>
+            {expanded ? (
+              <Branch
+                spaceId={spaceId}
+                request={child}
+                depth={depth + 1}
+                nodes={nodes}
+                open={open}
+                onToggle={onToggle}
+              />
+            ) : null}
+          </li>
+        );
+      })}
+      {tree.more === undefined ? null : (
+        <li className="space-quiet" style={indent(depth)}>
+          …and {tree.more} more, not sent. A folder this size is easier to read
+          from the transcript than from here.
+        </li>
+      )}
+    </ul>
+  );
+}

@@ -34,11 +34,12 @@ import {
   setupReport,
   renderForSummary,
   reserveFor,
+  resolveInsideWorkspace,
   summarise,
   summaryOf,
 } from '@moss/core';
 import {randomUUID} from 'node:crypto';
-import {readdir} from 'node:fs/promises';
+import {readdir, stat} from 'node:fs/promises';
 
 import type {
   AgentUiEvent,
@@ -46,7 +47,9 @@ import type {
   BudgetSettings,
   ModelStatus,
   Settings,
-  SpaceInfo,
+  SpaceSummary,
+  SpaceTree,
+  SpacesInfo,
 } from '@moss/core';
 
 const here = fileURLToPath(new URL('.', import.meta.url));
@@ -187,11 +190,16 @@ function turnEngine(): TurnEngine {
             };
           },
           /*
-           * The folder is read per turn as well: a Space that was cleared, or a
-           * drive that is no longer mounted, is a turn with no file tools rather
+           * The folder follows the conversation, not the window: two conversations
+           * can name two spaces, and a turn that reached for whichever folder was
+           * selected would edit the wrong project the moment somebody clicked away
+           * from the transcript they were reading. A space that was forgotten, or a
+           * conversation older than spaces, falls back to the selected one — and a
+           * folder that is no longer mounted is a turn with no file tools rather
            * than a refusal to run.
            */
-          workspaceRoot: async () => (await settingsStore().load()).spaceRoot,
+          workspaceRoot: async (spaceId) =>
+            pathOfSpace(await settingsStore().load(), spaceId),
           memory: () => memoryStore(),
           /*
            * The instruction, built from the tools this turn actually offers. It is
@@ -314,33 +322,150 @@ async function appInfo(): Promise<AppInfo> {
 }
 
 /**
- * The folder, and what is in it.
+ * The folders, and which one a new conversation lands in.
  *
- * The top level only: the panel answers "which folder am I in, and what is here",
- * and the transcript is where depth belongs. A listing that recursed would be a
- * second file browser, which this build does not have.
+ * Every space is checked on the way out rather than trusted from the document: a
+ * folder that was moved, unmounted or replaced by a file is a row that says so,
+ * because a list that quietly dropped a project would be a list nobody could
+ * reason about.
  */
-async function spaceInfo(): Promise<SpaceInfo> {
+async function spacesInfo(): Promise<SpacesInfo> {
   const current = await settingsStore().load();
-  const root = current.spaceRoot;
-  if (root === undefined) {
-    return {entries: []};
-  }
-  try {
-    const entries = await readdir(root, {withFileTypes: true});
-    const sorted = entries
-      .map((entry) => ({name: entry.name, dir: entry.isDirectory()}))
-      .sort((left, right) =>
-        left.dir === right.dir
-          ? left.name.localeCompare(right.name)
-          : left.dir
-            ? -1
-            : 1,
+  const spaces: SpaceSummary[] = [];
+  for (const space of current.spaces) {
+    const base = {id: space.id, name: space.name, path: space.path};
+    try {
+      const info = await stat(space.path);
+      spaces.push(
+        info.isDirectory()
+          ? {...base, exists: true}
+          : {
+              ...base,
+              exists: false,
+              problem: 'That path is a file now, not a folder.',
+            },
       );
-    return {root, entries: sorted.slice(0, 200)};
+    } catch (error) {
+      spaces.push({
+        ...base,
+        exists: false,
+        problem: `Could not find that folder: ${String((error as Error).message)}`,
+      });
+    }
+  }
+  const wanted = current.activeSpaceId ?? current.spaces[0]?.id;
+  const activeId = spaces.some((space) => space.id === wanted)
+    ? wanted
+    : spaces[0]?.id;
+  return {spaces, ...(activeId === undefined ? {} : {activeId})};
+}
+
+/**
+ * The folder a conversation works in.
+ *
+ * Its own space when the log names one that is still in the list, and otherwise the
+ * selected one — which is the rule a conversation written before spaces existed
+ * inherits, and the rule the eval's throwaway install relies on.
+ */
+function pathOfSpace(
+  document: Settings,
+  spaceId: string | undefined,
+): string | undefined {
+  if (spaceId !== undefined) {
+    const named = document.spaces.find((space) => space.id === spaceId);
+    if (named !== undefined) {
+      return named.path;
+    }
+  }
+  const fallback = document.activeSpaceId ?? document.spaces[0]?.id;
+  return document.spaces.find((space) => space.id === fallback)?.path;
+}
+
+/**
+ * The most entries one call will send.
+ *
+ * A folder with ten thousand files in it is a real folder, and a listing that
+ * tried to send them all would be a stall on a pane meant to answer at once. The
+ * count that was left out travels with the answer, so a cut listing says it was
+ * cut rather than looking like the whole of a small folder.
+ */
+const TREE_CAP = 500;
+
+/**
+ * One folder inside a space.
+ *
+ * The path is resolved inside the space by the same function every file tool uses,
+ * so the pane cannot become a way to browse the rest of the machine — and a symlink
+ * that leaves the folder is drawn as a link the pane will not open, because that is
+ * exactly the path a tool would refuse.
+ */
+async function spaceTree(
+  spaceId: string,
+  relativePath: string | undefined,
+): Promise<SpaceTree> {
+  const current = await settingsStore().load();
+  const space = current.spaces.find((entry) => entry.id === spaceId);
+  if (space === undefined) {
+    throw new Error('That folder is not one of this install’s spaces.');
+  }
+
+  let directory: string;
+  try {
+    directory = await resolveInsideWorkspace(space.path, relativePath ?? '.');
   } catch (error) {
     return {
-      root,
+      path: relativePath ?? space.path,
+      entries: [],
+      problem: String((error as Error).message),
+    };
+  }
+
+  try {
+    const dirents = await readdir(directory, {withFileTypes: true});
+    const sorted = dirents.slice().sort((left, right) => {
+      const leftDir = left.isDirectory();
+      const rightDir = right.isDirectory();
+      return leftDir === rightDir
+        ? left.name.localeCompare(right.name)
+        : leftDir
+          ? -1
+          : 1;
+    });
+    const shown = sorted.slice(0, TREE_CAP);
+    const entries: SpaceTree['entries'] = [];
+    for (const entry of shown) {
+      const link = entry.isSymbolicLink();
+      let dir = entry.isDirectory();
+      if (link) {
+        /*
+         * A link is followed once, here, to find out whether the pane may open it.
+         * The same call the tools make refuses when the target is outside the
+         * space, so a link pointing at the rest of the machine reads as a file.
+         */
+        const resolved = await resolveInsideWorkspace(
+          space.path,
+          join(directory, entry.name),
+        ).catch(() => undefined);
+        dir =
+          resolved === undefined
+            ? false
+            : (await stat(resolved).then(
+                (info) => info.isDirectory(),
+                () => false,
+              ));
+      }
+      entries.push({name: entry.name, dir, link});
+    }
+    return {
+      path: directory,
+      entries,
+      ...(sorted.length > shown.length
+        ? {more: sorted.length - shown.length}
+        : {}),
+    };
+  } catch (error) {
+    return {
+      path: directory,
       entries: [],
       problem: `Could not read that folder: ${String((error as Error).message)}`,
     };
@@ -414,6 +539,13 @@ function id(value: unknown): string {
   return value;
 }
 
+function spaceId(value: unknown): string {
+  if (typeof value !== 'string' || value.length === 0) {
+    throw new Error('That call needs a space id.');
+  }
+  return value;
+}
+
 /**
  * Every call the window can make.
  *
@@ -459,8 +591,19 @@ ipcMain.handle(
         if (sessionId !== undefined) {
           await compactIfNeeded(sessionId);
         }
+        /*
+         * A new conversation records the space it was started in. An existing one
+         * keeps the space its log already names, so this is only ever read on the
+         * turn that creates the file.
+         */
+        const current = await settingsStore().load();
+        const spaceId =
+          typeof input.spaceId === 'string' && input.spaceId.length > 0
+            ? input.spaceId
+            : (current.activeSpaceId ?? current.spaces[0]?.id);
         const started = await turn.start({
           ...(sessionId === undefined ? {} : {sessionId}),
+          ...(spaceId === undefined ? {} : {spaceId}),
           text: message,
         });
         broadcast({type: 'session.changed', sessionId: started.sessionId});
@@ -487,8 +630,24 @@ ipcMain.handle(
       case 'model.setup':
         return setupReport(await modelStatus());
 
-      case 'space.info':
-        return spaceInfo();
+      case 'spaces.list':
+        return spacesInfo();
+
+      case 'spaces.tree':
+        return spaceTree(
+          spaceId(input.spaceId),
+          typeof input.path === 'string' ? input.path : undefined,
+        );
+
+      case 'spaces.select': {
+        await settingsStore().save({activeSpaceId: spaceId(input.spaceId)});
+        return spacesInfo();
+      }
+
+      case 'spaces.remove': {
+        await settingsStore().removeSpace(spaceId(input.spaceId));
+        return spacesInfo();
+      }
 
       case 'settings.get':
         return refreshSettings();
@@ -497,9 +656,6 @@ ipcMain.handle(
         const saved = await settingsStore().save({
           ...(typeof input.modelUrl === 'string'
             ? {modelUrl: input.modelUrl}
-            : {}),
-          ...(typeof input.spaceRoot === 'string'
-            ? {spaceRoot: input.spaceRoot}
             : {}),
           ...(typeof input.samplingMode === 'string'
             ? {samplingMode: input.samplingMode}
@@ -525,17 +681,22 @@ ipcMain.handle(
         return {text: await store.read()};
       }
 
-      case 'space.choose': {
+      case 'spaces.add': {
+        /*
+         * The picker is the main process's, not the window's: the window has no
+         * filesystem, and a path is only trusted once it has been read by the
+         * process that will confine every tool to it.
+         */
         const picked = await dialog.showOpenDialog({
-          title: 'Choose the folder Moss may work in',
+          title: 'Add a folder Moss may work in',
           properties: ['openDirectory', 'createDirectory'],
         });
         const chosen = picked.filePaths[0];
         if (picked.canceled || chosen === undefined) {
-          return spaceInfo();
+          return spacesInfo();
         }
-        await settingsStore().save({spaceRoot: chosen});
-        return spaceInfo();
+        await settingsStore().addSpace(chosen);
+        return spacesInfo();
       }
 
       case 'model.set': {

@@ -128,7 +128,7 @@ textarea {
 /* Three panes: conversations, the conversation, the folder it may touch. */
 .panes {
   display: grid;
-  grid-template-columns: 244px minmax(0, 1fr) 268px;
+  grid-template-columns: 244px minmax(0, 1fr) 300px;
   min-height: 0;
 }
 
@@ -206,6 +206,53 @@ textarea {
   color: var(--text-faint);
   font-family: var(--mono);
   font-size: 11px;
+}
+
+/*
+ * The rail: spaces, and the conversations inside each one.
+ *
+ * A group is a header row and the conversations under it, indented past the twisty
+ * so the nesting is legible without a rule for every level. The row is the same
+ * shape the file tree uses, because they are the same idea twice.
+ */
+.rail-spaces {
+  flex: 1;
+  margin: 0;
+  padding: 0 8px 8px;
+  overflow-y: auto;
+  list-style: none;
+}
+
+.rail-group {
+  margin-bottom: 2px;
+}
+
+.rail-group .session-list {
+  padding: 0 0 2px 14px;
+  overflow: visible;
+}
+
+.rail-group .session-list li {
+  padding: 6px 8px;
+}
+
+/* The row that starts a conversation inside this space, where the space is. */
+.rail-new-in {
+  width: 100%;
+  padding: 6px 8px;
+  border: 1px dashed var(--line);
+  border-radius: 7px;
+  background: transparent;
+  color: var(--text-faint);
+  font-family: var(--font);
+  font-size: 12px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.rail-new-in:hover {
+  border-color: var(--accent);
+  color: var(--accent);
 }
 
 .rail-foot {
@@ -988,45 +1035,246 @@ textarea {
   white-space: nowrap;
 }
 
-/* The Space: which folder, and what is in the top of it. */
-.space-root {
-  margin: 0 0 8px;
-  padding: 0 16px;
-  overflow: hidden;
-  color: var(--text-dim);
-  font-family: var(--mono);
-  font-size: 11.5px;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
+/*
+ * The Spaces: a list of folders, each opening into a tree.
+ *
+ * The tree is monospace and indented by depth rather than bordered, because the
+ * columns of a file manager are width this pane does not have — at 300 pixels a
+ * folder's own indentation says which project a name belongs to, and a border per
+ * level would eat the space the names need.
+ */
 .space-list {
+  flex: 1;
   margin: 0;
-  padding: 0 8px;
+  padding: 0 8px 8px;
   overflow-y: auto;
   list-style: none;
   font-family: var(--mono);
   font-size: 11.5px;
 }
 
-.space-list li {
-  padding: 3px 8px;
-  overflow: hidden;
+.space-entry {
+  margin-bottom: 2px;
+}
+
+.space-row {
+  display: flex;
+  align-items: center;
+  gap: 2px;
   border-radius: 5px;
+}
+
+.space-row:hover {
+  background: var(--bg-raised);
+}
+
+/* The space a new conversation lands in, marked down its left edge. */
+.space-row.is-active {
+  background: var(--bg-raised);
+  box-shadow: inset 2px 0 0 var(--accent);
+}
+
+.space-twisty {
+  width: 16px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--text-faint);
+  font-size: 10px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.space-twisty:disabled {
+  cursor: default;
+  opacity: 0.3;
+}
+
+.space-name {
+  flex: 1;
+  min-width: 0;
+  padding: 4px 2px;
+  overflow: hidden;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  font-family: var(--mono);
+  font-size: 11.5px;
+  text-align: left;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.space-row.is-active .space-name {
+  color: var(--accent);
+}
+
+/* A row that names something rather than opening it. */
+.space-name.is-fixed {
+  color: var(--text-faint);
+  cursor: default;
+}
+
+.space-drop {
+  width: 18px;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--text-faint);
+  font-size: 13px;
+  line-height: 1;
+  cursor: pointer;
+  opacity: 0;
+}
+
+.space-row:hover .space-drop {
+  opacity: 1;
+}
+
+.space-drop:hover {
+  color: #c2705f;
+  background: var(--bg-raised);
+}
+
+.space-branch {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.space-leaf {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px 0;
+  overflow: hidden;
+  color: var(--text-faint);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.space-dir {
+.space-leaf.is-dir {
+  color: var(--text-dim);
+}
+
+.space-leaf-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.space-quiet {
+  margin: 0;
+  padding: 2px 8px;
+  color: var(--text-faint);
+  font-family: var(--mono);
+  font-size: 11px;
+  line-height: 1.5;
+}
+
+.space-problem {
+  margin: 2px 0 6px;
+  color: #c2705f;
+  font-family: var(--mono);
+  font-size: 11px;
+  line-height: 1.5;
+}
+
+/*
+ * The file manager.
+ *
+ * One folder, its contents, and where that folder is. The name sits above the tree
+ * rather than in the pane's head, because the head is a label a person stops reading
+ * and the folder is the thing that tells them which project they are looking at.
+ */
+.files-name {
+  margin: 0;
+  padding: 0 16px 6px;
+  overflow: hidden;
+  color: var(--text);
+  font-family: var(--mono);
+  font-size: 12.5px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.files-tree {
+  flex: 1;
+  min-height: 0;
+  padding: 0 8px 8px;
+  overflow-y: auto;
+  font-family: var(--mono);
+  font-size: 11.5px;
+}
+
+.files-path {
+  overflow: hidden;
+  color: var(--text-faint);
+  font-family: var(--mono);
+  font-size: 10.5px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* The same list in the settings sheet, where there is width for both columns. */
+.space-plain {
+  margin: 0 0 10px;
+  padding: 0;
+  list-style: none;
+}
+
+.space-plain li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 2fr) auto;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 0;
+  border-bottom: 1px solid var(--line);
+}
+
+.space-plain-name {
+  overflow: hidden;
+  color: var(--text);
+  font-size: 12.5px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.space-plain-path {
+  overflow: hidden;
+  color: var(--text-faint);
+  font-family: var(--mono);
+  font-size: 11px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/*
+ * An icon button: a shape with a name, drawn at the size a header has room for.
+ * Its target is padded past the glyph so it can actually be hit.
+ */
+.icon-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-dim);
+  cursor: pointer;
+}
+
+.icon-button:hover {
+  border-color: var(--line);
+  background: var(--bg-raised);
   color: var(--text);
 }
 
-/* A leading slash marks a folder without needing an icon to say so. */
-.space-dir::before {
-  content: '/ ';
+.icon-button.is-busy {
   color: var(--accent);
-}
-
-.space-file {
-  color: var(--text-faint);
 }

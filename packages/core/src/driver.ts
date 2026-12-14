@@ -21,6 +21,14 @@ export interface GateDecision {
 export interface DriverRun {
   sessionId: string;
   turnId: string;
+  /**
+   * The space this conversation works in, read from its own log.
+   *
+   * An opaque id rather than a path: the driver resolves it through the seam that
+   * already knows where folders are, so the core never learns what a Space is beyond
+   * the fact that a conversation names one.
+   */
+  spaceId?: string;
   /** The person's message for this turn. */
   text: string;
   /** The conversation as it stood before this turn, oldest first. */
@@ -31,6 +39,8 @@ export interface DriverRun {
 export interface DriverResume {
   sessionId: string;
   turnId: string;
+  /** Carried through the pause, because a resumed call runs in the same folder. */
+  spaceId?: string;
   history: readonly SessionEvent[];
   decisions: readonly GateDecision[];
   signal: AbortSignal;
@@ -83,6 +93,8 @@ export type DriverEvent =
 
 export interface DriverRecover {
   history: readonly SessionEvent[];
+  /** The conversation's space, so the rescued answer names the folder it is in. */
+  spaceId?: string;
   /** The person's message for this turn; empty when the turn has none. */
   text: string;
   /**

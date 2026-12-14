@@ -9,7 +9,8 @@ import type {
   SessionEvent,
   SessionSummary,
   Settings,
-  SpaceInfo,
+  SpaceTree,
+  SpacesInfo,
 } from '@moss/core';
 
 import {latestUiEvent, onUiEvent} from './events';
@@ -45,7 +46,7 @@ export function useAgent() {
   const [running, setRunning] = useState(false);
   const [problem, setProblem] = useState<string>();
   const [model, setModel] = useState<ModelStatus>();
-  const [space, setSpace] = useState<SpaceInfo>({entries: []});
+  const [spaces, setSpaces] = useState<SpacesInfo>({spaces: []});
   const [startServer, setStartServer] = useState<ReferenceServer>();
 
   /** The listener is registered once, so it reads the selection from a ref. */
@@ -92,8 +93,8 @@ export function useAgent() {
         }
       }, () => undefined);
       void window.moss
-        .call('space.info', undefined)
-        .then(setSpace, () => undefined);
+        .call('spaces.list', undefined)
+        .then(setSpaces, () => undefined);
       const listed = await window.moss.call('sessions.list', undefined);
       setSessions(listed);
       /*
@@ -171,10 +172,19 @@ export function useAgent() {
       setProblem(undefined);
       setRunning(true);
       try {
+        /*
+         * A new conversation is born in the selected space, and records it, so the
+         * folder its tools work in survives a reload and a click on another
+         * conversation. An existing one keeps the space its log already names, which
+         * is why nothing is sent for it.
+         */
         const started = await window.moss.call('turn.start', {
           ...(selected.current === undefined
             ? {}
             : {sessionId: selected.current}),
+          ...(selected.current === undefined && spaces.activeId !== undefined
+            ? {spaceId: spaces.activeId}
+            : {}),
           text,
         });
         if (selected.current === undefined) {
@@ -187,7 +197,7 @@ export function useAgent() {
         setRunning(false);
       }
     },
-    [open, refresh],
+    [open, refresh, spaces.activeId],
   );
 
   const answer = useCallback(
@@ -210,19 +220,52 @@ export function useAgent() {
   );
 
   /**
-   * The folder the tools are confined to.
+   * The folders the tools are confined to, and which one a new conversation lands
+   * in.
    *
-   * Kept here rather than derived from the transcript, because it is a fact about
-   * the install rather than about any one conversation: two conversations in the
-   * same Space share it.
+   * The list is the settings document's, so it survives a reload; the tree the pane
+   * draws is view state and lives there. Every one of these answers with the whole
+   * list, because adding a folder also selects it and removing one can move the
+   * selection — a caller that patched its own copy would be a second rule about
+   * which space is active, and the copy that drifts is the one nobody reads.
    */
-  const chooseSpace = useCallback(async () => {
+  const reloadSpaces = useCallback(async () => {
+    setSpaces(await window.moss.call('spaces.list', undefined));
+  }, []);
+
+  const addSpace = useCallback(async () => {
     try {
-      setSpace(await window.moss.call('space.choose', undefined));
+      setSpaces(await window.moss.call('spaces.add', undefined));
     } catch (error) {
       setProblem(String((error as Error).message));
     }
   }, []);
+
+  const removeSpace = useCallback(async (spaceId: string) => {
+    try {
+      setSpaces(await window.moss.call('spaces.remove', {spaceId}));
+    } catch (error) {
+      setProblem(String((error as Error).message));
+    }
+  }, []);
+
+  const selectSpace = useCallback(async (spaceId: string) => {
+    try {
+      setSpaces(await window.moss.call('spaces.select', {spaceId}));
+    } catch (error) {
+      setProblem(String((error as Error).message));
+    }
+  }, []);
+
+  /** One folder of one space, for the tree. Answers; it holds nothing. */
+  const readTree = useCallback(
+    async (spaceId: string, path?: string): Promise<SpaceTree> =>
+      window.moss.call('spaces.tree', {
+        spaceId,
+        ...(path === undefined ? {} : {path}),
+      }),
+    [],
+  );
 
   /**
    * Saves an address and reports what is there.
@@ -304,10 +347,24 @@ export function useAgent() {
     await window.moss.call('turn.abort', {sessionId});
   }, []);
 
+  /*
+   * The space whose files the window is showing.
+   *
+   * Derived, not stored: it is the space of the conversation on screen, and the
+   * selected one when what is on screen is a new conversation. Deriving it is what
+   * makes clicking a conversation change the file pane, and it also means a reload
+   * answers the same question from the same facts rather than from a second copy of
+   * the answer.
+   */
+  const shownSpaceId =
+    sessions.find((session) => session.id === selectedId)?.spaceId ??
+    spaces.activeId;
+
   return {
     info,
     status,
     sessions,
+    shownSpaceId,
     selectedId,
     events,
     gates,
@@ -317,7 +374,7 @@ export function useAgent() {
     model,
     startServer,
     retryModel,
-    space,
+    spaces,
     open,
     startNew,
     send,
@@ -329,6 +386,10 @@ export function useAgent() {
     saveSettings,
     memory,
     saveMemory,
-    chooseSpace,
+    reloadSpaces,
+    addSpace,
+    removeSpace,
+    selectSpace,
+    readTree,
   };
 }

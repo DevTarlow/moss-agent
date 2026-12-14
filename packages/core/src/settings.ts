@@ -1,5 +1,6 @@
 /**
- * The app's own settings, which is one thing: where the model server is.
+ * The app's own settings: where the model server is, which folders it may work in,
+ * and what a turn may spend.
  *
  * A version field rather than a schema, because a settings file is the one
  * document a person may open by hand and the one this build must never quietly
@@ -8,8 +9,9 @@
  * defaults, and the next save is what replaces it — which is safe here only
  * because a settings file holds an address, not a conversation.
  */
+import {createHash} from 'node:crypto';
 import {mkdir, readFile, writeFile} from 'node:fs/promises';
-import {join} from 'node:path';
+import {basename, dirname, join} from 'node:path';
 
 import {DEFAULT_MODEL_URL, normaliseEndpoint} from './endpoint.js';
 
@@ -18,8 +20,37 @@ import {DEFAULT_MODEL_URL, normaliseEndpoint} from './endpoint.js';
  * mode a recognised model runs, and what a turn may spend. Both are absent by default,
  * which is what makes the step additive — a version 1 file reads as this one with the
  * blocks unset, and the write that follows is the migration.
+ *
+ * Version 3 turned the single `spaceRoot` into a list of spaces. This is the first
+ * step that *moved* a field rather than adding one, so it has to carry the value:
+ * `spacesFrom` reads a stray `spaceRoot` as the first space, and an install that
+ * upgrades finds its folder exactly where it left it rather than being told no
+ * folder was ever chosen.
  */
-export const SETTINGS_VERSION = 2;
+export const SETTINGS_VERSION = 3;
+
+/**
+ * One folder the file tools may work in.
+ *
+ * The id is derived from the path rather than generated, which buys three things at
+ * once: reading the same document twice agrees about the id, the same folder added
+ * twice is the same space rather than two rows over one directory, and a settings
+ * file edited by hand cannot leave an id disagreeing with the path beside it. A
+ * conversation records this id, so it must be a function of the thing it names —
+ * move the folder and the conversation's space is honestly gone, rather than
+ * silently pointing at whatever now sits in that slot.
+ */
+export interface SpaceSettings {
+  id: string;
+  /** What the pane calls it: the folder's own name, made unique among the list. */
+  name: string;
+  path: string;
+}
+
+/** A folder's identity, as a filename-safe handle both the log and the pane use. */
+export function spaceIdFor(path: string): string {
+  return createHash('sha256').update(path).digest('hex').slice(0, 12);
+}
 
 /**
  * What one turn may spend.
@@ -44,8 +75,22 @@ export interface Settings {
   version: number;
   /** Where a turn is sent, normalised. */
   modelUrl: string;
-  /** The folder the file tools are confined to. Absent means no Space yet. */
-  spaceRoot?: string;
+  /**
+   * The folders a conversation may work in, in the order the pane draws them.
+   *
+   * A list, because a person works on more than one project and a single folder
+   * made every conversation a conversation about whichever folder was chosen
+   * last. Empty means none has been chosen, and then a turn has no file tools.
+   */
+  spaces: SpaceSettings[];
+  /**
+   * Which space a new conversation lands in.
+   *
+   * Absent means the first one, so a list whose selected space was removed still
+   * answers the question rather than leaving the composer with no folder to write
+   * in. It never names a space that is not in `spaces`.
+   */
+  activeSpaceId?: string;
   /**
    * Which of a model profile's modes a turn uses.
    *
@@ -61,6 +106,7 @@ export interface Settings {
 export const DEFAULT_SETTINGS: Settings = {
   version: SETTINGS_VERSION,
   modelUrl: DEFAULT_MODEL_URL,
+  spaces: [],
 };
 
 export class SettingsError extends Error {
@@ -102,7 +148,12 @@ export class SettingsStore {
     }
 
     try {
-      const parsed = JSON.parse(raw) as Partial<Settings>;
+      /*
+       * `spaceRoot` is a version 2 field read here on purpose rather than typed on
+       * `Settings`: this build does not store it and must still read it, which is
+       * the carry the version 3 note above describes.
+       */
+      const parsed = JSON.parse(raw) as Partial<Settings> & {spaceRoot?: unknown};
       const version = typeof parsed.version === 'number' ? parsed.version : 1;
       if (version > SETTINGS_VERSION) {
         // A newer build wrote this. Reading it would be guessing; overwriting it
@@ -117,15 +168,17 @@ export class SettingsStore {
       /*
        * A version 1 file has neither block, and reading it as "unset" is the whole
        * migration: nothing is dropped, nothing is guessed, and the next save writes
-       * version 2. That is only sound because the step added fields rather than
-       * changing one — a step that renamed a field would need to carry it here.
+       * the current version. That is only sound because those steps added fields
+       * rather than changing one — which is why the space step, the one that did
+       * move a field, passes the old `spaceRoot` in to be carried.
        */
+      const spaces = spacesFrom(parsed.spaces, parsed.spaceRoot);
+      const activeId = activeIn(spaces, parsed.activeSpaceId);
       this.cached = {
         version: SETTINGS_VERSION,
         modelUrl,
-        ...(typeof parsed.spaceRoot === 'string' && parsed.spaceRoot.length > 0
-          ? {spaceRoot: parsed.spaceRoot}
-          : {}),
+        spaces,
+        ...(activeId === undefined ? {} : {activeSpaceId: activeId}),
         ...(typeof parsed.samplingMode === 'string' &&
         parsed.samplingMode.length > 0
           ? {samplingMode: parsed.samplingMode}
@@ -149,13 +202,104 @@ export class SettingsStore {
    */
   async save(patch: {
     modelUrl?: string;
-    spaceRoot?: string;
+    /**
+     * Replaces the whole list, because a list is the thing being changed — a merge
+     * would leave a space the person removed sitting in the document.
+     */
+    spaces?: Array<{name?: string; path: string}>;
+    /** An explicit empty string clears the selection and the first space answers. */
+    activeSpaceId?: string;
     /** An explicit empty string clears the choice and the profile's default returns. */
     samplingMode?: string;
     /** Merged with what is stored; an explicit number is held to its bounds. */
     budgets?: BudgetSettings;
   }): Promise<Settings> {
     const current = await this.load();
+    const spaces = patch.spaces === undefined ? current.spaces : spacesFrom(patch.spaces, undefined);
+    const wanted =
+      patch.activeSpaceId === undefined
+        ? current.activeSpaceId
+        : patch.activeSpaceId.trim().length === 0
+          ? undefined
+          : patch.activeSpaceId;
+    const activeId = activeIn(spaces, wanted);
+
+    return this.commit({
+      version: SETTINGS_VERSION,
+      modelUrl:
+        patch.modelUrl === undefined
+          ? current.modelUrl
+          : normaliseEndpoint(patch.modelUrl),
+      spaces,
+      ...(activeId === undefined ? {} : {activeSpaceId: activeId}),
+      ...(clearedOr(patch.samplingMode, current.samplingMode) === undefined
+        ? {}
+        : {samplingMode: clearedOr(patch.samplingMode, current.samplingMode)}),
+      ...(mergedBudgets(current.budgets, patch.budgets) === undefined
+        ? {}
+        : {budgets: mergedBudgets(current.budgets, patch.budgets)}),
+    });
+  }
+
+  /**
+   * Adds a folder to the list and selects it.
+   *
+   * Selecting it is the point: somebody who has just chosen a folder is about to
+   * work in it, and leaving the selection where it was would put the next
+   * conversation in the previous project. Adding the same folder twice answers
+   * with the document as it stands rather than with two rows over one directory,
+   * which falls out of the id being a function of the path.
+   */
+  async addSpace(path: string): Promise<Settings> {
+    const current = await this.load();
+    const id = spaceIdFor(path);
+    if (current.spaces.some((space) => space.id === id)) {
+      return current;
+    }
+    const spaces = [
+      ...current.spaces,
+      {id, name: nameFor(path, current.spaces), path},
+    ];
+    return this.commit({
+      version: SETTINGS_VERSION,
+      modelUrl: current.modelUrl,
+      spaces,
+      activeSpaceId: id,
+      ...(current.samplingMode === undefined
+        ? {}
+        : {samplingMode: current.samplingMode}),
+      ...(current.budgets === undefined ? {} : {budgets: current.budgets}),
+    });
+  }
+
+  /**
+   * Forgets a folder. It is removed from the list and nothing on disk is touched —
+   * a settings file that deleted somebody's project would be the worst thing in it.
+   */
+  async removeSpace(spaceId: string): Promise<Settings> {
+    const current = await this.load();
+    const spaces = current.spaces.filter((space) => space.id !== spaceId);
+    if (spaces.length === current.spaces.length) {
+      return current;
+    }
+    const activeId = activeIn(
+      spaces,
+      current.activeSpaceId === spaceId ? undefined : current.activeSpaceId,
+    );
+    return this.commit({
+      version: SETTINGS_VERSION,
+      modelUrl: current.modelUrl,
+      spaces,
+      ...(activeId === undefined ? {} : {activeSpaceId: activeId}),
+      ...(current.samplingMode === undefined
+        ? {}
+        : {samplingMode: current.samplingMode}),
+      ...(current.budgets === undefined ? {} : {budgets: current.budgets}),
+    });
+  }
+
+  /** The one place a document is written, and the one place a newer file is refused. */
+  private async commit(next: Settings): Promise<Settings> {
     let raw: unknown;
     try {
       raw = JSON.parse(await readFile(this.path(), 'utf8'));
@@ -174,32 +318,88 @@ export class SettingsStore {
       );
     }
 
-    const next: Settings = {
-      version: SETTINGS_VERSION,
-      modelUrl:
-        patch.modelUrl === undefined
-          ? current.modelUrl
-          : normaliseEndpoint(patch.modelUrl),
-      // An explicit empty string clears the Space; undefined keeps it.
-      ...(patch.spaceRoot === undefined
-        ? current.spaceRoot === undefined
-          ? {}
-          : {spaceRoot: current.spaceRoot}
-        : patch.spaceRoot.length === 0
-          ? {}
-          : {spaceRoot: patch.spaceRoot}),
-      ...(clearedOr(patch.samplingMode, current.samplingMode) === undefined
-        ? {}
-        : {samplingMode: clearedOr(patch.samplingMode, current.samplingMode)}),
-      ...(mergedBudgets(current.budgets, patch.budgets) === undefined
-        ? {}
-        : {budgets: mergedBudgets(current.budgets, patch.budgets)}),
-    };
     await mkdir(this.root, {recursive: true});
     await writeFile(this.path(), `${JSON.stringify(next, null, 2)}\n`, 'utf8');
     this.cached = next;
     return next;
   }
+}
+
+/**
+ * The spaces a document names, and the folder a version 2 file named.
+ *
+ * Every entry keeps only what can be trusted: a path that is a string, and an id
+ * derived from that path rather than read from the file, so a hand-edited id cannot
+ * disagree with the folder beside it. Duplicates collapse, because they would draw
+ * as two rows over one directory and only one of them could be selected.
+ */
+function spacesFrom(
+  value: unknown,
+  legacyRoot: unknown,
+): SpaceSettings[] {
+  const kept: SpaceSettings[] = [];
+  if (Array.isArray(value)) {
+    for (const entry of value) {
+      if (typeof entry !== 'object' || entry === null) {
+        continue;
+      }
+      const record = entry as Record<string, unknown>;
+      const path = typeof record.path === 'string' ? record.path.trim() : '';
+      if (path.length === 0) {
+        continue;
+      }
+      const id = spaceIdFor(path);
+      if (kept.some((space) => space.id === id)) {
+        continue;
+      }
+      const name =
+        typeof record.name === 'string' && record.name.trim().length > 0
+          ? record.name.trim()
+          : nameFor(path, kept);
+      kept.push({id, name, path});
+    }
+  }
+  /* The carry: one folder in a version 1 or 2 file becomes the first space. */
+  if (
+    kept.length === 0 &&
+    typeof legacyRoot === 'string' &&
+    legacyRoot.trim().length > 0
+  ) {
+    const path = legacyRoot.trim();
+    kept.push({id: spaceIdFor(path), name: nameFor(path, kept), path});
+  }
+  return kept;
+}
+
+/** The selected space, or nothing when it names a space the list does not have. */
+function activeIn(
+  spaces: readonly SpaceSettings[],
+  candidate: unknown,
+): string | undefined {
+  if (typeof candidate !== 'string' || candidate.length === 0) {
+    return undefined;
+  }
+  return spaces.some((space) => space.id === candidate) ? candidate : undefined;
+}
+
+/**
+ * What the pane calls a folder.
+ *
+ * The folder's own name, which is what somebody recognises, made unique only when
+ * it has to be — two checkouts both called `src` say more as `api/src` and
+ * `web/src` than as `src` and `src (2)`.
+ */
+function nameFor(path: string, kept: readonly SpaceSettings[]): string {
+  const base = basename(path) || path;
+  if (!kept.some((space) => space.name === base)) {
+    return base;
+  }
+  const parent = basename(dirname(path));
+  const qualified = parent.length === 0 ? base : `${parent}/${base}`;
+  if (!kept.some((space) => space.name === qualified)) {
+    return qualified;
+  }
+  return `${qualified} (${spaceIdFor(path).slice(0, 4)})`;
 }
 
 /** The sampling mode after a patch, where an empty string means "no choice". */

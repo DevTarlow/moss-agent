@@ -8,6 +8,7 @@ import {
   SETTINGS_VERSION,
   SettingsError,
   SettingsStore,
+  spaceIdFor,
 } from './settings.js';
 
 let root: string;
@@ -29,16 +30,18 @@ const write = async (document: unknown): Promise<void> => {
 };
 
 describe('the settings document', () => {
-  it('is version 2', () => {
-    expect(SETTINGS_VERSION).toBe(2);
-    expect(DEFAULT_SETTINGS.version).toBe(2);
+  it('is version 3', () => {
+    expect(SETTINGS_VERSION).toBe(3);
+    expect(DEFAULT_SETTINGS.version).toBe(3);
+    expect(DEFAULT_SETTINGS.spaces).toEqual([]);
   });
 
-  it('reads a version 1 file as this shape, without losing its address', async () => {
+  it('reads a version 1 file as this shape, without losing its folder', async () => {
     /*
-     * The migration is the read: version 1 had neither block, so reading it as "unset"
-     * drops nothing and guesses nothing. A step that renamed a field could not work
-     * this way, which is why the comment in settings.ts says so.
+     * The space step is the first one that *moved* a field rather than adding one:
+     * version 1 and 2 named a single `spaceRoot`, and this build names a list. The
+     * carry is what stops an install that upgrades from being told it never chose
+     * a folder.
      */
     await write({
       version: 1,
@@ -46,22 +49,38 @@ describe('the settings document', () => {
       spaceRoot: '/tmp/a-space',
     });
     const loaded = await new SettingsStore(root).load();
-    expect(loaded.version).toBe(2);
+    expect(loaded.version).toBe(3);
     expect(loaded.modelUrl).toBe('http://127.0.0.1:9999/v1');
-    expect(loaded.spaceRoot).toBe('/tmp/a-space');
+    expect(loaded.spaces).toEqual([
+      {id: spaceIdFor('/tmp/a-space'), name: 'a-space', path: '/tmp/a-space'},
+    ]);
     expect(loaded.samplingMode).toBeUndefined();
     expect(loaded.budgets).toBeUndefined();
   });
 
-  it('writes version 2 on the next save, so the file has migrated', async () => {
+  it('keeps a version 2 space as the first of the list', async () => {
+    await write({
+      version: 2,
+      modelUrl: 'http://127.0.0.1:8080/v1',
+      spaceRoot: '/home/somebody/projects/moss',
+    });
+    const loaded = await new SettingsStore(root).load();
+    expect(loaded.spaces.map((space) => space.path)).toEqual([
+      '/home/somebody/projects/moss',
+    ]);
+    expect(loaded.spaces[0]?.name).toBe('moss');
+  });
+
+  it('writes the current version on the next save, so the file has migrated', async () => {
     await write({version: 1, modelUrl: 'http://127.0.0.1:8080/v1'});
     const store = new SettingsStore(root);
     await store.save({samplingMode: 'creative'});
     const onDisk = JSON.parse(
       await readFile(join(root, 'settings.json'), 'utf8'),
-    ) as {version: number; samplingMode?: string};
-    expect(onDisk.version).toBe(2);
+    ) as {version: number; samplingMode?: string; spaces?: unknown};
+    expect(onDisk.version).toBe(3);
     expect(onDisk.samplingMode).toBe('creative');
+    expect(onDisk.spaces).toEqual([]);
   });
 
   it('refuses a file a newer build wrote rather than overwriting it', async () => {
@@ -71,7 +90,7 @@ describe('the settings document', () => {
     });
     const store = new SettingsStore(root);
     // The read is lenient so the window opens; the write is the refusal.
-    await expect(store.load()).resolves.toMatchObject({version: 2});
+    await expect(store.load()).resolves.toMatchObject({version: 3});
     await expect(
       store.save({modelUrl: 'http://127.0.0.1:8080/v1'}),
     ).rejects.toThrow(SettingsError);
@@ -79,6 +98,94 @@ describe('the settings document', () => {
       await readFile(join(root, 'settings.json'), 'utf8'),
     ) as {version: number};
     expect(onDisk.version).toBe(SETTINGS_VERSION + 1);
+  });
+
+  it('gives a folder an id that does not change when the file is read twice', async () => {
+    /*
+     * The id is recorded in conversations, so it has to be a function of the folder
+     * rather than a value generated when the document happens to be read — a
+     * regenerated id would tie a conversation to a space that no longer exists.
+     */
+    await write({version: 3, modelUrl: 'http://127.0.0.1:8080/v1', spaces: [
+      {name: 'one', path: '/tmp/one'},
+    ]});
+    const first = await new SettingsStore(root).load();
+    const second = await new SettingsStore(root).load();
+    expect(first.spaces[0]?.id).toBe(second.spaces[0]?.id);
+    expect(first.spaces[0]?.id).toBe(spaceIdFor('/tmp/one'));
+  });
+
+  it('drops a duplicate folder and a space with no path', async () => {
+    await write({
+      version: 3,
+      modelUrl: 'http://127.0.0.1:8080/v1',
+      spaces: [
+        {path: '/tmp/one'},
+        {path: '/tmp/one'},
+        {name: 'no path'},
+        {path: '   '},
+        {path: '/tmp/two'},
+      ],
+    });
+    const loaded = await new SettingsStore(root).load();
+    expect(loaded.spaces.map((space) => space.path)).toEqual([
+      '/tmp/one',
+      '/tmp/two',
+    ]);
+  });
+
+  it('names two folders that share a name differently', async () => {
+    await write({
+      version: 3,
+      modelUrl: 'http://127.0.0.1:8080/v1',
+      spaces: [{path: '/work/api/src'}, {path: '/work/web/src'}],
+    });
+    const loaded = await new SettingsStore(root).load();
+    expect(loaded.spaces.map((space) => space.name)).toEqual([
+      'src',
+      'web/src',
+    ]);
+  });
+
+  it('forgets a selection that names no space in the list', async () => {
+    await write({
+      version: 3,
+      modelUrl: 'http://127.0.0.1:8080/v1',
+      spaces: [{path: '/tmp/one'}],
+      activeSpaceId: 'gone',
+    });
+    const loaded = await new SettingsStore(root).load();
+    expect(loaded.activeSpaceId).toBeUndefined();
+  });
+
+  it('adds a folder and selects it, and adding it twice is one row', async () => {
+    const store = new SettingsStore(root);
+    const added = await store.addSpace('/tmp/project');
+    expect(added.spaces.map((space) => space.path)).toEqual(['/tmp/project']);
+    expect(added.activeSpaceId).toBe(spaceIdFor('/tmp/project'));
+
+    const again = await store.addSpace('/tmp/project');
+    expect(again.spaces).toHaveLength(1);
+
+    const second = await store.addSpace('/tmp/other');
+    expect(second.spaces).toHaveLength(2);
+    expect(second.activeSpaceId).toBe(spaceIdFor('/tmp/other'));
+  });
+
+  it('forgets a folder without touching the disk, and moves the selection', async () => {
+    const store = new SettingsStore(root);
+    await store.addSpace('/tmp/one');
+    const two = await store.addSpace('/tmp/two');
+    const left = await store.removeSpace(two.activeSpaceId ?? '');
+
+    expect(left.spaces.map((space) => space.path)).toEqual(['/tmp/one']);
+    // The selection named the space that went, so nothing is selected and the
+    // first folder answers instead of the composer having none.
+    expect(left.activeSpaceId).toBeUndefined();
+    const onDisk = JSON.parse(
+      await readFile(join(root, 'settings.json'), 'utf8'),
+    ) as {spaces: unknown[]};
+    expect(onDisk.spaces).toHaveLength(1);
   });
 
   it('clears the sampling mode when given an empty string', async () => {
@@ -114,7 +221,7 @@ describe('the settings document', () => {
 
   it('ignores numbers a hand-edited file cannot mean', async () => {
     await write({
-      version: 2,
+      version: 3,
       modelUrl: 'http://127.0.0.1:8080/v1',
       budgets: {maxSteps: 'lots'},
     });
@@ -125,7 +232,7 @@ describe('the settings document', () => {
   it('falls back to the defaults when the file will not parse', async () => {
     await writeFile(join(root, 'settings.json'), '{ not json', 'utf8');
     await expect(new SettingsStore(root).load()).resolves.toMatchObject({
-      version: 2,
+      version: 3,
       modelUrl: DEFAULT_SETTINGS.modelUrl,
     });
   });

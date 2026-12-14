@@ -12,7 +12,7 @@
  * answered, whether a card survived a reload.
  */
 import {spawn} from 'node:child_process';
-import {mkdtemp, rm} from 'node:fs/promises';
+import {mkdir, mkdtemp, rm, writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {dirname, join, resolve} from 'node:path';
 import {fileURLToPath} from 'node:url';
@@ -63,6 +63,53 @@ const LAST_EVENT = (sessionId) => `(async () => {
 })()`;
 
 const userDataDir = await mkdtemp(join(tmpdir(), 'moss-verify-'));
+
+/*
+ * A Space with something in it, written as a person's settings file rather than
+ * through a picker the run cannot click.
+ *
+ * The id is left out on purpose: it is derived from the path, so a document that
+ * names a name and a folder is a document the app can read — and the space rows
+ * below are then a proof of both the list and that derivation.
+ */
+const spaceDir = await mkdtemp(join(tmpdir(), 'moss-verify-space-'));
+await mkdir(join(spaceDir, 'inner'), {recursive: true});
+await writeFile(join(spaceDir, 'hello.txt'), 'a line\n', 'utf8');
+await writeFile(join(spaceDir, 'inner', 'deep.md'), '# deep\n', 'utf8');
+await writeFile(join(spaceDir, 'AGENTS.md'), 'Use tabs.\n', 'utf8');
+/*
+ * A dotfolder with a skill in it, because the pane hiding dotfiles would hide the one
+ * thing a person needs to see to know what a turn was told.
+ */
+await mkdir(join(spaceDir, '.agents', 'skills', 'docs'), {recursive: true});
+await writeFile(
+  join(spaceDir, '.agents', 'skills', 'docs', 'SKILL.md'),
+  '---\ndescription: How this project writes its docs.\n---\n\n# Docs\n',
+  'utf8',
+);
+/*
+ * A second space with nothing in common, because one folder cannot show whether the
+ * file pane follows the conversation or the last thing clicked.
+ */
+const otherDir = await mkdtemp(join(tmpdir(), 'moss-verify-other-'));
+await writeFile(join(otherDir, 'other.txt'), 'the other project\n', 'utf8');
+await writeFile(
+  join(userDataDir, 'settings.json'),
+  `${JSON.stringify(
+    {
+      version: 3,
+      modelUrl: 'http://127.0.0.1:8080/v1',
+      spaces: [
+        {name: 'alpha', path: spaceDir},
+        {name: 'beta', path: otherDir},
+      ],
+    },
+    null,
+    2,
+  )}\n`,
+  'utf8',
+);
+
 const child = spawn(
   electronPath,
   withSandboxFlag(['.', `--remote-debugging-port=${DEBUG_PORT}`]),
@@ -167,6 +214,72 @@ try {
   await waitForWindow();
   await sleep(400);
 
+  /*
+   * The Spaces rail, and the file manager beside it.
+   *
+   * Both are read without clicking: a space starts open, because somebody with one
+   * folder and nothing in it is not helped by having to reveal the emptiness — and
+   * the tree on the right loads itself from the space that is selected, which is the
+   * claim that clicking a conversation on the left changes what is on the right.
+   */
+  const spaces = JSON.parse(
+    await evaluate(`(async () => {
+      const wait = (ms) => new Promise((ready) => setTimeout(ready, ms));
+      await wait(300);
+      const info = await window.moss.call('spaces.list', undefined);
+      return JSON.stringify({
+        rows: document.querySelectorAll('.pane-rail .space-row').length,
+        active: document.querySelector('.pane-rail .space-row.is-active') !== null,
+        names: [...document.querySelectorAll('.pane-rail .space-name')].map((node) => node.textContent),
+        refresh: document.querySelector('.pane-files .pane-head .icon-button') !== null,
+        tree: document.querySelector('.pane-files .files-name')?.textContent ?? null,
+        leaves: [...document.querySelectorAll('.pane-files .space-leaf-name')].map((node) => node.textContent),
+        spaceId: info.spaces[0]?.id ?? null,
+      });
+    })()`),
+  );
+  check(spaces.rows === 2, `the rail drew ${String(spaces.rows)} spaces`);
+  check(
+    spaces.active === true,
+    'no space was marked as the one a new conversation lands in',
+  );
+  check(
+    Array.isArray(spaces.names) && spaces.names.join(',') === 'alpha,beta',
+    `the rail named the spaces ${JSON.stringify(spaces.names)}`,
+  );
+  check(spaces.refresh === true, 'the file pane has no refresh control');
+  check(
+    spaces.tree === 'alpha',
+    `the file pane was showing ${String(spaces.tree)}`,
+  );
+  check(
+    Array.isArray(spaces.leaves) &&
+      spaces.leaves.join(',') === '.agents,inner,AGENTS.md,hello.txt',
+    `the file pane drew ${JSON.stringify(spaces.leaves)}`,
+  );
+  check(typeof spaces.spaceId === 'string', 'the space had no id');
+
+  // The cog opens the one settings screen, and closing it puts the window back.
+  const gear = JSON.parse(
+    await evaluate(`(async () => {
+      const wait = (ms) => new Promise((ready) => setTimeout(ready, ms));
+      const button = document.querySelector('.header-meta .icon-button');
+      if (button === null) return JSON.stringify({found: false});
+      button.click();
+      await wait(250);
+      const opened = document.querySelector('.sheet') !== null;
+      const close = [...document.querySelectorAll('.sheet button')].find(
+        (node) => node.textContent === 'Close',
+      );
+      if (close !== undefined) close.click();
+      await wait(200);
+      return JSON.stringify({found: true, opened, closed: document.querySelector('.sheet') === null});
+    })()`),
+  );
+  check(gear.found === true, 'the header has no settings button');
+  check(gear.opened === true, 'the settings button opened nothing');
+  check(gear.closed === true, 'the settings screen would not close');
+
   // A turn: the log gets a question, an answer and an ending.
   const started = JSON.parse(
     await evaluate(
@@ -197,6 +310,72 @@ try {
     return 'ok';
   })()`);
   await sleep(400);
+
+  /*
+   * The conversation is filed under the space it was started in.
+   *
+   * Both halves at once: the log records which space the turn worked in, and the rail
+   * puts the row there. A rail that grouped by the folder somebody happened to have
+   * selected would look identical in a window that had never been clicked, and wrong
+   * the first time it was.
+   */
+  const filed = JSON.parse(
+    await evaluate(`(async () => {
+      const transcript = await window.moss.call('sessions.get', {sessionId: ${JSON.stringify(sessionId)}});
+      const created = transcript.events.find((event) => event.type === 'session.created');
+      return JSON.stringify({
+        recorded: created?.spaceId ?? null,
+        underSpace: document.querySelectorAll('.rail-group .session-item').length,
+        loose: [...document.querySelectorAll('.pane-rail .space-name')].map((node) => node.textContent),
+      });
+    })()`),
+  );
+  check(
+    filed.recorded === spaces.spaceId,
+    `the conversation recorded the space ${String(filed.recorded)}`,
+  );
+  check(
+    filed.underSpace === 1,
+    `the rail filed ${String(filed.underSpace)} conversations under its space`,
+  );
+  check(
+    Array.isArray(filed.loose) && !filed.loose.includes('No folder'),
+    `a conversation that names a space was filed as ${JSON.stringify(filed.loose)}`,
+  );
+
+  /*
+   * The file pane follows the conversation, not the last thing clicked.
+   *
+   * Selecting a folder is where the *next* conversation will live; opening one is
+   * where its tools already point. Both are clicked here, in that order, because the
+   * second is the one that used to be wrong.
+   */
+  const follow = JSON.parse(
+    await evaluate(`(async () => {
+      const wait = (ms) => new Promise((ready) => setTimeout(ready, ms));
+      const shown = () => document.querySelector('.pane-files .files-name')?.textContent ?? null;
+      const leaves = () => [...document.querySelectorAll('.pane-files .space-leaf-name')].map((node) => node.textContent);
+      const beta = [...document.querySelectorAll('.pane-rail .space-name')].find(
+        (node) => node.textContent === 'beta',
+      );
+      if (beta !== undefined) beta.click();
+      await wait(400);
+      const clickedSpace = {shown: shown(), leaves: leaves()};
+      const row = document.querySelector('.rail-group .session-item');
+      if (row !== null) row.click();
+      await wait(400);
+      return JSON.stringify({clickedSpace, clickedConversation: shown()});
+    })()`),
+  );
+  check(
+    follow.clickedSpace.shown === 'beta' &&
+      follow.clickedSpace.leaves.join(',') === 'other.txt',
+    `selecting beta showed ${JSON.stringify(follow.clickedSpace)}`,
+  );
+  check(
+    follow.clickedConversation === 'alpha',
+    `opening the conversation showed ${String(follow.clickedConversation)}`,
+  );
 
   // A gated call parks the turn: a card, and no ending.
   await evaluate(
@@ -318,7 +497,7 @@ try {
     ),
   );
   check(
-    saved.version === 2,
+    saved.version === 3,
     `the settings document came back as version ${String(saved.version)}`,
   );
   check(saved.budgets?.maxSteps === 9, 'a budget was not stored');
@@ -455,6 +634,14 @@ try {
     'card       ',
     `drew ${parked.cards}, survived reload, ${resumed.events} events after answering`,
   );
+  console.log(
+    'spaces     ',
+    `${String(spaces.rows)} in the rail, ${String(spaces.leaves.length)} files in the pane, refresh ${String(spaces.refresh)}`,
+  );
+  console.log(
+    'following  ',
+    `beta for a click, ${String(follow.clickedConversation)} for the conversation`,
+  );
   console.log('failure    ', `${failed.type} / ${String(failed.code)}`);
   console.log('picture    ', shot);
 } catch (error) {
@@ -463,6 +650,8 @@ try {
 
 child.kill('SIGTERM');
 await rm(userDataDir, {recursive: true, force: true}).catch(() => undefined);
+await rm(spaceDir, {recursive: true, force: true}).catch(() => undefined);
+await rm(otherDir, {recursive: true, force: true}).catch(() => undefined);
 
 if (problems.length > 0) {
   console.error('\nFAIL:');

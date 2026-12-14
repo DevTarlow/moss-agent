@@ -20,6 +20,7 @@ import {
   newestTurnId,
   pendingGatesIn,
   roundDecided,
+  spaceOf,
   unansweredCallsIn,
 } from './events.js';
 import type {SessionEvent, TurnOutcome} from './events.js';
@@ -193,6 +194,14 @@ export class TurnEngine {
   async start(input: {
     sessionId?: string;
     text: string;
+    /**
+     * The space a *new* conversation works in.
+     *
+     * Ignored for one that already exists: `session.created` is written once, and a
+     * conversation that changed folder halfway would be a log whose tool calls
+     * happened somewhere its own record does not say.
+     */
+    spaceId?: string;
   }): Promise<{sessionId: string}> {
     const sessionId = input.sessionId ?? this.createId();
     if (this.isBusy(sessionId)) {
@@ -215,6 +224,7 @@ export class TurnEngine {
           ...this.base(sessionId),
           type: 'session.created',
           title: titleFor(input.text),
+          ...(input.spaceId === undefined ? {} : {spaceId: input.spaceId}),
         });
       }
       opening.push(
@@ -359,12 +369,19 @@ export class TurnEngine {
     },
     state: TurnState,
   ): Promise<void> {
+    /*
+     * The space comes out of the log rather than out of the call, so a turn that was
+     * parked on a card resumes in the folder it started in even if the person has
+     * selected another one since — the card was raised for a file in this one.
+     */
+    const spaceId = spaceOf(params.history);
     try {
       const source =
         params.mode === 'run'
           ? this.driver.run({
               sessionId: params.sessionId,
               turnId: params.turnId,
+              ...(spaceId === undefined ? {} : {spaceId}),
               text: params.text ?? '',
               history: params.history,
               signal: state.controller.signal,
@@ -372,6 +389,7 @@ export class TurnEngine {
           : this.driver.resume({
               sessionId: params.sessionId,
               turnId: params.turnId,
+              ...(spaceId === undefined ? {} : {spaceId}),
               history: params.history,
               decisions: params.decisions ?? [],
               signal: state.controller.signal,
@@ -474,6 +492,9 @@ export class TurnEngine {
       answer = (
         await driver.recover({
           history: params.history,
+          ...(spaceOf(params.history) === undefined
+            ? {}
+            : {spaceId: spaceOf(params.history)}),
           text: '',
           reasoning: state.silentReasoning ?? '',
           signal: state.controller.signal,

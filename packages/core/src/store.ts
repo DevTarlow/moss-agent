@@ -173,6 +173,7 @@ export class FileSessionStore {
         summaries.push({
           id: sessionId,
           title: created.title,
+          ...(created.spaceId === undefined ? {} : {spaceId: created.spaceId}),
           messageCount: events.filter(
             (event) =>
               event.type === 'user.message' ||

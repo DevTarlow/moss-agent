@@ -25,6 +25,7 @@ export {
   pendingGatesIn,
   roundDecided,
   sessionEventSchema,
+  spaceOf,
   turnIdOf,
   unansweredCallsIn,
 } from './events.js';
@@ -62,8 +63,9 @@ export {
   SETTINGS_VERSION,
   SettingsError,
   SettingsStore,
+  spaceIdFor,
 } from './settings.js';
-export type {BudgetSettings, Settings} from './settings.js';
+export type {BudgetSettings, Settings, SpaceSettings} from './settings.js';
 
 export {DEFAULT_CONTEXT_TOKENS, probeModel} from './model/probe.js';
 export type {ModelStatus, SamplingDefaults} from './model/probe.js';
@@ -153,5 +155,7 @@ export type {
   PendingGate,
   SessionSummary,
   SessionTranscript,
-  SpaceInfo,
+  SpaceSummary,
+  SpaceTree,
+  SpacesInfo,
 } from './protocol.js';

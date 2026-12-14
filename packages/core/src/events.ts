@@ -27,6 +27,15 @@ export const sessionCreatedSchema = z.object({
   ...base,
   type: z.literal('session.created'),
   title: z.string().min(1),
+  /**
+   * The folder this conversation works in, recorded once and never changed.
+   *
+   * Optional because a conversation written before spaces existed has none, and that
+   * absence is a fact about the log rather than something to backfill: the file is
+   * append-only, so the alternative would be rewriting somebody's history to say
+   * something it never said.
+   */
+  spaceId: z.string().min(1).optional(),
 });
 
 /**
@@ -209,6 +218,24 @@ export function parseSessionEvent(
 /** The turn a turn-scoped event belongs to. */
 export function turnIdOf(event: SessionEvent): string | undefined {
   return 'turnId' in event ? event.turnId : undefined;
+}
+
+/**
+ * The space a conversation works in, from its own log.
+ *
+ * Read rather than remembered, for the same reason a paused turn's cards are: a
+ * restarted process has no memory of which folder a conversation was in, and the
+ * log is what still knows. A conversation that records none answers `undefined`,
+ * and the caller decides what that means — here it means "wherever the person has
+ * selected", where it is the seam's business.
+ */
+export function spaceOf(events: readonly SessionEvent[]): string | undefined {
+  for (const event of events) {
+    if (event.type === 'session.created') {
+      return event.spaceId;
+    }
+  }
+  return undefined;
 }
 
 /** Every event of the newest turn, in order. */

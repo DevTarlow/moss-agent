@@ -75,7 +75,14 @@ export interface OpenAiDriverOptions {
     history: readonly SessionEvent[];
   }) => string | Promise<string>;
   /** The folder this turn may touch, when the person has chosen one. */
-  workspaceRoot?: () => Promise<string | undefined>;
+  /**
+   * Where this invocation may touch files.
+   *
+   * Handed the conversation's own space, because two conversations in one window can
+   * name two folders and the tools have to follow the one they belong to. An
+   * undefined answer means no file tools at all rather than a folder reached for.
+   */
+  workspaceRoot?: (spaceId: string | undefined) => Promise<string | undefined>;
   /** Injected by tests; the app offers the core set. */
   tools?: () => readonly ToolDefinition[];
   /** Present only when this turn may write memory. */
@@ -167,6 +174,7 @@ export function createOpenAiDriver(options: OpenAiDriverOptions): TurnDriver {
   async function* turn(input: {
     history: readonly SessionEvent[];
     signal: AbortSignal;
+    spaceId?: string;
     decisions?: readonly {callId: string; confirmed: boolean}[];
   }): AsyncGenerator<DriverEvent> {
     const resolved = await options.config();
@@ -175,7 +183,7 @@ export function createOpenAiDriver(options: OpenAiDriverOptions): TurnDriver {
       return;
     }
 
-    const root = await options.workspaceRoot?.();
+    const root = await options.workspaceRoot?.(input.spaceId);
     const context: ToolContext | undefined =
       root === undefined
         ? undefined
@@ -431,13 +439,18 @@ export function createOpenAiDriver(options: OpenAiDriverOptions): TurnDriver {
 
   return {
     run(input: DriverRun): AsyncGenerator<DriverEvent> {
-      return turn({history: input.history, signal: input.signal});
+      return turn({
+        history: input.history,
+        signal: input.signal,
+        ...(input.spaceId === undefined ? {} : {spaceId: input.spaceId}),
+      });
     },
     resume(input: DriverResume): AsyncGenerator<DriverEvent> {
       return turn({
         history: input.history,
         signal: input.signal,
         decisions: input.decisions,
+        ...(input.spaceId === undefined ? {} : {spaceId: input.spaceId}),
       });
     },
 
@@ -454,7 +467,7 @@ export function createOpenAiDriver(options: OpenAiDriverOptions): TurnDriver {
       if ('problem' in resolved) {
         return '';
       }
-      const root = await options.workspaceRoot?.();
+      const root = await options.workspaceRoot?.(input.spaceId);
       const system =
         (await options.system?.({
           tools: [],
