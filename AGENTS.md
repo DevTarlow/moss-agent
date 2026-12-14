@@ -395,6 +395,17 @@ listed, and each one is here because a build got it wrong once.
     arrow from the search box or from `Alt`+arrow, which reorders a folder. A list that can
     only be walked with Tab is forty presses on a rail of forty.
 
+    **So there is one tab stop, not one per row.** The rows carry a roving `tabindex`:
+    exactly one is `0`, the rest are `-1`, and the arrows move the one that is. Whatever the
+    rail focuses becomes the anchor, by mouse or by keyboard, and the anchor falls back to
+    the first visible row — a remembered row that has been archived, filtered away or
+    deleted would otherwise leave the list with no way in. `Home` and `End` go to its ends.
+    **The ⋯ is in that set, reached with `ArrowRight` and left with `ArrowLeft`**, because a
+    roving tabindex that forgets the menu turns a fix into a regression: the actions on a
+    conversation would become mouse-only. A folder row is not in the set and keeps its own
+    stop, since no arrow could reach it. `verify` asserts all three — one stop, no menu
+    stop, and `ArrowRight` actually landing on the menu button.
+
     **And `list()` is memoised, which is not the index.** It ran on every turn start, every
     approval and every compaction, and it read and parsed every conversation in full each
     time: forty conversations of 200 KB is eight megabytes of JSON per message, on the same
