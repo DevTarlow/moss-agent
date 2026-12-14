@@ -72,8 +72,18 @@ can show, and the arrow beside **Files** reads everything that is open again —
 file another program wrote while the window was open. A folder that has been moved or
 unmounted says so where it sits rather than disappearing, and a symlink pointing outside
 a space is marked as a link and not opened, because that is exactly the path the file
-tools would refuse. Forgetting a folder takes it out of the rail and touches nothing on
-disk.
+tools would refuse.
+
+Forgetting a folder takes it out of the rail and touches nothing on disk, and it asks
+first — naming the folder, its path, and how many conversations will be left behind.
+Those conversations do not vanish with it: they move under **No folder**, keep their
+history, and lose their file tools, because the folder a turn works in is the folder the
+conversation recorded and not whichever one you happen to be looking at. Add that path
+again and they find it, since a space is its folder and the same path is the same space.
+The foot of the rail says which folder a new conversation will land in, which is not
+always the one the mark is on: the mark follows what you are reading. A conversation
+whose file cannot be read is listed as damaged with the line it is damaged at, rather
+than disappearing from the list it belongs to.
 
 **A space can carry its own instructions, and the app only ever reads them.** Put an
 `AGENTS.md` at the root of a folder and its conventions go into every prompt for that

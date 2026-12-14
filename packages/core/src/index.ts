@@ -64,6 +64,7 @@ export {
   SettingsError,
   SettingsStore,
   spaceIdFor,
+  workspaceIn,
 } from './settings.js';
 export type {BudgetSettings, Settings, SpaceSettings} from './settings.js';
 

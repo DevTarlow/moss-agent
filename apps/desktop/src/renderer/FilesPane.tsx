@@ -27,9 +27,17 @@ export function FilesPane({agent}: {agent: Agent}) {
   const [open, setOpen] = useState<Record<string, boolean>>({});
   const [busy, setBusy] = useState(false);
 
-  const active =
-    agent.spaces.spaces.find((space) => space.id === agent.shownSpaceId) ??
-    agent.spaces.spaces[0];
+  /*
+   * The one folder on screen, and no falling back to the first.
+   *
+   * The subject is derived from the conversation: a conversation whose folder has been
+   * forgotten names an id this list no longer has, and that is a fact to show rather
+   * than a gap to fill with whichever space happens to be first. The rule the turn uses
+   * is the same one, so the pane cannot show one folder while a tool writes in another.
+   */
+  const active = agent.spaces.spaces.find(
+    (space) => space.id === agent.shownSpaceId,
+  );
 
   const load = useCallback(
     async (spaceId: string, request: string) => {
@@ -124,8 +132,9 @@ export function FilesPane({agent}: {agent: Agent}) {
 
       {active === undefined ? (
         <p className="empty">
-          No folder chosen. Add one on the left, and every file tool is confined
-          to it — a path that leaves it is refused rather than resolved.
+          {agent.spaces.spaces.length === 0
+            ? 'No folder chosen. Add one on the left, and every file tool is confined to it — a path that leaves it is refused rather than resolved.'
+            : 'This conversation was started in a folder that is no longer in the list, so its file tools are off. Add that path again and the conversation finds it — a space is its folder, so the same path is the same space.'}
         </p>
       ) : (
         <>

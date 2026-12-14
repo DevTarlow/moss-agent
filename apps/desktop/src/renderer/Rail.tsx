@@ -68,6 +68,17 @@ function groupsFor(agent: Agent): Group[] {
 export function Rail({agent}: {agent: Agent}) {
   const [folded, setFolded] = useState<Record<string, boolean>>({});
   const groups = groupsFor(agent);
+  /*
+   * Where a new conversation lands, which is not the row that is marked.
+   *
+   * The mark says which conversation you are reading; this says which folder the next
+   * one will run in, and the two part company the moment somebody opens a conversation
+   * in another space. Saying it once in the foot is cheaper than a second marker on a
+   * row, and a second marker is a thing to misread.
+   */
+  const landing = agent.spaces.spaces.find(
+    (space) => space.id === agent.spaces.activeId,
+  )?.name;
 
   const startIn = async (group: Group): Promise<void> => {
     if (group.spaceId !== undefined && group.spaceId !== agent.spaces.activeId) {
@@ -212,25 +223,42 @@ export function Rail({agent}: {agent: Agent}) {
       )}
 
       <div className="rail-foot">
-        <span className="dot" aria-hidden="true" />
-        one turn at a time
+        {landing === undefined ? null : (
+          <span className="rail-foot-line">
+            New conversations go in {landing}
+          </span>
+        )}
+        <span className="rail-foot-line">
+          <span className="dot" aria-hidden="true" />
+          one turn at a time
+        </span>
       </div>
     </aside>
   );
 }
 
 function SessionRow({agent, session}: {agent: Agent; session: SessionSummary}) {
+  const damaged = session.problem !== undefined;
+  const classes = [
+    'session-item',
+    session.id === agent.selectedId ? 'is-selected' : '',
+    damaged ? 'is-damaged' : '',
+  ]
+    .filter((part) => part.length > 0)
+    .join(' ');
   return (
     <li
-      className={
-        session.id === agent.selectedId ? 'session-item is-selected' : 'session-item'
-      }
+      className={classes}
+      /* The row is where the complaint is, because opening it is what explains it. */
+      title={session.problem ?? session.title}
       onClick={() => {
         void agent.open(session.id);
       }}
     >
       <span className="session-title">{session.title}</span>
-      <span className="session-count">{session.messageCount}</span>
+      <span className="session-count">
+        {damaged ? '!' : session.messageCount}
+      </span>
     </li>
   );
 }

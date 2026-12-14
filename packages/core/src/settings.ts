@@ -53,6 +53,35 @@ export function spaceIdFor(path: string): string {
 }
 
 /**
+ * The folder a conversation works in, and the one case where there is none.
+ *
+ * A conversation records the space it was started in, so that is the answer — and a
+ * space that has since been forgotten is an *answer* rather than a gap to fill in:
+ * `undefined`, no file tools, and a pane that says so. Falling back to the selected
+ * space here was a silent relocation. A conversation whose folder was gone edited
+ * whichever project happened to be selected, while the rail filed it under "No
+ * folder" and the file pane showed the first space: three answers to one question,
+ * and the one that touches files was the wrong one.
+ *
+ * A conversation that names *no* space is a different case. It was written before
+ * spaces existed, so it inherits the selected one — which is also the rule a
+ * throwaway install with a folder and no conversations relies on.
+ *
+ * Lives here rather than in the app because it is a rule about the settings
+ * document, and a rule in the main process is a rule no test can reach.
+ */
+export function workspaceIn(
+  document: Pick<Settings, 'spaces' | 'activeSpaceId'>,
+  spaceId: string | undefined,
+): string | undefined {
+  if (spaceId !== undefined) {
+    return document.spaces.find((space) => space.id === spaceId)?.path;
+  }
+  const selected = document.activeSpaceId ?? document.spaces[0]?.id;
+  return document.spaces.find((space) => space.id === selected)?.path;
+}
+
+/**
  * What one turn may spend.
  *
  * Absent fields fall back to the engine's own defaults, so a person who changes one

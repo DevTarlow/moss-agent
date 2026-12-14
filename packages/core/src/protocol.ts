@@ -41,6 +41,15 @@ export interface SessionSummary {
   spaceId?: string;
   messageCount: number;
   updatedAt: string;
+  /**
+   * Why this conversation cannot be read, when it cannot.
+   *
+   * It is listed anyway. A file that fails to parse is the one conversation a person
+   * most needs to see — half their history, with a line number — and a rail that
+   * skipped it would leave them with a conversation that vanished and nothing to open
+   * that would explain why.
+   */
+  problem?: string;
 }
 
 /**

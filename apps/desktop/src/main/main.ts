@@ -38,6 +38,7 @@ import {
   resolveInsideWorkspace,
   summarise,
   summaryOf,
+  workspaceIn,
 } from '@moss/core';
 import {randomUUID} from 'node:crypto';
 import {readdir, stat} from 'node:fs/promises';
@@ -199,8 +200,23 @@ function turnEngine(): TurnEngine {
            * folder that is no longer mounted is a turn with no file tools rather
            * than a refusal to run.
            */
-          workspaceRoot: async (spaceId) =>
-            pathOfSpace(await settingsStore().load(), spaceId),
+          workspaceRoot: async (spaceId) => {
+            const root = workspaceIn(await settingsStore().load(), spaceId);
+            if (root === undefined) {
+              return undefined;
+            }
+            /*
+             * A folder that has gone — unmounted, moved, renamed — is no folder. The
+             * turn keeps its words and loses its tools, which is the same answer the
+             * rail and the file pane give; a path that is offered and then fails on
+             * every call is a turn that spends its budget discovering the same thing.
+             */
+            try {
+              return (await stat(root)).isDirectory() ? root : undefined;
+            } catch {
+              return undefined;
+            }
+          },
           memory: () => memoryStore(),
           /*
            * The instruction, built from the tools this turn actually offers. It is
@@ -370,27 +386,6 @@ async function spacesInfo(): Promise<SpacesInfo> {
     ? wanted
     : spaces[0]?.id;
   return {spaces, ...(activeId === undefined ? {} : {activeId})};
-}
-
-/**
- * The folder a conversation works in.
- *
- * Its own space when the log names one that is still in the list, and otherwise the
- * selected one — which is the rule a conversation written before spaces existed
- * inherits, and the rule the eval's throwaway install relies on.
- */
-function pathOfSpace(
-  document: Settings,
-  spaceId: string | undefined,
-): string | undefined {
-  if (spaceId !== undefined) {
-    const named = document.spaces.find((space) => space.id === spaceId);
-    if (named !== undefined) {
-      return named.path;
-    }
-  }
-  const fallback = document.activeSpaceId ?? document.spaces[0]?.id;
-  return document.spaces.find((space) => space.id === fallback)?.path;
 }
 
 /**
@@ -657,7 +652,41 @@ ipcMain.handle(
       }
 
       case 'spaces.remove': {
-        await settingsStore().removeSpace(spaceId(input.spaceId));
+        const wanted = spaceId(input.spaceId);
+        const current = await settingsStore().load();
+        const space = current.spaces.find((entry) => entry.id === wanted);
+        if (space === undefined) {
+          return spacesInfo();
+        }
+        /*
+         * Forgetting a folder asks first, and asks in numbers.
+         *
+         * It is the one action in the rail whose consequence cannot be seen: the
+         * conversations stay where they are and lose their file tools, and the folder
+         * can be added back only if it is still at that path — the id is derived from
+         * it. The sentence names the path, the count and the fact that nothing is
+         * deleted, because "Forget alpha" says none of the three.
+         */
+        const filed = (await sessionStore().list()).filter(
+          (summary) => summary.spaceId === wanted,
+        );
+        const answer = await dialog.showMessageBox({
+          type: 'warning',
+          buttons: ['Forget the folder', 'Keep it'],
+          defaultId: 1,
+          cancelId: 1,
+          message: `Forget ${space.name}?`,
+          detail:
+            `${space.path}\n\n` +
+            (filed.length === 0
+              ? 'No conversation is filed under it.'
+              : `${String(filed.length)} conversation${filed.length === 1 ? '' : 's'} stay where they are under "No folder" and lose their file tools until this path is added again.`) +
+            '\n\nNothing on disk is removed.',
+        });
+        if (answer.response !== 0) {
+          return spacesInfo();
+        }
+        await settingsStore().removeSpace(wanted);
         return spacesInfo();
       }
 

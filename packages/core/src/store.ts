@@ -161,15 +161,25 @@ export class FileSessionStore {
       if (!isSessionId(sessionId)) {
         continue;
       }
+      let grown: Date;
+      try {
+        grown = (await stat(this.pathFor(sessionId))).mtime;
+      } catch {
+        continue;
+      }
       try {
         const events = await this.read(sessionId);
         const created = events.find(
           (event) => event.type === 'session.created',
         );
         if (created === undefined) {
+          /*
+           * No title, so no row: a turn that started and stopped before it said what
+           * it was has nothing a rail could call it. This is the one silence that is
+           * not a report — the alternative is a list of filenames.
+           */
           continue;
         }
-        const info = await stat(this.pathFor(sessionId));
         summaries.push({
           id: sessionId,
           title: created.title,
@@ -179,12 +189,25 @@ export class FileSessionStore {
               event.type === 'user.message' ||
               event.type === 'assistant.message',
           ).length,
-          updatedAt: info.mtime.toISOString(),
+          updatedAt: grown.toISOString(),
         });
-      } catch {
-        // A damaged file is reported when it is opened, where there is room to
-        // explain it. The rail simply does not list what it cannot read.
-        continue;
+      } catch (error) {
+        /*
+         * A damaged file is listed with the line it is damaged at, not skipped.
+         *
+         * Skipping it made the report unreachable: the error message is what opening
+         * the conversation answers with, and a conversation that is not in the list
+         * cannot be opened. The person saw a thread vanish instead of a thread that
+         * needs a hand.
+         */
+        summaries.push({
+          id: sessionId,
+          title: 'Damaged conversation',
+          messageCount: 0,
+          updatedAt: grown.toISOString(),
+          problem:
+            error instanceof Error ? error.message : String(error),
+        });
       }
     }
 

@@ -120,7 +120,11 @@ listed, and each one is here because a build got it wrong once.
     conversation than the one that was asked for.
 14. **A damaged conversation is reported, never skipped.** A log with an
     unparseable line throws with its line number. Half a conversation presented as
-    a whole one is a lie the window cannot detect.
+    a whole one is a lie the window cannot detect. **And it is still listed**, with the
+    reason on the row: the report is the error that opening it produces, and a
+    conversation the rail skips cannot be opened, so the promise was unreachable —
+    `list()` catching the parse failure and moving on turned a damaged thread into a
+    thread that vanished.
 15. **The address is resolved per turn; the badge is probed once.** A server that
     moved or stopped is a refusal before the turn starts rather than a failure
     halfway through an answer. The badge asks at launch and when the address
@@ -267,9 +271,20 @@ listed, and each one is here because a build got it wrong once.
     does not say where it was and a rail that guessed would be answerable for the guess.
     And *choosing a space starts a conversation in it*: a click that only moved a
     highlight left the file pane showing the conversation you were reading, which is a
-    click that appears to do nothing. A space that was forgotten, or a conversation older
-    than spaces, falls back to the selected folder — which is also the rule the eval's
-    throwaway install relies on, since its fixture names a folder and no conversation.
+    click that appears to do nothing.
+
+    **A space that was forgotten is an answer, not a gap to fill in.** `workspaceIn` in
+    `settings.ts` returns `undefined` for a conversation that names a space the list no
+    longer has — no file tools, and a pane that says why — because the fallback to the
+    selected folder was a silent relocation: after forgetting a space, or moving one (the
+    id is a hash of the path, so a move is a new space), the rail filed the conversation
+    under **No folder**, the file pane showed the first space, and the turn edited
+    whichever project happened to be selected. Three answers to one question, and the
+    one that touched files was the wrong one. The rule lives in the core rather than in
+    the main process for the usual reason: a rule in the main process is a rule no test
+    can reach. Only a conversation that names *no* space inherits the selected one, which
+    is the pre-spaces rule and the one the eval's throwaway install relies on, since its
+    fixture names a folder and no conversation.
 
 30. **The first window is the only one with nothing to go on, and it carries the
     command.** The app starts no server and downloads no model, so a fresh install's

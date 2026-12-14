@@ -12,7 +12,7 @@
  * answered, whether a card survived a reload.
  */
 import {spawn} from 'node:child_process';
-import {mkdir, mkdtemp, rm, writeFile} from 'node:fs/promises';
+import {mkdir, mkdtemp, rm, utimes, writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {dirname, join, resolve} from 'node:path';
 import {fileURLToPath} from 'node:url';
@@ -122,6 +122,20 @@ await writeFile(
   'utf8',
 );
 
+/*
+ * A conversation that cannot be read.
+ *
+ * Seeded before the window boots, because the rail is built from these files. Its
+ * mtime is set back to 2020 so it sorts below the conversations the run goes on to
+ * make: a damaged file is the newest thing here at launch, which is where its report
+ * is asserted, and it must not displace the transcript for every check after that.
+ */
+const damagedId = '11111111-1111-4111-8111-111111111111';
+const damagedFile = join(userDataDir, 'sessions', `${damagedId}.jsonl`);
+await mkdir(join(userDataDir, 'sessions'), {recursive: true});
+await writeFile(damagedFile, '{"type":"session.created"}\n', 'utf8');
+await utimes(damagedFile, new Date('2020-01-01'), new Date('2020-01-01'));
+
 const child = spawn(
   electronPath,
   withSandboxFlag(['.', `--remote-debugging-port=${DEBUG_PORT}`]),
@@ -222,6 +236,65 @@ try {
   await evaluate(
     `(async () => { await window.moss.call('model.set', {url: ${JSON.stringify('http://127.0.0.1:8080/v1')}}); return 'ok'; })()`,
   );
+  await evaluate('location.reload()');
+  await waitForWindow();
+  await sleep(400);
+
+  /*
+   * A damaged conversation is listed, and opening it explains it.
+   *
+   * The failure this replaces was silence: the file failed to parse, the rail skipped
+   * it, and the error sentence that names the line was only ever produced by opening
+   * a conversation that was no longer in the list. At launch this file is the only
+   * conversation, so the window has already tried to open it.
+   */
+  const damaged = JSON.parse(
+    await evaluate(`(async () => {
+      const listed = await window.moss.call('sessions.list', undefined);
+      const entry = listed.find((row) => row.problem !== undefined) ?? null;
+      return JSON.stringify({
+        listed: listed.length,
+        problem: entry === null ? null : entry.problem,
+        rows: [...document.querySelectorAll('.session-item.is-damaged .session-title')].map(
+          (node) => node.textContent,
+        ),
+        reported: document.querySelector('.pane-head .status-bad')?.textContent ?? null,
+        landing: document.querySelector('.rail-foot-line')?.textContent ?? null,
+        groups: [...document.querySelectorAll('.pane-rail .space-name')].map(
+          (node) => node.textContent,
+        ),
+      });
+    })()`),
+  );
+  check(
+    typeof damaged.problem === 'string' && damaged.problem.includes('line 1'),
+    `the damaged conversation was listed as ${JSON.stringify(damaged.problem)}`,
+  );
+  check(
+    damaged.rows.length === 1,
+    `the rail drew ${String(damaged.rows.length)} damaged rows`,
+  );
+  check(
+    typeof damaged.reported === 'string' && damaged.reported.includes('line 1'),
+    `opening the damaged conversation reported ${JSON.stringify(damaged.reported)}`,
+  );
+  check(
+    String(damaged.landing).includes('alpha'),
+    `the rail's foot said ${JSON.stringify(damaged.landing)} instead of where new conversations land`,
+  );
+  check(
+    Array.isArray(damaged.groups) && damaged.groups.includes('No folder'),
+    `a conversation that names no readable space was filed as ${JSON.stringify(damaged.groups)}`,
+  );
+
+  /*
+   * Out of the way again.
+   *
+   * Everything below counts rows, and a fixture that stayed would change what those
+   * numbers measure — the counts are about the conversations this run creates. One
+   * reload is the cheapest way back to the install the rest of the run expects.
+   */
+  await rm(damagedFile, {force: true});
   await evaluate('location.reload()');
   await waitForWindow();
   await sleep(400);
@@ -711,19 +784,26 @@ try {
     await evaluate(`(async () => {
       const wait = (ms) => new Promise((ready) => setTimeout(ready, ms));
       const pane = document.querySelector('.transcript');
+      const before = {
+        top: pane.scrollTop,
+        height: pane.scrollHeight,
+        client: pane.clientHeight,
+        rows: document.querySelectorAll('.transcript .row').length,
+      };
       pane.scrollTop = 0;
       await wait(60);
+      const afterSet = document.querySelector('.transcript').scrollTop;
       await window.moss.call('turn.start', {
         sessionId: ${JSON.stringify(sessionId)},
         text: 'Say hello again',
       });
       await wait(2000);
-      return JSON.stringify({top: Math.round(document.querySelector('.transcript').scrollTop)});
+      return JSON.stringify({before, afterSet, top: Math.round(document.querySelector('.transcript').scrollTop)});
     })()`),
   );
   check(
     heldBack.top === 0,
-    `a scrolled-up transcript jumped to ${String(heldBack.top)}px when a turn ran`,
+    `a scrolled-up transcript jumped to ${String(heldBack.top)}px when a turn ran ${JSON.stringify(heldBack)}`,
   );
 
   console.log('window     ', `3 panes, endpoint ${info.modelUrl}`);
@@ -738,6 +818,10 @@ try {
   console.log(
     'card       ',
     `drew ${parked.cards}, survived reload, ${resumed.events} events after answering`,
+  );
+  console.log(
+    'rail       ',
+    `damaged conversation listed and explained, new conversations land in ${JSON.stringify(String(damaged.landing).replace('New conversations go in ', ''))}`,
   );
   console.log(
     'spaces     ',

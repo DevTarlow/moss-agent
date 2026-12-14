@@ -9,6 +9,7 @@ import {
   SettingsError,
   SettingsStore,
   spaceIdFor,
+  workspaceIn,
 } from './settings.js';
 
 let root: string;
@@ -186,6 +187,35 @@ describe('the settings document', () => {
       await readFile(join(root, 'settings.json'), 'utf8'),
     ) as {spaces: unknown[]};
     expect(onDisk.spaces).toHaveLength(1);
+  });
+
+  /*
+   * The three answers this build used to give, in one place.
+   *
+   * A conversation records the folder it began in. When that folder is no longer in
+   * the list, the honest answer is "none": no file tools, and a pane that says why.
+   * Falling back to the selected space was a silent relocation — the turn edited
+   * whichever project happened to be open, while the rail filed the conversation
+   * under "No folder" and the file pane showed the first space.
+   */
+  it('answers a conversation whose space is gone with no folder at all', () => {
+    const kept = {id: spaceIdFor('/tmp/one'), name: 'one', path: '/tmp/one'};
+    const document = {spaces: [kept], activeSpaceId: kept.id};
+    expect(workspaceIn(document, spaceIdFor('/tmp/gone'))).toBeUndefined();
+    expect(workspaceIn(document, kept.id)).toBe('/tmp/one');
+  });
+
+  it('gives a conversation that names no space the selected one', () => {
+    const one = {id: spaceIdFor('/tmp/one'), name: 'one', path: '/tmp/one'};
+    const two = {id: spaceIdFor('/tmp/two'), name: 'two', path: '/tmp/two'};
+    // Written before spaces existed, which is a fact about the log and not a
+    // reason to leave the turn with no tools.
+    expect(workspaceIn({spaces: [one, two], activeSpaceId: two.id}, undefined)).toBe(
+      '/tmp/two',
+    );
+    // And with no selection the first one answers, so the composer always has a folder.
+    expect(workspaceIn({spaces: [one, two]}, undefined)).toBe('/tmp/one');
+    expect(workspaceIn({spaces: []}, undefined)).toBeUndefined();
   });
 
   it('clears the sampling mode when given an empty string', async () => {
