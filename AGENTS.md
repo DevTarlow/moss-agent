@@ -138,7 +138,9 @@ listed, and each one is here because a build got it wrong once.
     support is absent rather than offered and refused: with no Space chosen, no file
     tool is in the request at all. **A parameter is cheaper than a tool**: `read_file`
     grew `from` and `lines` — reaching the far end of a document without resending its
-    start — rather than a second read tool to choose between.
+    start — rather than a second read tool to choose between. The nine are what a
+    default turn offers; opt-in plugins add their own tools only for a bot whose
+    `enabledPlugins` names them.
 18. **An explicit personal detail is written before the turn, not by the model.**
     A name, an age, where they live, a named animal, said in the first person, is
     turned into a third-person bullet and written before the request is built, so
@@ -516,7 +518,7 @@ otherwise. A change that is purely visual earns one look at
 `apps/desktop/.moss-verify/window.png`, not a verify per step.
 
 **`eval` when a change could move one of its numbers.** The prompt, the tools, the
-budgets and compaction are what those eleven jobs measure. It needs the model server, so
+budgets and compaction are what those fifteen jobs measure. It needs the model server, so
 it is not part of the loop — but a prompt change is not finished until it has been run
 against the model it was written for.
 
@@ -535,7 +537,8 @@ a claim the commit cannot support.
 **Pushing is the person's, not yours.** Work lands in the working tree and in commits on
 `main`; the push, a branch, a pull request all happen when they ask for one. CI runs on a
 push to `main` and skips a change that only touches markdown, so a documents-only commit
-is gated by attention rather than by the runner.
+skips the app suite; a separate Docs workflow runs `node scripts/check-docs.mjs` on every
+push and pull request so a stale backticked path still fails.
 
 **Formatting is by hand.** `pnpm format` exists and the tree is not held to that config,
 so running it across the tree buries a small change in unrelated rewrites. Match the file
@@ -549,18 +552,19 @@ pnpm build            # tsc -b for the core and the main process
 pnpm build:web        # the renderer bundle — build is two commands
 pnpm typecheck        # including the renderer and the test projects
 pnpm test             # vitest, everywhere
+pnpm check:docs       # backticked repo paths in README.md and AGENTS.md exist
 pnpm --filter @moss/desktop dev      # tsc -b, then Vite + Electron
 pnpm --filter @moss/desktop verify   # boot a real window and interrogate it
 pnpm --filter @moss/desktop package  # AppImage into apps/desktop/release/
 pnpm --filter @moss/desktop packaged # boot the packaged build and interrogate it
 pnpm --filter @moss/desktop live     # real journeys, against your model server
-pnpm --filter @moss/desktop eval     # eleven scored jobs, against your model server
+pnpm --filter @moss/desktop eval     # fifteen scored jobs, against your model server
 ```
 
 **`eval` is the measuring instrument, and it is the reason the tuning can be argued
 about.** Every number in this app — the contract rules, the step budget, the loop
 breaker, the read cap — was chosen before there was a way to measure any of them, and
-a hand-run journey passes either way. Ten jobs run against the real model and record
+a hand-run journey passes either way. Fifteen jobs run against the real model and record
 what it did: which tools it called, how many steps it took, and whether the file on disk
 came out right. `--only <name>` runs one. It builds its own throwaway Space, so a job
 that deletes a file cannot delete one of yours.
@@ -578,9 +582,11 @@ records an outcome for the resume, so the call it charged first is missing from 
 failed job says how its turn ended, because "did not pass" is not a finding until it
 names `turn.failed / steps` or `turn.completed`.
 
-**The baseline, on this machine with MiniCPM5 15B A2.5B `Q4_K_M` at 32K:** 11 jobs, 11
-passed, 22–26 tool calls and 23–26 steps over two runs of the same build, and the
-compaction job replaced 93 events in both. The total moves between runs, because the
+**The baseline, on this machine with MiniCPM5 15B A2.5B `Q4_K_M` at 32K, when the suite
+had 11 jobs:** 11 passed, 22–26 tool calls and 23–26 steps over two runs of the same
+build, and the compaction job replaced 93 events in both. The suite now defines 15 jobs;
+the four added since (plan mode, checkpoint undo, specialist delegation, room mentions)
+have not been re-baselined here. The total moves between runs, because the
 sampling sent is the one this model's authors recommend and is not deterministic — which
 is why the report prints a number beside every job. Read the line for the job you
 changed, not the sum. Three things that number is made of, worth reading before changing
@@ -614,14 +620,14 @@ on, and it stays on only for as long as that check passes.
 unprivileged user namespaces are available, Electron's sandbox uses those and never
 looks at `chrome-sandbox`; a GitHub runner restricts them, so it falls back to the
 helper, finds one `pnpm install` created under an ordinary account, and aborts before
-drawing anything. `scripts/launch.mjs` is what reads the variable, and every launcher —
+drawing anything. `apps/desktop/scripts/launch.mjs` is what reads the variable, and every launcher —
 `dev`, `verify`, `packaged` — goes through it. It has already drifted once: `dev` and
 `packaged` took the flag and `verify` did not, so CI set an environment variable that
 nothing downstream read and the window step failed on a runner while passing on a
 laptop. A fifth launcher that builds its own argument list is how it happens again.
 
-`verify`, `packaged` and `live` share `scripts/cdp.mjs` — how they find the page,
-evaluate an expression and take a picture — and `scripts/launch.mjs` for the sandbox
+`verify`, `packaged` and `live` share `apps/desktop/scripts/cdp.mjs` — how they find the page,
+evaluate an expression and take a picture — and `apps/desktop/scripts/launch.mjs` for the sandbox
 flag. Two copies of either would drift, and the copy that drifts is the one nobody
 runs.
 

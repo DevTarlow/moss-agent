@@ -9,6 +9,7 @@
  * person explicitly approves and enables them in Settings — opening a folder must
  * never execute arbitrary code automatically.
  */
+import {createHash} from 'node:crypto';
 import {readFile, readdir} from 'node:fs/promises';
 import {join, resolve, relative} from 'node:path';
 import {pathToFileURL} from 'node:url';
@@ -40,10 +41,46 @@ export interface DiscoveredPlugin {
   origin: PluginOrigin;
   /** Absolute path to the plugin entry file (absent for built-ins). */
   entryPath?: string;
+  /** SHA-256 of the entry file's exact bytes; approval is tied to this content. */
+  entryHash?: string;
   /** True for space-local plugins until explicitly approved by the user. */
   requiresApproval: boolean;
   /** Set if the manifest itself failed validation. */
   manifestError?: string;
+}
+
+/**
+ * The identity a plugin's preference is stored under.
+ *
+ * Built-ins use their name because there is exactly one of each. Discovered plugins
+ * use the absolute entry path, so two Spaces with the same plugin name are two rows
+ * with two approvals instead of one approval shared by whichever loaded first.
+ */
+export function pluginPreferenceKey(
+  plugin: Pick<DiscoveredPlugin, 'name' | 'entryPath'>,
+): string {
+  return plugin.entryPath ?? plugin.name;
+}
+
+/**
+ * Whether a discovered plugin may run under a stored preference.
+ *
+ * Space-local plugins need an explicit approval, and that approval is valid only for
+ * the entry file content that was approved. Editing the file changes the hash and
+ * forces the person to approve what is now there. User plugins are not quarantined.
+ */
+export function pluginApprovalMatches(
+  plugin: Pick<DiscoveredPlugin, 'requiresApproval' | 'entryHash'>,
+  pref: {approved?: boolean; fingerprint?: string} | undefined,
+): boolean {
+  if (!plugin.requiresApproval) {
+    return true;
+  }
+  return (
+    pref?.approved === true &&
+    plugin.entryHash !== undefined &&
+    pref.fingerprint === plugin.entryHash
+  );
 }
 
 /**
@@ -115,6 +152,20 @@ export async function discoverPluginsIn(
       continue;
     }
 
+    let entryHash: string;
+    try {
+      const entrySource = await readFile(entryPath);
+      entryHash = createHash('sha256').update(entrySource).digest('hex');
+    } catch {
+      found.push({
+        name: parsed.data.name,
+        origin,
+        requiresApproval: origin === 'space',
+        manifestError: 'Plugin entry file could not be read.',
+      });
+      continue;
+    }
+
     found.push({
       name: parsed.data.name,
       ...(parsed.data.version === undefined
@@ -125,6 +176,7 @@ export async function discoverPluginsIn(
         : {description: parsed.data.description}),
       origin,
       entryPath,
+      entryHash,
       requiresApproval: origin === 'space',
     });
   }

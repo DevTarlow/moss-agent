@@ -206,6 +206,8 @@ export type {PermissionDecision, PermissionPreset} from './plugins/policy.js';
 export {ChannelRegistry, isSenderAllowed} from './plugins/channels.js';
 export type {
   ChannelAdapter,
+  ChannelAdapterInfo,
+  ChannelAdapterStatus,
   ChannelBinding,
   ChannelDispatchResult,
   ChannelInboundMessage,
@@ -215,7 +217,9 @@ export type {
 export {
   discoverPluginsIn,
   loadPluginModule,
+  pluginApprovalMatches,
   pluginManifestSchema,
+  pluginPreferenceKey,
 } from './plugins/loader.js';
 export type {
   DiscoveredPlugin,

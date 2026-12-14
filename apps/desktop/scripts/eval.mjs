@@ -1,5 +1,5 @@
 /*
- * `pnpm eval`: eleven jobs, scored, against the model server you are running.
+ * `pnpm eval`: fifteen jobs, scored, against the model server you are running.
  *
  * Every number in this app — the contract in the prompt, the step budget, the loop
  * breaker, the read cap — was chosen before there was a way to measure any of them. A
@@ -662,7 +662,7 @@ try {
     process.stdout.write(`\n${job.name} … `);
     /*
      * One job that throws is a finding about that job, not a reason to abandon the
-     * other nine: an eval that stops at the first surprise measures the first job and
+     * other jobs: an eval that stops at the first surprise measures the first job and
      * nothing else.
      */
     let verdict;

@@ -2387,6 +2387,29 @@ summary {
   cursor: pointer;
 }
 
+
+.plugin-row-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 6px;
+}
+
+.plugin-row-bots {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.plugin-bot-confirm {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
 .plugin-config-disclosure {
   width: 100%;
   margin-top: 6px;

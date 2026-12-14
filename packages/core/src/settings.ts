@@ -152,6 +152,8 @@ export interface PluginPreference {
   enabled: boolean;
   /** Required for space-local plugins before code is ever loaded. */
   approved?: boolean;
+  /** Entry-file SHA-256 the approval was granted for; a changed file needs reapproval. */
+  fingerprint?: string;
   config?: Record<string, unknown>;
 }
 
@@ -185,7 +187,11 @@ export interface Settings {
   samplingMode?: string;
   /** What a turn may spend, where the person has changed it. */
   budgets?: BudgetSettings;
-  /** Per-plugin enablement, approval, and config keyed by plugin name. */
+  /**
+   * Per-plugin enablement, approval, and config. Built-ins are keyed by plugin name;
+   * discovered plugins are keyed by absolute entry path so same-name plugins in
+   * different Spaces stay separate.
+   */
   plugins?: Record<string, PluginPreference>;
   /** Named model endpoints for multi-model / specialist-bot routing. */
   endpoints?: EndpointConfig[];
@@ -323,7 +329,7 @@ export class SettingsStore {
     samplingMode?: string;
     /** Merged with what is stored; an explicit number is held to its bounds. */
     budgets?: BudgetSettings;
-    /** Merged by plugin name; stores enablement, approval, and config. */
+    /** Merged by preference key; stores enablement, approval, config, and fingerprint. */
     plugins?: Record<string, PluginPreference>;
     /** Replaces the list of paired external channel bindings. */
     channels?: ChannelBinding[];
@@ -808,6 +814,9 @@ function pluginsFrom(
     out[name] = {
       enabled: rec.enabled,
       ...(typeof rec.approved === 'boolean' ? {approved: rec.approved} : {}),
+      ...(typeof rec.fingerprint === 'string' && rec.fingerprint.length > 0
+        ? {fingerprint: rec.fingerprint}
+        : {}),
       ...(typeof rec.config === 'object' &&
       rec.config !== null &&
       !Array.isArray(rec.config)

@@ -64,7 +64,7 @@ I built Moss Agent to keep local agent work focused: one window, one conversatio
 
 ### Tools and safety
 
-Moss Agent gives the model nine built-in tools, with no shell execution or external connectors:
+Moss Agent gives the model nine built-in tools by default. Shell execution and external connectors are opt-in plugins in Settings rather than built-in tools:
 
 | Tool            | Purpose                                            | Approval required                        |
 | --------------- | -------------------------------------------------- | ---------------------------------------- |
@@ -90,6 +90,7 @@ If a Space has an `AGENTS.md` at its root, its contents are added to the system 
 pnpm dev                               # Run the Electron app in development
 pnpm test                              # Run unit tests across all packages
 pnpm typecheck                         # Type-check core and desktop packages
+pnpm check:docs                        # Fail when README.md or AGENTS.md names a missing repo path
 pnpm --filter @moss/desktop verify     # Boot the real app and run scripted UI/IPC verification
 pnpm --filter @moss/desktop live       # Smoke-test against a live local model server
 pnpm --filter @moss/desktop eval       # Run 15 end-to-end agent evaluation jobs against your server
@@ -98,14 +99,15 @@ pnpm --filter @moss/desktop packaged   # Boot and verify the unpacked packaged b
 ```
 
 - `verify` and `packaged` launch a real Electron window with a scripted turn to check the UI, IPC bridge, and transcript log without needing a model server.
-- `eval` runs 11 jobs (renaming, targeted edits, search, out-of-bounds path refusal, cross-conversation memory, large-file handling, context compaction, and more) against your live server and scores what landed on disk.
+- `eval` runs 15 jobs (renaming, targeted edits, search, out-of-bounds path refusal, cross-conversation memory, large-file handling, context compaction, plan mode, checkpoint undo, specialist delegation, room mentions, and more) against your live server and scores what landed on disk.
 - `package` builds an unsigned Linux AppImage (`apps/desktop/release/Moss Agent-0.2.0.AppImage`).
 
 ## Scope and limits
 
 Moss Agent keeps its core small and local-first, while letting you opt into extra capabilities through lightweight plugins:
 
-- **Built-in opt-in plugins** (disabled by default in Settings → Plugins): `plugin-shell` (always-gated, Space-confined `run_command`), `plugin-web` (SSRF-guarded `web_fetch` + optional configured `web_search`), `plugin-mcp` (stdio & Streamable HTTP MCP bridge), `plugin-schedules` (in-app interval/cron tasks while Moss Agent is open), and `plugin-discord` (native WebSocket Discord bridge with OS keychain token storage and deny-by-default sender pairing).
+- **Built-in opt-in plugins** (disabled by default in Settings → Plugins): `plugin-shell` (always-gated `run_command` started in the Space folder; the command runs with your account's access to the host, not confined to the Space), `plugin-web` (SSRF-guarded `web_fetch` with pinned DNS, per-redirect checks, and a hard response cap + optional configured `web_search`), `plugin-mcp` (stdio & Streamable HTTP MCP bridge), `plugin-schedules` (in-app interval/cron tasks while Moss Agent is open), and `plugin-discord` (native WebSocket Discord bridge with gateway resume/reconnect, OS keychain token storage, and deny-by-default sender pairing).
+- **Per-bot plugin access**: enabling a plugin mounts it, while each Bot's `enabledPlugins` chooses which plugins it may use. Settings shows how many bots have each plugin enabled and can enable it for Moss or all bots with confirmation; the Bot inspector keeps the per-bot checkboxes. Space-local plugins are approved by absolute path and entry-file content, so two Spaces with the same plugin name do not share an approval and a changed entry file is asked about again.
 - **Team collaboration** (`plugin-team`, enabled by default): specialist Bots with layered memory, bounded `delegate_work`, silent `note_bot`, and multi-bot Team Rooms with `@mention` routing.
 - **No bundled weights or embedded server**: Moss Agent connects to your local OpenAI-compatible server (or any additional endpoints you add in Settings).
 - Packaging currently targets Linux (`AppImage`) and is unsigned, so your desktop environment may ask before running it.

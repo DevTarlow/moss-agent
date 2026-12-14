@@ -9,7 +9,11 @@
  * at 2,000 characters without breaking fenced code blocks, and replies only to the
  * originating Discord channel or thread.
  */
-import type {ChannelAdapter, ChannelRuntime} from '../channels.js';
+import type {
+  ChannelAdapter,
+  ChannelAdapterStatus,
+  ChannelRuntime,
+} from '../channels.js';
 import type {MossPlugin} from '../kernel.js';
 import type {SecretResolverService} from './mcp-plugin.js';
 
@@ -20,10 +24,23 @@ const DISCORD_MAX_CHARS = 2000;
 /** GUILDS (1<<0) | GUILD_MESSAGES (1<<9) | DIRECT_MESSAGES (1<<12) | MESSAGE_CONTENT (1<<15) */
 const DISCORD_INTENTS = (1 << 0) | (1 << 9) | (1 << 12) | (1 << 15);
 
+export interface DiscordSocketEvent {
+  data?: unknown;
+  code?: number;
+  reason?: string;
+}
+
 export interface DiscordSocketLike {
   send(data: string): void;
   close(code?: number, reason?: string): void;
-  addEventListener(type: string, listener: (event: {data?: unknown}) => void): void;
+  addEventListener(
+    type: string,
+    listener: (event: DiscordSocketEvent) => void,
+  ): void;
+  removeEventListener?(
+    type: string,
+    listener: (event: DiscordSocketEvent) => void,
+  ): void;
 }
 
 export interface DiscordPluginConfig {
@@ -35,6 +52,10 @@ export interface DiscordPluginConfig {
   fetchImpl?: typeof fetch;
   /** Optional custom WebSocket factory (for tests). */
   webSocketFactory?: (url: string) => DiscordSocketLike;
+  /** First reconnect delay; doubles per failed attempt (tests use a small value). */
+  reconnectBaseDelayMs?: number;
+  /** Ceiling on reconnect delay (default 30 seconds). */
+  reconnectMaxDelayMs?: number;
 }
 
 /**
@@ -159,10 +180,27 @@ export function createDiscordAdapter(input: {
 }): ChannelAdapter {
   const apiBase = (input.config.apiBase ?? DISCORD_API_BASE).replace(/\/+$/, '');
   const fetchImpl = input.config.fetchImpl ?? fetch;
+  const reconnectBase = Math.max(
+    1,
+    input.config.reconnectBaseDelayMs ?? 1_000,
+  );
+  const reconnectMax = Math.max(
+    reconnectBase,
+    input.config.reconnectMaxDelayMs ?? 30_000,
+  );
+  let status: ChannelAdapterStatus = {state: 'stopped'};
+
+  const setStatus = (next: ChannelAdapterStatus): void => {
+    status = next;
+  };
+
+  const gatewayUrlFor = (base: string): string =>
+    `${base.replace(/\/+$/, '')}/?v=10&encoding=json`;
 
   return {
     type: 'discord',
     label: 'Discord',
+    status: () => status,
 
     async start(runtime: ChannelRuntime) {
       const token = await input.resolveToken();
@@ -172,26 +210,140 @@ export function createDiscordAdapter(input: {
         );
       }
 
-      const gwRes = await fetchImpl(`${apiBase}/gateway/bot`, {
-        headers: {authorization: `Bot ${token}`},
-      });
-      if (!gwRes.ok) {
-        throw new Error(`Discord gateway lookup failed (HTTP ${String(gwRes.status)}).`);
+      const fetchGatewayBase = async (): Promise<string> => {
+        const gwRes = await fetchImpl(`${apiBase}/gateway/bot`, {
+          headers: {authorization: `Bot ${token}`},
+        });
+        if (!gwRes.ok) {
+          throw new Error(
+            `Discord gateway lookup failed (HTTP ${String(gwRes.status)}).`,
+          );
+        }
+        const gwData = (await gwRes.json()) as {url?: string};
+        return gwData.url ?? 'wss://gateway.discord.gg';
+      };
+
+      let gatewayBase: string;
+      try {
+        gatewayBase = await fetchGatewayBase();
+      } catch (error) {
+        setStatus({
+          state: 'error',
+          lastError: error instanceof Error ? error.message : String(error),
+        });
+        throw error;
       }
-      const gwData = (await gwRes.json()) as {url?: string};
-      const wsBase = gwData.url ?? 'wss://gateway.discord.gg';
-      const wsUrl = `${wsBase.replace(/\/+$/, '')}/?v=10&encoding=json`;
 
-      const socket: DiscordSocketLike =
-        input.config.webSocketFactory !== undefined
-          ? input.config.webSocketFactory(wsUrl)
-          : (new WebSocket(wsUrl) as unknown as DiscordSocketLike);
-
-      let heartbeatTimer: ReturnType<typeof setInterval> | undefined;
+      let resumeGatewayBase: string | undefined;
+      let sessionId: string | undefined;
       let lastSeq: number | null = null;
+      let currentSocket: DiscordSocketLike | undefined;
+      let socketListeners: Array<{
+        type: string;
+        listener: (event: DiscordSocketEvent) => void;
+      }> = [];
+      let heartbeatTimer: ReturnType<typeof setInterval> | undefined;
+      let awaitingAck = false;
+      let reconnectTimer: ReturnType<typeof setTimeout> | undefined;
+      let reconnectAttempts = 0;
       let closed = false;
 
-      const handleMessageCreate = async (msg: DiscordMessageCreateData): Promise<void> => {
+      const clearHeartbeat = (): void => {
+        if (heartbeatTimer !== undefined) {
+          clearInterval(heartbeatTimer);
+          heartbeatTimer = undefined;
+        }
+        awaitingAck = false;
+      };
+
+      const detachSocket = (socket: DiscordSocketLike): void => {
+        clearHeartbeat();
+        for (const entry of socketListeners) {
+          socket.removeEventListener?.(entry.type, entry.listener);
+        }
+        socketListeners = [];
+        if (currentSocket === socket) {
+          currentSocket = undefined;
+        }
+      };
+
+      const scheduleReconnect = (reason: string): void => {
+        if (closed || reconnectTimer !== undefined) {
+          return;
+        }
+        reconnectAttempts += 1;
+        const delay = Math.min(
+          reconnectMax,
+          reconnectBase * 2 ** (reconnectAttempts - 1),
+        );
+        setStatus({
+          state: 'reconnecting',
+          attempts: reconnectAttempts,
+          lastError: reason,
+        });
+        reconnectTimer = setTimeout(() => {
+          reconnectTimer = undefined;
+          void connect().catch((error: unknown) => {
+            const message =
+              error instanceof Error ? error.message : String(error);
+            setStatus({
+              state: 'reconnecting',
+              attempts: reconnectAttempts,
+              lastError: message,
+            });
+            scheduleReconnect(message);
+          });
+        }, delay);
+        reconnectTimer.unref?.();
+      };
+
+      const dropSocket = (
+        socket: DiscordSocketLike,
+        reason: string,
+        closeReason: string,
+      ): void => {
+        if (closed || socket !== currentSocket) {
+          return;
+        }
+        detachSocket(socket);
+        try {
+          socket.close(4000, closeReason);
+        } catch {
+          // Socket already gone.
+        }
+        scheduleReconnect(reason);
+      };
+
+      const sendHeartbeat = (): void => {
+        const socket = currentSocket;
+        if (closed || socket === undefined) {
+          return;
+        }
+        if (awaitingAck) {
+          dropSocket(
+            socket,
+            'Heartbeat ACK was not received from the Discord gateway.',
+            'Heartbeat ACK timeout',
+          );
+          return;
+        }
+        awaitingAck = true;
+        try {
+          socket.send(JSON.stringify({op: 1, d: lastSeq}));
+        } catch (error) {
+          dropSocket(
+            socket,
+            `Could not send heartbeat: ${
+              error instanceof Error ? error.message : String(error)
+            }`,
+            'Heartbeat send failed',
+          );
+        }
+      };
+
+      const handleMessageCreate = async (
+        msg: DiscordMessageCreateData,
+      ): Promise<void> => {
         if (msg.author?.bot === true) {
           return;
         }
@@ -237,77 +389,215 @@ export function createDiscordAdapter(input: {
         }
       };
 
-      socket.addEventListener('message', (event) => {
-        if (closed) {
-          return;
-        }
-        let payload: DiscordGatewayPayload;
-        try {
-          payload = JSON.parse(String(event.data ?? '')) as DiscordGatewayPayload;
-        } catch {
-          return;
-        }
+      const handlePayload = (
+        socket: DiscordSocketLike,
+        payload: DiscordGatewayPayload,
+      ): void => {
         if (typeof payload.s === 'number') {
           lastSeq = payload.s;
         }
 
-        // OP 10 Hello: start heartbeat + send OP 2 Identify.
+        // OP 10 Hello: start heartbeat + Identify or RESUME.
         if (payload.op === 10) {
           const interval =
             (payload.d as {heartbeat_interval?: number} | undefined)
               ?.heartbeat_interval ?? 41_250;
-          if (heartbeatTimer !== undefined) {
-            clearInterval(heartbeatTimer);
-          }
-          heartbeatTimer = setInterval(() => {
-            if (!closed) {
-              socket.send(JSON.stringify({op: 1, d: lastSeq}));
-            }
-          }, interval);
+          clearHeartbeat();
+          heartbeatTimer = setInterval(sendHeartbeat, Math.max(1, interval));
           heartbeatTimer.unref?.();
-
-          socket.send(
-            JSON.stringify({
-              op: 2,
-              d: {
-                token,
-                intents: DISCORD_INTENTS,
-                properties: {
-                  os: process.platform,
-                  browser: 'moss-agent',
-                  device: 'moss-agent',
+          if (sessionId !== undefined && lastSeq !== null) {
+            socket.send(
+              JSON.stringify({
+                op: 6,
+                d: {token, session_id: sessionId, seq: lastSeq},
+              }),
+            );
+          } else {
+            socket.send(
+              JSON.stringify({
+                op: 2,
+                d: {
+                  token,
+                  intents: DISCORD_INTENTS,
+                  properties: {
+                    os: process.platform,
+                    browser: 'moss-agent',
+                    device: 'moss-agent',
+                  },
                 },
-              },
-            }),
-          );
+              }),
+            );
+          }
+          return;
+        }
+
+        // OP 11 Heartbeat ACK.
+        if (payload.op === 11) {
+          awaitingAck = false;
           return;
         }
 
         // OP 1 Heartbeat request: reply immediately.
         if (payload.op === 1) {
-          socket.send(JSON.stringify({op: 1, d: lastSeq}));
+          sendHeartbeat();
           return;
         }
 
-        // OP 0 Dispatch: MESSAGE_CREATE
-        if (payload.op === 0 && payload.t === 'MESSAGE_CREATE') {
-          void handleMessageCreate((payload.d ?? {}) as DiscordMessageCreateData).catch(
-            () => undefined,
+        // OP 7 Reconnect: drop and reconnect, resuming the session when possible.
+        if (payload.op === 7) {
+          dropSocket(
+            socket,
+            'Discord gateway requested a reconnect.',
+            'Reconnect requested',
           );
+          return;
         }
-      });
+
+        // OP 9 Invalid Session: re-identify (or resume if the gateway allows it).
+        if (payload.op === 9) {
+          const resumable = payload.d === true;
+          if (!resumable) {
+            sessionId = undefined;
+            lastSeq = null;
+            resumeGatewayBase = undefined;
+          }
+          dropSocket(
+            socket,
+            resumable
+              ? 'Discord gateway rejected the resume; retrying.'
+              : 'Discord gateway reported an invalid session; starting a new one.',
+            'Invalid session',
+          );
+          return;
+        }
+
+        // OP 0 Dispatch.
+        if (payload.op === 0) {
+          if (payload.t === 'READY') {
+            const data = payload.d as
+              | {session_id?: string; resume_gateway_url?: string}
+              | undefined;
+            if (typeof data?.session_id === 'string') {
+              sessionId = data.session_id;
+            }
+            if (
+              typeof data?.resume_gateway_url === 'string' &&
+              data.resume_gateway_url.length > 0
+            ) {
+              resumeGatewayBase = data.resume_gateway_url;
+            }
+            reconnectAttempts = 0;
+            setStatus({state: 'connected', attempts: 0});
+            return;
+          }
+          if (payload.t === 'RESUMED') {
+            reconnectAttempts = 0;
+            setStatus({state: 'connected', attempts: 0});
+            return;
+          }
+          if (payload.t === 'MESSAGE_CREATE') {
+            void handleMessageCreate(
+              (payload.d ?? {}) as DiscordMessageCreateData,
+            ).catch(() => undefined);
+          }
+        }
+      };
+
+      const connect = async (): Promise<void> => {
+        if (closed) {
+          return;
+        }
+        if (currentSocket !== undefined) {
+          return;
+        }
+        const base =
+          sessionId !== undefined && lastSeq !== null
+            ? (resumeGatewayBase ?? gatewayBase)
+            : gatewayBase;
+        if (closed) {
+          return;
+        }
+        setStatus({
+          state: 'connecting',
+          ...(reconnectAttempts > 0 ? {attempts: reconnectAttempts} : {}),
+        });
+        const wsUrl = gatewayUrlFor(base);
+        const socket: DiscordSocketLike =
+          input.config.webSocketFactory !== undefined
+            ? input.config.webSocketFactory(wsUrl)
+            : (new WebSocket(wsUrl) as unknown as DiscordSocketLike);
+        currentSocket = socket;
+        socketListeners = [];
+
+        const onMessage = (event: DiscordSocketEvent): void => {
+          if (closed || socket !== currentSocket) {
+            return;
+          }
+          let payload: DiscordGatewayPayload;
+          try {
+            payload = JSON.parse(String(event.data ?? '')) as DiscordGatewayPayload;
+          } catch {
+            return;
+          }
+          handlePayload(socket, payload);
+        };
+        const onClose = (event: DiscordSocketEvent): void => {
+          if (closed || socket !== currentSocket) {
+            return;
+          }
+          detachSocket(socket);
+          scheduleReconnect(
+            `Discord gateway closed (${String(event.code ?? 'no code')}${
+              event.reason === undefined || event.reason.length === 0
+                ? ''
+                : `: ${event.reason}`
+            }).`,
+          );
+        };
+        const onError = (event: DiscordSocketEvent): void => {
+          if (closed || socket !== currentSocket) {
+            return;
+          }
+          const message =
+            typeof event.data === 'string'
+              ? event.data
+              : event.reason ?? 'WebSocket error';
+          dropSocket(socket, `Discord gateway error: ${message}`, 'Gateway error');
+        };
+        socketListeners = [
+          {type: 'message', listener: onMessage},
+          {type: 'close', listener: onClose},
+          {type: 'error', listener: onError},
+        ];
+        for (const entry of socketListeners) {
+          socket.addEventListener(entry.type, entry.listener);
+        }
+      };
+
+      setStatus({state: 'connecting'});
+      await connect();
 
       return () => {
+        if (closed) {
+          return;
+        }
         closed = true;
-        if (heartbeatTimer !== undefined) {
-          clearInterval(heartbeatTimer);
-          heartbeatTimer = undefined;
+        if (reconnectTimer !== undefined) {
+          clearTimeout(reconnectTimer);
+          reconnectTimer = undefined;
         }
-        try {
-          socket.close(1000, 'Moss Agent shutting down');
-        } catch {
-          // Ignore already closed socket.
+        clearHeartbeat();
+        const socket = currentSocket;
+        if (socket !== undefined) {
+          detachSocket(socket);
+          try {
+            socket.close(1000, 'Moss Agent shutting down');
+          } catch {
+            // Ignore already closed socket.
+          }
         }
+        currentSocket = undefined;
+        setStatus({state: 'stopped'});
       };
     },
   };

@@ -12,7 +12,7 @@
  */
 import type {BotProfile, BotTemplate} from './bots/presets.js';
 import type {CreateBotInput, UpdateBotPatch} from './bots/store.js';
-import type {ChannelBinding} from './plugins/channels.js';
+import type {ChannelAdapterInfo, ChannelBinding} from './plugins/channels.js';
 import type {CreateRoomInput, RoomInfo} from './team/orchestrator.js';
 import type {QuestionRequested, SessionEvent, TurnMode} from './events.js';
 import type {ModelStatus} from './model/probe.js';
@@ -25,6 +25,10 @@ import type {RestoreResult} from './tools/checkpoints.js';
 /** One plugin row as Settings lists it. */
 export interface PluginSummary {
   name: string;
+  /** Stable preference key: built-in name, or absolute entry path for discovered plugins. */
+  key: string;
+  /** Absolute entry file for user/space plugins, shown so same-name plugins stay distinct. */
+  path?: string;
   version?: string;
   description?: string;
   origin: PluginOrigin;
@@ -368,7 +372,14 @@ export interface AgentCallMap {
   'plugins.list': {params: undefined; result: {plugins: PluginSummary[]; pluginsDir: string}};
   /** Enables or disables a plugin live (unwinding its effects cleanly). */
   'plugins.setEnabled': {
-    params: {name: string; enabled: boolean; approve?: boolean; config?: Record<string, unknown>};
+    params: {
+      name: string;
+      /** Preference key from PluginSummary; required to address one of two same-name plugins. */
+      key?: string;
+      enabled: boolean;
+      approve?: boolean;
+      config?: Record<string, unknown>;
+    };
     result: {plugins: PluginSummary[]; pluginsDir: string};
   };
   /** Re-scans plugin folders and reloads active plugins. */
@@ -378,7 +389,7 @@ export interface AgentCallMap {
     params: undefined;
     result: {
       bindings: ChannelBinding[];
-      adapters: Array<{type: string; label: string; pluginName: string; running: boolean}>;
+      adapters: ChannelAdapterInfo[];
       discordTokenSaved: boolean;
     };
   };
@@ -387,7 +398,7 @@ export interface AgentCallMap {
     params: {bindings: ChannelBinding[]; discordToken?: string};
     result: {
       bindings: ChannelBinding[];
-      adapters: Array<{type: string; label: string; pluginName: string; running: boolean}>;
+      adapters: ChannelAdapterInfo[];
       discordTokenSaved: boolean;
     };
   };

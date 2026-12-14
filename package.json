@@ -14,6 +14,7 @@
     "build:web": "pnpm --filter @moss/desktop build",
     "typecheck": "pnpm -r typecheck",
     "test": "pnpm -r test",
+    "check:docs": "node scripts/check-docs.mjs",
     "format": "prettier --write .",
     "format:check": "prettier --check ."
   },

@@ -1,11 +1,14 @@
 /**
- * First-party `plugin-shell`: workspace-confined shell command execution (`run_command`).
+ * First-party `plugin-shell`: gated shell command execution (`run_command`) started
+ * inside the conversation's Space folder.
  *
  * Opt-in only (`defaultEnabled: false`). Every invocation is gated by `needsApproval: () => true`
- * (even under `workspace-auto` — see `policy.ts`), executes inside the conversation's Space
- * folder, strips sensitive environment variables so secrets in the host environment cannot leak
- * to child commands, kills the entire process group on timeout or abort, and caps captured
- * stdout/stderr proportionally to the model's context window.
+ * (even under `workspace-auto` — see `policy.ts`). The folder is only the starting
+ * directory: the command runs as the user and can reach anything that account can,
+ * so the approval card says so plainly. It strips sensitive environment variables so
+ * secrets in the host environment cannot leak to child commands, kills the entire
+ * process group on timeout or abort, and caps captured stdout/stderr proportionally to
+ * the model's context window.
  */
 import {spawn} from 'node:child_process';
 import {z} from 'zod';
@@ -52,8 +55,9 @@ export interface ShellRunResult {
 }
 
 /**
- * Executes a shell command confined to `cwd`, killing the whole process group on
- * timeout or abort and capping captured output to `maxBytes`.
+ * Executes a shell command starting in `cwd`, killing the whole process group on
+ * timeout or abort and capping captured output to `maxBytes`. This is not an OS
+ * sandbox: the child inherits the user's filesystem and network access.
  */
 export function runShellCommand(input: {
   command: string;
@@ -181,13 +185,14 @@ export const shellPlugin: MossPlugin = {
   name: SHELL_PLUGIN_NAME,
   version: '1.0.0',
   description:
-    'Adds workspace-confined shell command execution (`run_command`). Every command pauses for your approval, strips secret env vars, and enforces a timeout and output cap.',
+    'Adds gated shell command execution (`run_command`) that starts in the active Space folder but can access the host as your user. Every command pauses for your approval, strips secret env vars, and enforces a timeout and output cap.',
 
   apply(ctx) {
     ctx.registerTool({
       name: 'run_command',
       description:
-        'Run a shell command inside the active Space folder (for example tests, linters, or git status). ' +
+        'Run a shell command starting in the active Space folder (for example tests, linters, or git status). ' +
+        'It runs with your user account\'s access to the host, not confined to the Space. ' +
         'Every command requires explicit user approval before running and is bounded by a timeout and output cap.',
       parameters: z.object({
         command: z

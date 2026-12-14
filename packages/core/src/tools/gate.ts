@@ -281,7 +281,7 @@ export async function describeGate(
           ? `${String(Math.round(args.timeoutSeconds))}s timeout`
           : '30s timeout';
       return {
-        hint: `This runs a shell command inside the active Space folder.`,
+        hint: `This runs a shell command with your account's access to the machine, starting in the active Space folder. It is not confined to the Space.`,
         preview: previewOf({
           after: excerpt(command),
           afterLabel: 'command',

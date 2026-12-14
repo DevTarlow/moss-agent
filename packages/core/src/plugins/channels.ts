@@ -47,6 +47,21 @@ export interface ChannelRuntime {
   ): Promise<ChannelDispatchResult>;
 }
 
+/** The live connection state a bridge adapter can report to the UI. */
+export interface ChannelAdapterStatus {
+  state:
+    | 'starting'
+    | 'connecting'
+    | 'connected'
+    | 'reconnecting'
+    | 'stopped'
+    | 'error';
+  /** Consecutive reconnect attempts while not connected. */
+  attempts?: number;
+  /** Why it last dropped or failed, for the Settings row. */
+  lastError?: string;
+}
+
 export interface ChannelAdapter {
   readonly type: string;
   readonly label: string;
@@ -55,6 +70,16 @@ export interface ChannelAdapter {
    * function invoked automatically when the plugin unloads or disables.
    */
   start(runtime: ChannelRuntime): Promise<() => Promise<void> | void>;
+  /** Optional live state, exposed through `channels.list` so Settings can show it. */
+  status?(): ChannelAdapterStatus;
+}
+
+export interface ChannelAdapterInfo {
+  type: string;
+  label: string;
+  pluginName: string;
+  running: boolean;
+  status?: ChannelAdapterStatus;
 }
 
 export type InboundHandler = (
@@ -104,13 +129,24 @@ export class ChannelRegistry {
     return this.bindings.filter((b) => b.channelType === channelType);
   }
 
-  listAdapters(): Array<{type: string; label: string; pluginName: string; running: boolean}> {
-    return [...this.adapters.values()].map((entry) => ({
-      type: entry.adapter.type,
-      label: entry.adapter.label,
-      pluginName: entry.pluginName,
-      running: entry.stop !== undefined,
-    }));
+  listAdapters(): ChannelAdapterInfo[] {
+    return [...this.adapters.values()].map((entry) => {
+      let status: ChannelAdapterStatus | undefined;
+      if (entry.adapter.status !== undefined) {
+        try {
+          status = entry.adapter.status();
+        } catch {
+          status = {state: 'error', lastError: 'Adapter status failed.'};
+        }
+      }
+      return {
+        type: entry.adapter.type,
+        label: entry.adapter.label,
+        pluginName: entry.pluginName,
+        running: entry.stop !== undefined,
+        ...(status === undefined ? {} : {status}),
+      };
+    });
   }
 
   register(pluginName: string, adapter: ChannelAdapter): () => Promise<void> {

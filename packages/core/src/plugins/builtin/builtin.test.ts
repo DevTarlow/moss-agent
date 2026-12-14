@@ -1,7 +1,7 @@
 import {mkdtemp, rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
-import {describe, expect, it} from 'vitest';
+import {describe, expect, it, vi} from 'vitest';
 
 import {PluginHost} from '../kernel.js';
 import {describeGate} from '../../tools/gate.js';
@@ -34,6 +34,7 @@ import {
   assertSafePublicUrl,
   htmlToReadableText,
   webPlugin,
+  type PinnedHttpRequest,
 } from './web-plugin.js';
 
 function toolCtx(workspaceRoot = '', contextTokens = 16_384) {
@@ -61,17 +62,28 @@ describe('plugin-shell', () => {
     expect(clean.CUSTOM_PASSWORD).toBeUndefined();
   });
 
-  it('registers an always-gated run_command tool confined to the Space with output caps and timeout', async () => {
+  it('registers an always-gated run_command tool starting in the Space with output caps and timeout', async () => {
     const dir = await mkdtemp(join(tmpdir(), 'moss-shell-'));
     const host = new PluginHost();
     try {
       await host.mount(shellPlugin, {});
       const tool = host.registeredTools().find((t) => t.name === 'run_command');
       expect(tool).toBeDefined();
+      expect(
+        host
+          .registeredTools(['plugin-shell'])
+          .some((candidate) => candidate.name === 'run_command'),
+      ).toBe(true);
+      expect(
+        host
+          .registeredTools(['plugin-team'])
+          .some((candidate) => candidate.name === 'run_command'),
+      ).toBe(false);
       expect(tool?.needsApproval?.({command: 'pwd'}, toolCtx(dir))).toBe(true);
 
       const gate = await describeGate(tool!, {command: 'echo hi', timeoutSeconds: 10}, dir);
       expect(gate.hint).toContain('shell command');
+      expect(gate.hint).toContain('not confined');
       expect(gate.preview?.after).toContain('echo hi');
       expect(gate.preview?.note).toContain(dir);
 
@@ -135,6 +147,103 @@ describe('plugin-web', () => {
       {address: '93.184.216.34'},
     ]);
     expect(okUrl.hostname).toBe('docs.example');
+  });
+
+  it('pins the first vetted DNS answer instead of resolving again at connect time', async () => {
+    let lookups = 0;
+    const seen: Array<{address: string; url: string}> = [];
+    const host = new PluginHost();
+    await host.mount(webPlugin, {
+      lookupImpl: async () => {
+        lookups += 1;
+        // The second answer would rebind to loopback if the connection resolved again.
+        return [
+          {
+            address:
+              lookups === 1 ? '93.184.216.34' : '127.0.0.1',
+          },
+        ];
+      },
+      requestImpl: async (request: PinnedHttpRequest) => {
+        seen.push({address: request.address, url: request.url.toString()});
+        return {
+          status: 200,
+          contentType: 'text/plain',
+          body: 'pinned answer',
+          truncated: false,
+        };
+      },
+    });
+    try {
+      const tool = host
+        .registeredTools()
+        .find((candidate) => candidate.name === 'web_fetch')!;
+      const result = await tool.execute(
+        {url: 'https://rebind.example/page'},
+        toolCtx(),
+      );
+      expect(result.ok).toBe(true);
+      expect(String(result.result)).toContain('pinned answer');
+      expect(lookups).toBe(1);
+      expect(seen).toEqual([
+        {address: '93.184.216.34', url: 'https://rebind.example/page'},
+      ]);
+    } finally {
+      await host.unload(WEB_PLUGIN_NAME);
+    }
+  });
+
+  it('streams a response through a hard byte ceiling and reports the truncation', async () => {
+    let pulled = 0;
+    let cancelled = false;
+    const chunk = new TextEncoder().encode('x'.repeat(4096));
+    const host = new PluginHost();
+    await host.mount(webPlugin, {
+      lookupImpl: async () => [{address: '93.184.216.34'}],
+      fetchImpl: (async () => {
+        const body = new ReadableStream<Uint8Array>({
+          pull(controller) {
+            pulled += 1;
+            // Far more than any cap: an uncapped reader would pull all 128 chunks.
+            if (pulled > 128) {
+              controller.close();
+              return;
+            }
+            controller.enqueue(chunk);
+          },
+          cancel() {
+            cancelled = true;
+          },
+        });
+        return new Response(body, {
+          status: 200,
+          headers: {'content-type': 'text/plain'},
+        });
+      }) as typeof fetch,
+    });
+    try {
+      const tool = host
+        .registeredTools()
+        .find((candidate) => candidate.name === 'web_fetch')!;
+      const result = await tool.execute(
+        {url: 'https://large.example/page'},
+        toolCtx('', 16_384),
+      );
+      expect(result.ok).toBe(true);
+      const text = String(result.result);
+      expect(text).toContain('truncated');
+      expect(text).toContain('response body capped at 32768 bytes');
+      // 32 KB cap at 4 KB per pull: reading stopped well before the end.
+      expect(pulled).toBeLessThan(128);
+      const bodyPart = text.slice(
+        text.indexOf('\n\n') + 2,
+        text.indexOf('\n\n['),
+      );
+      expect(bodyPart.length).toBe(8192);
+      expect(cancelled).toBe(true);
+    } finally {
+      await host.unload(WEB_PLUGIN_NAME);
+    }
   });
 
   it('strips HTML chrome, blocks redirect to localhost, and only registers web_search when configured', async () => {
@@ -394,5 +503,199 @@ describe('plugin-discord', () => {
 
     await host.unload(DISCORD_PLUGIN_NAME);
     expect(socketClosed).toBe(true);
+  });
+
+  it('reconnects with exponential backoff and RESUMEs the saved gateway session', async () => {
+    vi.useFakeTimers();
+    try {
+      interface FakeSocket extends DiscordSocketLike {
+        frames: string[];
+        closed: boolean;
+        emit(type: string, event: {data?: unknown; code?: number; reason?: string}): void;
+      }
+      const makeSocket = (url: string): FakeSocket => {
+        const listeners = new Map<
+          string,
+          Array<(event: {data?: unknown; code?: number; reason?: string}) => void>
+        >();
+        const socket: FakeSocket = {
+          frames: [],
+          closed: false,
+          url,
+          send(data) {
+            socket.frames.push(data);
+          },
+          close() {
+            socket.closed = true;
+          },
+          addEventListener(type, listener) {
+            const list = listeners.get(type) ?? [];
+            list.push(listener);
+            listeners.set(type, list);
+          },
+          removeEventListener(type, listener) {
+            listeners.set(
+              type,
+              (listeners.get(type) ?? []).filter((fn) => fn !== listener),
+            );
+          },
+          emit(type, event) {
+            for (const listener of listeners.get(type) ?? []) {
+              listener(event);
+            }
+          },
+        } as FakeSocket & {url: string};
+        return socket;
+      };
+      const sockets: FakeSocket[] = [];
+      const host = new PluginHost();
+      host.provide('secrets', {
+        resolve: async () => 'test-bot-token',
+      });
+      await host.mount(discordPlugin, {
+        authRef: 'keychain:discord',
+        reconnectBaseDelayMs: 10,
+        reconnectMaxDelayMs: 40,
+        webSocketFactory: (url: string) => {
+          const socket = makeSocket(url);
+          sockets.push(socket);
+          return socket;
+        },
+        fetchImpl: (async () =>
+          new Response(JSON.stringify({url: 'wss://gateway.discord.test'}), {
+            status: 200,
+          })) as typeof fetch,
+      });
+      await host.channels.startAdapter('discord');
+      expect(sockets).toHaveLength(1);
+      const first = sockets[0]!;
+      expect(first.frames).toHaveLength(0);
+      first.emit('message', {
+        data: JSON.stringify({op: 10, d: {heartbeat_interval: 60_000}}),
+      });
+      expect(first.frames.some((frame) => frame.includes('"op":2'))).toBe(true);
+      first.emit('message', {
+        data: JSON.stringify({
+          op: 0,
+          t: 'READY',
+          s: 1,
+          d: {
+            session_id: 'sess-42',
+            resume_gateway_url: 'wss://resume.discord.test',
+          },
+        }),
+      });
+      expect(
+        host.channels.listAdapters()[0]?.status?.state,
+      ).toBe('connected');
+      first.emit('message', {
+        data: JSON.stringify({op: 0, t: 'TYPING_START', s: 7, d: {}}),
+      });
+
+      first.emit('close', {code: 4000, reason: 'dropped'});
+      expect(host.channels.listAdapters()[0]?.status?.state).toBe('reconnecting');
+      // The first reconnect is immediate enough in the test; advancing fires the timer.
+      await vi.advanceTimersByTimeAsync(10);
+      expect(sockets).toHaveLength(2);
+      const second = sockets[1]!;
+      expect(second.frames).toHaveLength(0);
+      second.emit('message', {
+        data: JSON.stringify({op: 10, d: {heartbeat_interval: 60_000}}),
+      });
+      expect(second.frames.some((frame) => frame.includes('"op":6'))).toBe(true);
+      expect(second.frames.some((frame) => frame.includes('sess-42'))).toBe(true);
+      expect(second.frames.some((frame) => frame.includes('"seq":7'))).toBe(true);
+      second.emit('message', {
+        data: JSON.stringify({op: 0, t: 'RESUMED', s: 8, d: {}}),
+      });
+      expect(host.channels.listAdapters()[0]?.status?.state).toBe('connected');
+
+      await host.unload(DISCORD_PLUGIN_NAME);
+      expect(second.closed).toBe(true);
+      // No reconnect timer or heartbeat survives the stop function.
+      await vi.advanceTimersByTimeAsync(100);
+      expect(sockets).toHaveLength(2);
+      expect(second.frames.filter((frame) => frame.includes('"op":1'))).toHaveLength(0);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('drops the connection and reconnects when a heartbeat ACK never arrives', async () => {
+    vi.useFakeTimers();
+    try {
+      interface FakeSocket extends DiscordSocketLike {
+        frames: string[];
+        closed: boolean;
+        emit(type: string, event: {data?: unknown; code?: number; reason?: string}): void;
+      }
+      const sockets: FakeSocket[] = [];
+      const makeSocket = (): FakeSocket => {
+        const listeners = new Map<
+          string,
+          Array<(event: {data?: unknown; code?: number; reason?: string}) => void>
+        >();
+        const socket: FakeSocket = {
+          frames: [],
+          closed: false,
+          send(data) {
+            socket.frames.push(data);
+          },
+          close() {
+            socket.closed = true;
+          },
+          addEventListener(type, listener) {
+            const list = listeners.get(type) ?? [];
+            list.push(listener);
+            listeners.set(type, list);
+          },
+          removeEventListener(type, listener) {
+            listeners.set(
+              type,
+              (listeners.get(type) ?? []).filter((fn) => fn !== listener),
+            );
+          },
+          emit(type, event) {
+            for (const listener of listeners.get(type) ?? []) {
+              listener(event);
+            }
+          },
+        } as FakeSocket;
+        return socket;
+      };
+      const host = new PluginHost();
+      host.provide('secrets', {resolve: async () => 'test-bot-token'});
+      await host.mount(discordPlugin, {
+        authRef: 'keychain:discord',
+        reconnectBaseDelayMs: 5,
+        reconnectMaxDelayMs: 20,
+        webSocketFactory: () => {
+          const socket = makeSocket();
+          sockets.push(socket);
+          return socket;
+        },
+        fetchImpl: (async () =>
+          new Response(JSON.stringify({url: 'wss://gateway.discord.test'}), {
+            status: 200,
+          })) as typeof fetch,
+      });
+      await host.channels.startAdapter('discord');
+      const first = sockets[0]!;
+      first.emit('message', {
+        data: JSON.stringify({op: 10, d: {heartbeat_interval: 20}}),
+      });
+      // One interval sends OP 1; a second interval with no OP 11 fails the heartbeat.
+      await vi.advanceTimersByTimeAsync(20);
+      expect(first.frames.filter((frame) => frame.includes('"op":1'))).toHaveLength(1);
+      await vi.advanceTimersByTimeAsync(20);
+      expect(
+        host.channels.listAdapters()[0]?.status?.state,
+      ).toBe('reconnecting');
+      await vi.advanceTimersByTimeAsync(5);
+      expect(sockets.length).toBeGreaterThanOrEqual(2);
+      await host.unload(DISCORD_PLUGIN_NAME);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

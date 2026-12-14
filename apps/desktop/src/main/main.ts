@@ -54,6 +54,8 @@ import {
   normaliseEndpoint,
   pendingGatesIn,
   pendingQuestionsIn,
+  pluginApprovalMatches,
+  pluginPreferenceKey,
   probeModel,
   readSpaceNotes,
   samplingFor,
@@ -141,6 +143,8 @@ let team: TeamOrchestrator | undefined;
 let secrets: SecretVault | undefined;
 const scheduler = new EndpointScheduler({defaultMaxConcurrent: 1});
 const pluginHost = new PluginHost();
+/** Which preference key/source is currently behind each mounted host plugin name. */
+const activePluginSources = new Map<string, string>();
 
 interface BuiltinPluginSpec {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -325,13 +329,20 @@ function pluginsDir(): string {
 async function discoverAllPlugins(): Promise<DiscoveredPlugin[]> {
   const current = await settingsStore().load();
   const discovered: DiscoveredPlugin[] = [];
+  /*
+   * Deduplicate by absolute entry path, never by name: two Spaces can each carry a
+   * plugin called `notes`, and collapsing them by name would make one Space's
+   * approval answer for the other's code.
+   */
   const seen = new Set<string>();
   const add = (list: DiscoveredPlugin[]): void => {
     for (const item of list) {
-      if (!seen.has(item.name)) {
-        seen.add(item.name);
-        discovered.push(item);
+      const key = pluginPreferenceKey(item);
+      if (seen.has(key)) {
+        continue;
       }
+      seen.add(key);
+      discovered.push(item);
     }
   };
   add(await discoverPluginsIn(pluginsDir(), 'user'));
@@ -353,55 +364,84 @@ async function reconcilePlugins(forceReload = false): Promise<{
   const current = await settingsStore().load();
   const prefs = current.plugins ?? {};
   const discovered = await discoverAllPlugins();
-  const mounted = new Map(pluginHost.statuses().map((s) => [s.name, s]));
-
   const builtinNames = new Set(BUILTIN_PLUGINS.map((b) => b.plugin.name));
-  const discoveredNames = new Set([
-    ...builtinNames,
-    ...discovered.map((d) => d.name),
-  ]);
-  for (const name of mounted.keys()) {
-    if (!discoveredNames.has(name)) {
-      await pluginHost.unload(name);
-    }
-  }
 
+  const desiredBuiltins = new Map<string, BuiltinPluginSpec>();
   for (const spec of BUILTIN_PLUGINS) {
     const pref = prefs[spec.plugin.name];
     const enabled = pref?.enabled ?? spec.defaultEnabled;
-    if (!enabled) {
-      if (mounted.has(spec.plugin.name)) {
-        await pluginHost.unload(spec.plugin.name);
-      }
-      continue;
-    }
-    if (forceReload || !mounted.has(spec.plugin.name)) {
-      await pluginHost.mount(spec.plugin, pref?.config ?? {});
+    if (enabled) {
+      desiredBuiltins.set(spec.plugin.name, spec);
     }
   }
 
+  /*
+   * Two discovered plugins sharing a name cannot both own the host's single slot for
+   * that name. They still have separate preferences and separate rows; the first
+   * runnable one (user plugins before space plugins, then sorted discovery order)
+   * occupies the slot, and the other reports itself disabled.
+   */
+  const desiredDiscovered = new Map<
+    string,
+    {item: DiscoveredPlugin; key: string}
+  >();
   for (const item of discovered) {
-    if (builtinNames.has(item.name)) {
+    if (builtinNames.has(item.name) || item.manifestError !== undefined) {
       continue;
     }
-    const pref = prefs[item.name];
+    const key = pluginPreferenceKey(item);
+    const pref = prefs[key];
     const enabled = pref?.enabled === true;
-    const approved = !item.requiresApproval || pref?.approved === true;
-    const shouldRun = enabled && approved && item.manifestError === undefined;
-
-    if (!shouldRun) {
-      if (mounted.has(item.name)) {
-        await pluginHost.unload(item.name);
-      }
+    const approved = pluginApprovalMatches(item, pref);
+    if (!enabled || !approved) {
       continue;
     }
+    if (!desiredDiscovered.has(item.name)) {
+      desiredDiscovered.set(item.name, {item, key});
+    }
+  }
 
-    if (forceReload || !mounted.has(item.name)) {
+  const mounted = new Map(pluginHost.statuses().map((s) => [s.name, s]));
+  for (const name of mounted.keys()) {
+    const desiredKey = desiredBuiltins.has(name)
+      ? `builtin:${name}`
+      : desiredDiscovered.get(name)?.key;
+    if (
+      desiredKey === undefined ||
+      activePluginSources.get(name) !== desiredKey
+    ) {
+      await pluginHost.unload(name);
+      activePluginSources.delete(name);
+    }
+  }
+
+  for (const [name, spec] of desiredBuiltins) {
+    const pref = prefs[name];
+    const sourceKey = `builtin:${name}`;
+    if (
+      forceReload ||
+      !mounted.has(name) ||
+      activePluginSources.get(name) !== sourceKey
+    ) {
+      await pluginHost.mount(spec.plugin, pref?.config ?? {});
+      activePluginSources.set(name, sourceKey);
+    }
+  }
+
+  for (const [name, {item, key}] of desiredDiscovered) {
+    const pref = prefs[key];
+    if (
+      forceReload ||
+      !mounted.has(name) ||
+      activePluginSources.get(name) !== key
+    ) {
       try {
         const mod = await loadPluginModule(item);
         await pluginHost.mount(mod, pref?.config ?? {});
+        activePluginSources.set(name, key);
       } catch {
         // Error captured below when reporting status if mount failed; keep other plugins alive.
+        activePluginSources.delete(name);
       }
     }
   }
@@ -416,6 +456,7 @@ async function reconcilePlugins(forceReload = false): Promise<{
       const live = statuses.get(spec.plugin.name);
       return {
         name: spec.plugin.name,
+        key: spec.plugin.name,
         ...(spec.plugin.version === undefined
           ? {}
           : {version: spec.plugin.version}),
@@ -434,13 +475,18 @@ async function reconcilePlugins(forceReload = false): Promise<{
     ...discovered
       .filter((item) => !builtinNames.has(item.name))
       .map((item): PluginSummary => {
-        const pref = prefs[item.name];
+        const key = pluginPreferenceKey(item);
+        const pref = prefs[key];
         const enabled = pref?.enabled === true;
-        const approved = !item.requiresApproval || pref?.approved === true;
+        const approved = pluginApprovalMatches(item, pref);
         const live = statuses.get(item.name);
-        const error = item.manifestError ?? live?.error;
+        const active = activePluginSources.get(item.name) === key;
+        const error =
+          item.manifestError ?? (active ? live?.error : undefined);
         return {
           name: item.name,
+          key,
+          ...(item.entryPath === undefined ? {} : {path: item.entryPath}),
           ...(item.version === undefined ? {} : {version: item.version}),
           ...(item.description === undefined
             ? {}
@@ -449,8 +495,8 @@ async function reconcilePlugins(forceReload = false): Promise<{
           enabled,
           approved,
           requiresApproval: item.requiresApproval,
-          state: live?.state ?? 'disabled',
-          tools: live?.tools ?? [],
+          state: active ? (live?.state ?? 'disabled') : 'disabled',
+          tools: active ? (live?.tools ?? []) : [],
           ...(error === undefined ? {} : {error}),
         };
       }),
@@ -1435,14 +1481,42 @@ ipcMain.handle(
       case 'plugins.setEnabled': {
         const name =
           typeof input.name === 'string' ? input.name.trim() : '';
-        if (name.length === 0) {
+        const requestedKey =
+          typeof input.key === 'string' ? input.key.trim() : '';
+        if (name.length === 0 && requestedKey.length === 0) {
           throw new Error('Plugin name is required.');
         }
         const current = await settingsStore().load();
-        const prev = current.plugins?.[name];
+        const isBuiltin = BUILTIN_PLUGINS.some(
+          (spec) => spec.plugin.name === name || spec.plugin.name === requestedKey,
+        );
+        let preferenceKey = requestedKey.length > 0 ? requestedKey : name;
+        let discovered: DiscoveredPlugin | undefined;
+        if (!isBuiltin) {
+          const all = await discoverAllPlugins();
+          discovered =
+            requestedKey.length > 0
+              ? all.find((item) => pluginPreferenceKey(item) === requestedKey)
+              : all.find((item) => item.name === name);
+          if (discovered !== undefined) {
+            preferenceKey = pluginPreferenceKey(discovered);
+          }
+        }
+        const prev =
+          current.plugins?.[preferenceKey] ??
+          (preferenceKey === name ? current.plugins?.[name] : undefined);
         const enabled = input.enabled === true;
-        const approved =
-          input.approve === true ? true : prev?.approved;
+        const approving = input.approve === true;
+        const approved = approving ? true : prev?.approved;
+        /*
+         * Record the hash only when approval is actually granted. Saving the current
+         * hash while toggling an already-approved but since-edited plugin off would
+         * silently bless the edited file for the next enable.
+         */
+        const fingerprint =
+          approving && discovered?.requiresApproval === true
+            ? discovered.entryHash
+            : prev?.fingerprint;
         const nextConfig =
           typeof input.config === 'object' &&
           input.config !== null &&
@@ -1451,9 +1525,10 @@ ipcMain.handle(
             : prev?.config;
         const saved = await settingsStore().save({
           plugins: {
-            [name]: {
+            [preferenceKey]: {
               enabled,
               ...(approved === undefined ? {} : {approved}),
+              ...(fingerprint === undefined ? {} : {fingerprint}),
               ...(nextConfig === undefined ? {} : {config: nextConfig}),
             },
           },

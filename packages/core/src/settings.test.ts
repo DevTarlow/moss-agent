@@ -85,6 +85,38 @@ describe('the settings document', () => {
     expect(onDisk.spaces).toEqual([]);
   });
 
+  it('keeps plugin approval fingerprints keyed by path', async () => {
+    await write({
+      version: 4,
+      modelUrl: 'http://127.0.0.1:8080/v1',
+      plugins: {
+        '/tmp/space-one/notes/index.mjs': {
+          enabled: true,
+          approved: true,
+          fingerprint: 'abc123',
+          config: {topic: 'one'},
+        },
+        '/tmp/space-two/notes/index.mjs': {
+          enabled: false,
+          approved: false,
+          fingerprint: 'def456',
+        },
+      },
+    });
+    const loaded = await new SettingsStore(root).load();
+    expect(loaded.plugins?.['/tmp/space-one/notes/index.mjs']).toEqual({
+      enabled: true,
+      approved: true,
+      fingerprint: 'abc123',
+      config: {topic: 'one'},
+    });
+    expect(loaded.plugins?.['/tmp/space-two/notes/index.mjs']).toEqual({
+      enabled: false,
+      approved: false,
+      fingerprint: 'def456',
+    });
+  });
+
   it('refuses a file a newer build wrote rather than overwriting it', async () => {
     await write({
       version: SETTINGS_VERSION + 1,

@@ -1,6 +1,8 @@
 import {useEffect, useRef, useState} from 'react';
 
 import type {
+  BotProfile,
+  ChannelAdapterInfo,
   ChannelBinding,
   ModelStatus,
   PluginSummary,
@@ -24,6 +26,14 @@ import type {Agent} from './useAgent';
  * an agent narrate edits it cannot make. What cannot be fixed from here is separated
  * from what already has been, and the fix arrives with the command to paste.
  */
+/** How many bots have a plugin in their own `enabledPlugins` allowlist. */
+export function botsUsingPlugin(
+  bots: readonly BotProfile[],
+  pluginName: string,
+): number {
+  return bots.filter((bot) => bot.enabledPlugins.includes(pluginName)).length;
+}
+
 export function SettingsCard({
   agent,
   onClose,
@@ -42,7 +52,7 @@ export function SettingsCard({
   }>();
   const [channelsState, setChannelsState] = useState<{
     bindings: ChannelBinding[];
-    adapters: Array<{type: string; label: string; pluginName: string; running: boolean}>;
+    adapters: ChannelAdapterInfo[];
     discordTokenSaved: boolean;
   }>();
   const [discordToken, setDiscordToken] = useState('');
@@ -52,6 +62,10 @@ export function SettingsCard({
   const [pluginConfigDrafts, setPluginConfigDrafts] = useState<
     Record<string, string>
   >({});
+  const [grantConfirm, setGrantConfirm] = useState<{
+    key: string;
+    target: 'main' | 'all';
+  }>();
   const [draft, setDraft] = useState('');
   const [epName, setEpName] = useState('');
   const [epUrl, setEpUrl] = useState('');
@@ -133,8 +147,8 @@ export function SettingsCard({
         setChannelsState(channelsRes);
         const drafts: Record<string, string> = {};
         for (const plug of pluginsRes.plugins) {
-          const existing = loaded.plugins?.[plug.name]?.config;
-          drafts[plug.name] =
+          const existing = loaded.plugins?.[plug.key]?.config;
+          drafts[plug.key] =
             existing === undefined ? '{}' : JSON.stringify(existing, null, 2);
         }
         setPluginConfigDrafts(drafts);
@@ -195,6 +209,45 @@ export function SettingsCard({
   const budgets = document?.budgets ?? {};
   const modes = report?.profile?.modes ?? {};
   const mode = document?.samplingMode ?? report?.profile?.defaultMode ?? '';
+  const mainBot = agent.bots.find((bot) => bot.id === 'moss') ?? agent.bots.find((bot) => bot.isMain);
+
+  /*
+   * The plugin toggle only mounts a plugin. A bot can use its tools only when its own
+   * `enabledPlugins` names it, so this is the one-click way to grant that from Settings
+   * without opening the Bot inspector for every bot.
+   */
+  const grantPlugin = async (
+    pluginName: string,
+    target: 'main' | 'all',
+  ): Promise<void> => {
+    setBusy(true);
+    setProblem(undefined);
+    setSaved(undefined);
+    try {
+      const targets =
+        target === 'main'
+          ? mainBot === undefined
+            ? []
+            : [mainBot]
+          : agent.bots;
+      for (const bot of targets) {
+        if (bot.enabledPlugins.includes(pluginName)) {
+          continue;
+        }
+        await agent.updateBot(bot.id, {
+          enabledPlugins: [...bot.enabledPlugins, pluginName],
+        });
+      }
+      const label =
+        target === 'main' ? (mainBot?.name ?? 'Moss') : 'all bots';
+      setSaved(`Enabled ${pluginName} for ${label}.`);
+      setGrantConfirm(undefined);
+    } catch (error) {
+      setProblem(String((error as Error).message));
+    } finally {
+      setBusy(false);
+    }
+  };
 
   return (
     <dialog
@@ -696,116 +749,218 @@ export function SettingsCard({
             </p>
           ) : (
             <ul className="space-plain">
-              {pluginList.plugins.map((plugin) => (
-                <li key={plugin.name}>
-                  <span className="space-plain-name">
-                    {plugin.name}
-                    {plugin.version === undefined ? null : (
-                      <span className="status-quiet"> v{plugin.version}</span>
-                    )}
-                    <span className="status-quiet">
-                      {' '}
-                      · {plugin.origin} · {plugin.state}
-                    </span>
-                  </span>
-                  <span className="space-plain-path">
-                    {plugin.error ??
-                      plugin.description ??
-                      (plugin.tools.length > 0
-                        ? `Tools: ${plugin.tools.join(', ')}`
-                        : 'No description')}
-                  </span>
-                  <button
-                    type="button"
-                    className={
-                      plugin.enabled ? 'button-quiet' : 'button-primary'
-                    }
-                    aria-label={
-                      plugin.enabled
-                        ? `Disable ${plugin.name}`
-                        : plugin.requiresApproval && !plugin.approved
-                          ? `Approve and enable ${plugin.name}`
-                          : `Enable ${plugin.name}`
-                    }
-                    onClick={() => {
-                      void agent
-                        .setPluginEnabled({
-                          name: plugin.name,
-                          enabled: !plugin.enabled,
-                          ...(plugin.requiresApproval && !plugin.approved
-                            ? {approve: true}
-                            : {}),
-                        })
-                        .then(async (nextList) => {
-                          setPluginList(nextList);
-                          setChannelsState(await agent.listChannels());
-                        })
-                        .catch((err: unknown) => {
-                          setProblem(String((err as Error).message));
-                        });
-                    }}
-                  >
-                    {plugin.enabled
-                      ? 'Disable'
-                      : plugin.requiresApproval && !plugin.approved
-                        ? 'Approve & enable'
-                        : 'Enable'}
-                  </button>
-                  {plugin.name === 'plugin-web' ||
+              {pluginList.plugins.map((plugin) => {
+                const botCount = botsUsingPlugin(agent.bots, plugin.name);
+                const mainHas =
+                  mainBot !== undefined &&
+                  mainBot.enabledPlugins.includes(plugin.name);
+                const missingAny = agent.bots.some(
+                  (bot) => !bot.enabledPlugins.includes(plugin.name),
+                );
+                const confirmTarget =
+                  grantConfirm?.key === plugin.key
+                    ? grantConfirm.target
+                    : undefined;
+                const pluginRef =
+                  plugin.path === undefined
+                    ? plugin.name
+                    : `${plugin.name} (${plugin.path})`;
+                const isConfigurable =
+                  plugin.name === 'plugin-web' ||
                   plugin.name === 'plugin-mcp' ||
-                  plugin.name === 'plugin-schedules' ? (
-                    <details className="plugin-config-disclosure">
-                      <summary>Configure {plugin.name} JSON</summary>
-                      <textarea
-                        className="field-area"
-                        rows={4}
-                        spellCheck={false}
-                        aria-label={`${plugin.name} JSON configuration`}
-                        value={pluginConfigDrafts[plugin.name] ?? '{}'}
-                        onChange={(event) => {
-                          const val = event.target.value;
-                          setPluginConfigDrafts((prev) => ({
-                            ...prev,
-                            [plugin.name]: val,
-                          }));
-                        }}
-                      />
+                  plugin.name === 'plugin-schedules';
+                const enabling =
+                  plugin.requiresApproval && !plugin.approved;
+                /* A changed space-local entry file needs approval again, even if the old pref was enabled. */
+                const showingEnabled = plugin.enabled && !enabling;
+                return (
+                  <li key={plugin.key}>
+                    <span className="space-plain-name">
+                      {plugin.name}
+                      {plugin.version === undefined ? null : (
+                        <span className="status-quiet"> v{plugin.version}</span>
+                      )}
+                      <span className="status-quiet">
+                        {' '}
+                        · {plugin.origin} · {plugin.state}
+                      </span>
+                    </span>
+                    <span className="space-plain-path">
+                      {plugin.path === undefined ? '' : `${plugin.path} · `}
+                      {plugin.error ??
+                        plugin.description ??
+                        (plugin.tools.length > 0
+                          ? `Tools: ${plugin.tools.join(', ')}`
+                          : 'No description')}
+                    </span>
+                    <div className="plugin-row-actions">
                       <button
                         type="button"
-                        className="button-quiet"
+                        className={
+                          showingEnabled ? 'button-quiet' : 'button-primary'
+                        }
+                        aria-label={
+                          showingEnabled
+                            ? `Disable ${pluginRef}`
+                            : enabling
+                              ? `Approve and enable ${pluginRef}`
+                              : `Enable ${pluginRef}`
+                        }
                         onClick={() => {
-                          setProblem(undefined);
-                          setSaved(undefined);
-                          try {
-                            const parsed = JSON.parse(
-                              pluginConfigDrafts[plugin.name] ?? '{}',
-                            ) as Record<string, unknown>;
-                            void agent
-                              .setPluginEnabled({
-                                name: plugin.name,
-                                enabled: plugin.enabled,
-                                config: parsed,
-                              })
-                              .then((nextList) => {
-                                setPluginList(nextList);
-                                setSaved(`Saved config for ${plugin.name}.`);
-                              })
-                              .catch((err: unknown) => {
-                                setProblem(String((err as Error).message));
-                              });
-                          } catch {
-                            setProblem(
-                              `Configuration for ${plugin.name} must be valid JSON.`,
-                            );
-                          }
+                          void agent
+                            .setPluginEnabled({
+                              name: plugin.name,
+                              key: plugin.key,
+                              enabled: !showingEnabled,
+                              ...(enabling ? {approve: true} : {}),
+                            })
+                            .then(async (nextList) => {
+                              setPluginList(nextList);
+                              setChannelsState(await agent.listChannels());
+                              setGrantConfirm(undefined);
+                            })
+                            .catch((err: unknown) => {
+                              setProblem(String((err as Error).message));
+                            });
                         }}
                       >
-                        Save config
+                        {showingEnabled
+                          ? 'Disable'
+                          : enabling
+                            ? 'Approve & enable'
+                            : 'Enable'}
                       </button>
-                    </details>
-                  ) : null}
-                </li>
-              ))}
+                    </div>
+                    <div className="plugin-row-bots">
+                      <span className="status-quiet">
+                        {botCount === 0
+                          ? 'Enabled for 0 bots'
+                          : `Enabled for ${String(botCount)} bot${botCount === 1 ? '' : 's'}`}
+                        {showingEnabled && botCount === 0
+                          ? ' — no bot can use its tools until it is enabled for one.'
+                          : ''}
+                      </span>
+                      {showingEnabled && confirmTarget !== undefined ? (
+                        <div
+                          className="plugin-bot-confirm"
+                          role="group"
+                          aria-label={`Confirm enabling ${plugin.name}`}
+                        >
+                          <span className="status-quiet">
+                            Enable {plugin.name} for{' '}
+                            {confirmTarget === 'main'
+                              ? (mainBot?.name ?? 'Moss')
+                              : 'all bots'}
+                            ? Its tools become available on their next turn.
+                          </span>
+                          <button
+                            type="button"
+                            className="button-primary"
+                            disabled={busy}
+                            onClick={() => {
+                              void grantPlugin(plugin.name, confirmTarget);
+                            }}
+                          >
+                            Confirm enable
+                          </button>
+                          <button
+                            type="button"
+                            className="button-quiet"
+                            onClick={() => {
+                              setGrantConfirm(undefined);
+                            }}
+                          >
+                            Cancel
+                          </button>
+                        </div>
+                      ) : showingEnabled ? (
+                        <>
+                          {mainBot !== undefined && !mainHas ? (
+                            <button
+                              type="button"
+                              className="button-quiet"
+                              disabled={busy}
+                              aria-label={`Enable for ${mainBot.name}: ${pluginRef}`}
+                              onClick={() => {
+                                setGrantConfirm({key: plugin.key, target: 'main'});
+                              }}
+                            >
+                              Enable for {mainBot.name}
+                            </button>
+                          ) : null}
+                          {missingAny ? (
+                            <button
+                              type="button"
+                              className="button-quiet"
+                              disabled={busy}
+                              aria-label={`Enable for all bots: ${pluginRef}`}
+                              onClick={() => {
+                                setGrantConfirm({key: plugin.key, target: 'all'});
+                              }}
+                            >
+                              Enable for all bots
+                            </button>
+                          ) : null}
+                        </>
+                      ) : null}
+                    </div>
+                    {isConfigurable ? (
+                      <details className="plugin-config-disclosure">
+                        <summary>Configure {plugin.name} JSON</summary>
+                        <textarea
+                          className="field-area"
+                          rows={4}
+                          spellCheck={false}
+                          aria-label={`${plugin.name} JSON configuration`}
+                          value={pluginConfigDrafts[plugin.key] ?? '{}'}
+                          onChange={(event) => {
+                            const val = event.target.value;
+                            setPluginConfigDrafts((prev) => ({
+                              ...prev,
+                              [plugin.key]: val,
+                            }));
+                          }}
+                        />
+                        <button
+                          type="button"
+                          className="button-quiet"
+                          onClick={() => {
+                            setProblem(undefined);
+                            setSaved(undefined);
+                            try {
+                              const parsed = JSON.parse(
+                                pluginConfigDrafts[plugin.key] ?? '{}',
+                              ) as Record<string, unknown>;
+                              void agent
+                                .setPluginEnabled({
+                                  name: plugin.name,
+                                  key: plugin.key,
+                                  enabled: plugin.enabled,
+                                  config: parsed,
+                                })
+                                .then((nextList) => {
+                                  setPluginList(nextList);
+                                  setSaved(
+                                    `Saved config for ${plugin.name}.`,
+                                  );
+                                })
+                                .catch((err: unknown) => {
+                                  setProblem(String((err as Error).message));
+                                });
+                            } catch {
+                              setProblem(
+                                `Configuration for ${plugin.name} must be valid JSON.`,
+                              );
+                            }
+                          }}
+                        >
+                          Save config
+                        </button>
+                      </details>
+                    ) : null}
+                  </li>
+                );
+              })}
             </ul>
           )}
 
@@ -819,6 +974,28 @@ export function SettingsCard({
                 <code>settings.json</code>). Only listed Discord user IDs can
                 reach your local bots.
               </p>
+              {(() => {
+                const discordAdapter = channelsState?.adapters.find(
+                  (adapter) => adapter.type === 'discord',
+                );
+                if (discordAdapter === undefined) {
+                  return null;
+                }
+                const status = discordAdapter.status;
+                return (
+                  <p className="status-quiet" role="status">
+                    Bridge:{' '}
+                    {status?.state ??
+                      (discordAdapter.running ? 'running' : 'stopped')}
+                    {status?.attempts !== undefined && status.attempts > 0
+                      ? ` · attempt ${String(status.attempts)}`
+                      : ''}
+                    {status?.lastError === undefined
+                      ? ''
+                      : ` · ${status.lastError}`}
+                  </p>
+                );
+              })()}
               <label className="field">
                 <span>
                   Discord bot token{' '}
