@@ -9,8 +9,10 @@ import {
 } from 'react';
 
 import type {
+  BotProfile,
   ModelStatus,
   PendingGate,
+  QuestionRequested,
   ReferenceServer,
   RestoreResult,
   SessionEvent,
@@ -58,6 +60,8 @@ const STAMPED = new Set<SessionEvent['type']>([
 export function Transcript({
   events,
   gates,
+  questions = [],
+  bots = [],
   interrupted = false,
   live,
   scripted,
@@ -66,12 +70,15 @@ export function Transcript({
   onRetry,
   onOpenSettings,
   onAnswer,
+  onAnswerQuestion,
   onUndo,
   onResumeInterrupted,
   onDismissInterrupted,
 }: {
   events: SessionEvent[];
   gates: PendingGate[];
+  questions?: QuestionRequested[];
+  bots?: readonly BotProfile[];
   /** True when the newest turn was interrupted by an unclean exit. */
   interrupted?: boolean;
   live: Live;
@@ -84,6 +91,7 @@ export function Transcript({
   onRetry: () => void;
   onOpenSettings: () => void;
   onAnswer: (callId: string, confirmed: boolean) => void;
+  onAnswerQuestion?: (callId: string, answer: string) => void;
   onUndo?: (checkpointId: string, force?: boolean) => Promise<RestoreResult>;
   onResumeInterrupted?: () => void;
   onDismissInterrupted?: () => void;
@@ -93,6 +101,13 @@ export function Transcript({
     checkpointId: string;
     message: string;
   }>();
+  const [questionDrafts, setQuestionDrafts] = useState<Record<string, string>>(
+    {},
+  );
+  const botsById = useMemo(
+    () => new Map(bots.map((bot) => [bot.id, bot])),
+    [bots],
+  );
 
   /*
    * The conversation follows its newest row, unless the person has scrolled up to
@@ -360,11 +375,27 @@ export function Transcript({
               </div>
             );
 
-          case 'assistant.message':
+          case 'assistant.message': {
+            const authorBot =
+              event.botId === undefined ? undefined : botsById.get(event.botId);
+            const showAuthor =
+              authorBot !== undefined &&
+              (authorBot.id !== 'moss' || event.author !== 'Moss');
             return (
               <Fragment key={event.id}>
                 {dayOpens.has(event.id) ? <DayBreak at={event.at} /> : null}
                 <div className="row row-agent">
+                  {showAuthor ? (
+                    <div className="message-author">
+                      <span
+                        className={`bot-dot bot-dot-xs bot-color-${authorBot.avatar.color}`}
+                        aria-hidden="true"
+                      >
+                        {authorBot.avatar.glyph}
+                      </span>
+                      <span>{event.author}</span>
+                    </div>
+                  ) : null}
                   <div className="bubble bubble-agent">
                     {event.reasoning === undefined ? null : (
                       /*
@@ -385,6 +416,7 @@ export function Transcript({
                 </div>
               </Fragment>
             );
+          }
           case 'tool.call': {
             const result = results.get(event.callId);
             const gate = waiting.get(event.callId);
@@ -594,6 +626,67 @@ export function Transcript({
             // the header and the card already say.
             return null;
         }
+      })}
+
+      {questions.map((q) => {
+        const draft = questionDrafts[q.callId] ?? '';
+        return (
+          <div className="row row-tool" key={q.id}>
+            <div className="card">
+              <p className="card-question">{q.question}</p>
+              {q.options !== undefined && q.options.length > 0 ? (
+                <div className="card-actions question-options">
+                  {q.options.map((option) => (
+                    <button
+                      key={option}
+                      type="button"
+                      className="button-quiet"
+                      onClick={() => {
+                        onAnswerQuestion?.(q.callId, option);
+                      }}
+                    >
+                      {option}
+                    </button>
+                  ))}
+                </div>
+              ) : null}
+              {q.allowFreeform !== false ? (
+                <div className="question-freeform">
+                  <input
+                    className="field-input"
+                    value={draft}
+                    aria-label="Your reply"
+                    placeholder="Or type your answer…"
+                    onChange={(event) => {
+                      const val = event.target.value;
+                      setQuestionDrafts((prev) => ({...prev, [q.callId]: val}));
+                    }}
+                    onKeyDown={(event) => {
+                      if (event.key === 'Enter' && draft.trim().length > 0) {
+                        event.preventDefault();
+                        const val = draft.trim();
+                        setQuestionDrafts((prev) => ({...prev, [q.callId]: ''}));
+                        onAnswerQuestion?.(q.callId, val);
+                      }
+                    }}
+                  />
+                  <button
+                    type="button"
+                    className="button-primary"
+                    disabled={draft.trim().length === 0}
+                    onClick={() => {
+                      const val = draft.trim();
+                      setQuestionDrafts((prev) => ({...prev, [q.callId]: ''}));
+                      onAnswerQuestion?.(q.callId, val);
+                    }}
+                  >
+                    Reply
+                  </button>
+                </div>
+              ) : null}
+            </div>
+          </div>
+        );
       })}
 
       {interrupted ? (

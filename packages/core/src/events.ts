@@ -36,6 +36,17 @@ export const sessionCreatedSchema = z.object({
    * something it never said.
    */
   spaceId: z.string().min(1).optional(),
+  /** The Bot this conversation belongs to (absent for pre-bot sessions -> defaults to 'moss'). */
+  botId: z.string().min(1).optional(),
+  /** Conversation kind: 1-on-1 bot chat, multi-bot Team Room, or delegated subtask. */
+  kind: z.enum(['direct', 'room', 'delegation']).optional(),
+  /** Member Bot ids for a Team Room. */
+  memberBotIds: z.array(z.string().min(1)).optional(),
+  /** Default responding Bot id for a Team Room. */
+  leadBotId: z.string().min(1).optional(),
+  /** Parent session + call id when this session is a delegated subtask. */
+  parentSessionId: z.string().min(1).optional(),
+  parentCallId: z.string().min(1).optional(),
 });
 
 /**
@@ -96,6 +107,8 @@ export const turnStartedSchema = z.object({
   type: z.literal('turn.started'),
   /** Who answered, so a log read months later names the agent. */
   agentName: z.string().min(1),
+  /** Bot profile id for this turn, when running as a specialist Bot. */
+  botId: z.string().min(1).optional(),
   /** Optional turn mode: `plan` restricts tools to read-only exploration. */
   mode: z.enum(['normal', 'plan']).optional(),
 });
@@ -104,6 +117,7 @@ export const assistantMessageSchema = z.object({
   ...turnBase,
   type: z.literal('assistant.message'),
   author: z.string().min(1),
+  botId: z.string().min(1).optional(),
   text: z.string().min(1),
   /**
    * The model's private working, when it had any.
@@ -319,6 +333,16 @@ export function spaceOf(events: readonly SessionEvent[]): string | undefined {
   for (const event of events) {
     if (event.type === 'session.created') {
       return event.spaceId;
+    }
+  }
+  return undefined;
+}
+
+/** The Bot recorded on `session.created`, or undefined for pre-bot sessions. */
+export function botOf(events: readonly SessionEvent[]): string | undefined {
+  for (const event of events) {
+    if (event.type === 'session.created') {
+      return event.botId;
     }
   }
   return undefined;

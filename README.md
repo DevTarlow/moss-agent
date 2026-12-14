@@ -13,6 +13,8 @@ I built Moss Agent to keep local agent work focused: one window, one conversatio
 - Pauses for approval with a diff or preview before `edit_file`, `delete_file`, or overwriting an existing file. Every file mutation captures a pre-change checkpoint under your data folder so you can **Undo** edits, overwrites, moves, or deletions right from the transcript (with a warning if you edited the file manually afterward).
 - Supports read-only **Plan mode** (toggleable in the composer), mid-turn **Steer** follow-ups while a turn is running, and clean recovery if the app closes unexpectedly mid-turn.
 - Streams replies with fenced code blocks, copy buttons, daily timestamp dividers, and collapsible **Thought** blocks showing how long the model reasoned.
+- Create and customize **specialist Bots** (such as *Coder*, *Reviewer*, *Researcher*, or *Writer*) with their own role, instructions, accent color, permission preset (`Read-only`, `Ask before edits`, `Auto-edit inside Space`), optional model endpoint/sampling mode, and white-box private memory editable in the right-hand **Bot** inspector tab.
+- Supports structured `ask_user` clarifying question cards inline in the transcript when a bot needs a decision before continuing.
 - Stores cross-conversation memory for user facts (saved automatically for explicit personal statements or via `update_memory`), which you can read and edit anytime in Settings.
 - Summarizes long conversations inline before they overflow the context window so you can keep going in the same thread.
 - Reads `AGENTS.md` at a Space's root and picks up `.agents/skills/<name>/SKILL.md` files on demand without dropping hidden config files into your folders.

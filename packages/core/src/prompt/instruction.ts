@@ -58,6 +58,14 @@ export interface PromptTool {
 
 export interface PromptContext {
   agentName: string;
+  /** Optional specialist role subtitle (e.g. 'Code & Refactoring'). */
+  botRole?: string;
+  /** Optional specialist persona & workflow instructions (below core rules). */
+  botInstructions?: string;
+  /** Optional specialist Bot's own private white-box memory. */
+  botMemory?: string;
+  /** Optional shared Team Room memory (Phase 22). */
+  roomMemory?: string;
   /** The folder the file tools are confined to, when there is one. */
   workspaceRoot?: string;
   /** The memory file, already read. */
@@ -107,8 +115,21 @@ export function composeInstruction(context: PromptContext): string {
   );
 
   sections.push(
-    `You are ${context.agentName}, a desktop assistant working on the person's own computer.`,
+    context.botRole !== undefined && context.botRole.trim().length > 0
+      ? `You are ${context.agentName} (${context.botRole.trim()}), a desktop assistant working on the person's own computer.`
+      : `You are ${context.agentName}, a desktop assistant working on the person's own computer.`,
   );
+
+  const botInstructions = context.botInstructions?.trim();
+  if (botInstructions !== undefined && botInstructions.length > 0) {
+    sections.push(
+      [
+        '# Your role and instructions',
+        '',
+        botInstructions,
+      ].join('\n'),
+    );
+  }
 
   if (context.mode === 'plan') {
     sections.push(
@@ -187,6 +208,32 @@ export function composeInstruction(context: PromptContext): string {
         `<<<memory`,
         memory,
         'memory>>>',
+      ].join('\n'),
+    );
+  }
+
+  const botMemory = context.botMemory?.trim();
+  if (botMemory !== undefined && botMemory.length > 0) {
+    sections.push(
+      [
+        `Your private working memory (${context.agentName}):`,
+        '',
+        '<<<bot-memory',
+        botMemory,
+        'bot-memory>>>',
+      ].join('\n'),
+    );
+  }
+
+  const roomMemory = context.roomMemory?.trim();
+  if (roomMemory !== undefined && roomMemory.length > 0) {
+    sections.push(
+      [
+        'Shared memory for this Team Room:',
+        '',
+        '<<<room-memory',
+        roomMemory,
+        'room-memory>>>',
       ].join('\n'),
     );
   }

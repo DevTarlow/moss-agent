@@ -18,6 +18,11 @@ export interface GateDecision {
   confirmed: boolean;
 }
 
+export interface QuestionAnswer {
+  callId: string;
+  answer: string;
+}
+
 export interface DriverRun {
   sessionId: string;
   turnId: string;
@@ -29,6 +34,10 @@ export interface DriverRun {
    * the fact that a conversation names one.
    */
   spaceId?: string;
+  /** Specialist Bot running this turn (defaults to 'moss'). */
+  botId?: string;
+  /** Display name of the Bot answering this turn. */
+  agentName?: string;
   /** The person's message for this turn. */
   text: string;
   /** The conversation as it stood before this turn, oldest first. */
@@ -45,8 +54,11 @@ export interface DriverResume {
   turnId: string;
   /** Carried through the pause, because a resumed call runs in the same folder. */
   spaceId?: string;
+  botId?: string;
+  agentName?: string;
   history: readonly SessionEvent[];
   decisions: readonly GateDecision[];
+  questionAnswers?: readonly QuestionAnswer[];
   mode?: TurnMode;
   drainSteer?: () => string[];
   signal: AbortSignal;
@@ -95,6 +107,13 @@ export type DriverEvent =
       preview?: GatePreview;
     }
   | {
+      type: 'question.request';
+      callId: string;
+      question: string;
+      options?: string[];
+      allowFreeform?: boolean;
+    }
+  | {
       type: 'checkpoint.created';
       checkpointId: string;
       callId: string;
@@ -109,6 +128,7 @@ export interface DriverRecover {
   history: readonly SessionEvent[];
   /** The conversation's space, so the rescued answer names the folder it is in. */
   spaceId?: string;
+  botId?: string;
   /** The person's message for this turn; empty when the turn has none. */
   text: string;
   /**

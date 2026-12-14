@@ -22,9 +22,13 @@ import {
 import type {MenuItemConstructorOptions} from 'electron';
 
 import {
+  BOT_TEMPLATES,
+  BotStore,
   CORE_VERSION,
   CheckpointStore,
+  DEFAULT_BOT_ID,
   DEFAULT_CONTEXT_TOKENS,
+  DEFAULT_MOSS_BOT,
   DEFAULT_SETTINGS,
   EndpointScheduler,
   FileSessionStore,
@@ -34,6 +38,7 @@ import {
   TurnEngine,
   FALLBACK_WINDOW,
   activeEvents,
+  botOf,
   capturePersonal,
   composeInstruction,
   createOpenAiDriver,
@@ -62,7 +67,9 @@ import {readdir, stat} from 'node:fs/promises';
 import type {
   AgentUiEvent,
   AppInfo,
+  BotProfile,
   BudgetSettings,
+  CreateBotInput,
   DiscoveredPlugin,
   ModelStatus,
   PluginSummary,
@@ -70,6 +77,7 @@ import type {
   SpaceSummary,
   SpaceTree,
   SpacesInfo,
+  UpdateBotPatch,
 } from '@moss/core';
 
 import {SecretVault} from './secrets.js';
@@ -114,9 +122,30 @@ let sessions: FileSessionStore | undefined;
 let settings: SettingsStore | undefined;
 let memory: MemoryStore | undefined;
 let checkpoints: CheckpointStore | undefined;
+let bots: BotStore | undefined;
 let secrets: SecretVault | undefined;
 const scheduler = new EndpointScheduler({defaultMaxConcurrent: 1});
 const pluginHost = new PluginHost();
+
+function botStore(): BotStore {
+  if (bots === undefined) {
+    bots = new BotStore(join(app.getPath('userData'), 'bots'));
+    pluginHost.provide('bots', bots);
+  }
+  return bots;
+}
+
+async function resolveBot(botId?: string): Promise<BotProfile> {
+  const store = botStore();
+  await store.ensureDefault();
+  if (botId !== undefined && botId.length > 0) {
+    const found = await store.get(botId);
+    if (found !== undefined) {
+      return found;
+    }
+  }
+  return (await store.get(DEFAULT_BOT_ID)) ?? DEFAULT_MOSS_BOT;
+}
 
 function secretVault(): SecretVault {
   secrets ??= new SecretVault(app.getPath('userData'));
@@ -296,14 +325,15 @@ function turnEngine(): TurnEngine {
            * answers with whatever it loaded, which is the only thing it could
            * honour anyway.
            */
-          config: async () => {
+          config: async (botId) => {
             const current = await settingsStore().load();
-            const ep = endpointIn(current);
+            const bot = await resolveBot(botId);
+            const ep = endpointIn(current, bot.endpointId);
             const apiKey = await secretVault().resolve(ep.authRef);
             const facts = await serverFacts(ep.url, apiKey);
             const sampling = samplingFor(
               ep.model ?? facts?.model,
-              ep.samplingMode ?? current.samplingMode,
+              bot.samplingMode ?? ep.samplingMode ?? current.samplingMode,
               pluginHost.registeredProfiles(),
             );
             return {
@@ -351,6 +381,12 @@ function turnEngine(): TurnEngine {
             }
           },
           memory: () => memoryStore(),
+          botMemory: (botId) =>
+            botId === undefined ? undefined : botStore().memoryStoreFor(botId),
+          permissionPreset: async (botId) =>
+            (await resolveBot(botId)).permissionPreset,
+          enabledPlugins: async (botId) =>
+            (await resolveBot(botId)).enabledPlugins,
           checkpoints: checkpointStore(),
           scheduler,
           pluginHost,
@@ -360,8 +396,12 @@ function turnEngine(): TurnEngine {
            * come from the same list: a prompt naming a tool the request does not
            * carry is how a model comes to narrate an edit it cannot make.
            */
-          system: async ({tools, workspaceRoot, history, mode, extensions}) => {
+          system: async ({tools, workspaceRoot, botId, history, mode, extensions}) => {
             const summary = summaryOf(history);
+            const bot = await resolveBot(botId);
+            const botMemText = await botStore()
+              .memoryStoreFor(bot.id)
+              .read();
             /*
              * The space's own notes and skills are read here, per request, so a file
              * somebody just edited reaches the next step of the turn they are watching.
@@ -373,7 +413,12 @@ function turnEngine(): TurnEngine {
                 ? undefined
                 : await readSpaceNotes(workspaceRoot);
             return composeInstruction({
-              agentName: 'Moss',
+              agentName: bot.name,
+              ...(bot.role.length === 0 ? {} : {botRole: bot.role}),
+              ...(bot.instructions.length === 0
+                ? {}
+                : {botInstructions: bot.instructions}),
+              ...(botMemText.length === 0 ? {} : {botMemory: botMemText}),
               tools,
               ...(workspaceRoot === undefined ? {} : {workspaceRoot}),
               ...(space === undefined ? {} : {space}),
@@ -776,19 +821,43 @@ ipcMain.handle(
          * turn that creates the file.
          */
         const current = await settingsStore().load();
+        const existingEvents =
+          sessionId === undefined
+            ? []
+            : await sessionStore().read(sessionId).catch(() => []);
+        const wantedBotId =
+          typeof input.botId === 'string' && input.botId.length > 0
+            ? input.botId
+            : botOf(existingEvents);
+        const bot = await resolveBot(wantedBotId);
         const spaceId =
           typeof input.spaceId === 'string' && input.spaceId.length > 0
             ? input.spaceId
-            : (current.activeSpaceId ?? current.spaces[0]?.id);
+            : (bot.defaultSpaceId ??
+              current.activeSpaceId ??
+              current.spaces[0]?.id);
         const mode = input.mode === 'plan' ? 'plan' : 'normal';
         const started = await turn.start({
           ...(sessionId === undefined ? {} : {sessionId}),
           ...(spaceId === undefined ? {} : {spaceId}),
+          botId: bot.id,
+          agentName: bot.name,
           mode,
           text: message,
         });
         broadcast({type: 'session.changed', sessionId: started.sessionId});
         return started;
+      }
+
+      case 'turn.answerQuestion': {
+        const sessionId = id(input.sessionId);
+        await turn.answerQuestion({
+          sessionId,
+          callId: id(input.callId),
+          answer: typeof input.answer === 'string' ? input.answer : '',
+        });
+        broadcast({type: 'session.changed', sessionId});
+        return undefined;
       }
 
       case 'turn.steer':
@@ -1145,6 +1214,58 @@ ipcMain.handle(
         const epId =
           typeof input.id === 'string' ? input.id.trim() : undefined;
         return modelStatus(epId);
+      }
+
+      case 'bots.list':
+        return {bots: await botStore().list(), templates: BOT_TEMPLATES};
+
+      case 'bots.create':
+        return botStore().create(input as unknown as CreateBotInput);
+
+      case 'bots.update': {
+        const botId =
+          typeof input.botId === 'string' ? input.botId.trim() : '';
+        return botStore().update(
+          botId,
+          (input.patch ?? {}) as UpdateBotPatch,
+        );
+      }
+
+      case 'bots.remove': {
+        const botId =
+          typeof input.botId === 'string' ? input.botId.trim() : '';
+        const target = await botStore().get(botId);
+        if (target === undefined) {
+          return botStore().list();
+        }
+        const confirm = await dialog.showMessageBox({
+          type: 'warning',
+          buttons: [`Delete ${target.name}`, 'Keep it'],
+          defaultId: 1,
+          cancelId: 1,
+          message: `Delete bot "${target.name}"?`,
+          detail:
+            'Its profile and private memory file will be removed. Past conversations stay readable in the rail.',
+        });
+        if (confirm.response === 0) {
+          await botStore().remove(botId);
+        }
+        return botStore().list();
+      }
+
+      case 'bots.memoryGet': {
+        const botId =
+          typeof input.botId === 'string' ? input.botId.trim() : DEFAULT_BOT_ID;
+        const mem = botStore().memoryStoreFor(botId);
+        return {text: await mem.read(), path: mem.filePath()};
+      }
+
+      case 'bots.memorySet': {
+        const botId =
+          typeof input.botId === 'string' ? input.botId.trim() : DEFAULT_BOT_ID;
+        const mem = botStore().memoryStoreFor(botId);
+        await mem.save(typeof input.text === 'string' ? input.text : '');
+        return {text: await mem.read()};
       }
 
       case 'spaces.add': {

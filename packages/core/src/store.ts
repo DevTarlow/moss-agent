@@ -17,7 +17,7 @@ import {randomUUID} from 'node:crypto';
 import {appendFile, mkdir, readFile, readdir, stat, unlink} from 'node:fs/promises';
 import {join} from 'node:path';
 
-import {parseSessionEvent, pendingGatesIn} from './events.js';
+import {parseSessionEvent, pendingGatesIn, pendingQuestionsIn} from './events.js';
 import type {SessionEvent} from './events.js';
 import type {SessionSummary} from './protocol.js';
 
@@ -290,6 +290,14 @@ export class FileSessionStore {
           id: sessionId,
           title,
           ...(created.spaceId === undefined ? {} : {spaceId: created.spaceId}),
+          ...(created.botId === undefined ? {} : {botId: created.botId}),
+          ...(created.kind === undefined ? {} : {kind: created.kind}),
+          ...(created.memberBotIds === undefined
+            ? {}
+            : {memberBotIds: created.memberBotIds}),
+          ...(created.leadBotId === undefined
+            ? {}
+            : {leadBotId: created.leadBotId}),
           archived,
           /*
            * A running turn is the engine's fact and not a file's, so the main process
@@ -297,7 +305,8 @@ export class FileSessionStore {
            * running rather than leaving the field to be remembered.
            */
           running: false,
-          waiting: pendingGatesIn(events).length,
+          waiting:
+            pendingGatesIn(events).length + pendingQuestionsIn(events).length,
           ...(badEnding(events) === undefined
             ? {}
             : {lastTurn: badEnding(events)}),

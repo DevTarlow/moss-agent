@@ -102,7 +102,13 @@ function groupsFor(
  * could only ask afterwards which folder you meant. The twisty folds a space without
  * selecting it, because reading a list and choosing where to work are two things.
  */
-export function Rail({agent}: {agent: Agent}) {
+export function Rail({
+  agent,
+  onNewBot,
+}: {
+  agent: Agent;
+  onNewBot?: () => void;
+}) {
   const [folded, setFolded] = useState<Record<string, boolean>>({});
   /* Its own flag: a space starts open, and the archived group starts folded. */
   const [archivedOpen, setArchivedOpen] = useState(false);
@@ -366,6 +372,51 @@ export function Rail({agent}: {agent: Agent}) {
       onKeyDown={onKeyDown}
       onFocusCapture={onFocusCapture}
     >
+      <div className="rail-bots" aria-label="Specialist bots">
+        <div className="rail-subhead">
+          <span>Bots</span>
+          {onNewBot === undefined ? null : (
+            <button
+              type="button"
+              className="icon-button"
+              title="New specialist bot"
+              aria-label="New specialist bot"
+              onClick={onNewBot}
+            >
+              <PlusIcon />
+            </button>
+          )}
+        </div>
+        <ul className="bot-strip">
+          {agent.bots.map((bot) => {
+            const selectedBot = bot.id === agent.shownBotId;
+            return (
+              <li key={bot.id}>
+                <button
+                  type="button"
+                  className={
+                    selectedBot ? 'bot-chip is-selected' : 'bot-chip'
+                  }
+                  aria-current={selectedBot ? 'true' : undefined}
+                  title={bot.role.length > 0 ? `${bot.name} — ${bot.role}` : bot.name}
+                  onClick={() => {
+                    agent.selectBot(bot.id);
+                  }}
+                >
+                  <span
+                    className={`bot-dot bot-dot-sm bot-color-${bot.avatar.color}`}
+                    aria-hidden="true"
+                  >
+                    {bot.avatar.glyph}
+                  </span>
+                  <span className="bot-chip-name">{bot.name}</span>
+                </button>
+              </li>
+            );
+          })}
+        </ul>
+      </div>
+
       <div className="pane-head">
         <h2>Spaces</h2>
         <div className="rail-actions">

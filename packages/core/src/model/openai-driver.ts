@@ -29,6 +29,7 @@ import {
   filterToolsForPolicy,
   type PermissionPreset,
 } from '../plugins/policy.js';
+import {ASK_USER_TOOL_NAME} from '../tools/ask-user.js';
 import {
   checkpointPathsFor,
   type CheckpointStore,
@@ -72,8 +73,8 @@ export interface ModelConfig {
 }
 
 export interface OpenAiDriverOptions {
-  /** Resolved for each invocation; a problem is reported as a failed turn. */
-  config: () => Promise<ModelConfig | {problem: string}>;
+  /** Resolved for each invocation; receives optional `botId` for per-bot routing. */
+  config: (botId?: string) => Promise<ModelConfig | {problem: string}>;
   /**
    * The instruction for this turn, built from the tools it actually offers.
    *
@@ -84,6 +85,7 @@ export interface OpenAiDriverOptions {
   system?: (input: {
     tools: ReadonlyArray<{name: string; description: string}>;
     workspaceRoot?: string;
+    botId?: string;
     /**
      * The conversation so far, so the instruction can carry the compaction that
      * stands in for its older half.
@@ -102,8 +104,10 @@ export interface OpenAiDriverOptions {
   workspaceRoot?: (spaceId: string | undefined) => Promise<string | undefined>;
   /** Injected by tests; the app offers the core set. */
   tools?: () => readonly ToolDefinition[];
-  /** Present only when this turn may write memory. */
+  /** Present only when this turn may write shared user memory. */
   memory?: () => MemoryStore;
+  /** Optional per-bot private memory store resolver. */
+  botMemory?: (botId: string | undefined) => MemoryStore | undefined;
   /** Optional pre-mutation checkpoint store so file edits/deletes can be undone. */
   checkpoints?: CheckpointStore;
   /** Optional concurrency limiter so single-slot local servers do not thrash. */
@@ -111,9 +115,9 @@ export interface OpenAiDriverOptions {
   /** Optional Cordis-inspired plugin host supplying extra tools, prompts, and hooks. */
   pluginHost?: PluginHost;
   /** Active permission preset for the turn (defaults to `ask-writes`). */
-  permissionPreset?: () => PermissionPreset;
+  permissionPreset?: (botId?: string) => PermissionPreset | Promise<PermissionPreset>;
   /** Optional plugin allowlist for this turn (undefined = all active plugins). */
-  enabledPlugins?: () => readonly string[] | undefined;
+  enabledPlugins?: (botId?: string) => readonly string[] | undefined | Promise<readonly string[] | undefined>;
   fetchImpl?: typeof fetch;
 }
 
@@ -158,10 +162,11 @@ export function createOpenAiDriver(options: OpenAiDriverOptions): TurnDriver {
     root: string | undefined,
     mode: TurnMode = 'normal',
     preset: PermissionPreset = DEFAULT_PERMISSION_PRESET,
+    allowedPlugins?: readonly string[],
   ): readonly ToolDefinition[] {
     const base = tools();
     const pluginTools =
-      options.pluginHost?.registeredTools(options.enabledPlugins?.()) ?? [];
+      options.pluginHost?.registeredTools(allowedPlugins) ?? [];
     const seenNames = new Set(base.map((tool) => tool.name));
     const combined: ToolDefinition[] = [...base];
     for (const tool of pluginTools) {
@@ -279,11 +284,14 @@ export function createOpenAiDriver(options: OpenAiDriverOptions): TurnDriver {
     history: readonly SessionEvent[];
     signal: AbortSignal;
     spaceId?: string;
+    botId?: string;
+    agentName?: string;
     mode?: TurnMode;
     drainSteer?: () => string[];
     decisions?: readonly {callId: string; confirmed: boolean}[];
+    questionAnswers?: readonly {callId: string; answer: string}[];
   }): AsyncGenerator<DriverEvent> {
-    const resolved = await options.config();
+    const resolved = await options.config(input.botId);
     if ('problem' in resolved) {
       yield {type: 'error', message: resolved.problem, code: 'model'};
       return;
@@ -291,7 +299,9 @@ export function createOpenAiDriver(options: OpenAiDriverOptions): TurnDriver {
 
     const mode: TurnMode = input.mode ?? 'normal';
     const preset: PermissionPreset =
-      options.permissionPreset?.() ?? DEFAULT_PERMISSION_PRESET;
+      (await options.permissionPreset?.(input.botId)) ?? DEFAULT_PERMISSION_PRESET;
+    const allowedPlugins = await options.enabledPlugins?.(input.botId);
+    const botMem = options.botMemory?.(input.botId);
     const root = await options.workspaceRoot?.(input.spaceId);
     const context: ToolContext | undefined =
       root === undefined
@@ -299,12 +309,16 @@ export function createOpenAiDriver(options: OpenAiDriverOptions): TurnDriver {
         : {
             workspaceRoot: root,
             signal: input.signal,
+            sessionId: input.sessionId,
+            ...(input.spaceId === undefined ? {} : {spaceId: input.spaceId}),
+            ...(input.botId === undefined ? {} : {botId: input.botId}),
             ...(options.memory === undefined ? {} : {memory: options.memory()}),
+            ...(botMem === undefined ? {} : {botMemory: botMem}),
             ...(resolved.contextTokens === undefined
               ? {}
               : {contextTokens: resolved.contextTokens}),
           };
-    const offered = offeredFor(root, mode, preset);
+    const offered = offeredFor(root, mode, preset, allowedPlugins);
     const schemas = offered.map(schemaOf);
     const offeredByName = new Map(offered.map((tool) => [tool.name, tool]));
     const extensions =
@@ -313,9 +327,10 @@ export function createOpenAiDriver(options: OpenAiDriverOptions): TurnDriver {
         : await options.pluginHost.promptSections(
             {
               ...(root === undefined ? {} : {workspaceRoot: root}),
+              ...(input.botId === undefined ? {} : {botId: input.botId}),
               mode,
             },
-            options.enabledPlugins?.(),
+            allowedPlugins,
           );
 
     const system =
@@ -325,6 +340,7 @@ export function createOpenAiDriver(options: OpenAiDriverOptions): TurnDriver {
           description: tool.description,
         })),
         ...(root === undefined ? {} : {workspaceRoot: root}),
+        ...(input.botId === undefined ? {} : {botId: input.botId}),
         history: input.history,
         mode,
         ...(extensions.length === 0 ? {} : {extensions}),
@@ -332,12 +348,38 @@ export function createOpenAiDriver(options: OpenAiDriverOptions): TurnDriver {
     let working: SessionEvent[] = [...input.history];
     const seen = new Map<string, number>();
     let decisions = input.decisions;
+    let questionAnswers = input.questionAnswers;
     const usableWindow =
       (resolved.contextTokens ?? FALLBACK_WINDOW) -
       reserveFor(resolved.contextTokens ?? FALLBACK_WINDOW);
     const wireTokenBudget = Math.max(1024, Math.floor(usableWindow * 0.85));
 
     for (let round = 0; round < MAX_ROUNDS; round += 1) {
+      /* Settle any answered `ask_user` cards first on resume. */
+      if (questionAnswers !== undefined && questionAnswers.length > 0) {
+        for (const qa of questionAnswers) {
+          const answerText = `The person answered: ${qa.answer}`;
+          yield {
+            type: 'tool.result',
+            callId: qa.callId,
+            tool: ASK_USER_TOOL_NAME,
+            ok: true,
+            result: answerText,
+          };
+          working = [
+            ...working,
+            {
+              ...stamp(working),
+              type: 'tool.result',
+              callId: qa.callId,
+              tool: ASK_USER_TOOL_NAME,
+              ok: true,
+              result: answerText,
+            } as SessionEvent,
+          ];
+        }
+        questionAnswers = undefined;
+      }
       /*
        * A resume starts by settling the calls the person has answered. Their
        * decision is expressed as the call running or not, and both of those are
@@ -503,7 +545,8 @@ export function createOpenAiDriver(options: OpenAiDriverOptions): TurnDriver {
           {
             ...stamp(working),
             type: 'assistant.message',
-            author: 'Moss',
+            author: input.agentName ?? 'Moss',
+            ...(input.botId === undefined ? {} : {botId: input.botId}),
             text,
             ...(reasoning.trim().length === 0 ? {} : {reasoning}),
           } as SessionEvent,
@@ -617,11 +660,41 @@ export function createOpenAiDriver(options: OpenAiDriverOptions): TurnDriver {
         const effectiveContext: ToolContext = context ?? {
           workspaceRoot: '',
           signal: input.signal,
+          sessionId: input.sessionId,
+          ...(input.spaceId === undefined ? {} : {spaceId: input.spaceId}),
+          ...(input.botId === undefined ? {} : {botId: input.botId}),
           ...(options.memory === undefined ? {} : {memory: options.memory()}),
+          ...(botMem === undefined ? {} : {botMemory: botMem}),
           ...(resolved.contextTokens === undefined
             ? {}
             : {contextTokens: resolved.contextTokens}),
         };
+
+        /* `ask_user` pauses the turn with a durable interactive question card. */
+        if (call.function.name === ASK_USER_TOOL_NAME) {
+          const questionText =
+            typeof args.question === 'string' && args.question.trim().length > 0
+              ? args.question.trim()
+              : 'Could you clarify how you would like me to proceed?';
+          const rawOptions = Array.isArray(args.options)
+            ? args.options
+                .filter((opt): opt is string => typeof opt === 'string' && opt.trim().length > 0)
+                .map((opt) => opt.trim())
+                .slice(0, 5)
+            : undefined;
+          yield {
+            type: 'question.request',
+            callId,
+            question: questionText,
+            ...(rawOptions !== undefined && rawOptions.length > 0
+              ? {options: rawOptions}
+              : {}),
+            ...(typeof args.allowFreeform === 'boolean'
+              ? {allowFreeform: args.allowFreeform}
+              : {allowFreeform: true}),
+          };
+          return;
+        }
 
         /*
          * The gate is decided here, in code, via the Permission Policy Engine and any
@@ -777,6 +850,8 @@ export function createOpenAiDriver(options: OpenAiDriverOptions): TurnDriver {
         history: input.history,
         signal: input.signal,
         ...(input.spaceId === undefined ? {} : {spaceId: input.spaceId}),
+        ...(input.botId === undefined ? {} : {botId: input.botId}),
+        ...(input.agentName === undefined ? {} : {agentName: input.agentName}),
         ...(input.mode === undefined ? {} : {mode: input.mode}),
         ...(input.drainSteer === undefined ? {} : {drainSteer: input.drainSteer}),
       });
@@ -787,7 +862,12 @@ export function createOpenAiDriver(options: OpenAiDriverOptions): TurnDriver {
         history: input.history,
         signal: input.signal,
         decisions: input.decisions,
+        ...(input.questionAnswers === undefined
+          ? {}
+          : {questionAnswers: input.questionAnswers}),
         ...(input.spaceId === undefined ? {} : {spaceId: input.spaceId}),
+        ...(input.botId === undefined ? {} : {botId: input.botId}),
+        ...(input.agentName === undefined ? {} : {agentName: input.agentName}),
         ...(input.mode === undefined ? {} : {mode: input.mode}),
         ...(input.drainSteer === undefined ? {} : {drainSteer: input.drainSteer}),
       });
@@ -802,7 +882,7 @@ export function createOpenAiDriver(options: OpenAiDriverOptions): TurnDriver {
      * only ever put in the private channel.
      */
     async recover(input: DriverRecover): Promise<string> {
-      const resolved = await options.config();
+      const resolved = await options.config(input.botId);
       if ('problem' in resolved) {
         return '';
       }
@@ -811,6 +891,7 @@ export function createOpenAiDriver(options: OpenAiDriverOptions): TurnDriver {
         (await options.system?.({
           tools: [],
           ...(root === undefined ? {} : {workspaceRoot: root}),
+          ...(input.botId === undefined ? {} : {botId: input.botId}),
           history: input.history,
         })) ?? FALLBACK_SYSTEM;
 

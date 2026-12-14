@@ -31,6 +31,7 @@ import {z} from 'zod';
 import {describeLocalTime} from '../clock.js';
 import {failed, ok} from './contract.js';
 import type {ToolDefinition, ToolContext, ToolOutcome} from './contract.js';
+import {askUserTool} from './ask-user.js';
 import {readLimitBytes} from './limits.js';
 import {updateMemoryTool} from './memory-tool.js';
 import {PathOutsideWorkspaceError, resolveInsideWorkspace} from './paths.js';
@@ -791,6 +792,7 @@ export const CORE_TOOLS: readonly ToolDefinition[] = [
 export const ALL_TOOLS: readonly ToolDefinition[] = [
   ...CORE_TOOLS,
   updateMemoryTool,
+  askUserTool,
 ];
 
 /** The tool a call names, or undefined when this build does not have it. */

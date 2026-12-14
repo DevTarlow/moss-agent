@@ -3,8 +3,11 @@ import {useCallback, useEffect, useRef, useState} from 'react';
 import type {
   AgentCallParams,
   AppInfo,
+  BotProfile,
+  BotTemplate,
   ModelStatus,
   PendingGate,
+  QuestionRequested,
   ReferenceServer,
   RestoreResult,
   SessionEvent,
@@ -53,6 +56,7 @@ export function useAgent() {
   const [selectedId, setSelectedId] = useState<string>();
   const [events, setEvents] = useState<SessionEvent[]>([]);
   const [gates, setGates] = useState<PendingGate[]>([]);
+  const [questions, setQuestions] = useState<QuestionRequested[]>([]);
   const [interrupted, setInterrupted] = useState(false);
   const [planMode, setPlanMode] = useState(false);
   const [live, setLive] = useState<Live>(NO_LIVE);
@@ -60,6 +64,9 @@ export function useAgent() {
   const [problem, setProblem] = useState<string>();
   const [model, setModel] = useState<ModelStatus>();
   const [spaces, setSpaces] = useState<SpacesInfo>({spaces: []});
+  const [bots, setBots] = useState<BotProfile[]>([]);
+  const [botTemplates, setBotTemplates] = useState<readonly BotTemplate[]>([]);
+  const [activeBotId, setActiveBotId] = useState<string>('moss');
   const [startServer, setStartServer] = useState<ReferenceServer>();
   /*
    * The last thing the application menu was asked for.
@@ -177,6 +184,7 @@ export function useAgent() {
       setSelectedId(sessionId);
       setEvents(transcript.events);
       setGates(transcript.pendingGates);
+      setQuestions(transcript.pendingQuestions ?? []);
       setInterrupted(transcript.interrupted === true);
       resetLive();
       setProblem(undefined);
@@ -191,6 +199,7 @@ export function useAgent() {
     setSelectedId(undefined);
     setEvents([]);
     setGates([]);
+    setQuestions([]);
     setInterrupted(false);
     resetLive();
     setProblem(undefined);
@@ -218,6 +227,13 @@ export function useAgent() {
       void window.moss
         .call('spaces.list', undefined)
         .then(setSpaces, () => undefined);
+      void window.moss.call('bots.list', undefined).then(
+        (res) => {
+          setBots(res.bots);
+          setBotTemplates(res.templates);
+        },
+        () => undefined,
+      );
       try {
         const listed = await window.moss.call('sessions.list', undefined);
         setSessions(listed);
@@ -299,6 +315,17 @@ export function useAgent() {
           previous.filter((gate) => gate.callId !== stored.callId),
         );
       }
+      if (stored.type === 'question.requested') {
+        setQuestions((previous) => [
+          ...previous.filter((q) => q.callId !== stored.callId),
+          stored,
+        ]);
+      }
+      if (stored.type === 'question.answered' || stored.type === 'tool.result') {
+        setQuestions((previous) =>
+          previous.filter((q) => q.callId !== stored.callId),
+        );
+      }
     });
   }, [refresh]);
 
@@ -322,6 +349,7 @@ export function useAgent() {
           ...(selected.current === undefined && spaces.activeId !== undefined
             ? {spaceId: spaces.activeId}
             : {}),
+          ...(selected.current === undefined ? {botId: activeBotId} : {}),
           mode,
           text,
         });
@@ -335,7 +363,30 @@ export function useAgent() {
         setRunning(false);
       }
     },
-    [open, planMode, refresh, spaces.activeId],
+    [activeBotId, open, planMode, refresh, spaces.activeId],
+  );
+
+  const answerQuestion = useCallback(
+    async (callId: string, answerText: string) => {
+      const sessionId = selected.current;
+      if (sessionId === undefined) {
+        return;
+      }
+      setRunning(true);
+      try {
+        await window.moss.call('turn.answerQuestion', {
+          sessionId,
+          callId,
+          answer: answerText,
+        });
+      } catch (error) {
+        setProblem(String((error as Error).message));
+      } finally {
+        setRunning(false);
+        await refresh();
+      }
+    },
+    [refresh],
   );
 
   const steer = useCallback(async (text: string) => {
@@ -594,6 +645,57 @@ export function useAgent() {
     async (id: string) => window.moss.call('endpoints.test', {id}),
     [],
   );
+  const reloadBots = useCallback(async () => {
+    const res = await window.moss.call('bots.list', undefined);
+    setBots(res.bots);
+    setBotTemplates(res.templates);
+    return res.bots;
+  }, []);
+  const selectBot = useCallback(
+    (botId: string) => {
+      setActiveBotId(botId);
+      startNew();
+    },
+    [startNew],
+  );
+  const createBot = useCallback(
+    async (input: AgentCallParams<'bots.create'>) => {
+      const created = await window.moss.call('bots.create', input);
+      await reloadBots();
+      setActiveBotId(created.id);
+      startNew();
+      return created;
+    },
+    [reloadBots, startNew],
+  );
+  const updateBot = useCallback(
+    async (botId: string, patch: AgentCallParams<'bots.update'>['patch']) => {
+      const updated = await window.moss.call('bots.update', {botId, patch});
+      await reloadBots();
+      return updated;
+    },
+    [reloadBots],
+  );
+  const removeBot = useCallback(
+    async (botId: string) => {
+      const remaining = await window.moss.call('bots.remove', {botId});
+      setBots(remaining);
+      if (activeBotId === botId) {
+        setActiveBotId('moss');
+      }
+      return remaining;
+    },
+    [activeBotId],
+  );
+  const getBotMemory = useCallback(
+    async (botId: string) => window.moss.call('bots.memoryGet', {botId}),
+    [],
+  );
+  const setBotMemory = useCallback(
+    async (botId: string, text: string) =>
+      window.moss.call('bots.memorySet', {botId, text}),
+    [],
+  );
 
   /**
    * A conversation's three verbs.
@@ -690,6 +792,8 @@ export function useAgent() {
   const shownSpaceId =
     sessions.find((session) => session.id === selectedId)?.spaceId ??
     spaces.activeId;
+  const shownBotId =
+    sessions.find((session) => session.id === selectedId)?.botId ?? activeBotId;
 
   return {
     info,
@@ -697,9 +801,11 @@ export function useAgent() {
     sessions,
     command,
     shownSpaceId,
+    shownBotId,
     selectedId,
     events,
     gates,
+    questions,
     interrupted,
     planMode,
     setPlanMode,
@@ -710,6 +816,9 @@ export function useAgent() {
     startServer,
     retryModel,
     spaces,
+    bots,
+    botTemplates,
+    activeBotId,
     open,
     startNew,
     send,
@@ -717,6 +826,7 @@ export function useAgent() {
     dismissInterrupted,
     undoCheckpoint,
     answer,
+    answerQuestion,
     stop,
     renameSession,
     archiveSession,
@@ -734,6 +844,13 @@ export function useAgent() {
     removeEndpoint,
     setDefaultEndpoint,
     testEndpoint,
+    reloadBots,
+    selectBot,
+    createBot,
+    updateBot,
+    removeBot,
+    getBotMemory,
+    setBotMemory,
     reloadSpaces,
     addSpace,
     removeSpace,

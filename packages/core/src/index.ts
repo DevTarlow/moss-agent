@@ -18,6 +18,7 @@ export {
 } from './endpoint.js';
 
 export {
+  botOf,
   decisionsIn,
   interruptedTurnIn,
   newestTurnEvents,
@@ -56,8 +57,29 @@ export type {
   DriverResume,
   DriverRun,
   GateDecision,
+  QuestionAnswer,
   TurnDriver,
 } from './driver.js';
+
+export {
+  BOT_ACCENT_COLORS,
+  BOT_TEMPLATES,
+  DEFAULT_BOT_ID,
+  DEFAULT_MOSS_BOT,
+} from './bots/presets.js';
+export type {
+  BotAccentColor,
+  BotProfile,
+  BotTemplate,
+} from './bots/presets.js';
+export {
+  BotStore,
+  BotStoreError,
+  MAX_BOT_INSTRUCTIONS_CHARS,
+  isBotId,
+} from './bots/store.js';
+export type {CreateBotInput, UpdateBotPatch} from './bots/store.js';
+export {ASK_USER_TOOL_NAME, askUserTool} from './tools/ask-user.js';
 
 export {createScriptedDriver} from './scripted-driver.js';
 

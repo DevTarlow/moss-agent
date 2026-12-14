@@ -31,8 +31,16 @@ export interface ToolContext {
   /** The folder every path is confined to. Never absent: no Space, no tools. */
   workspaceRoot: string;
   signal: AbortSignal;
-  /** Present only when this turn may write memory. */
+  /** Present only when this turn may write shared user memory. */
   memory?: MemoryStore;
+  /** Optional specialist Bot's private memory store. */
+  botMemory?: MemoryStore;
+  /** Active Bot id, when running as a specialist Bot. */
+  botId?: string;
+  /** Active session id, for tools like delegation or checkpoints. */
+  sessionId?: string;
+  /** Active space id, for tools that coordinate across Spaces. */
+  spaceId?: string;
   /**
    * The window this turn runs under, as the server reported it.
    *

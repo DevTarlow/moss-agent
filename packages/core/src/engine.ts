@@ -14,12 +14,19 @@
  */
 import {randomUUID} from 'node:crypto';
 
-import type {DriverEvent, GateDecision, TurnDriver} from './driver.js';
+import type {
+  DriverEvent,
+  GateDecision,
+  QuestionAnswer,
+  TurnDriver,
+} from './driver.js';
 import {
+  botOf,
   decisionsIn,
   interruptedTurnIn,
   newestTurnId,
   pendingGatesIn,
+  pendingQuestionsIn,
   roundDecided,
   spaceOf,
   turnModeOf,
@@ -107,6 +114,9 @@ interface TurnState {
   /** Calls offered in this invocation that have no result yet. */
   calls: Map<string, string>;
   gates: Set<string>;
+  questions: Set<string>;
+  agentName: string;
+  botId?: string;
   text: string;
   visibleText: boolean;
   /**
@@ -224,6 +234,7 @@ export class TurnEngine {
        * preview exist on the reloaded path and not on the live one.
        */
       pendingGates: pendingGatesIn(events),
+      pendingQuestions: pendingQuestionsIn(events),
       running,
       ...(!running && interruptedTurnIn(events) !== undefined
         ? {interrupted: true}
@@ -248,6 +259,21 @@ export class TurnEngine {
      * happened somewhere its own record does not say.
      */
     spaceId?: string;
+    /** Specialist Bot for a new conversation (or override for a room turn). */
+    botId?: string;
+    /** Display name of the answering Bot (defaults to AGENT_NAME). */
+    agentName?: string;
+    /** Optional metadata for new sessions (e.g. rooms or delegations). */
+    sessionMeta?: {
+      title?: string;
+      kind?: 'direct' | 'room' | 'delegation';
+      memberBotIds?: string[];
+      leadBotId?: string;
+      parentSessionId?: string;
+      parentCallId?: string;
+    };
+    /** Skip appending `user.message` (used when routing follow-up bot turns in a room). */
+    skipUserMessage?: boolean;
     mode?: TurnMode;
   }): Promise<{sessionId: string}> {
     const sessionId = input.sessionId ?? this.createId();
@@ -266,37 +292,58 @@ export class TurnEngine {
       const turnId = this.createId();
       const opening: SessionEvent[] = [];
       const existing = await this.store.read(sessionId);
+      const effectiveBotId = input.botId ?? botOf(existing);
+      const effectiveAgentName = input.agentName ?? AGENT_NAME;
       if (!existing.some((event) => event.type === 'session.created')) {
         opening.push({
           ...this.base(sessionId),
           type: 'session.created',
-          title: titleFor(input.text),
+          title: input.sessionMeta?.title ?? titleFor(input.text),
           ...(input.spaceId === undefined ? {} : {spaceId: input.spaceId}),
+          ...(effectiveBotId === undefined ? {} : {botId: effectiveBotId}),
+          ...(input.sessionMeta?.kind === undefined
+            ? {}
+            : {kind: input.sessionMeta.kind}),
+          ...(input.sessionMeta?.memberBotIds === undefined
+            ? {}
+            : {memberBotIds: input.sessionMeta.memberBotIds}),
+          ...(input.sessionMeta?.leadBotId === undefined
+            ? {}
+            : {leadBotId: input.sessionMeta.leadBotId}),
+          ...(input.sessionMeta?.parentSessionId === undefined
+            ? {}
+            : {parentSessionId: input.sessionMeta.parentSessionId}),
+          ...(input.sessionMeta?.parentCallId === undefined
+            ? {}
+            : {parentCallId: input.sessionMeta.parentCallId}),
         });
       }
-      opening.push(
-        {
+      if (input.skipUserMessage !== true) {
+        opening.push({
           ...this.base(sessionId),
           turnId,
           type: 'user.message',
           text: input.text,
-        },
-        {
-          ...this.base(sessionId),
-          turnId,
-          type: 'turn.started',
-          agentName: AGENT_NAME,
-          ...(input.mode === undefined || input.mode === 'normal'
-            ? {}
-            : {mode: input.mode}),
-        },
-      );
+        });
+      }
+      opening.push({
+        ...this.base(sessionId),
+        turnId,
+        type: 'turn.started',
+        agentName: effectiveAgentName,
+        ...(effectiveBotId === undefined ? {} : {botId: effectiveBotId}),
+        ...(input.mode === undefined || input.mode === 'normal'
+          ? {}
+          : {mode: input.mode}),
+      });
       await this.append(sessionId, opening);
 
       await this.drive({
         sessionId,
         turnId,
         mode: 'run',
+        agentName: effectiveAgentName,
+        ...(effectiveBotId === undefined ? {} : {botId: effectiveBotId}),
         ...(input.mode === undefined ? {} : {turnMode: input.mode}),
         text: input.text,
         history: [...existing, ...opening],
@@ -351,12 +398,65 @@ export class TurnEngine {
       const decisions: GateDecision[] = [...decisionsIn(after)].map(
         ([callId, decision]) => ({callId, confirmed: decision.confirmed}),
       );
+      const started = newestStarted(after);
       await this.drive({
         sessionId,
         turnId,
         mode: 'resume',
+        agentName: started?.agentName ?? AGENT_NAME,
+        ...(started?.botId === undefined ? {} : {botId: started.botId}),
         history: after,
         decisions,
+      });
+    } finally {
+      this.starting.delete(sessionId);
+    }
+  }
+
+  /** Answers a pending `ask_user` question card and resumes the turn. */
+  async answerQuestion(input: {
+    sessionId: string;
+    callId: string;
+    answer: string;
+  }): Promise<void> {
+    const {sessionId} = input;
+    if (this.isBusy(sessionId)) {
+      throw new TurnBusyError();
+    }
+    this.starting.add(sessionId);
+    try {
+      const before = await this.store.read(sessionId);
+      const turnId = newestTurnId(before);
+      if (turnId === undefined) {
+        throw new GateNotFoundError(input.callId);
+      }
+      const pending = pendingQuestionsIn(before).find(
+        (candidate) => candidate.callId === input.callId,
+      );
+      if (pending === undefined) {
+        throw new GateNotFoundError(input.callId);
+      }
+      const answer = input.answer.trim();
+      await this.append(sessionId, [
+        {
+          ...this.base(sessionId),
+          turnId,
+          type: 'question.answered',
+          callId: input.callId,
+          answer,
+        },
+      ]);
+      const after = await this.store.read(sessionId);
+      const started = newestStarted(after);
+      await this.drive({
+        sessionId,
+        turnId,
+        mode: 'resume',
+        agentName: started?.agentName ?? AGENT_NAME,
+        ...(started?.botId === undefined ? {} : {botId: started.botId}),
+        history: after,
+        decisions: [],
+        questionAnswers: [{callId: input.callId, answer}],
       });
     } finally {
       this.starting.delete(sessionId);
@@ -367,10 +467,13 @@ export class TurnEngine {
     sessionId: string;
     turnId: string;
     mode: 'run' | 'resume';
+    agentName: string;
+    botId?: string;
     turnMode?: TurnMode;
     history: readonly SessionEvent[];
     text?: string;
     decisions?: readonly GateDecision[];
+    questionAnswers?: readonly QuestionAnswer[];
   }): Promise<void> {
     const budgets = this.budgetsNow();
     const state: TurnState = {
@@ -385,6 +488,9 @@ export class TurnEngine {
       charged: new Set(),
       calls: new Map(),
       gates: new Set(),
+      questions: new Set(),
+      agentName: params.agentName,
+      ...(params.botId === undefined ? {} : {botId: params.botId}),
       text: '',
       visibleText: false,
       steerQueue: [],
@@ -416,10 +522,13 @@ export class TurnEngine {
       sessionId: string;
       turnId: string;
       mode: 'run' | 'resume';
+      agentName: string;
+      botId?: string;
       turnMode?: TurnMode;
       history: readonly SessionEvent[];
       text?: string;
       decisions?: readonly GateDecision[];
+      questionAnswers?: readonly QuestionAnswer[];
     },
     state: TurnState,
   ): Promise<void> {
@@ -429,6 +538,7 @@ export class TurnEngine {
      * selected another one since — the card was raised for a file in this one.
      */
     const spaceId = spaceOf(params.history);
+    const botId = params.botId ?? botOf(params.history);
     const turnMode = params.turnMode ?? turnModeOf(params.history);
     const drainSteer = (): string[] => {
       if (state.steerQueue.length === 0) {
@@ -443,6 +553,8 @@ export class TurnEngine {
               sessionId: params.sessionId,
               turnId: params.turnId,
               ...(spaceId === undefined ? {} : {spaceId}),
+              ...(botId === undefined ? {} : {botId}),
+              agentName: params.agentName,
               mode: turnMode,
               drainSteer,
               text: params.text ?? '',
@@ -453,10 +565,15 @@ export class TurnEngine {
               sessionId: params.sessionId,
               turnId: params.turnId,
               ...(spaceId === undefined ? {} : {spaceId}),
+              ...(botId === undefined ? {} : {botId}),
+              agentName: params.agentName,
               mode: turnMode,
               drainSteer,
               history: params.history,
               decisions: params.decisions ?? [],
+              ...(params.questionAnswers === undefined
+                ? {}
+                : {questionAnswers: params.questionAnswers}),
               signal: state.controller.signal,
             });
 
@@ -497,7 +614,7 @@ export class TurnEngine {
       await this.end(params, state, 'aborted');
       return;
     }
-    if (state.gates.size > 0) {
+    if (state.gates.size > 0 || state.questions.size > 0) {
       /*
        * Waiting is a real outcome, not a completion. The cards are in the log, and
        * leaving the turn without a terminal event is what makes a reload show the
@@ -560,6 +677,7 @@ export class TurnEngine {
           ...(spaceOf(params.history) === undefined
             ? {}
             : {spaceId: spaceOf(params.history)}),
+          ...(state.botId === undefined ? {} : {botId: state.botId}),
           text: '',
           reasoning: state.silentReasoning ?? '',
           signal: state.controller.signal,
@@ -580,7 +698,8 @@ export class TurnEngine {
         ...this.base(params.sessionId),
         turnId: params.turnId,
         type: 'assistant.message',
-        author: AGENT_NAME,
+        author: state.agentName,
+        ...(state.botId === undefined ? {} : {botId: state.botId}),
         text: answer,
       },
     ]);
@@ -669,7 +788,8 @@ export class TurnEngine {
             ...this.base(sessionId),
             turnId,
             type: 'assistant.message',
-            author: AGENT_NAME,
+            author: state.agentName,
+            ...(state.botId === undefined ? {} : {botId: state.botId}),
             text,
             ...(thought === undefined ? {} : {reasoning: thought}),
             /*
@@ -732,6 +852,24 @@ export class TurnEngine {
             args: event.args,
             ...(event.hint === undefined ? {} : {hint: event.hint}),
             ...(event.preview === undefined ? {} : {preview: event.preview}),
+          },
+        ]);
+        return;
+      }
+      case 'question.request': {
+        this.chargeOnce(state, event.callId);
+        state.questions.add(event.callId);
+        await this.append(sessionId, [
+          {
+            ...this.base(sessionId),
+            turnId,
+            type: 'question.requested',
+            callId: event.callId,
+            question: event.question,
+            ...(event.options === undefined ? {} : {options: event.options}),
+            ...(event.allowFreeform === undefined
+              ? {}
+              : {allowFreeform: event.allowFreeform}),
           },
         ]);
         return;
@@ -879,10 +1017,12 @@ export class TurnEngine {
     closeInterrupted = false,
   ): Promise<void> {
     const gates = pendingGatesIn(events);
+    const questions = pendingQuestionsIn(events);
     const calls = unansweredCallsIn(events);
     const interrupted = interruptedTurnIn(events);
     if (
       gates.length === 0 &&
+      questions.length === 0 &&
       calls.length === 0 &&
       (!closeInterrupted || interrupted === undefined)
     ) {
@@ -901,6 +1041,16 @@ export class TurnEngine {
       confirmed: false,
       synthetic: true,
     }));
+    for (const q of questions) {
+      closing.push({
+        ...this.base(sessionId),
+        turnId,
+        type: 'question.answered',
+        callId: q.callId,
+        answer: '',
+        synthetic: true,
+      });
+    }
     for (const call of calls) {
       closing.push({
         ...this.base(sessionId),
@@ -959,4 +1109,16 @@ function titleFor(text: string): string {
 
 function describeError(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
+}
+
+function newestStarted(
+  events: readonly SessionEvent[],
+): Extract<SessionEvent, {type: 'turn.started'}> | undefined {
+  for (let index = events.length - 1; index >= 0; index -= 1) {
+    const event = events[index];
+    if (event?.type === 'turn.started') {
+      return event;
+    }
+  }
+  return undefined;
 }

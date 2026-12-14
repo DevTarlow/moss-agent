@@ -10,7 +10,9 @@
  * and no direct filesystem access from the renderer, which is what lets the
  * window stay sandboxed with no Node in it.
  */
-import type {SessionEvent, TurnMode} from './events.js';
+import type {BotProfile, BotTemplate} from './bots/presets.js';
+import type {CreateBotInput, UpdateBotPatch} from './bots/store.js';
+import type {QuestionRequested, SessionEvent, TurnMode} from './events.js';
 import type {ModelStatus} from './model/probe.js';
 import type {SetupReport} from './model/setup.js';
 import type {PluginOrigin} from './plugins/loader.js';
@@ -56,6 +58,12 @@ export interface SessionSummary {
    * has a group for those rather than a rule that guesses which folder they meant.
    */
   spaceId?: string;
+  /** Specialist Bot id recorded on `session.created` (defaults to 'moss'). */
+  botId?: string;
+  /** Conversation kind: direct bot chat, multi-bot Team Room, or delegated subtask. */
+  kind?: 'direct' | 'room' | 'delegation';
+  memberBotIds?: string[];
+  leadBotId?: string;
   messageCount: number;
   updatedAt: string;
   /**
@@ -139,6 +147,7 @@ export interface SessionTranscript {
   sessionId: string;
   events: SessionEvent[];
   pendingGates: PendingGate[];
+  pendingQuestions?: QuestionRequested[];
   running: boolean;
   /** True when the newest turn was interrupted by an unclean exit and is not running. */
   interrupted?: boolean;
@@ -226,8 +235,19 @@ export interface AgentCallMap {
   'sessions.remove': {params: {sessionId: string}; result: SessionSummary[]};
   /** Answers with the conversation's id, so a first message can navigate to it. */
   'turn.start': {
-    params: {sessionId?: string; text: string; spaceId?: string; mode?: TurnMode};
+    params: {
+      sessionId?: string;
+      text: string;
+      spaceId?: string;
+      botId?: string;
+      mode?: TurnMode;
+    };
     result: {sessionId: string};
+  };
+  /** Answers a pending `ask_user` question card and resumes the turn. */
+  'turn.answerQuestion': {
+    params: {sessionId: string; callId: string; answer: string};
+    result: undefined;
   };
   /** Sends a mid-turn follow-up redirect to a running turn without stopping it. */
   'turn.steer': {
@@ -343,6 +363,30 @@ export interface AgentCallMap {
   };
   /** Probes a specific named endpoint. */
   'endpoints.test': {params: {id: string}; result: ModelStatus};
+  /** Lists all configured Bots plus starter templates. */
+  'bots.list': {
+    params: undefined;
+    result: {bots: BotProfile[]; templates: readonly BotTemplate[]};
+  };
+  /** Creates a new specialist Bot. */
+  'bots.create': {params: CreateBotInput; result: BotProfile};
+  /** Updates a Bot's instructions, role, permissions, model endpoint, or plugins. */
+  'bots.update': {
+    params: {botId: string; patch: UpdateBotPatch};
+    result: BotProfile;
+  };
+  /** Deletes a custom Bot (refuses deleting the default Moss bot). */
+  'bots.remove': {params: {botId: string}; result: BotProfile[]};
+  /** Reads a Bot's private white-box Markdown memory. */
+  'bots.memoryGet': {
+    params: {botId: string};
+    result: {text: string; path: string};
+  };
+  /** Replaces a Bot's private Markdown memory. */
+  'bots.memorySet': {
+    params: {botId: string; text: string};
+    result: {text: string};
+  };
 }
 
 export type AgentCallMethod = keyof AgentCallMap;

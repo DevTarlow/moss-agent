@@ -1,8 +1,9 @@
 import {useState} from 'react';
 
+import {BotDialog} from './BotDialog';
 import {Composer} from './Composer';
 import {ErrorBoundary} from './ErrorBoundary';
-import {FilesPane} from './FilesPane';
+import {InspectorPane} from './InspectorPane';
 import {Rail} from './Rail';
 import {SettingsCard} from './SettingsCard';
 import {Transcript} from './Transcript';
@@ -21,6 +22,8 @@ import {useAgent} from './useAgent';
 export function App() {
   const agent = useAgent();
   const [showModel, setShowModel] = useState(false);
+  const [showNewBot, setShowNewBot] = useState(false);
+  const activeBot = agent.bots.find((bot) => bot.id === agent.shownBotId);
   const model = agent.model;
   const window2048 =
     model?.contextTokens === undefined
@@ -94,11 +97,29 @@ export function App() {
          * throws leaves the header, the composer and the status line answering.
          */}
         <ErrorBoundary>
-          <Rail agent={agent} />
+          <Rail
+            agent={agent}
+            onNewBot={() => {
+              setShowNewBot(true);
+            }}
+          />
 
           <section className="pane pane-chat">
             <div className="pane-head">
-              <h2 className="chat-title">{title}</h2>
+              <div className="chat-head-title">
+                {activeBot === undefined ? null : (
+                  <span
+                    className={`bot-dot bot-dot-sm bot-color-${activeBot.avatar.color}`}
+                    aria-hidden="true"
+                  >
+                    {activeBot.avatar.glyph}
+                  </span>
+                )}
+                <h2 className="chat-title">{title}</h2>
+                {activeBot !== undefined && activeBot.id !== 'moss' ? (
+                  <span className="chip">{activeBot.name}</span>
+                ) : null}
+              </div>
               {agent.problem === undefined ? null : (
                 <span className="status-bad" role="alert">
                   {agent.problem}
@@ -109,6 +130,8 @@ export function App() {
               scripted={agent.info?.scripted === true}
               events={agent.events}
               gates={agent.gates}
+              questions={agent.questions}
+              bots={agent.bots}
               interrupted={agent.interrupted}
               live={agent.live}
               model={agent.model}
@@ -121,6 +144,9 @@ export function App() {
               }}
               onAnswer={(callId, confirmed) => {
                 void agent.answer(callId, confirmed);
+              }}
+              onAnswerQuestion={(callId, answerText) => {
+                void agent.answerQuestion(callId, answerText);
               }}
               onUndo={(checkpointId, force) =>
                 agent.undoCheckpoint(checkpointId, force)
@@ -151,7 +177,7 @@ export function App() {
           </section>
 
           <aside className="pane pane-files">
-            <FilesPane agent={agent} />
+            <InspectorPane agent={agent} />
           </aside>
         </ErrorBoundary>
       </main>
@@ -161,6 +187,15 @@ export function App() {
           agent={agent}
           onClose={() => {
             setShowModel(false);
+          }}
+        />
+      ) : null}
+
+      {showNewBot ? (
+        <BotDialog
+          agent={agent}
+          onClose={() => {
+            setShowNewBot(false);
           }}
         />
       ) : null}

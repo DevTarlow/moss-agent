@@ -40,9 +40,17 @@ export const updateMemoryTool: ToolDefinition = {
       .string()
       .optional()
       .describe('Text of an existing bullet this one corrects.'),
+    scope: z
+      .enum(['user', 'bot'])
+      .optional()
+      .describe(
+        '"user" (default) for facts about the person shared across all bots; ' +
+          '"bot" for this specialist bot’s own private working notes.',
+      ),
   }),
   execute: async (args, context) => {
-    const store = context.memory;
+    const scope = args.scope === 'bot' ? 'bot' : 'user';
+    const store = scope === 'bot' ? (context.botMemory ?? context.memory) : context.memory;
     if (store === undefined) {
       return failed('Memory is not available in this turn.');
     }
