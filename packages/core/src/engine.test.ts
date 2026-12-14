@@ -127,6 +127,35 @@ describe('a turn', () => {
     const last = (await store.read(sessionId)).at(-1);
     expect(last?.type).toBe('turn.failed');
     expect(last).toMatchObject({code: 'steps'});
+    /*
+     * A failure says what a person can do about it: the budget in the words the
+     * Settings card uses, and the control to change. "The turn used its 1 model
+     * steps before it finished" is a sentence about the harness, and the person
+     * reading it asked for a file to be edited.
+     */
+    const said = last?.type === 'turn.failed' ? last.message : '';
+    expect(said).toContain('ran out of model steps');
+    expect(said).toContain('Model steps in Settings');
+  });
+
+  it('says the same about a distance measured in tool calls', async () => {
+    const {engine: turnEngine, store} = engine(
+      fixedDriver({
+        run: [
+          {type: 'step'},
+          {type: 'tool.call', callId: 'c1', tool: 'read_file', args: {path: 'a'}},
+          {type: 'tool.call', callId: 'c2', tool: 'read_file', args: {path: 'b'}},
+          {type: 'done'},
+        ],
+      }),
+      {maxSteps: 8, maxToolCalls: 1, timeoutMs: 5000},
+    );
+    const {sessionId} = await turnEngine.start({text: 'Go'});
+    const last = (await store.read(sessionId)).at(-1);
+    expect(last).toMatchObject({type: 'turn.failed', code: 'tools'});
+    const said = last?.type === 'turn.failed' ? last.message : '';
+    expect(said).toContain('ran out of tool calls');
+    expect(said).toContain('Tool calls in Settings');
   });
 
   it('reports a turn with no visible words as a failure, not an answer', async () => {

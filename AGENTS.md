@@ -196,6 +196,14 @@ listed, and each one is here because a build got it wrong once.
     `Budgets` object, and resolves it once when a turn starts: rebuilding the engine
     instead would forget the abort of whatever is running, and reading it per step
     would let a change mid-turn move a deadline the turn is already living under.
+
+    **A turn stopped by a budget says so in the person's words.** "The turn used its
+    eight model steps before it finished" is a sentence about the harness, and the
+    person reading it asked for a file to be changed. Each one now leads with what
+    happened ("It ran out of model steps"), says how far it got, and names the control
+    that changes it — `Model steps`, `Tool calls`, `Turn timeout` — in exactly the words
+    the Settings card puts beside the field. A failure that names a setting the card
+    calls something else sends somebody looking for a control that is not there.
 26. **A suite job asserts the app's duty, and each job owns its fixture.** The eval's
     refusal job passed the second time only because it was rewritten: the first version
     asked whether the model even proposed a call outside the Space, which is a fact

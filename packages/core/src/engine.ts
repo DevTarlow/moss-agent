@@ -516,8 +516,10 @@ export class TurnEngine {
           state.failure = {
             code: 'steps',
             message:
-              `The turn used its ${state.budgets.maxSteps} model steps before ` +
-              'it finished.',
+              `It ran out of model steps: this turn went back to the model ` +
+              `${String(state.budgets.maxSteps)} times and was still working. What ` +
+              'it said above is how far it got — ask for a smaller piece, or raise ' +
+              'Model steps in Settings.',
           };
         }
         return;
@@ -698,7 +700,8 @@ export class TurnEngine {
         type: 'turn.failed',
         message:
           kind === 'timeout'
-            ? 'The turn ran out of time. Try a smaller request.'
+            ? 'It ran out of time before it finished. Ask for something smaller, ' +
+              'or raise Turn timeout in Settings.'
             : (message ?? 'The turn failed.'),
         ...(kind === 'timeout'
           ? {code: 'timeout'}
@@ -723,8 +726,10 @@ export class TurnEngine {
       state.failure = {
         code: 'tools',
         message:
-          `The turn used its ${state.budgets.maxToolCalls} tool calls before it ` +
-          'finished.',
+          `It ran out of tool calls: this turn made ` +
+          `${String(state.budgets.maxToolCalls)} and was still working. What it ` +
+          'said above is how far it got — ask for a smaller piece, or raise Tool ' +
+          'calls in Settings.',
       };
     }
   }

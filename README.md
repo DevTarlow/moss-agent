@@ -40,7 +40,9 @@ has to be checked twice.
 **Settings** is one screen, opened from the model badge in the header. It has the
 server, the folder the file tools are confined to, how the model is asked to sample,
 what a turn may spend, and memory — the last of which you can read and correct, because
-an agent that remembers things about you should show you what it wrote.
+an agent that remembers things about you should show you what it wrote. A turn that
+runs out of one of those allowances says which one stopped it, how far it got, and
+which control in that screen raises it.
 
 **Test connection** in that screen is a diagnosis, not a green dot. It says what
 the server reported — the model, the window, whether its template can render tool
