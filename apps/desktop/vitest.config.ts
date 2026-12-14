@@ -11,5 +11,12 @@ export default defineConfig({
      * that cannot tell "green" from "empty" is not a gate.
      */
     include: ['tests/**/*.test.ts', 'tests/**/*.test.tsx'],
+    /*
+     * A fixed clock, because a test that renders a message's time has to know what the
+     * clock on the wall is. Without it the same assertion passes on a laptop set to UTC
+     * and fails on one set to UTC+2, which reads as a bug in the window rather than in
+     * the test.
+     */
+    env: {TZ: 'UTC'},
   },
 });

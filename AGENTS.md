@@ -437,6 +437,25 @@ listed, and each one is here because a build got it wrong once.
     `verify` now hit-tests a point inside the menu, because "the element exists" was true
     the whole time it was broken.
 
+37. **A message's time is the one fact the log already had; the window only reads it.**
+    Every event carries `at` for ordering, so drawing a timestamp stored nothing and needed
+    no migration — which is why it sat at the bottom of the audit's list and still cost one
+    component. Three decisions are worth not re-litigating. It is **absolute**, not "2h
+    ago": a rail row is asking "which of these was I last in", where relative is the answer,
+    but a relative stamp under a message is a claim about the clock that nothing
+    re-renders, and a conversation left open overnight would say "2h ago" about yesterday.
+    The **day is said once**, by a heading over the first message of it — a date repeated
+    down forty rows is one fact forty times, and a clock time with no day beside it is a
+    time from the wrong week. Only that heading's *wording* ("Today") depends on now, so the
+    grouping is memoised on the log and the words are worked out at render; yesterday comes
+    off the calendar rather than off `now - 86_400_000`, because the day the clocks go
+    forward is 23 hours long. And the shape is the **locale's**: the app places a time,
+    `Intl` decides whether it reads 14:02 or 2:02 PM, which is why the format tests fix
+    `TZ` and pass a locale instead of asserting whatever this machine is set to. An `at`
+    that cannot be parsed draws **no** stamp, because a wrong time under a message is worse
+    than a missing one — nobody can tell it is wrong. `verify` reads the drawn `<time>`, its
+    `datetime` and its tooltip off a real window.
+
 ## The phases
 
 Each phase ends in something you can look at, and one commit.

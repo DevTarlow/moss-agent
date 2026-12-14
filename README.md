@@ -27,6 +27,14 @@ button beside that — and inline `code` in a sentence stays inline. Everything 
 shown as the plain text it is. For an agent whose answers are mostly patches, a
 transcript that printed the backticks was a transcript you had to read past.
 
+**Every message says when it was sent.** The clock time sits under the bubble, and at the
+end of a tool row, with the whole instant — seconds and year included — as its tooltip.
+The conversation is filed by day rather than dated on every line: **Today**, **Yesterday**,
+and then the date, with the year only when it is not this one. So a conversation reopened
+a week later says when it happened instead of leaving you to work it out from the order
+things are in. Nothing is stored for it: the time has been on every line of every
+conversation file since they existed, and this is the window reading it.
+
 For the model it is built around, MiniCPM5 15B A2.5B, it also sends that model's own
 sampling numbers on every request — the ones its authors recommend — so a turn does
 not inherit a server default that makes it repeat itself. For a model it does not

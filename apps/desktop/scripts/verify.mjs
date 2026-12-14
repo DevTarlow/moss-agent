@@ -868,6 +868,7 @@ try {
       const thinking = [
         ...document.querySelectorAll('.bubble-agent:not(.bubble-thinking) .thinking'),
       ].at(-1);
+      const stamp = [...document.querySelectorAll('.transcript time.stamp')].at(-1);
       return JSON.stringify({
         found: true,
         during,
@@ -879,6 +880,18 @@ try {
         folded: thinking === undefined
           ? null
           : {open: thinking.open, label: thinking.querySelector('summary')?.textContent ?? ''},
+        stamped: stamp === undefined
+          ? null
+          : {
+              text: stamp.textContent ?? '',
+              datetime: stamp.getAttribute('datetime'),
+              title: stamp.getAttribute('title'),
+              /* closest(), because a tool row's stamp sits in the call's own line rather
+                 than beside the row — what matters is that it is inside the transcript
+                 row it dates, not which element it is a child of. */
+              inRow: stamp.closest('.row') !== null,
+            },
+        headings: document.querySelectorAll('.transcript .day-break').length,
       });
     })()`),
   );
@@ -902,6 +915,36 @@ try {
   check(
     /^Thought/.test(composed.folded?.label ?? ''),
     `the folded thinking said ${JSON.stringify(composed.folded?.label)} on a finished reply`,
+  );
+
+  /*
+   * The time, off the drawn row rather than off the event.
+   *
+   * `at` has been on every event since the log existed and nothing drew it, so the claim
+   * is that a real window shows it: a clock time in the row it belongs to, a
+   * machine-readable instant beside it, and the day named above the run of messages. The
+   * shape of the text is the locale's — 14:02 or 2:02 PM — so what is asserted is a time
+   * rather than one spelling of it.
+   */
+  check(
+    composed.stamped?.inRow === true,
+    'no message in the transcript carried the time it was sent',
+  );
+  check(
+    /\d{1,2}:\d{2}/.test(composed.stamped?.text ?? ''),
+    `the stamp read ${JSON.stringify(composed.stamped?.text)} rather than a clock time`,
+  );
+  check(
+    Number.isFinite(Date.parse(composed.stamped?.datetime ?? '')),
+    `the stamp's datetime was ${JSON.stringify(composed.stamped?.datetime)}`,
+  );
+  check(
+    (composed.stamped?.title ?? '').length > (composed.stamped?.text ?? '').length,
+    `the stamp's tooltip read ${JSON.stringify(composed.stamped?.title)}, no more than the row`,
+  );
+  check(
+    composed.headings >= 1,
+    'the transcript named no day above its messages',
   );
 
   /*
@@ -1502,6 +1545,10 @@ try {
   console.log(
     'composer   ',
     `cursor held during and after the turn, ${String(composed.bottomGap)}px from the end, thinking folded as “${String(composed.folded?.label)}”`,
+  );
+  console.log(
+    'stamps     ',
+    `“${String(composed.stamped?.text)}” under ${String(composed.headings)} day heading(s), tooltip “${String(composed.stamped?.title)}”`,
   );
   console.log(
     'scrolled up',

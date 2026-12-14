@@ -67,6 +67,59 @@ describe('the transcript', () => {
     expect(render([said('It has two lines.')])).toContain('It has two lines.');
   });
 
+  /*
+   * The time, which the log always had and the window never drew.
+   *
+   * Asserted through `datetime` rather than through the visible text: the shape of a clock
+   * time belongs to the person's locale (12:00 or 12:00 PM for the same instant), so the
+   * machine-readable attribute is the only stable claim here. That it is *read* and not
+   * merely stored is the point — an `at` on every event that nothing renders is the state
+   * this started in.
+   */
+  it('stamps a message with when it was said', () => {
+    const html = render([said('It has two lines.')]);
+    expect(html).toContain('class="stamp"');
+    /* React writes the attribute as `dateTime`; HTML reads attribute names without case,
+       so the DOM's `datetime` is set either way — `verify` reads it off a real window. */
+    expect(html.replace(/dateTime=/g, 'datetime=')).toContain(
+      `datetime="${AT}"`,
+    );
+    const shown = /<time class="stamp"[^>]*>([^<]*)<\/time>/.exec(html)?.[1] ?? '';
+    expect(shown.length).toBeGreaterThan(0);
+  });
+
+  it('names the day once, above the first message of it', () => {
+    const later = '2026-06-01T14:30:00.000Z';
+    const sameDay = render([
+      said('first', {id: 'a'}),
+      said('second', {id: 'b', at: later}),
+    ]);
+    expect(sameDay.split('class="day-break"').length - 1).toBe(1);
+
+    const nextDay = render([
+      said('first', {id: 'a'}),
+      said('second', {id: 'b', at: '2026-06-02T09:00:00.000Z'}),
+    ]);
+    expect(nextDay.split('class="day-break"').length - 1).toBe(2);
+  });
+
+  /* The result is the second half of the call above it, milliseconds later. Two clocks
+     under one call is the same fact told twice. */
+  it('does not stamp the result of a call', () => {
+    const result: SessionEvent = {
+      id: 'r4',
+      sessionId: SESSION,
+      at: AT,
+      turnId: 't1',
+      type: 'tool.result',
+      callId: 'call-4',
+      tool: 'read_file',
+      ok: true,
+      result: 'ok',
+    };
+    expect(render([result])).not.toContain('class="stamp"');
+  });
+
   it('folds a thought behind the number it cost', () => {
     const html = render([
       said('It has two lines.', {reasoning: 'counting', reasoningMs: 12_000}),

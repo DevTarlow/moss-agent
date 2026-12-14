@@ -42,6 +42,117 @@ export function when(iso: string, now = Date.now()): string {
     : `${String(Math.floor(months / 12))}y ago`;
 }
 
+/*
+ * The formatters, made once.
+ *
+ * `Intl.DateTimeFormat` construction costs several times a `format` call, and this pane
+ * is rebuilt for every streamed token: a conversation of forty messages would have
+ * constructed forty formatters a second, and a stamp is the last thing that should show
+ * up in a profile of the turn. The key is the name and the locale, because a formatter
+ * fixed to one locale is wrong for the next conversation opened by somebody else.
+ */
+const formatters = new Map<string, Intl.DateTimeFormat>();
+
+function formatter(
+  name: string,
+  locale: string | undefined,
+  options: Intl.DateTimeFormatOptions,
+): Intl.DateTimeFormat {
+  const key = `${name}|${locale ?? ''}`;
+  const found = formatters.get(key);
+  if (found !== undefined) {
+    return found;
+  }
+  const made = new Intl.DateTimeFormat(locale, options);
+  formatters.set(key, made);
+  return made;
+}
+
+/**
+ * The clock time an instant fell at, in the clock the person is reading it on.
+ *
+ * Absolute, unlike `when`, and the difference is not an oversight. A rail row is asking
+ * "which of these was I last in", and a relative answer is the point there. A message is
+ * asking "when did I say this", and "2h ago" is only true until the next render that
+ * nobody schedules: a conversation left open overnight would say "2h ago" about
+ * yesterday. The number here does not age.
+ */
+export function clockTime(iso: string, locale?: string): string {
+  const at = Date.parse(iso);
+  if (!Number.isFinite(at)) {
+    return '';
+  }
+  return formatter('clock', locale, {hour: '2-digit', minute: '2-digit'}).format(at);
+}
+
+/**
+ * The calendar day an instant fell on, in the machine's own time zone.
+ *
+ * A key rather than a label, so two instants can be compared without formatting either:
+ * "is this the first message of a new day" is asked once per event, and asking it in
+ * formatted text would mean parsing the formatting back.
+ */
+export function dayKey(iso: string): string {
+  const at = Date.parse(iso);
+  return Number.isFinite(at) ? keyOf(new Date(at)) : '';
+}
+
+function keyOf(day: Date): string {
+  return `${String(day.getFullYear())}-${String(day.getMonth() + 1)}-${String(day.getDate())}`;
+}
+
+/**
+ * The heading a day's messages sit under.
+ *
+ * Today and Yesterday are named because that is how a person says them. Anything older
+ * is a date, with the year only when it is not this year — a conversation reopened in
+ * March should not say "30 May" about last May. Yesterday is taken off the calendar
+ * rather than off `now - 86_400_000`, because the day the clocks go forward is 23 hours
+ * long and subtraction crosses into the wrong day.
+ */
+export function dayLabel(iso: string, now = Date.now(), locale?: string): string {
+  const at = Date.parse(iso);
+  if (!Number.isFinite(at)) {
+    return '';
+  }
+  const today = new Date(now);
+  const yesterday = new Date(now);
+  yesterday.setDate(yesterday.getDate() - 1);
+  const key = dayKey(iso);
+  if (key === keyOf(today)) {
+    return 'Today';
+  }
+  if (key === keyOf(yesterday)) {
+    return 'Yesterday';
+  }
+  const sameYear = new Date(at).getFullYear() === today.getFullYear();
+  return formatter(
+    sameYear ? 'day' : 'day-year',
+    locale,
+    sameYear
+      ? {weekday: 'long', day: 'numeric', month: 'long'}
+      : {weekday: 'long', day: 'numeric', month: 'long', year: 'numeric'},
+  ).format(at);
+}
+
+/**
+ * The whole instant, for the one place there is room for it.
+ *
+ * A clock time and a day heading answer the question at a glance; the seconds and the
+ * year answer it exactly, and the tooltip is where that belongs rather than a fourth
+ * line under every message.
+ */
+export function moment(iso: string, locale?: string): string {
+  const at = Date.parse(iso);
+  if (!Number.isFinite(at)) {
+    return '';
+  }
+  return formatter('moment', locale, {
+    dateStyle: 'full',
+    timeStyle: 'medium',
+  }).format(at);
+}
+
 /**
  * What a folded thought says about itself.
  *

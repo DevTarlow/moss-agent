@@ -612,26 +612,71 @@ summary {
   white-space: nowrap;
 }
 
-/* A conversation, one row per stored event. */
+/*
+ * A conversation, one row per stored event.
+ *
+ * Down the page rather than across it, because a row now holds a bubble and the stamp
+ * under it. Laid out across the page, the person's own messages would push their time up
+ * beside the bubble, where it reads as a name rather than as when it was said.
+ */
 .row {
   display: flex;
+  flex-direction: column;
+  gap: 2px;
   padding: 0 4px;
   margin-bottom: 10px;
 }
 
 .row-user {
-  justify-content: flex-end;
+  align-items: flex-end;
 }
 
 .row-agent {
-  justify-content: flex-start;
+  align-items: flex-start;
 }
 
 .row-tool,
 .row-result,
 .row-status {
-  flex-direction: column;
   gap: 6px;
+}
+
+/*
+ * When it was said.
+ *
+ * Always visible, in the faint grey that is measured at 5:1 rather than the platform's
+ * placeholder grey. The alternative — a stamp that appears on hover — is a fact only a
+ * mouse can reach, in a window that already went to some trouble to be usable from the
+ * keyboard.
+ */
+.stamp {
+  color: var(--text-faint);
+  font-size: var(--text-xs);
+}
+
+/*
+ * The day, said once.
+ *
+ * A rule either side, which is the shape a chat window has used for twenty years: it
+ * separates two runs of messages without adding a border to either of them. The heading
+ * carries no icon and no colour of its own, because it is the least important thing on
+ * screen and the only thing that answers "when was this".
+ */
+.day-break {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 16px 4px 10px;
+  color: var(--text-faint);
+  font-size: var(--text-xs);
+}
+
+.day-break::before,
+.day-break::after {
+  content: '';
+  flex: 1;
+  height: 1px;
+  background: var(--line);
 }
 
 .bubble {

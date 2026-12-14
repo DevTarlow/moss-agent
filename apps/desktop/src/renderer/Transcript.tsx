@@ -1,4 +1,4 @@
-import {memo, useEffect, useLayoutEffect, useMemo, useRef} from 'react';
+import {Fragment, memo, useEffect, useLayoutEffect, useMemo, useRef} from 'react';
 
 import type {
   ModelStatus,
@@ -8,9 +8,34 @@ import type {
 } from '@moss/core';
 
 import {CopyButton} from './CopyButton';
-import {clipResult, resultText, summarise, thoughtFor} from './format';
+import {
+  clipResult,
+  clockTime,
+  dayKey,
+  dayLabel,
+  moment,
+  resultText,
+  summarise,
+  thoughtFor,
+} from './format';
 import {Prose} from './prose';
 import type {Live} from './useAgent';
+
+/**
+ * The rows that carry a time.
+ *
+ * What the person said, what the model said, what it ran, and how the turn ended — the
+ * four things somebody scrolls back through a conversation to find. Not the result row:
+ * that is the second half of the call above it, milliseconds later, and two clocks under
+ * one call is the same fact told twice.
+ */
+const STAMPED = new Set<SessionEvent['type']>([
+  'user.message',
+  'assistant.message',
+  'tool.call',
+  'turn.failed',
+  'turn.aborted',
+]);
 
 /**
  * The conversation, drawn from the log.
@@ -149,6 +174,31 @@ export function Transcript({
     () => new Map(gates.map((gate) => [gate.callId, gate])),
     [gates],
   );
+  /*
+   * Which rows open a day.
+   *
+   * The day is named once, over the first message of it, rather than on every message: a
+   * clock time repeated forty times with a date it never states is a conversation you
+   * cannot date. Built from the log, so it is rebuilt when the log grows and not when the
+   * answer streams — the heading's *wording*, "Today", is worked out at render instead,
+   * because that is a fact about the clock on the wall rather than about the log.
+   */
+  const dayOpens = useMemo(() => {
+    const opens = new Set<string>();
+    let day: string | undefined;
+    for (const event of events) {
+      if (!STAMPED.has(event.type)) {
+        continue;
+      }
+      const key = dayKey(event.at);
+      if (key === '' || key === day) {
+        continue;
+      }
+      opens.add(event.id);
+      day = key;
+    }
+    return opens;
+  }, [events]);
 
   if (events.length === 0) {
     /*
@@ -247,111 +297,124 @@ export function Transcript({
         switch (event.type) {
           case 'user.message':
             return (
-              <div className="row row-user" key={event.id}>
-                <div className="bubble bubble-user">{event.text}</div>
-              </div>
+              <Fragment key={event.id}>
+                {dayOpens.has(event.id) ? <DayBreak at={event.at} /> : null}
+                <div className="row row-user">
+                  <div className="bubble bubble-user">{event.text}</div>
+                  <Stamp at={event.at} />
+                </div>
+              </Fragment>
             );
 
           case 'assistant.message':
             return (
-              <div className="row row-agent" key={event.id}>
-                <div className="bubble bubble-agent">
-                  {event.reasoning === undefined ? null : (
-                    /*
-                     * Folded, and left to the person's own click: this model thinks on
-                     * every ordinary turn, so an open bubble would be a wall of working
-                     * in front of the answer it produced. The line says what it cost
-                     * instead of what it is doing, because by the time it is stored the
-                     * thinking is over.
-                     */
-                    <details className="thinking">
-                      <summary>{thoughtFor(event.reasoningMs)}</summary>
-                      <p>{event.reasoning}</p>
-                    </details>
-                  )}
-                  <Prose text={event.text} />
+              <Fragment key={event.id}>
+                {dayOpens.has(event.id) ? <DayBreak at={event.at} /> : null}
+                <div className="row row-agent">
+                  <div className="bubble bubble-agent">
+                    {event.reasoning === undefined ? null : (
+                      /*
+                       * Folded, and left to the person's own click: this model thinks on
+                       * every ordinary turn, so an open bubble would be a wall of working
+                       * in front of the answer it produced. The line says what it cost
+                       * instead of what it is doing, because by the time it is stored the
+                       * thinking is over.
+                       */
+                      <details className="thinking">
+                        <summary>{thoughtFor(event.reasoningMs)}</summary>
+                        <p>{event.reasoning}</p>
+                      </details>
+                    )}
+                    <Prose text={event.text} />
+                  </div>
+                  <Stamp at={event.at} />
                 </div>
-              </div>
-            );          case 'tool.call': {
+              </Fragment>
+            );
+          case 'tool.call': {
             const result = results.get(event.callId);
             const gate = waiting.get(event.callId);
             return (
-              <div className="row row-tool" key={event.id}>
-                <div className="tool">
-                  <span className="tool-name">{event.tool}</span>
-                  <span className="tool-args">{summarise(event.args)}</span>
-                  {gate !== undefined ? (
-                    <span className="tool-state tool-state-waiting">
-                      waiting
-                    </span>
-                  ) : result === undefined ? (
-                    <span className="tool-state">running</span>
-                  ) : (
-                    <span
-                      className={
-                        result.ok ? 'tool-state' : 'tool-state tool-state-no'
-                      }
-                    >
-                      {result.ok ? 'ok' : 'refused'}
-                    </span>
-                  )}
-                </div>
-                {gate !== undefined ? (
-                  <div className="card">
-                    <p className="card-question">
-                      {gate.hint ??
-                        `${gate.tool} would change something in the Space.`}
-                    </p>
-                    {/*
-                     * The change itself. A card that names a file and a verb asks
-                     * somebody to approve something they cannot see, and this is the
-                     * only undo there is. Both sides and the cost come from the call,
-                     * labelled by whoever built it: the window only draws them.
-                     */}
-                    {gate.preview !== undefined ? (
-                      <div className="card-preview">
-                        {gate.preview.before === undefined ? null : (
-                          <div className="card-side">
-                            <span className="card-label">
-                              {gate.preview.beforeLabel ?? 'now'}
-                            </span>
-                            <pre className="card-text">
-                              {gate.preview.before}
-                            </pre>
-                          </div>
-                        )}
-                        {gate.preview.after === undefined ? null : (
-                          <div className="card-side">
-                            <span className="card-label">
-                              {gate.preview.afterLabel ?? 'after'}
-                            </span>
-                            <pre className="card-text">{gate.preview.after}</pre>
-                          </div>
-                        )}
-                        {gate.preview.note === undefined ? null : (
-                          <p className="card-note">{gate.preview.note}</p>
-                        )}
-                      </div>
-                    ) : null}
-                    <div className="card-actions">
-                      <button
-                        type="button"
-                        className="button-primary"
-                        onClick={() => onAnswer(gate.callId, true)}
+              <Fragment key={event.id}>
+                {dayOpens.has(event.id) ? <DayBreak at={event.at} /> : null}
+                <div className="row row-tool">
+                  <div className="tool">
+                    <span className="tool-name">{event.tool}</span>
+                    <span className="tool-args">{summarise(event.args)}</span>
+                    {gate !== undefined ? (
+                      <span className="tool-state tool-state-waiting">
+                        waiting
+                      </span>
+                    ) : result === undefined ? (
+                      <span className="tool-state">running</span>
+                    ) : (
+                      <span
+                        className={
+                          result.ok ? 'tool-state' : 'tool-state tool-state-no'
+                        }
                       >
-                        Approve
-                      </button>
-                      <button
-                        type="button"
-                        className="button-quiet"
-                        onClick={() => onAnswer(gate.callId, false)}
-                      >
-                        Decline
-                      </button>
-                    </div>
+                        {result.ok ? 'ok' : 'refused'}
+                      </span>
+                    )}
+                    <Stamp at={event.at} />
                   </div>
-                ) : null}
-              </div>
+                  {gate !== undefined ? (
+                    <div className="card">
+                      <p className="card-question">
+                        {gate.hint ??
+                          `${gate.tool} would change something in the Space.`}
+                      </p>
+                      {/*
+                       * The change itself. A card that names a file and a verb asks
+                       * somebody to approve something they cannot see, and this is the
+                       * only undo there is. Both sides and the cost come from the call,
+                       * labelled by whoever built it: the window only draws them.
+                       */}
+                      {gate.preview !== undefined ? (
+                        <div className="card-preview">
+                          {gate.preview.before === undefined ? null : (
+                            <div className="card-side">
+                              <span className="card-label">
+                                {gate.preview.beforeLabel ?? 'now'}
+                              </span>
+                              <pre className="card-text">
+                                {gate.preview.before}
+                              </pre>
+                            </div>
+                          )}
+                          {gate.preview.after === undefined ? null : (
+                            <div className="card-side">
+                              <span className="card-label">
+                                {gate.preview.afterLabel ?? 'after'}
+                              </span>
+                              <pre className="card-text">{gate.preview.after}</pre>
+                            </div>
+                          )}
+                          {gate.preview.note === undefined ? null : (
+                            <p className="card-note">{gate.preview.note}</p>
+                          )}
+                        </div>
+                      ) : null}
+                      <div className="card-actions">
+                        <button
+                          type="button"
+                          className="button-primary"
+                          onClick={() => onAnswer(gate.callId, true)}
+                        >
+                          Approve
+                        </button>
+                        <button
+                          type="button"
+                          className="button-quiet"
+                          onClick={() => onAnswer(gate.callId, false)}
+                        >
+                          Decline
+                        </button>
+                      </div>
+                    </div>
+                  ) : null}
+                </div>
+              </Fragment>
             );
           }
 
@@ -360,18 +423,26 @@ export function Transcript({
 
           case 'turn.failed':
             return (
-              <div className="row row-status" key={event.id}>
-                <span className="status-bad" role="alert">
-                  {event.message}
-                </span>
-              </div>
+              <Fragment key={event.id}>
+                {dayOpens.has(event.id) ? <DayBreak at={event.at} /> : null}
+                <div className="row row-status">
+                  <span className="status-bad" role="alert">
+                    {event.message}
+                  </span>
+                  <Stamp at={event.at} />
+                </div>
+              </Fragment>
             );
 
           case 'turn.aborted':
             return (
-              <div className="row row-status" key={event.id}>
-                <span className="status-quiet">Stopped.</span>
-              </div>
+              <Fragment key={event.id}>
+                {dayOpens.has(event.id) ? <DayBreak at={event.at} /> : null}
+                <div className="row row-status">
+                  <span className="status-quiet">Stopped.</span>
+                  <Stamp at={event.at} />
+                </div>
+              </Fragment>
             );
 
           case 'summary':
@@ -430,6 +501,50 @@ export function Transcript({
           </div>
         </div>
       ) : null}
+    </div>
+  );
+}
+
+/**
+ * When a row happened.
+ *
+ * The instant is already on every stored event — `at` is part of the base every fact
+ * carries — so this adds a reading of the log rather than a field to it. The clock time is
+ * what fits under a message; the whole instant, seconds and year included, is the tooltip,
+ * because a message answered at 14:02:31 is a message that took thirty-one seconds and
+ * nothing else on screen says so.
+ *
+ * A row whose `at` cannot be read draws no stamp at all. A wrong time under a message is
+ * worse than a missing one: nobody can tell it is wrong.
+ */
+function Stamp({at}: {at: string}) {
+  const clock = clockTime(at);
+  if (clock === '') {
+    return null;
+  }
+  return (
+    <time className="stamp" dateTime={at} title={moment(at)}>
+      {clock}
+    </time>
+  );
+}
+
+/**
+ * The day a run of messages belongs to, said once above the first of them.
+ *
+ * A heading rather than a date on every row: a date repeated down the page is the same
+ * fact forty times, and a clock time with no day beside it is a time from the wrong week.
+ * Whether it says "Today" depends on the clock on the wall, so it is worked out here
+ * rather than stored with the events.
+ */
+function DayBreak({at}: {at: string}) {
+  const day = dayLabel(at);
+  if (day === '') {
+    return null;
+  }
+  return (
+    <div className="day-break">
+      <time dateTime={at}>{day}</time>
     </div>
   );
 }
