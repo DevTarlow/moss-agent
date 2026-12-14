@@ -110,6 +110,17 @@ Moss Agent keeps its core small and local-first, while letting you opt into extr
 - **No bundled weights or embedded server**: Moss Agent connects to your local OpenAI-compatible server (or any additional endpoints you add in Settings).
 - Packaging currently targets Linux (`AppImage`) and is unsigned, so your desktop environment may ask before running it.
 
+## Inspirations
+
+A few open-source projects I drew ideas from while shaping Moss Agent's harness, plugin system, and multi-bot setup:
+
+- [Fei-Craft/DS-Bot](https://github.com/Fei-Craft/DS-Bot): specialist bots, Team Rooms, and bots collaborating through delegation and notes.
+- [deepseek-ai/deepseek-harness](https://github.com/deepseek-ai/deepseek-harness): the Cordis `apply(ctx)` plugin pattern with dependency injection and reversible cleanup.
+- [milind-soni/OpenMausBot](https://github.com/milind-soni/OpenMausBot): calm 3-pane layout and treating bots like contacts you open a thread with.
+- [OpenBMB/PilotDeck](https://github.com/OpenBMB/PilotDeck): white-box editable memory, pre-mutation workspace undo checkpoints, Plan mode, and MCP bridging.
+- [CopilotKit/OpenBot](https://github.com/CopilotKit/OpenBot): enforcing permission rules in code before tools run and inline `ask_user` cards.
+- [NousResearch/hermes-agent](https://github.com/NousResearch/hermes-agent): mid-turn steering, cross-session search, gated skill capture, local schedules, and plugin-based chat bridges.
+
 ## License
 
 Apache-2.0. See [LICENCE](LICENCE).
