@@ -32,6 +32,9 @@ export function SettingsCard({
   const [memory, setMemory] = useState<{text: string; path: string}>();
   const [draft, setDraft] = useState('');
   const [busy, setBusy] = useState(false);
+  /* Saving memory is its own errand: one flag for both made Save memory relabel the
+     Test connection button across the sheet as "Checking…". */
+  const [saving, setSaving] = useState(false);
   const [problem, setProblem] = useState<string>();
   const [saved, setSaved] = useState<string>();
 
@@ -336,10 +339,10 @@ export function SettingsCard({
             <button
               type="button"
               className="button-primary"
-              disabled={busy}
+              disabled={saving}
               onClick={() => {
                 void (async () => {
-                  setBusy(true);
+                  setSaving(true);
                   setProblem(undefined);
                   setSaved(undefined);
                   try {
@@ -349,7 +352,7 @@ export function SettingsCard({
                   } catch (error) {
                     setProblem((error as Error).message);
                   } finally {
-                    setBusy(false);
+                    setSaving(false);
                   }
                 })();
               }}

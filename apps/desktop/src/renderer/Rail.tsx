@@ -373,8 +373,14 @@ export function Rail({agent}: {agent: Agent}) {
             type="button"
             className={searching ? 'icon-button is-on' : 'icon-button'}
             title="Find a conversation"
-            aria-label="Find a conversation"
+            /* Named for what it does rather than for what it opens: the box below is
+               already called "Find a conversation", and two controls with one name is
+               two controls a screen reader user cannot tell apart. */
+            aria-label={
+              searching ? 'Hide the search box' : 'Find a conversation'
+            }
             aria-expanded={searching}
+            aria-controls="rail-search"
             onClick={() => {
               setFiltering((open) => !open);
               setFilter('');
@@ -399,6 +405,7 @@ export function Rail({agent}: {agent: Agent}) {
       {searching ? (
         <input
           className="rail-search"
+          id="rail-search"
           value={filter}
           autoFocus
           placeholder="Find a conversation"
