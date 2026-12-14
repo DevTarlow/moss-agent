@@ -12,12 +12,8 @@ tools. It ships no model, downloads none and starts no server: it probes
 turn there. The reference setup is llama.cpp with MiniCPM5 15B A2.5B
 `Q4_K_M` at a 32K window.
 
-**This tree is a rewrite, and the previous app is not a source to port from file
-by file.** It is tagged `pre-rewrite` and its conversations still live in the
-`Moss Agent` user-data folder, untouched, because development runs against
-`Moss Agent Dev` instead. The rewrites' ideas came from that build; its code did
-not. When something looks like it should already exist, check the tag rather
-than re-inventing it — but carry the _reason_, not the shape.
+Development runs against the `Moss Agent Dev` user-data folder rather than
+`Moss Agent`, so existing user conversations stay untouched.
 
 ## Layout
 
