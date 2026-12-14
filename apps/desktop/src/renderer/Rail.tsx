@@ -79,6 +79,12 @@ export function Rail({agent}: {agent: Agent}) {
   const [folded, setFolded] = useState<Record<string, boolean>>({});
   /* Its own flag: a space starts open, and the archived group starts folded. */
   const [archivedOpen, setArchivedOpen] = useState(false);
+  /** The folder being dragged, and the row it would land on. */
+  const [dragging, setDragging] = useState<string>();
+  const [dropAt, setDropAt] = useState<number>();
+  /** The folder being renamed, and what is being typed. */
+  const [renaming, setRenaming] = useState<string>();
+  const [nameDraft, setNameDraft] = useState('');
   const {groups, archived} = groupsFor(agent);
   /*
    * Where a new conversation lands, which is not the row that is marked.
@@ -181,9 +187,74 @@ export function Rail({agent}: {agent: Agent}) {
              */
             const active =
               group.spaceId !== undefined && group.spaceId === agent.shownSpaceId;
+            /* Where this folder sits in the document's list, which is what a drop means. */
+            const at = agent.spaces.spaces.findIndex(
+              (space) => space.id === group.spaceId,
+            );
+            const renamingThis =
+              group.spaceId !== undefined && renaming === group.spaceId;
+            const commitName = (): void => {
+              const wanted = nameDraft.trim();
+              setRenaming(undefined);
+              if (
+                group.spaceId !== undefined &&
+                wanted.length > 0 &&
+                wanted !== group.name
+              ) {
+                void agent.renameSpace(group.spaceId, wanted);
+              }
+            };
             return (
               <li key={group.key} className="rail-group">
-                <div className={active ? 'space-row is-active' : 'space-row'}>
+                {/*
+                 * The row is the drag handle, and the twisty, the name and the ⋯ stay
+                 * clickable inside it: a drag only starts on a move, so pressing one of
+                 * them is still a press. Only a real space drags — "No folder" is a
+                 * heading, not a position.
+                 */}
+                <div
+                  className={[
+                    'space-row',
+                    active ? 'is-active' : '',
+                    dropAt === at && at !== -1 ? 'is-drop-target' : '',
+                    dragging === group.spaceId ? 'is-dragging' : '',
+                  ]
+                    .filter((part) => part.length > 0)
+                    .join(' ')}
+                  draggable={group.spaceId !== undefined && !renamingThis}
+                  onDragStart={(event) => {
+                    if (group.spaceId === undefined) {
+                      event.preventDefault();
+                      return;
+                    }
+                    event.dataTransfer.effectAllowed = 'move';
+                    event.dataTransfer.setData('text/plain', group.spaceId);
+                    setDragging(group.spaceId);
+                  }}
+                  onDragEnd={() => {
+                    setDragging(undefined);
+                    setDropAt(undefined);
+                  }}
+                  onDragOver={(event) => {
+                    if (dragging === undefined || at === -1) {
+                      return;
+                    }
+                    event.preventDefault();
+                    event.dataTransfer.dropEffect = 'move';
+                    setDropAt(at);
+                  }}
+                  onDragLeave={() => {
+                    setDropAt((current) => (current === at ? undefined : current));
+                  }}
+                  onDrop={(event) => {
+                    event.preventDefault();
+                    if (dragging !== undefined && at !== -1) {
+                      void agent.moveSpace(dragging, at);
+                    }
+                    setDragging(undefined);
+                    setDropAt(undefined);
+                  }}
+                >
                   <button
                     type="button"
                     className="space-twisty"
@@ -202,6 +273,27 @@ export function Rail({agent}: {agent: Agent}) {
                     // Conversations that name no folder cannot be worked in, so the
                     // row is a heading rather than a door.
                     <span className="space-name is-fixed">{group.name}</span>
+                  ) : renamingThis ? (
+                    <input
+                      className="space-rename"
+                      value={nameDraft}
+                      aria-label="Folder name"
+                      autoFocus
+                      onChange={(event) => {
+                        setNameDraft(event.target.value);
+                      }}
+                      onKeyDown={(event) => {
+                        if (event.key === 'Enter') {
+                          event.preventDefault();
+                          commitName();
+                        }
+                        if (event.key === 'Escape') {
+                          event.preventDefault();
+                          setRenaming(undefined);
+                        }
+                      }}
+                      onBlur={commitName}
+                    />
                   ) : (
                     <button
                       type="button"
@@ -218,23 +310,57 @@ export function Rail({agent}: {agent: Agent}) {
                         setFolded((previous) => ({...previous, [group.key]: false}));
                         void startIn(group);
                       }}
+                      /* The keyboard's half of the drag: Alt with an arrow moves the row. */
+                      onKeyDown={(event) => {
+                        if (!event.altKey) {
+                          return;
+                        }
+                        const to =
+                          event.key === 'ArrowUp'
+                            ? at - 1
+                            : event.key === 'ArrowDown'
+                              ? at + 1
+                              : undefined;
+                        if (to === undefined || at === -1) {
+                          return;
+                        }
+                        if (to < 0 || to >= agent.spaces.spaces.length) {
+                          return;
+                        }
+                        event.preventDefault();
+                        void agent.moveSpace(group.spaceId ?? '', to);
+                      }}
                     >
                       {group.name}
                     </button>
                   )}
                   <span className="session-count">{group.sessions.length}</span>
                   {group.spaceId === undefined ? null : (
-                    <button
-                      type="button"
-                      className="space-drop"
-                      title={`Forget ${group.name} (${group.path ?? 'no path'}). Nothing on disk is removed.`}
-                      aria-label={`Forget ${group.name}`}
-                      onClick={() => {
-                        void agent.removeSpace(group.spaceId ?? '');
-                      }}
-                    >
-                      ×
-                    </button>
+                    <RowMenu
+                      label={`Actions for ${group.name}`}
+                      items={[
+                        {
+                          text: 'Rename this folder',
+                          onPick: () => {
+                            setNameDraft(group.name);
+                            setRenaming(group.spaceId);
+                          },
+                        },
+                        {
+                          text: 'Show it in the file manager',
+                          onPick: () => {
+                            void agent.revealSpace(group.spaceId ?? '');
+                          },
+                        },
+                        {
+                          text: 'Forget it',
+                          danger: true,
+                          onPick: () => {
+                            void agent.removeSpace(group.spaceId ?? '');
+                          },
+                        },
+                      ]}
+                    />
                   )}
                 </div>
 
@@ -296,37 +422,10 @@ export function Rail({agent}: {agent: Agent}) {
  * heavier than the thing it edits.
  */
 function SessionRow({agent, session}: {agent: Agent; session: SessionSummary}) {
-  const [menuAt, setMenuAt] = useState<{top: number; left: number}>();
   /** The title being typed, or nothing while the row is not being renamed. */
   const [draft, setDraft] = useState<string>();
   const damaged = session.problem !== undefined;
   const chosen = session.id === agent.selectedId;
-
-  /*
-   * The menu is fixed to the window rather than placed inside the row.
-   *
-   * The rail is a scroller, and a menu laid out inside it is cut off by the bottom of
-   * the list exactly when it is opened on the last conversation — which is the row
-   * somebody is most likely to be tidying up.
-   */
-  useEffect(() => {
-    if (menuAt === undefined) {
-      return;
-    }
-    const close = (): void => {
-      setMenuAt(undefined);
-    };
-    window.addEventListener('click', close);
-    window.addEventListener('resize', close);
-    window.addEventListener('scroll', close, true);
-    window.addEventListener('keydown', close);
-    return () => {
-      window.removeEventListener('click', close);
-      window.removeEventListener('resize', close);
-      window.removeEventListener('scroll', close, true);
-      window.removeEventListener('keydown', close);
-    };
-  }, [menuAt]);
 
   const commit = (): void => {
     const wanted = draft?.trim() ?? '';
@@ -385,21 +484,90 @@ function SessionRow({agent, session}: {agent: Agent; session: SessionSummary}) {
       <span className="session-count">
         {damaged ? '!' : session.messageCount}
       </span>
+      <RowMenu
+        label={`Actions for ${session.title}`}
+        items={[
+          {
+            text: 'Rename',
+            onPick: () => {
+              setDraft(session.title);
+            },
+          },
+          {
+            text: session.archived === true ? 'Put back in the rail' : 'Archive',
+            onPick: () => {
+              void agent.archiveSession(session.id, session.archived !== true);
+            },
+          },
+          {
+            text: 'Delete',
+            danger: true,
+            onPick: () => {
+              void agent.removeSession(session.id);
+            },
+          },
+        ]}
+      />
+    </li>
+  );
+}
+
+/**
+ * The ⋯ on a row, and the menu it opens.
+ *
+ * One component for both kinds of row: a conversation and a folder answer the same
+ * question — what can I do with this — and two copies of the positioning arithmetic
+ * would drift apart. The menu is fixed to the window rather than laid out inside the
+ * row, because the rail is a scroller and a menu inside it is cut off at the bottom
+ * exactly when it is opened on the last row of a long list.
+ */
+function RowMenu({
+  label,
+  items,
+}: {
+  label: string;
+  items: Array<{text: string; onPick: () => void; danger?: boolean}>;
+}) {
+  const [at, setAt] = useState<{top: number; left: number}>();
+
+  useEffect(() => {
+    if (at === undefined) {
+      return;
+    }
+    const close = (): void => {
+      setAt(undefined);
+    };
+    window.addEventListener('click', close);
+    window.addEventListener('resize', close);
+    window.addEventListener('scroll', close, true);
+    window.addEventListener('keydown', close);
+    return () => {
+      window.removeEventListener('click', close);
+      window.removeEventListener('resize', close);
+      window.removeEventListener('scroll', close, true);
+      window.removeEventListener('keydown', close);
+    };
+  }, [at]);
+
+  return (
+    <>
       <button
         type="button"
-        className="session-more"
-        aria-label={`Actions for ${session.title}`}
-        title="Rename, archive or delete"
+        className="row-more"
+        aria-haspopup="menu"
+        aria-expanded={at !== undefined}
+        aria-label={label}
+        title="More"
         onClick={(event) => {
           event.stopPropagation();
-          if (menuAt !== undefined) {
-            setMenuAt(undefined);
+          if (at !== undefined) {
+            setAt(undefined);
             return;
           }
           const rect = event.currentTarget.getBoundingClientRect();
-          const height = MENU_ITEMS * MENU_ROW + 8;
+          const height = items.length * MENU_ROW + 8;
           const below = rect.bottom + 4;
-          setMenuAt({
+          setAt({
             top:
               below + height > window.innerHeight
                 ? Math.max(4, rect.top - height - 4)
@@ -410,50 +578,33 @@ function SessionRow({agent, session}: {agent: Agent; session: SessionSummary}) {
       >
         ⋯
       </button>
-      {menuAt === undefined ? null : (
+      {at === undefined ? null : (
         <div
-          className="session-menu"
+          className="row-menu"
           role="menu"
-          style={{top: menuAt.top, left: menuAt.left}}
+          aria-label={label}
+          style={{top: at.top, left: at.left}}
         >
-          <button
-            type="button"
-            role="menuitem"
-            onClick={() => {
-              setMenuAt(undefined);
-              setDraft(session.title);
-            }}
-          >
-            Rename
-          </button>
-          <button
-            type="button"
-            role="menuitem"
-            onClick={() => {
-              setMenuAt(undefined);
-              void agent.archiveSession(session.id, session.archived !== true);
-            }}
-          >
-            {session.archived === true ? 'Put back in the rail' : 'Archive'}
-          </button>
-          <button
-            type="button"
-            role="menuitem"
-            className="menu-danger"
-            onClick={() => {
-              setMenuAt(undefined);
-              void agent.removeSession(session.id);
-            }}
-          >
-            Delete
-          </button>
+          {items.map((item) => (
+            <button
+              key={item.text}
+              type="button"
+              role="menuitem"
+              className={item.danger === true ? 'menu-danger' : undefined}
+              onClick={() => {
+                setAt(undefined);
+                item.onPick();
+              }}
+            >
+              {item.text}
+            </button>
+          ))}
         </div>
       )}
-    </li>
+    </>
   );
 }
 
-/* The menu's own measurements, so the flip above the row is arithmetic, not a guess. */
-const MENU_ITEMS = 3;
+/* The menu's own measurements, so flipping it above a row is arithmetic, not a guess. */
 const MENU_ROW = 28;
 const MENU_WIDTH = 168;

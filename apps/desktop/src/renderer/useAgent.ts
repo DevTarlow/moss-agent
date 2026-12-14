@@ -275,6 +275,38 @@ export function useAgent() {
     }
   }, []);
 
+  /** Renames a folder in the rail. Nothing it points at moves. */
+  const renameSpace = useCallback(async (spaceId: string, name: string) => {
+    try {
+      setSpaces(await window.moss.call('spaces.rename', {spaceId, name}));
+    } catch (error) {
+      setProblem(String((error as Error).message));
+    }
+  }, []);
+
+  /**
+   * Moves a space to a position in the list.
+   *
+   * The whole list comes back, because the order *is* the list: a window that reordered
+   * its own copy would disagree with the document the moment two moves crossed.
+   */
+  const moveSpace = useCallback(async (spaceId: string, toIndex: number) => {
+    try {
+      setSpaces(await window.moss.call('spaces.move', {spaceId, toIndex}));
+    } catch (error) {
+      setProblem(String((error as Error).message));
+    }
+  }, []);
+
+  /** Shows a folder in the desktop's own file manager. */
+  const revealSpace = useCallback(async (spaceId: string) => {
+    try {
+      await window.moss.call('spaces.reveal', {spaceId});
+    } catch (error) {
+      setProblem(String((error as Error).message));
+    }
+  }, []);
+
   const selectSpace = useCallback(async (spaceId: string) => {
     try {
       setSpaces(await window.moss.call('spaces.select', {spaceId}));
@@ -487,6 +519,9 @@ export function useAgent() {
     reloadSpaces,
     addSpace,
     removeSpace,
+    renameSpace,
+    moveSpace,
+    revealSpace,
     selectSpace,
     readTree,
   };

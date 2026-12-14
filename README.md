@@ -85,6 +85,13 @@ always the one the mark is on: the mark follows what you are reading. A conversa
 whose file cannot be read is listed as damaged with the line it is damaged at, rather
 than disappearing from the list it belongs to.
 
+**A folder has a name, a position and a menu.** The ⋯ on a folder's row renames it, shows
+it in your desktop's file manager, or forgets it. Renaming changes the label and nothing
+else: the row is a name over a path, and a conversation records the folder, so a rename
+cannot lose it one. Rows drag to reorder and `Alt` with `↑`/`↓` does the same from the
+keyboard; the order is the settings file's own, so it is still there tomorrow, and
+dragging a folder never changes what a conversation points at.
+
 **A conversation has a name and a menu.** The ⋯ on its row opens **Rename**, **Archive**
 and **Delete**. Renaming edits the row in place and writes a new line to the
 conversation rather than rewriting the first one, so the message it was started with is

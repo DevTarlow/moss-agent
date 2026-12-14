@@ -218,6 +218,65 @@ describe('the settings document', () => {
     expect(workspaceIn({spaces: []}, undefined)).toBeUndefined();
   });
 
+  /*
+   * A folder's name is its label and nothing else.
+   *
+   * The id is derived from the path, so a rename cannot make a conversation's record of
+   * where it works disagree with the folder — which is why this is a name and not a
+   * move, and why the path is asserted beside it.
+   */
+  it('renames a folder without touching its path or its id', async () => {
+    const store = new SettingsStore(root);
+    const added = await store.addSpace('/tmp/one');
+    const id = added.spaces[0]?.id ?? '';
+    const renamed = await store.renameSpace(id, 'garden');
+    expect(renamed.spaces[0]).toMatchObject({
+      id,
+      name: 'garden',
+      path: '/tmp/one',
+    });
+    // An empty name is not a rename, and a space that is not there is not an error.
+    expect((await store.renameSpace(id, '   ')).spaces[0]?.name).toBe('garden');
+    expect((await store.renameSpace('nope', 'x')).spaces).toHaveLength(1);
+  });
+
+  /*
+   * The order of the array is the order of the rail, in the file as well as in memory —
+   * there is no order field and no second copy to fall out of step with the list.
+   */
+  it('reorders the list, and the new order is what the file holds', async () => {
+    const store = new SettingsStore(root);
+    await store.addSpace('/tmp/one');
+    await store.addSpace('/tmp/two');
+    const three = await store.addSpace('/tmp/three');
+    const first = three.spaces[0]?.id ?? '';
+
+    const moved = await store.moveSpace(first, 2);
+    expect(moved.spaces.map((space) => space.path)).toEqual([
+      '/tmp/two',
+      '/tmp/three',
+      '/tmp/one',
+    ]);
+    const onDisk = JSON.parse(
+      await readFile(join(root, 'settings.json'), 'utf8'),
+    ) as {spaces: Array<{path: string}>};
+    expect(onDisk.spaces.map((space) => space.path)).toEqual([
+      '/tmp/two',
+      '/tmp/three',
+      '/tmp/one',
+    ]);
+
+    // A position past the end is the end, not a discarded move.
+    const far = await store.moveSpace(first, 99);
+    expect(far.spaces.map((space) => space.path)).toEqual([
+      '/tmp/two',
+      '/tmp/three',
+      '/tmp/one',
+    ]);
+    const back = await store.moveSpace(first, 0);
+    expect(back.spaces[0]?.path).toBe('/tmp/one');
+  });
+
   it('clears the sampling mode when given an empty string', async () => {
     const store = new SettingsStore(root);
     await store.save({samplingMode: 'direct'});

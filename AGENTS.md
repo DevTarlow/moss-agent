@@ -286,6 +286,15 @@ listed, and each one is here because a build got it wrong once.
     is the pre-spaces rule and the one the eval's throwaway install relies on, since its
     fixture names a folder and no conversation.
 
+    **The order of the list is the list, and a name is only a label.** `moveSpace` rewrites
+    the array; there is no order field and no index beside the document, which is why a
+    reordered install reads back in the same order from the file alone and why a drag
+    cannot change what a conversation points at. `renameSpace` touches `name` and nothing
+    else: the id is a hash of the path, so a rename is the one edit in this document that
+    cannot make a conversation's record of its folder disagree with the folder. The row is
+    the drag handle, and `Alt` with an arrow key is the same move from the keyboard — a
+    reordering that only a mouse can perform is a reordering half the people cannot do.
+
 30. **The first window is the only one with nothing to go on, and it carries the
     command.** The app starts no server and downloads no model, so a fresh install's
     first sentence is "No model server is answering" — which used to be a dead end,

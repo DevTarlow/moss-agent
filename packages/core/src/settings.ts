@@ -327,6 +327,60 @@ export class SettingsStore {
     });
   }
 
+  /**
+   * Renames a space.
+   *
+   * Only the label changes. The id is derived from the path, so a rename cannot make a
+   * conversation's record of the folder it works in disagree with the folder — which is
+   * why this is a name and not a move.
+   */
+  async renameSpace(spaceId: string, name: string): Promise<Settings> {
+    const current = await this.load();
+    const trimmed = name.trim();
+    if (trimmed.length === 0) {
+      return current;
+    }
+    if (!current.spaces.some((space) => space.id === spaceId)) {
+      return current;
+    }
+    return this.commit({
+      ...current,
+      spaces: current.spaces.map((space) =>
+        space.id === spaceId ? {...space, name: trimmed} : space,
+      ),
+    });
+  }
+
+  /**
+   * Moves a space to a position in the list.
+   *
+   * The array's order is the rail's order, so this is the whole of "reorder": no order
+   * field, no index beside the document, and every id stays exactly where it was because
+   * an id is a hash of a path rather than a position. `toIndex` is the index the space
+   * should end up at, which is what a drag onto a row means.
+   */
+  async moveSpace(spaceId: string, toIndex: number): Promise<Settings> {
+    const current = await this.load();
+    const from = current.spaces.findIndex((space) => space.id === spaceId);
+    if (from === -1 || !Number.isFinite(toIndex)) {
+      return current;
+    }
+    const to = Math.max(
+      0,
+      Math.min(current.spaces.length - 1, Math.trunc(toIndex)),
+    );
+    if (to === from) {
+      return current;
+    }
+    const moved = current.spaces[from];
+    if (moved === undefined) {
+      return current;
+    }
+    const spaces = current.spaces.filter((space) => space.id !== spaceId);
+    spaces.splice(to, 0, moved);
+    return this.commit({...current, spaces});
+  }
+
   /** The one place a document is written, and the one place a newer file is refused. */
   private async commit(next: Settings): Promise<Settings> {
     let raw: unknown;

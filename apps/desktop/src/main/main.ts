@@ -10,7 +10,7 @@
 import {join} from 'node:path';
 import {fileURLToPath} from 'node:url';
 
-import {app, BrowserWindow, dialog, ipcMain} from 'electron';
+import {app, BrowserWindow, dialog, ipcMain, shell} from 'electron';
 
 import {
   CORE_VERSION,
@@ -401,6 +401,9 @@ const TREE_CAP = 500;
 /** How long a name a conversation may be given. See `sessions.rename`. */
 const RENAME_MAX = 80;
 
+/** How long a name a folder may be given: a rail row, one line, 244 pixels. */
+const SPACE_NAME_MAX = 60;
+
 /**
  * One folder inside a space.
  *
@@ -715,6 +718,42 @@ ipcMain.handle(
       case 'spaces.select': {
         await settingsStore().save({activeSpaceId: spaceId(input.spaceId)});
         return spacesInfo();
+      }
+
+      case 'spaces.rename': {
+        const wanted = spaceId(input.spaceId);
+        const name =
+          typeof input.name === 'string' ? input.name.trim() : '';
+        if (name.length === 0) {
+          throw new Error('A folder needs a name.');
+        }
+        await settingsStore().renameSpace(wanted, name.slice(0, SPACE_NAME_MAX));
+        return spacesInfo();
+      }
+
+      case 'spaces.move': {
+        await settingsStore().moveSpace(
+          spaceId(input.spaceId),
+          typeof input.toIndex === 'number' ? input.toIndex : 0,
+        );
+        return spacesInfo();
+      }
+
+      case 'spaces.reveal': {
+        /*
+         * The path comes out of the document, never from the window: the window has no
+         * filesystem, and "show me this path" is the one call where a path from the
+         * renderer would be worth abusing.
+         */
+        const current = await settingsStore().load();
+        const space = current.spaces.find(
+          (entry) => entry.id === spaceId(input.spaceId),
+        );
+        if (space === undefined) {
+          throw new Error('That folder is not one of this install’s spaces.');
+        }
+        shell.showItemInFolder(space.path);
+        return undefined;
       }
 
       case 'spaces.remove': {

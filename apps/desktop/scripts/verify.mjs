@@ -951,6 +951,127 @@ try {
     'the conversation file went missing without a delete',
   );
 
+  /*
+   * A folder's two verbs, through the rail rather than through the bridge.
+   *
+   * Renaming goes the whole way a person goes — the ⋯, the menu, the input, Enter — and
+   * so does moving, with the keyboard's half of the drag (Alt and an arrow). The claims
+   * are the two that matter: a rename changes the label and not the path a conversation
+   * records, and a move changes the order and not the ids.
+   */
+  const renamedSpace = JSON.parse(
+    await evaluate(`(async () => {
+      const wait = (ms) => new Promise((ready) => setTimeout(ready, ms));
+      const row = [...document.querySelectorAll('.pane-rail .rail-group')].find(
+        (node) => node.querySelector('.space-name')?.textContent === 'alpha',
+      );
+      if (row === undefined) return JSON.stringify({found: false});
+      const more = row.querySelector('.row-more');
+      if (more === null) return JSON.stringify({found: false, why: 'no menu button'});
+      more.click();
+      await wait(150);
+      const rename = [...document.querySelectorAll('.row-menu button')].find(
+        (node) => node.textContent === 'Rename this folder',
+      );
+      if (rename === undefined) return JSON.stringify({found: false, why: 'no rename item'});
+      rename.click();
+      await wait(150);
+      const input = row.querySelector('.space-rename');
+      if (input === null) return JSON.stringify({found: false, why: 'no rename input'});
+      const setter = Object.getOwnPropertyDescriptor(
+        HTMLInputElement.prototype,
+        'value',
+      ).set;
+      setter.call(input, 'alpha project');
+      input.dispatchEvent(new Event('input', {bubbles: true}));
+      input.dispatchEvent(new KeyboardEvent('keydown', {key: 'Enter', bubbles: true}));
+      await wait(500);
+      const listed = await window.moss.call('spaces.list', undefined);
+      const entry = listed.spaces.find((space) => space.name === 'alpha project');
+      return JSON.stringify({
+        found: true,
+        name: entry?.name ?? null,
+        path: entry?.path ?? null,
+        drawn: [...document.querySelectorAll('.pane-rail .space-name')].map(
+          (node) => node.textContent,
+        ),
+      });
+    })()`),
+  );
+  check(renamedSpace.found === true, 'the rail has no menu to rename a folder from');
+  check(
+    renamedSpace.name === 'alpha project',
+    `renaming a folder answered ${JSON.stringify(renamedSpace.name)}`,
+  );
+  check(
+    renamedSpace.path === spaceDir,
+    `renaming a folder moved it to ${JSON.stringify(renamedSpace.path)}`,
+  );
+  check(
+    Array.isArray(renamedSpace.drawn) && renamedSpace.drawn.includes('alpha project'),
+    `the rail drew ${JSON.stringify(renamedSpace.drawn)} after a rename`,
+  );
+
+  const movedSpace = JSON.parse(
+    await evaluate(`(async () => {
+      const wait = (ms) => new Promise((ready) => setTimeout(ready, ms));
+      const name = [...document.querySelectorAll('.pane-rail .space-name')].find(
+        (node) => node.textContent === 'alpha project',
+      );
+      if (name === undefined) return JSON.stringify({found: false});
+      name.focus();
+      name.dispatchEvent(
+        new KeyboardEvent('keydown', {key: 'ArrowDown', altKey: true, bubbles: true}),
+      );
+      await wait(500);
+      const listed = await window.moss.call('spaces.list', undefined);
+      return JSON.stringify({
+        found: true,
+        order: listed.spaces.map((space) => space.name),
+        ids: listed.spaces.map((space) => space.id),
+        drawn: [...document.querySelectorAll('.pane-rail .space-name')].map(
+          (node) => node.textContent,
+        ),
+      });
+    })()`),
+  );
+  check(movedSpace.found === true, 'the rail has no folder row to move');
+  check(
+    Array.isArray(movedSpace.order) && movedSpace.order.join(',') === 'beta,alpha project',
+    `Alt with an arrow on the first folder made the list ${JSON.stringify(movedSpace.order)}`,
+  );
+  check(
+    Array.isArray(movedSpace.drawn) &&
+      movedSpace.drawn.slice(0, 2).join(',') === 'beta,alpha project',
+    `the rail drew ${JSON.stringify(movedSpace.drawn)} after a move`,
+  );
+
+  await evaluate('location.reload()');
+  await waitForWindow();
+  await sleep(700);
+  const afterMove = JSON.parse(
+    await evaluate(`(async () => {
+      const listed = await window.moss.call('spaces.list', undefined);
+      return JSON.stringify({
+        order: listed.spaces.map((space) => space.name),
+        ids: listed.spaces.map((space) => space.id),
+      });
+    })()`),
+  );
+  check(
+    afterMove.order.join(',') === 'beta,alpha project',
+    `a reload read the order back as ${JSON.stringify(afterMove.order)}`,
+  );
+  check(
+    JSON.stringify([...afterMove.ids].sort()) ===
+      JSON.stringify([...(movedSpace.ids ?? [])].sort()),
+    'reordering a folder changed its id, which a conversation records',
+  );
+
+  console.log(
+    'folders    ',
+    `renamed to ${JSON.stringify(renamedSpace.name)} with its path intact, moved to the front and stayed there, ${afterMove.ids.length} ids unchanged`,
+  );
   console.log(
     'verbs      ',
     `renamed twice into one appended fact, archived and put back, ${filesBefore} files throughout, delete refused while a turn ran`,

@@ -208,6 +208,18 @@ export interface AgentCallMap {
   'spaces.remove': {params: {spaceId: string}; result: SpacesInfo};
   /** Chooses the space a new conversation lands in. */
   'spaces.select': {params: {spaceId: string}; result: SpacesInfo};
+  /** Renames a folder in the rail. The path, the id and the files are untouched. */
+  'spaces.rename': {
+    params: {spaceId: string; name: string};
+    result: SpacesInfo;
+  };
+  /** Moves a space to a position in the list, which is the rail's order. */
+  'spaces.move': {
+    params: {spaceId: string; toIndex: number};
+    result: SpacesInfo;
+  };
+  /** Shows the folder in the desktop's file manager. */
+  'spaces.reveal': {params: {spaceId: string}; result: undefined};
   /**
    * One folder's contents, for the tree.
    *
