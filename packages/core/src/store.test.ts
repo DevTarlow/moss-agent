@@ -230,4 +230,31 @@ describe('the conversation files', () => {
     const body = await readFile(store.filePath(sessionId), 'utf8');
     expect(body.endsWith('\n')).toBe(true);
   });
+
+  it('searches conversation titles and message bodies and returns snippets', async () => {
+    const s1 = idFor(11);
+    const s2 = idFor(12);
+    await conversation(s1, 'Discuss quantum widgets');
+    await store.append(s1, [
+      {
+        id: 'm2',
+        sessionId: s1,
+        at,
+        turnId: 't1',
+        type: 'assistant.message',
+        author: 'Moss',
+        text: 'The calibration factor is 42.5 megahertz.',
+      },
+    ]);
+    await conversation(s2, 'Grocery list');
+
+    const hits = await store.search('megahertz');
+    expect(hits).toHaveLength(1);
+    expect(hits[0]?.sessionId).toBe(s1);
+    expect(hits[0]?.snippet).toContain('42.5 megahertz');
+
+    const titleHits = await store.search('grocery');
+    expect(titleHits).toHaveLength(1);
+    expect(titleHits[0]?.sessionId).toBe(s2);
+  });
 });

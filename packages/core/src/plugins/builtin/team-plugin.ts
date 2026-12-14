@@ -11,6 +11,7 @@ import {DEFAULT_BOT_ID, type BotAccentColor} from '../../bots/presets.js';
 import type {BotStore} from '../../bots/store.js';
 import type {TeamOrchestrator} from '../../team/orchestrator.js';
 import {failed, ok} from '../../tools/contract.js';
+import {proposeSkillTool} from '../../tools/skill-capture.js';
 import type {MossPlugin} from '../kernel.js';
 import type {PermissionPreset} from '../policy.js';
 
@@ -181,6 +182,8 @@ export const teamPlugin: MossPlugin = {
         );
       },
     });
+
+    ctx.registerTool(proposeSkillTool);
 
     ctx.contributePrompt(async ({botId}) => {
       const currentId = botId ?? DEFAULT_BOT_ID;

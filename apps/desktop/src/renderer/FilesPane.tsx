@@ -1,6 +1,6 @@
 import {useCallback, useEffect, useState} from 'react';
 
-import type {SpaceTree} from '@moss/core';
+import type {FilePreview, SpaceTree} from '@moss/core';
 
 import {RefreshIcon} from './icons';
 import type {Agent} from './useAgent';
@@ -38,10 +38,18 @@ function couldNotRead(request: string, error: unknown): SpaceTree {
  * answered. A reload draws the same pane from the same folder because the folder is
  * the settings document's and the tree is read from disk.
  */
-export function FilesPane({agent}: {agent: Agent}) {
+export function FilesPane({
+  agent,
+  onMentionFile,
+}: {
+  agent: Agent;
+  onMentionFile?: (relativePath: string) => void;
+}) {
   const [nodes, setNodes] = useState<Record<string, SpaceTree>>({});
   const [open, setOpen] = useState<Record<string, boolean>>({});
   const [busy, setBusy] = useState(false);
+  const [preview, setPreview] = useState<FilePreview>();
+  const [previewLoading, setPreviewLoading] = useState(false);
 
   /*
    * The one folder on screen, and no falling back to the first.
@@ -77,6 +85,30 @@ export function FilesPane({agent}: {agent: Agent}) {
   );
 
   const spaceId = active?.id;
+  useEffect(() => {
+    setPreview(undefined);
+  }, [spaceId]);
+
+  const openPreview = useCallback(
+    async (sid: string, relativePath: string) => {
+      setPreviewLoading(true);
+      try {
+        const res = await agent.readFilePreview(sid, relativePath);
+        setPreview(res);
+      } catch (error) {
+        setPreview({
+          path: relativePath,
+          text: '',
+          bytes: 0,
+          truncated: false,
+          problem: error instanceof Error ? error.message : String(error),
+        });
+      } finally {
+        setPreviewLoading(false);
+      }
+    },
+    [agent.readFilePreview],
+  );
   useEffect(() => {
     if (spaceId === undefined) {
       return;
@@ -177,13 +209,67 @@ export function FilesPane({agent}: {agent: Agent}) {
           <div className="files-tree">
             <Branch
               spaceId={active.id}
+              spaceRoot={active.path}
               request=""
               depth={0}
               nodes={nodes}
               open={open}
               onToggle={toggle}
+              onSelectFile={(relPath) => {
+                void openPreview(active.id, relPath);
+              }}
             />
           </div>
+          {preview !== undefined || previewLoading ? (
+            <div className="file-preview" role="region" aria-label="File preview">
+              <div className="file-preview-head">
+                <span className="file-preview-path" title={preview?.path ?? ''}>
+                  {preview?.path ?? 'Loading…'}
+                </span>
+                <div className="file-preview-actions">
+                  {preview !== undefined && onMentionFile !== undefined ? (
+                    <button
+                      type="button"
+                      className="button-quiet"
+                      onClick={() => {
+                        onMentionFile(preview.path);
+                      }}
+                    >
+                      Mention in chat
+                    </button>
+                  ) : null}
+                  <button
+                    type="button"
+                    className="button-quiet"
+                    aria-label="Close file preview"
+                    onClick={() => {
+                      setPreview(undefined);
+                    }}
+                  >
+                    Close
+                  </button>
+                </div>
+              </div>
+              {previewLoading ? (
+                <p className="space-quiet">Reading file…</p>
+              ) : preview?.problem !== undefined ? (
+                <p className="space-problem">{preview.problem}</p>
+              ) : preview?.binary === true ? (
+                <p className="space-quiet">
+                  Binary file ({String(preview.bytes)} bytes) — preview skipped.
+                </p>
+              ) : preview !== undefined ? (
+                <>
+                  <pre className="file-preview-body">{preview.text || '(empty file)'}</pre>
+                  {preview.truncated ? (
+                    <p className="space-quiet">
+                      Showing first 16 KB of {String(preview.bytes)} bytes.
+                    </p>
+                  ) : null}
+                </>
+              ) : null}
+            </div>
+          ) : null}
         </>
       )}
 
@@ -205,18 +291,22 @@ export function FilesPane({agent}: {agent: Agent}) {
  */
 function Branch({
   spaceId,
+  spaceRoot,
   request,
   depth,
   nodes,
   open,
   onToggle,
+  onSelectFile,
 }: {
   spaceId: string;
+  spaceRoot: string;
   request: string;
   depth: number;
   nodes: Record<string, SpaceTree>;
   open: Record<string, boolean>;
   onToggle: (spaceId: string, request: string) => Promise<void>;
+  onSelectFile: (relativePath: string) => void;
 }) {
   const tree = nodes[`${spaceId}:${request}`];
 
@@ -258,32 +348,53 @@ function Branch({
               title={entry.link === true ? `${child} — a link` : child}
             >
               {entry.dir ? (
-                <button
-                  type="button"
-                  className="space-twisty"
-                  aria-expanded={expanded}
-                  aria-label={expanded ? 'Fold this folder' : 'Open this folder'}
-                  onClick={() => {
-                    void onToggle(spaceId, child);
-                  }}
-                >
-                  {expanded ? '▾' : '▸'}
-                </button>
+                <>
+                  <button
+                    type="button"
+                    className="space-twisty"
+                    aria-expanded={expanded}
+                    aria-label={expanded ? 'Fold this folder' : 'Open this folder'}
+                    onClick={() => {
+                      void onToggle(spaceId, child);
+                    }}
+                  >
+                    {expanded ? '▾' : '▸'}
+                  </button>
+                  <span className="space-leaf-name">{entry.name}</span>
+                </>
               ) : (
-                <span className="space-twisty" aria-hidden="true">
-                  ·
-                </span>
+                <>
+                  <span className="space-twisty" aria-hidden="true">
+                    ·
+                  </span>
+                  <button
+                    type="button"
+                    className="space-leaf-name space-leaf-button"
+                    onClick={() => {
+                      const prefix = spaceRoot.endsWith('/')
+                        ? spaceRoot
+                        : `${spaceRoot}/`;
+                      const rel = child.startsWith(prefix)
+                        ? child.slice(prefix.length)
+                        : child;
+                      onSelectFile(rel);
+                    }}
+                  >
+                    {entry.name}
+                  </button>
+                </>
               )}
-              <span className="space-leaf-name">{entry.name}</span>
             </div>
             {expanded ? (
               <Branch
                 spaceId={spaceId}
+                spaceRoot={spaceRoot}
                 request={child}
                 depth={depth + 1}
                 nodes={nodes}
                 open={open}
                 onToggle={onToggle}
+                onSelectFile={onSelectFile}
               />
             ) : null}
           </li>

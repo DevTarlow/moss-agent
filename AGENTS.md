@@ -489,6 +489,7 @@ Each phase ends in something you can look at, and one commit.
 | 21  | Specialist bots, layered memory, ask_user & panel  | done |
 | 22  | Bot-to-bot collaboration & Team Rooms (plugin-team)| done |
 | 23  | First-party opt-in plugins (shell, web, MCP, schedules, Discord) | done |
+| 24  | UI polish: Command Palette (Ctrl+K), search, file preview, skill capture | done |
 
 ## The loop
 

@@ -89,7 +89,7 @@ pnpm test                              # Run unit tests across all packages
 pnpm typecheck                         # Type-check core and desktop packages
 pnpm --filter @moss/desktop verify     # Boot the real app and run scripted UI/IPC verification
 pnpm --filter @moss/desktop live       # Smoke-test against a live local model server
-pnpm --filter @moss/desktop eval       # Run 11 end-to-end agent evaluation jobs against your server
+pnpm --filter @moss/desktop eval       # Run 15 end-to-end agent evaluation jobs against your server
 pnpm --filter @moss/desktop package    # Build a Linux AppImage in apps/desktop/release/
 pnpm --filter @moss/desktop packaged   # Boot and verify the unpacked packaged build
 ```

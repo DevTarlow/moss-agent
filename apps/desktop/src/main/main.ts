@@ -72,7 +72,7 @@ import {
   discordPlugin,
 } from '@moss/core';
 import {randomUUID} from 'node:crypto';
-import {readdir, stat} from 'node:fs/promises';
+import {open, readdir, stat} from 'node:fs/promises';
 
 import type {
   AgentUiEvent,
@@ -1234,6 +1234,15 @@ ipcMain.handle(
         return sessionStore().list();
       }
 
+      case 'sessions.search': {
+        const q = typeof input.query === 'string' ? input.query : '';
+        const limit =
+          typeof input.limit === 'number' && Number.isFinite(input.limit)
+            ? input.limit
+            : 20;
+        return sessionStore().search(q, limit);
+      }
+
       case 'spaces.list':
         return spacesInfo();
 
@@ -1242,6 +1251,71 @@ ipcMain.handle(
           spaceId(input.spaceId),
           typeof input.path === 'string' ? input.path : undefined,
         );
+
+      case 'spaces.readPreview': {
+        const wantedSpace = spaceId(input.spaceId);
+        const relPath =
+          typeof input.path === 'string' ? input.path.trim() : '';
+        if (relPath.length === 0) {
+          throw new Error('A file path is required.');
+        }
+        const current = await settingsStore().load();
+        const space = current.spaces.find((entry) => entry.id === wantedSpace);
+        if (space === undefined) {
+          return {
+            path: relPath,
+            text: '',
+            bytes: 0,
+            truncated: false,
+            problem: 'That folder is not one of this install’s spaces.',
+          };
+        }
+        try {
+          const absolute = await resolveInsideWorkspace(space.path, relPath);
+          const handle = await open(absolute, 'r');
+          try {
+            const info = await handle.stat();
+            if (!info.isFile()) {
+              return {
+                path: relPath,
+                text: '',
+                bytes: 0,
+                truncated: false,
+                problem: 'Not a regular file.',
+              };
+            }
+            const MAX_PREVIEW_BYTES = 16_384;
+            const toRead = Math.min(info.size, MAX_PREVIEW_BYTES);
+            const buf = Buffer.alloc(toRead);
+            await handle.read(buf, 0, toRead, 0);
+            if (buf.subarray(0, Math.min(toRead, 4096)).includes(0)) {
+              return {
+                path: relPath,
+                text: '',
+                bytes: info.size,
+                truncated: false,
+                binary: true,
+              };
+            }
+            return {
+              path: relPath,
+              text: buf.toString('utf8'),
+              bytes: info.size,
+              truncated: info.size > MAX_PREVIEW_BYTES,
+            };
+          } finally {
+            await handle.close();
+          }
+        } catch (err) {
+          return {
+            path: relPath,
+            text: '',
+            bytes: 0,
+            truncated: false,
+            problem: err instanceof Error ? err.message : String(err),
+          };
+        }
+      }
 
       case 'spaces.select': {
         await settingsStore().save({activeSpaceId: spaceId(input.spaceId)});
@@ -1689,8 +1763,15 @@ function installMenu(): void {
           },
         },
         {
-          label: 'Find a conversation',
+          label: 'Command palette',
           accelerator: 'CmdOrCtrl+K',
+          click: () => {
+            broadcast({type: 'app.command', command: 'command-palette'});
+          },
+        },
+        {
+          label: 'Filter conversations',
+          accelerator: 'CmdOrCtrl+F',
           click: () => {
             broadcast({type: 'app.command', command: 'find-conversation'});
           },

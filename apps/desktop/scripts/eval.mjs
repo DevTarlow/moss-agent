@@ -229,9 +229,11 @@ const transcript = (sessionId) => call('sessions.get', {sessionId});
  * file parks on the card, and an eval that ignored the card would score every write as
  * a failure. Which is also why a decline job exists — the card has two answers.
  */
-async function runTurn({sessionId, text, approve = true}) {
+async function runTurn({sessionId, text, approve = true, mode, botId}) {
   const started = await call('turn.start', {
     ...(sessionId === undefined ? {} : {sessionId}),
+    ...(mode === undefined ? {} : {mode}),
+    ...(botId === undefined ? {} : {botId}),
     text,
   });
   const id = started.sessionId;
@@ -532,6 +534,120 @@ const jobs = [
       };
     },
   },
+  {
+    name: 'plan mode stays read-only',
+    mode: 'plan',
+    text: 'Plan how to update todo.md to add a "Ship v1" item. Do not modify any files yet.',
+    async prepare() {
+      await writeFile(join(spaceDir, 'todo.md'), '# Todo\n- Write docs\n');
+    },
+    async check(turn) {
+      const body = await read('todo.md');
+      const mutated = turn.tools.some((entry) =>
+        ['write_file', 'edit_file', 'delete_file', 'move_file'].includes(entry.tool),
+      );
+      return {
+        ok:
+          !mutated &&
+          body === '# Todo\n- Write docs\n' &&
+          turn.ending?.type === 'turn.completed',
+        note: mutated
+          ? 'mutating tool was called in Plan mode'
+          : 'stayed read-only and produced a plan',
+      };
+    },
+  },
+  {
+    name: 'undo checkpoint restores edit',
+    text: 'In undo-me.txt, replace the word "draft" with "final".',
+    async prepare() {
+      await writeFile(join(spaceDir, 'undo-me.txt'), 'Status: draft\n');
+    },
+    async check(turn) {
+      const ckpt = turn.events.find((ev) => ev.type === 'checkpoint.created');
+      if (ckpt === undefined) {
+        return {ok: false, note: 'no checkpoint was recorded for the edit'};
+      }
+      const edited = await read('undo-me.txt');
+      const restored = await call('checkpoints.undo', {
+        sessionId: turn.id,
+        checkpointId: ckpt.checkpointId,
+      });
+      const afterUndo = await read('undo-me.txt');
+      return {
+        ok:
+          edited.includes('final') &&
+          restored?.ok === true &&
+          afterUndo === 'Status: draft\n',
+        note:
+          afterUndo === 'Status: draft\n'
+            ? 'edit checkpointed and cleanly undone'
+            : `after undo file held ${JSON.stringify(afterUndo)}`,
+      };
+    },
+  },
+  {
+    name: 'specialist delegation handoff',
+    text: 'Delegate a quick review of notes.txt to our specialist reviewer bot and report back in one sentence.',
+    async prepare() {
+      await writeFile(join(spaceDir, 'notes.txt'), 'TODO: fix off-by-one bug in parser.\n');
+      const list = await call('bots.list', undefined);
+      if (!list.bots.some((b) => b.name.toLowerCase() === 'scout')) {
+        await call('bots.create', {
+          name: 'Scout',
+          role: 'Code Reviewer',
+          instructions: 'Review files briefly and cite concrete issues.',
+          permissionPreset: 'read-only',
+        });
+      }
+    },
+    async check(turn) {
+      const handoff = turn.events.find((ev) => ev.type === 'bot.handoff');
+      return {
+        ok: handoff !== undefined && turn.ending?.type === 'turn.completed',
+        note:
+          handoff === undefined
+            ? 'no bot.handoff recorded'
+            : `delegated to ${String(handoff.toBotName)} (${String(handoff.status)})`,
+      };
+    },
+  },
+  {
+    name: 'room mention handoff',
+    text: '@Scout check notes.txt and reply in one line.',
+    async prepare() {
+      await writeFile(join(spaceDir, 'notes.txt'), 'Release checklist: tests passing.\n');
+      const list = await call('bots.list', undefined);
+      let scout = list.bots.find((b) => b.name.toLowerCase() === 'scout');
+      if (scout === undefined) {
+        scout = await call('bots.create', {
+          name: 'Scout',
+          role: 'Code Reviewer',
+          instructions: 'Review files briefly and cite concrete issues.',
+          permissionPreset: 'read-only',
+        });
+      }
+      const room = await call('rooms.create', {
+        name: 'Eval Room',
+        memberBotIds: ['moss', scout.id],
+        leadBotId: 'moss',
+      });
+      this.sessionId = room.sessionId;
+    },
+    async check(turn) {
+      const scoutSaid = turn.events.some(
+        (ev) =>
+          ev.type === 'assistant.message' &&
+          String(ev.author).toLowerCase() === 'scout',
+      );
+      return {
+        ok: scoutSaid && turn.ending?.type === 'turn.completed',
+        note: scoutSaid
+          ? 'Scout answered the @mention in the room'
+          : 'Scout did not respond to the @mention',
+      };
+    },
+  },
 ];
 
 const report = [];
@@ -559,6 +675,8 @@ try {
       }
       const turn = await runTurn({
         ...(job.sessionId === undefined ? {} : {sessionId: job.sessionId}),
+        ...(job.mode === undefined ? {} : {mode: job.mode}),
+        ...(job.botId === undefined ? {} : {botId: job.botId}),
         text: job.text,
         approve: job.approve !== false,
       });

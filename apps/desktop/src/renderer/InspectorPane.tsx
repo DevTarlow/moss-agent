@@ -17,7 +17,13 @@ type InspectorTab = 'files' | 'bot' | 'activity';
  * Right-hand tabbed inspector: `Files` (Space tree), `Bot` / `Room` (white-box
  * profile & memory editor), and `Activity` (checkpoints & delegated handoffs).
  */
-export function InspectorPane({agent}: {agent: Agent}) {
+export function InspectorPane({
+  agent,
+  onMentionFile,
+}: {
+  agent: Agent;
+  onMentionFile?: (relativePath: string) => void;
+}) {
   const [tab, setTab] = useState<InspectorTab>('files');
   const activeSession = agent.sessions.find((s) => s.id === agent.selectedId);
   const isRoom = activeSession?.kind === 'room';
@@ -102,7 +108,7 @@ export function InspectorPane({agent}: {agent: Agent}) {
           aria-labelledby="tab-files"
           className="inspector-panel"
         >
-          <FilesPane agent={agent} />
+          <FilesPane agent={agent} onMentionFile={onMentionFile} />
         </div>
       ) : tab === 'activity' ? (
         <div

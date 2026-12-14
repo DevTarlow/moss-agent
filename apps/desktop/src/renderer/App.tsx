@@ -1,6 +1,7 @@
-import {useState} from 'react';
+import {useEffect, useState} from 'react';
 
 import {BotDialog} from './BotDialog';
+import {CommandPalette} from './CommandPalette';
 import {Composer} from './Composer';
 import {ErrorBoundary} from './ErrorBoundary';
 import {InspectorPane} from './InspectorPane';
@@ -25,6 +26,30 @@ export function App() {
   const [showModel, setShowModel] = useState(false);
   const [showNewBot, setShowNewBot] = useState(false);
   const [showNewRoom, setShowNewRoom] = useState(false);
+  const [showPalette, setShowPalette] = useState(false);
+  const [pendingInsert, setPendingInsert] = useState<{
+    text: string;
+    seq: number;
+  }>();
+
+  useEffect(() => {
+    if (agent.command?.name === 'command-palette') {
+      setShowPalette(true);
+    }
+  }, [agent.command]);
+
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent): void => {
+      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') {
+        event.preventDefault();
+        setShowPalette(true);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown);
+    };
+  }, []);
   const activeBot = agent.bots.find((bot) => bot.id === agent.shownBotId);
   const model = agent.model;
   const window2048 =
@@ -60,6 +85,17 @@ export function App() {
           <span className="brand-name">Moss Agent</span>
         </div>
         <div className="header-meta">
+          <button
+            type="button"
+            className="chip palette-trigger"
+            title="Command palette (Ctrl/Cmd+K)"
+            aria-label="Open command palette"
+            onClick={() => {
+              setShowPalette(true);
+            }}
+          >
+            Search · ⌘K
+          </button>
           {agent.info?.scripted === true ? (
             <span className="chip chip-warn">scripted turn</span>
           ) : null}
@@ -174,6 +210,7 @@ export function App() {
               running={agent.running}
               planMode={agent.planMode}
               mentionBots={roomMembers}
+              pendingInsert={pendingInsert}
               onTogglePlan={() => {
                 agent.setPlanMode((prev) => !prev);
               }}
@@ -190,7 +227,15 @@ export function App() {
           </section>
 
           <aside className="pane pane-files">
-            <InspectorPane agent={agent} />
+            <InspectorPane
+              agent={agent}
+              onMentionFile={(relativePath) => {
+                setPendingInsert((prev) => ({
+                  text: `\`${relativePath}\``,
+                  seq: (prev?.seq ?? 0) + 1,
+                }));
+              }}
+            />
           </aside>
         </ErrorBoundary>
       </main>
@@ -218,6 +263,24 @@ export function App() {
           agent={agent}
           onClose={() => {
             setShowNewRoom(false);
+          }}
+        />
+      ) : null}
+
+      {showPalette ? (
+        <CommandPalette
+          agent={agent}
+          onClose={() => {
+            setShowPalette(false);
+          }}
+          onOpenSettings={() => {
+            setShowModel(true);
+          }}
+          onNewBot={() => {
+            setShowNewBot(true);
+          }}
+          onNewRoom={() => {
+            setShowNewRoom(true);
           }}
         />
       ) : null}

@@ -81,6 +81,12 @@ export {
 export type {CreateBotInput, UpdateBotPatch} from './bots/store.js';
 export {ASK_USER_TOOL_NAME, askUserTool} from './tools/ask-user.js';
 export {
+  PROPOSE_SKILL_TOOL_NAME,
+  formatSkillDocument,
+  proposeSkillTool,
+  slugifySkillName,
+} from './tools/skill-capture.js';
+export {
   BotInboxStore,
   MAX_INBOX_NOTES,
   MAX_NOTE_CHARS,
@@ -320,8 +326,10 @@ export type {
   AgentCallResult,
   AgentUiEvent,
   AppInfo,
+  FilePreview,
   PendingGate,
   PluginSummary,
+  SessionSearchHit,
   SessionSummary,
   SessionTranscript,
   SpaceSummary,

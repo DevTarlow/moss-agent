@@ -25,6 +25,7 @@ import {open} from 'node:fs/promises';
 import type {GatePreview} from '../protocol.js';
 import type {ToolDefinition} from './contract.js';
 import {resolveInsideWorkspace} from './paths.js';
+import {formatSkillDocument, slugifySkillName} from './skill-capture.js';
 
 export interface GateDescription {
   hint: string;
@@ -254,6 +255,22 @@ export async function describeGate(
         : '';
       return {
         hint: `This creates a Team Room "${name}" with bots: ${members || '(none listed)'}.`,
+      };
+    }
+
+    case 'propose_skill': {
+      const slug = slugifySkillName(asText(args.name) ?? 'skill') || 'skill';
+      const description = asText(args.description) ?? '';
+      const body = asText(args.body) ?? '';
+      const doc = formatSkillDocument({slug, description, body});
+      const relative = `.agents/skills/${slug}/SKILL.md`;
+      return {
+        hint: `This saves a reusable Space skill at ${relative}.`,
+        preview: previewOf({
+          after: excerpt(doc),
+          afterLabel: relative,
+          note: humanBytes(doc.length),
+        }),
       };
     }
 

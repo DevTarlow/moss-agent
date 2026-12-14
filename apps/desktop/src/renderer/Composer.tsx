@@ -14,6 +14,7 @@ export function Composer({
   running,
   planMode = false,
   mentionBots = [],
+  pendingInsert,
   onTogglePlan,
   onSend,
   onSteer,
@@ -22,6 +23,7 @@ export function Composer({
   running: boolean;
   planMode?: boolean;
   mentionBots?: readonly BotProfile[];
+  pendingInsert?: {text: string; seq: number};
   onTogglePlan?: () => void;
   onSend: (text: string) => void;
   onSteer?: (text: string) => void;
@@ -30,6 +32,17 @@ export function Composer({
   const [text, setText] = useState('');
   const [mentionIdx, setMentionIdx] = useState(0);
   const box = useRef<HTMLTextAreaElement>(null);
+
+  useEffect(() => {
+    if (pendingInsert === undefined || pendingInsert.text.length === 0) {
+      return;
+    }
+    setText((prev) => {
+      const sep = prev.length > 0 && !/\s$/u.test(prev) ? ' ' : '';
+      return `${prev}${sep}${pendingInsert.text} `;
+    });
+    box.current?.focus();
+  }, [pendingInsert]);
 
   useEffect(() => {
     const active = document.activeElement;

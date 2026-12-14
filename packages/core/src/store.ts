@@ -19,7 +19,7 @@ import {join} from 'node:path';
 
 import {parseSessionEvent, pendingGatesIn, pendingQuestionsIn} from './events.js';
 import type {SessionEvent} from './events.js';
-import type {SessionSummary} from './protocol.js';
+import type {SessionSearchHit, SessionSummary} from './protocol.js';
 
 /** The log could not be read, and the reason is worth showing. */
 export class SessionLogError extends Error {
@@ -357,6 +357,76 @@ export class FileSessionStore {
     return summaries.sort((left, right) =>
       right.updatedAt.localeCompare(left.updatedAt),
     );
+  }
+
+  /**
+   * Full-text search across stored conversation titles and message bodies.
+   * Skips archived sessions, delegation child traces, and unreadable logs.
+   */
+  async search(query: string, limit = 20): Promise<SessionSearchHit[]> {
+    const needle = query.trim().toLowerCase();
+    if (needle.length === 0) {
+      return [];
+    }
+    const maxHits = Math.max(1, Math.min(50, limit));
+    const list = await this.list();
+    const hits: SessionSearchHit[] = [];
+
+    for (const summary of list) {
+      if (hits.length >= maxHits) {
+        break;
+      }
+      if (
+        summary.archived ||
+        summary.kind === 'delegation' ||
+        summary.problem !== undefined
+      ) {
+        continue;
+      }
+      if (summary.title.toLowerCase().includes(needle)) {
+        hits.push({
+          sessionId: summary.id,
+          title: summary.title,
+          ...(summary.spaceId === undefined ? {} : {spaceId: summary.spaceId}),
+          ...(summary.botId === undefined ? {} : {botId: summary.botId}),
+          snippet: summary.title,
+          at: summary.updatedAt,
+        });
+        continue;
+      }
+      try {
+        const events = await this.read(summary.id);
+        for (let i = events.length - 1; i >= 0; i -= 1) {
+          const ev = events[i];
+          if (
+            ev === undefined ||
+            (ev.type !== 'user.message' && ev.type !== 'assistant.message')
+          ) {
+            continue;
+          }
+          const idx = ev.text.toLowerCase().indexOf(needle);
+          if (idx === -1) {
+            continue;
+          }
+          const start = Math.max(0, idx - 40);
+          const end = Math.min(ev.text.length, idx + needle.length + 80);
+          const prefix = start > 0 ? '…' : '';
+          const suffix = end < ev.text.length ? '…' : '';
+          hits.push({
+            sessionId: summary.id,
+            title: summary.title,
+            ...(summary.spaceId === undefined ? {} : {spaceId: summary.spaceId}),
+            ...(summary.botId === undefined ? {} : {botId: summary.botId}),
+            snippet: `${prefix}${ev.text.slice(start, end).replace(/\s+/gu, ' ').trim()}${suffix}`,
+            at: ev.at,
+          });
+          break;
+        }
+      } catch {
+        // Damaged logs are already surfaced by `list()`.
+      }
+    }
+    return hits;
   }
 }
 

@@ -211,13 +211,21 @@ export function SettingsCard({
           </button>
         </div>
 
+        <nav className="settings-nav" aria-label="Settings sections">
+          <a href="#settings-section-model">Models</a>
+          <a href="#settings-section-turns">Budgets</a>
+          <a href="#settings-section-memory">Memory</a>
+          <a href="#settings-section-spaces">Spaces</a>
+          <a href="#settings-section-plugins">Plugins</a>
+        </nav>
+
         {problem === undefined ? null : (
           <p className="status-bad" role="alert">
             {problem}
           </p>
         )}
 
-        <section className="group">
+        <section className="group" id="settings-section-model">
           <h3>Model server</h3>
           <p className="group-note">
             The app does not start or download a model. Point it at the server
@@ -491,7 +499,7 @@ export function SettingsCard({
           </div>
         </section>
 
-        <section className="group">
+        <section className="group" id="settings-section-turns">
           <h3>Each turn</h3>
           <p className="group-note">
             How the model is asked to sample, and what a turn may spend. A turn
@@ -568,7 +576,7 @@ export function SettingsCard({
           </div>
         </section>
 
-        <section className="group">
+        <section className="group" id="settings-section-memory">
           <h3 id="settings-memory">Memory</h3>
           <p className="group-note">
             Everything here goes into every prompt, so it is facts rather than
@@ -617,7 +625,7 @@ export function SettingsCard({
           </div>
         </section>
 
-        <section className="group">
+        <section className="group" id="settings-section-spaces">
           <h3>Spaces</h3>
           <p className="group-note">
             Every file tool is confined to the folder a conversation is working
@@ -670,7 +678,7 @@ export function SettingsCard({
           </div>
         </section>
 
-        <section className="group">
+        <section className="group" id="settings-section-plugins">
           <h3>Plugins</h3>
           <p className="group-note">
             Plugins add tools, prompt extensions, model profiles, or external

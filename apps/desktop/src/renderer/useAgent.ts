@@ -77,7 +77,7 @@ export function useAgent() {
    * for the same thing twice is two requests rather than no change at all.
    */
   const [command, setCommand] = useState<{
-    name: 'new-conversation' | 'find-conversation';
+    name: 'new-conversation' | 'find-conversation' | 'command-palette';
     nonce: number;
   }>();
   const commands = useRef(0);
@@ -543,6 +543,23 @@ export function useAgent() {
     [],
   );
 
+  /** Capped, read-only preview of a file inside a Space. */
+  const readFilePreview = useCallback(
+    async (spaceId: string, path: string) =>
+      window.moss.call('spaces.readPreview', {spaceId, path}),
+    [],
+  );
+
+  /** Full-text search across stored conversations. */
+  const searchSessions = useCallback(
+    async (query: string, limit?: number) =>
+      window.moss.call('sessions.search', {
+        query,
+        ...(limit === undefined ? {} : {limit}),
+      }),
+    [],
+  );
+
   /**
    * Saves an address and reports what is there.
    *
@@ -892,5 +909,7 @@ export function useAgent() {
     revealSpace,
     selectSpace,
     readTree,
+    readFilePreview,
+    searchSessions,
   };
 }

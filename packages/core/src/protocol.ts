@@ -206,6 +206,27 @@ export interface SpaceTree {
   problem?: string;
 }
 
+/** One full-text hit across stored conversation logs. */
+export interface SessionSearchHit {
+  sessionId: string;
+  title: string;
+  spaceId?: string;
+  botId?: string;
+  snippet: string;
+  at: string;
+}
+
+/** Capped, read-only preview of a file inside a Space. */
+export interface FilePreview {
+  /** Relative path inside the Space. */
+  path: string;
+  text: string;
+  bytes: number;
+  truncated: boolean;
+  binary?: boolean;
+  problem?: string;
+}
+
 /**
  * Every call the window may make, with the parameters and the answer.
  *
@@ -235,6 +256,11 @@ export interface AgentCallMap {
   };
   /** Deletes the conversation's file, after a confirmation that names it. */
   'sessions.remove': {params: {sessionId: string}; result: SessionSummary[]};
+  /** Full-text search across conversation titles and messages. */
+  'sessions.search': {
+    params: {query: string; limit?: number};
+    result: SessionSearchHit[];
+  };
   /** Answers with the conversation's id, so a first message can navigate to it. */
   'turn.start': {
     params: {
@@ -309,6 +335,11 @@ export interface AgentCallMap {
   'spaces.tree': {
     params: {spaceId: string; path?: string};
     result: SpaceTree;
+  };
+  /** Capped, read-only preview of one file inside a Space, confined via resolveInsideWorkspace. */
+  'spaces.readPreview': {
+    params: {spaceId: string; path: string};
+    result: FilePreview;
   };
   /** The settings document as it stands, for the one settings screen. */
   'settings.get': {params: undefined; result: Settings};
@@ -445,7 +476,7 @@ export type AgentUiEvent =
    */
   | {
       type: 'app.command';
-      command: 'new-conversation' | 'find-conversation';
+      command: 'new-conversation' | 'find-conversation' | 'command-palette';
     }
   | {type: 'session.changed'; sessionId: string}
   | {

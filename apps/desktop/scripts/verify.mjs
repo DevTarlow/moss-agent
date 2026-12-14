@@ -1496,6 +1496,65 @@ try {
     `listing ${String(listing.cold.rows)} conversations twice gave ${String(listing.warm.rows)}`,
   );
 
+  /*
+   * Phase 21–24 checks: Command Palette (Ctrl+K modal dialog + focus + Escape),
+   * full-text cross-session search, Inspector tabs, and inline File Preview.
+   */
+  const phase24 = JSON.parse(
+    await evaluate(`(async () => {
+      const trigger = document.querySelector('.palette-trigger');
+      trigger?.click();
+      await new Promise((r) => setTimeout(r, 120));
+      const dialog = document.querySelector('dialog.palette-dialog');
+      const open = dialog instanceof HTMLDialogElement && dialog.open;
+      const focusedInput = document.activeElement?.id === 'palette-input';
+      const itemCount = document.querySelectorAll('.palette-item').length;
+      if (dialog instanceof HTMLDialogElement && dialog.open) {
+        dialog.close();
+      }
+      await new Promise((r) => setTimeout(r, 80));
+      const closedAfter = document.querySelector('dialog.palette-dialog') === null;
+
+      const tabs = [...document.querySelectorAll('[role="tab"]')].map((n) => n.textContent);
+      const searchHits = await window.moss.call('sessions.search', {query: 'seeded conversation', limit: 5});
+
+      const firstFileBtn = document.querySelector('.space-leaf-button');
+      firstFileBtn?.click();
+      await new Promise((r) => setTimeout(r, 200));
+      const previewVisible = document.querySelector('.file-preview-body') !== null;
+
+      return JSON.stringify({
+        open,
+        focusedInput,
+        itemCount,
+        closedAfter,
+        tabs,
+        searchHits: searchHits.length,
+        previewVisible,
+      });
+    })()`),
+  );
+  check(
+    phase24.open && phase24.focusedInput && phase24.itemCount >= 4 && phase24.closedAfter,
+    `command palette check failed: ${JSON.stringify(phase24)}`,
+  );
+  check(
+    Array.isArray(phase24.tabs) && phase24.tabs.length === 3,
+    `expected 3 inspector tabs, got ${JSON.stringify(phase24.tabs)}`,
+  );
+  check(
+    phase24.searchHits >= 1,
+    `sessions.search returned ${String(phase24.searchHits)} hits for seeded conversations`,
+  );
+  check(
+    phase24.previewVisible,
+    'clicking a file in the Files pane did not open the inline preview',
+  );
+
+  console.log(
+    'palette    ',
+    `modal opened (${String(phase24.itemCount)} items, focused input), ${String(phase24.tabs.length)} inspector tabs, ${String(phase24.searchHits)} search hits, file preview ${String(phase24.previewVisible)}`,
+  );
   console.log(
     'keyboard   ',
     `Arrow moved between ${String(keyboard.rows)} rows behind ${String(keyboard.stops)} tab stop, ArrowRight reached the row menu, one row marked as the one on screen`,
