@@ -6,11 +6,13 @@ import type {
   ModelStatus,
   PendingGate,
   ReferenceServer,
+  RestoreResult,
   SessionEvent,
   SessionSummary,
   Settings,
   SpaceTree,
   SpacesInfo,
+  TurnMode,
 } from '@moss/core';
 
 import {latestUiEvent, onUiEvent} from './events';
@@ -51,6 +53,8 @@ export function useAgent() {
   const [selectedId, setSelectedId] = useState<string>();
   const [events, setEvents] = useState<SessionEvent[]>([]);
   const [gates, setGates] = useState<PendingGate[]>([]);
+  const [interrupted, setInterrupted] = useState(false);
+  const [planMode, setPlanMode] = useState(false);
   const [live, setLive] = useState<Live>(NO_LIVE);
   const [running, setRunning] = useState(false);
   const [problem, setProblem] = useState<string>();
@@ -173,6 +177,7 @@ export function useAgent() {
       setSelectedId(sessionId);
       setEvents(transcript.events);
       setGates(transcript.pendingGates);
+      setInterrupted(transcript.interrupted === true);
       resetLive();
       setProblem(undefined);
     } catch (error) {
@@ -186,6 +191,7 @@ export function useAgent() {
     setSelectedId(undefined);
     setEvents([]);
     setGates([]);
+    setInterrupted(false);
     resetLive();
     setProblem(undefined);
   }, []);
@@ -297,9 +303,11 @@ export function useAgent() {
   }, [refresh]);
 
   const send = useCallback(
-    async (text: string) => {
+    async (text: string, modeOverride?: TurnMode) => {
       setProblem(undefined);
+      setInterrupted(false);
       setRunning(true);
+      const mode: TurnMode = modeOverride ?? (planMode ? 'plan' : 'normal');
       try {
         /*
          * A new conversation is born in the selected space, and records it, so the
@@ -314,6 +322,7 @@ export function useAgent() {
           ...(selected.current === undefined && spaces.activeId !== undefined
             ? {spaceId: spaces.activeId}
             : {}),
+          mode,
           text,
         });
         if (selected.current === undefined) {
@@ -326,7 +335,62 @@ export function useAgent() {
         setRunning(false);
       }
     },
-    [open, refresh, spaces.activeId],
+    [open, planMode, refresh, spaces.activeId],
+  );
+
+  const steer = useCallback(async (text: string) => {
+    const sessionId = selected.current;
+    if (sessionId === undefined) {
+      return;
+    }
+    try {
+      await window.moss.call('turn.steer', {sessionId, text});
+    } catch (error) {
+      setProblem(String((error as Error).message));
+    }
+  }, []);
+
+  const dismissInterrupted = useCallback(async () => {
+    const sessionId = selected.current;
+    if (sessionId === undefined) {
+      return;
+    }
+    try {
+      const transcript = await window.moss.call('turn.dismissInterrupted', {
+        sessionId,
+      });
+      seen.current = new Set(transcript.events.map((event) => event.id));
+      setEvents(transcript.events);
+      setGates(transcript.pendingGates);
+      setInterrupted(transcript.interrupted === true);
+    } catch (error) {
+      setProblem(String((error as Error).message));
+    }
+  }, []);
+
+  const undoCheckpoint = useCallback(
+    async (checkpointId: string, force = false): Promise<RestoreResult> => {
+      const sessionId = selected.current;
+      if (sessionId === undefined) {
+        return {ok: false, message: 'No conversation is open.'};
+      }
+      try {
+        const res = await window.moss.call('checkpoints.undo', {
+          sessionId,
+          checkpointId,
+          force,
+        });
+        if (!res.ok && res.drifted !== true && res.message !== undefined) {
+          setProblem(res.message);
+        }
+        return res;
+      } catch (error) {
+        const message = String((error as Error).message);
+        setProblem(message);
+        return {ok: false, message};
+      }
+    },
+    [],
   );
 
   const answer = useCallback(
@@ -605,6 +669,9 @@ export function useAgent() {
     selectedId,
     events,
     gates,
+    interrupted,
+    planMode,
+    setPlanMode,
     live,
     running,
     problem,
@@ -615,6 +682,9 @@ export function useAgent() {
     open,
     startNew,
     send,
+    steer,
+    dismissInterrupted,
+    undoCheckpoint,
     answer,
     stop,
     renameSession,

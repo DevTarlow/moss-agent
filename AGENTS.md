@@ -483,6 +483,7 @@ Each phase ends in something you can look at, and one commit.
 | 15  | Focus, contrast, and a sheet that is a dialog     | done  |
 | 16  | What a token costs, and how an answer is drawn    | done  |
 | 17  | The platform's own controls, and the menu         | done  |
+| 18  | Hardening: checkpoints, steer, recovery, Plan mode | done |
 
 ## The loop
 

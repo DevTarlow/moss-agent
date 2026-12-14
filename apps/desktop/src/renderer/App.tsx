@@ -109,6 +109,7 @@ export function App() {
               scripted={agent.info?.scripted === true}
               events={agent.events}
               gates={agent.gates}
+              interrupted={agent.interrupted}
               live={agent.live}
               model={agent.model}
               start={agent.startServer}
@@ -121,11 +122,27 @@ export function App() {
               onAnswer={(callId, confirmed) => {
                 void agent.answer(callId, confirmed);
               }}
+              onUndo={(checkpointId, force) =>
+                agent.undoCheckpoint(checkpointId, force)
+              }
+              onResumeInterrupted={() => {
+                void agent.send('Continue where you left off.');
+              }}
+              onDismissInterrupted={() => {
+                void agent.dismissInterrupted();
+              }}
             />
             <Composer
               running={agent.running}
+              planMode={agent.planMode}
+              onTogglePlan={() => {
+                agent.setPlanMode((prev) => !prev);
+              }}
               onSend={(text) => {
                 void agent.send(text);
+              }}
+              onSteer={(text) => {
+                void agent.steer(text);
               }}
               onStop={() => {
                 void agent.stop();

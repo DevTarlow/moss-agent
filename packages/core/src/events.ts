@@ -96,6 +96,8 @@ export const turnStartedSchema = z.object({
   type: z.literal('turn.started'),
   /** Who answered, so a log read months later names the agent. */
   agentName: z.string().min(1),
+  /** Optional turn mode: `plan` restricts tools to read-only exploration. */
+  mode: z.enum(['normal', 'plan']).optional(),
 });
 
 export const assistantMessageSchema = z.object({
@@ -166,6 +168,49 @@ export const approvalDecidedSchema = z.object({
   synthetic: z.boolean().optional(),
 });
 
+/** Pre-mutation file snapshot recorded right after a mutating tool succeeds. */
+export const checkpointCreatedSchema = z.object({
+  ...turnBase,
+  type: z.literal('checkpoint.created'),
+  checkpointId: z.string().min(1),
+  callId: z.string().min(1),
+  tool: z.string().min(1),
+  paths: z.array(z.string().min(1)),
+});
+
+/** Recorded when the person clicks Undo on a checkpoint. */
+export const checkpointRevertedSchema = z.object({
+  ...base,
+  type: z.literal('checkpoint.reverted'),
+  checkpointId: z.string().min(1),
+  paths: z.array(z.string().min(1)),
+});
+
+/** A mid-turn redirect sent by the person while a turn is running. */
+export const userSteerSchema = z.object({
+  ...turnBase,
+  type: z.literal('user.steer'),
+  text: z.string().min(1),
+});
+
+/** A structured question posed by an agent (`ask_user`) waiting on the person. */
+export const questionRequestedSchema = z.object({
+  ...turnBase,
+  type: z.literal('question.requested'),
+  callId: z.string().min(1),
+  question: z.string().min(1),
+  options: z.array(z.string().min(1)).optional(),
+  allowFreeform: z.boolean().optional(),
+});
+
+export const questionAnsweredSchema = z.object({
+  ...turnBase,
+  type: z.literal('question.answered'),
+  callId: z.string().min(1),
+  answer: z.string(),
+  synthetic: z.boolean().optional(),
+});
+
 /**
  * What a turn cost, on the event that ends it.
  *
@@ -208,12 +253,17 @@ export const sessionEventSchema = z.discriminatedUnion('type', [
   sessionRenamedSchema,
   sessionArchivedSchema,
   userMessageSchema,
+  userSteerSchema,
   turnStartedSchema,
   assistantMessageSchema,
   toolCallSchema,
   toolResultSchema,
   approvalRequestedSchema,
   approvalDecidedSchema,
+  checkpointCreatedSchema,
+  checkpointRevertedSchema,
+  questionRequestedSchema,
+  questionAnsweredSchema,
   turnCompletedSchema,
   turnFailedSchema,
   turnAbortedSchema,
@@ -226,7 +276,12 @@ export type ApprovalRequested = Extract<
   SessionEvent,
   {type: 'approval.requested'}
 >;
+export type QuestionRequested = Extract<
+  SessionEvent,
+  {type: 'question.requested'}
+>;
 export type SummaryEvent = Extract<SessionEvent, {type: 'summary'}>;
+export type TurnMode = 'normal' | 'plan';
 
 /** A parsed event, or a sentence naming why it cannot be trusted. */
 export function parseSessionEvent(
@@ -378,4 +433,66 @@ export function unansweredCallsIn(
     }
   }
   return out;
+}
+
+/** The mode of the newest turn, defaulting to `normal`. */
+export function turnModeOf(events: readonly SessionEvent[]): TurnMode {
+  for (let index = events.length - 1; index >= 0; index -= 1) {
+    const event = events[index];
+    if (event?.type === 'turn.started') {
+      return event.mode ?? 'normal';
+    }
+  }
+  return 'normal';
+}
+
+/** Pending `ask_user` questions in the newest turn. */
+export function pendingQuestionsIn(
+  events: readonly SessionEvent[],
+): QuestionRequested[] {
+  const turn = newestTurnEvents(events);
+  const answered = new Set(
+    turn
+      .filter(
+        (event) =>
+          event.type === 'question.answered' || event.type === 'tool.result',
+      )
+      .map((event) => event.callId),
+  );
+  return turn.filter(
+    (event): event is QuestionRequested =>
+      event.type === 'question.requested' && !answered.has(event.callId),
+  );
+}
+
+/**
+ * Returns details if the newest turn started and never finished, with no pending
+ * approval or question card waiting — the exact fingerprint of a process crash or
+ * force-quit mid-turn.
+ */
+export function interruptedTurnIn(
+  events: readonly SessionEvent[],
+): {turnId: string; startedAt: string; unansweredCalls: number} | undefined {
+  const turn = newestTurnEvents(events);
+  const started = turn.find((event) => event.type === 'turn.started');
+  if (started === undefined) {
+    return undefined;
+  }
+  const finished = turn.some(
+    (event) =>
+      event.type === 'turn.completed' ||
+      event.type === 'turn.failed' ||
+      event.type === 'turn.aborted',
+  );
+  if (finished) {
+    return undefined;
+  }
+  if (pendingGatesIn(events).length > 0 || pendingQuestionsIn(events).length > 0) {
+    return undefined;
+  }
+  return {
+    turnId: started.turnId,
+    startedAt: started.at,
+    unansweredCalls: unansweredCallsIn(events).length,
+  };
 }

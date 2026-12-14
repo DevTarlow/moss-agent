@@ -1,9 +1,18 @@
-import {Fragment, memo, useEffect, useLayoutEffect, useMemo, useRef} from 'react';
+import {
+  Fragment,
+  memo,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 
 import type {
   ModelStatus,
   PendingGate,
   ReferenceServer,
+  RestoreResult,
   SessionEvent,
 } from '@moss/core';
 
@@ -49,6 +58,7 @@ const STAMPED = new Set<SessionEvent['type']>([
 export function Transcript({
   events,
   gates,
+  interrupted = false,
   live,
   scripted,
   model,
@@ -56,9 +66,14 @@ export function Transcript({
   onRetry,
   onOpenSettings,
   onAnswer,
+  onUndo,
+  onResumeInterrupted,
+  onDismissInterrupted,
 }: {
   events: SessionEvent[];
   gates: PendingGate[];
+  /** True when the newest turn was interrupted by an unclean exit. */
+  interrupted?: boolean;
   live: Live;
   /** Whether the turn behind this conversation is the canned one. */
   scripted: boolean;
@@ -69,8 +84,15 @@ export function Transcript({
   onRetry: () => void;
   onOpenSettings: () => void;
   onAnswer: (callId: string, confirmed: boolean) => void;
+  onUndo?: (checkpointId: string, force?: boolean) => Promise<RestoreResult>;
+  onResumeInterrupted?: () => void;
+  onDismissInterrupted?: () => void;
 }) {
   const pane = useRef<HTMLDivElement>(null);
+  const [driftConfirm, setDriftConfirm] = useState<{
+    checkpointId: string;
+    message: string;
+  }>();
 
   /*
    * The conversation follows its newest row, unless the person has scrolled up to
@@ -174,6 +196,27 @@ export function Transcript({
     () => new Map(gates.map((gate) => [gate.callId, gate])),
     [gates],
   );
+  const checkpointsByCall = useMemo(() => {
+    const map = new Map<
+      string,
+      Extract<SessionEvent, {type: 'checkpoint.created'}>
+    >();
+    for (const event of events) {
+      if (event.type === 'checkpoint.created') {
+        map.set(event.callId, event);
+      }
+    }
+    return map;
+  }, [events]);
+  const revertedCheckpoints = useMemo(() => {
+    const set = new Set<string>();
+    for (const event of events) {
+      if (event.type === 'checkpoint.reverted') {
+        set.add(event.checkpointId);
+      }
+    }
+    return set;
+  }, [events]);
   /*
    * Which rows open a day.
    *
@@ -306,6 +349,17 @@ export function Transcript({
               </Fragment>
             );
 
+          case 'user.steer':
+            return (
+              <div className="row row-user" key={event.id}>
+                <div className="bubble bubble-user bubble-steer">
+                  <span className="steer-tag">Follow-up</span>
+                  {event.text}
+                </div>
+                <Stamp at={event.at} />
+              </div>
+            );
+
           case 'assistant.message':
             return (
               <Fragment key={event.id}>
@@ -334,6 +388,10 @@ export function Transcript({
           case 'tool.call': {
             const result = results.get(event.callId);
             const gate = waiting.get(event.callId);
+            const checkpoint = checkpointsByCall.get(event.callId);
+            const reverted =
+              checkpoint !== undefined &&
+              revertedCheckpoints.has(checkpoint.checkpointId);
             /*
              * A call that finished fine is the ordinary case, and saying "ok" on every
              * one of them is a column of the same word with a clock beside it. It stays
@@ -349,6 +407,31 @@ export function Transcript({
                   <div className={quiet ? 'tool tool-quiet' : 'tool'}>
                     <span className="tool-name">{event.tool}</span>
                     <span className="tool-args">{summarise(event.args)}</span>
+                    {checkpoint !== undefined && onUndo !== undefined ? (
+                      reverted ? (
+                        <span className="tool-undone">undone</span>
+                      ) : (
+                        <button
+                          type="button"
+                          className="tool-undo"
+                          aria-label={`Undo ${event.tool} on ${checkpoint.paths.join(', ')}`}
+                          onClick={() => {
+                            void onUndo(checkpoint.checkpointId).then((res) => {
+                              if (!res.ok && res.drifted === true) {
+                                setDriftConfirm({
+                                  checkpointId: checkpoint.checkpointId,
+                                  message:
+                                    res.message ??
+                                    'This file changed since the edit. Undo anyway?',
+                                });
+                              }
+                            });
+                          }}
+                        >
+                          Undo
+                        </button>
+                      )
+                    ) : null}
                     {gate !== undefined ? (
                       <span className="tool-state tool-state-waiting">
                         waiting
@@ -366,6 +449,36 @@ export function Transcript({
                     )}
                     <Stamp at={event.at} />
                   </div>
+                  {driftConfirm !== undefined &&
+                  checkpoint !== undefined &&
+                  driftConfirm.checkpointId === checkpoint.checkpointId &&
+                  onUndo !== undefined ? (
+                    <div className="card" role="alert">
+                      <p className="card-question">{driftConfirm.message}</p>
+                      <div className="card-actions">
+                        <button
+                          type="button"
+                          className="button-primary"
+                          onClick={() => {
+                            const targetId = driftConfirm.checkpointId;
+                            setDriftConfirm(undefined);
+                            void onUndo(targetId, true);
+                          }}
+                        >
+                          Undo anyway
+                        </button>
+                        <button
+                          type="button"
+                          className="button-quiet"
+                          onClick={() => {
+                            setDriftConfirm(undefined);
+                          }}
+                        >
+                          Keep current file
+                        </button>
+                      </div>
+                    </div>
+                  ) : null}
                   {gate !== undefined ? (
                     <div className="card">
                       <p className="card-question">
@@ -482,6 +595,36 @@ export function Transcript({
             return null;
         }
       })}
+
+      {interrupted ? (
+        <div className="row row-status">
+          <div className="card" role="status">
+            <p className="card-question">
+              The previous turn stopped unexpectedly when the app closed.
+            </p>
+            <div className="card-actions">
+              {onResumeInterrupted === undefined ? null : (
+                <button
+                  type="button"
+                  className="button-primary"
+                  onClick={onResumeInterrupted}
+                >
+                  Resume
+                </button>
+              )}
+              {onDismissInterrupted === undefined ? null : (
+                <button
+                  type="button"
+                  className="button-quiet"
+                  onClick={onDismissInterrupted}
+                >
+                  Dismiss
+                </button>
+              )}
+            </div>
+          </div>
+        </div>
+      ) : null}
 
       {live.reasoning.length > 0 ? (
         <div className="row row-agent">

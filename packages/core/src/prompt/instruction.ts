@@ -25,6 +25,7 @@
  * request.
  */
 import {describeLocalTime} from '../clock.js';
+import type {TurnMode} from '../events.js';
 import type {SpaceSkill} from './space-notes.js';
 
 /**
@@ -78,6 +79,8 @@ export interface PromptContext {
    * one system message.
    */
   summary?: string;
+  /** When `plan`, the turn is read-only and produces a numbered plan first. */
+  mode?: TurnMode;
   now?: Date;
 }
 
@@ -104,6 +107,20 @@ export function composeInstruction(context: PromptContext): string {
   sections.push(
     `You are ${context.agentName}, a desktop assistant working on the person's own computer.`,
   );
+
+  if (context.mode === 'plan') {
+    sections.push(
+      [
+        '# Plan mode',
+        '',
+        'This turn is in Plan mode: every write, edit, move and delete tool is',
+        'disabled. Inspect the files you need with your read-only tools, then write',
+        'a clear, numbered plan naming the exact files and changes you recommend.',
+        'Do not claim any files were changed; stop once the plan is ready for the',
+        'person to review.',
+      ].join('\n'),
+    );
+  }
 
   if (context.workspaceRoot !== undefined) {
     sections.push(

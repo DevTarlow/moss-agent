@@ -17,13 +17,15 @@ import {randomUUID} from 'node:crypto';
 import type {DriverEvent, GateDecision, TurnDriver} from './driver.js';
 import {
   decisionsIn,
+  interruptedTurnIn,
   newestTurnId,
   pendingGatesIn,
   roundDecided,
   spaceOf,
+  turnModeOf,
   unansweredCallsIn,
 } from './events.js';
-import type {SessionEvent, TurnOutcome} from './events.js';
+import type {SessionEvent, TurnMode, TurnOutcome} from './events.js';
 import type {SessionTranscript} from './protocol.js';
 import type {FileSessionStore} from './store.js';
 
@@ -127,6 +129,8 @@ interface TurnState {
    */
   silentReasoning?: string;
   failure?: {message: string; code?: string};
+  /** Follow-up redirects sent while this turn is running, drained between steps. */
+  steerQueue: string[];
 }
 
 export class TurnEngine {
@@ -179,9 +183,37 @@ export class TurnEngine {
     return true;
   }
 
+  /** Queues a mid-turn follow-up redirect for the running turn. */
+  steer(sessionId: string, text: string): boolean {
+    const state = this.active.get(sessionId);
+    const trimmed = text.trim();
+    if (state === undefined || trimmed.length === 0) {
+      return false;
+    }
+    state.steerQueue.push(trimmed);
+    return true;
+  }
+
+  /**
+   * Cleanly closes an interrupted turn (e.g. after an unclean process exit) so
+   * the conversation log is balanced and ready for the next message.
+   */
+  async dismissInterrupted(sessionId: string): Promise<SessionTranscript> {
+    if (this.isBusy(sessionId)) {
+      throw new TurnBusyError();
+    }
+    const events = await this.store.read(sessionId);
+    const interrupted = interruptedTurnIn(events);
+    if (interrupted !== undefined) {
+      await this.closeAbandoned(sessionId, events, true);
+    }
+    return this.transcript(sessionId);
+  }
+
   /** What the window draws, and what a card click has to know. */
   async transcript(sessionId: string): Promise<SessionTranscript> {
     const events = await this.store.read(sessionId);
+    const running = this.isRunning(sessionId);
     return {
       sessionId,
       events,
@@ -192,7 +224,10 @@ export class TurnEngine {
        * preview exist on the reloaded path and not on the live one.
        */
       pendingGates: pendingGatesIn(events),
-      running: this.isRunning(sessionId),
+      running,
+      ...(!running && interruptedTurnIn(events) !== undefined
+        ? {interrupted: true}
+        : {}),
     };
   }
 
@@ -213,6 +248,7 @@ export class TurnEngine {
      * happened somewhere its own record does not say.
      */
     spaceId?: string;
+    mode?: TurnMode;
   }): Promise<{sessionId: string}> {
     const sessionId = input.sessionId ?? this.createId();
     if (this.isBusy(sessionId)) {
@@ -221,9 +257,9 @@ export class TurnEngine {
     this.starting.add(sessionId);
     try {
       /*
-       * Starting a turn is what abandons the previous one's unanswered cards. The
-       * synthetic closes are written before the person's new message, so the next
-       * request replays a conversation in which every call was answered.
+       * Starting a turn is what abandons the previous one's unanswered cards or any
+       * turn left open by a crash. The synthetic closes are written before the
+       * person's new message, so the next request replays a balanced conversation.
        */
       await this.closeAbandoned(sessionId, await this.store.read(sessionId));
 
@@ -250,6 +286,9 @@ export class TurnEngine {
           turnId,
           type: 'turn.started',
           agentName: AGENT_NAME,
+          ...(input.mode === undefined || input.mode === 'normal'
+            ? {}
+            : {mode: input.mode}),
         },
       );
       await this.append(sessionId, opening);
@@ -258,6 +297,7 @@ export class TurnEngine {
         sessionId,
         turnId,
         mode: 'run',
+        ...(input.mode === undefined ? {} : {turnMode: input.mode}),
         text: input.text,
         history: [...existing, ...opening],
       });
@@ -327,6 +367,7 @@ export class TurnEngine {
     sessionId: string;
     turnId: string;
     mode: 'run' | 'resume';
+    turnMode?: TurnMode;
     history: readonly SessionEvent[];
     text?: string;
     decisions?: readonly GateDecision[];
@@ -346,6 +387,7 @@ export class TurnEngine {
       gates: new Set(),
       text: '',
       visibleText: false,
+      steerQueue: [],
     };
     this.active.set(params.sessionId, state);
 
@@ -374,6 +416,7 @@ export class TurnEngine {
       sessionId: string;
       turnId: string;
       mode: 'run' | 'resume';
+      turnMode?: TurnMode;
       history: readonly SessionEvent[];
       text?: string;
       decisions?: readonly GateDecision[];
@@ -386,6 +429,13 @@ export class TurnEngine {
      * selected another one since — the card was raised for a file in this one.
      */
     const spaceId = spaceOf(params.history);
+    const turnMode = params.turnMode ?? turnModeOf(params.history);
+    const drainSteer = (): string[] => {
+      if (state.steerQueue.length === 0) {
+        return [];
+      }
+      return state.steerQueue.splice(0, state.steerQueue.length);
+    };
     try {
       const source =
         params.mode === 'run'
@@ -393,6 +443,8 @@ export class TurnEngine {
               sessionId: params.sessionId,
               turnId: params.turnId,
               ...(spaceId === undefined ? {} : {spaceId}),
+              mode: turnMode,
+              drainSteer,
               text: params.text ?? '',
               history: params.history,
               signal: state.controller.signal,
@@ -401,6 +453,8 @@ export class TurnEngine {
               sessionId: params.sessionId,
               turnId: params.turnId,
               ...(spaceId === undefined ? {} : {spaceId}),
+              mode: turnMode,
+              drainSteer,
               history: params.history,
               decisions: params.decisions ?? [],
               signal: state.controller.signal,
@@ -682,6 +736,31 @@ export class TurnEngine {
         ]);
         return;
       }
+      case 'checkpoint.created': {
+        await this.append(sessionId, [
+          {
+            ...this.base(sessionId),
+            turnId,
+            type: 'checkpoint.created',
+            checkpointId: event.checkpointId,
+            callId: event.callId,
+            tool: event.tool,
+            paths: event.paths,
+          },
+        ]);
+        return;
+      }
+      case 'user.steer': {
+        await this.append(sessionId, [
+          {
+            ...this.base(sessionId),
+            turnId,
+            type: 'user.steer',
+            text: event.text,
+          },
+        ]);
+        return;
+      }
       case 'error': {
         state.failure = {
           message: event.message,
@@ -797,10 +876,16 @@ export class TurnEngine {
   private async closeAbandoned(
     sessionId: string,
     events: readonly SessionEvent[],
+    closeInterrupted = false,
   ): Promise<void> {
     const gates = pendingGatesIn(events);
     const calls = unansweredCallsIn(events);
-    if (gates.length === 0 && calls.length === 0) {
+    const interrupted = interruptedTurnIn(events);
+    if (
+      gates.length === 0 &&
+      calls.length === 0 &&
+      (!closeInterrupted || interrupted === undefined)
+    ) {
       return;
     }
     const turnId = newestTurnId(events);

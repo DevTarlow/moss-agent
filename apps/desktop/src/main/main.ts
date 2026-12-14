@@ -23,8 +23,10 @@ import type {MenuItemConstructorOptions} from 'electron';
 
 import {
   CORE_VERSION,
+  CheckpointStore,
   DEFAULT_CONTEXT_TOKENS,
   DEFAULT_SETTINGS,
+  EndpointScheduler,
   FileSessionStore,
   MemoryStore,
   SettingsStore,
@@ -42,6 +44,7 @@ import {
   readSpaceNotes,
   samplingFor,
   setupReport,
+  spaceOf,
   renderForSummary,
   reserveFor,
   resolveInsideWorkspace,
@@ -102,6 +105,15 @@ let engine: TurnEngine | undefined;
 let sessions: FileSessionStore | undefined;
 let settings: SettingsStore | undefined;
 let memory: MemoryStore | undefined;
+let checkpoints: CheckpointStore | undefined;
+const scheduler = new EndpointScheduler({defaultMaxConcurrent: 1});
+
+function checkpointStore(): CheckpointStore {
+  checkpoints ??= new CheckpointStore(
+    join(app.getPath('userData'), 'checkpoints'),
+  );
+  return checkpoints;
+}
 
 function broadcast(event: AgentUiEvent): void {
   for (const open of BrowserWindow.getAllWindows()) {
@@ -227,13 +239,15 @@ function turnEngine(): TurnEngine {
             }
           },
           memory: () => memoryStore(),
+          checkpoints: checkpointStore(),
+          scheduler,
           /*
            * The instruction, built from the tools this turn actually offers. It is
            * composed here rather than in the driver so the prompt and the request
            * come from the same list: a prompt naming a tool the request does not
            * carry is how a model comes to narrate an edit it cannot make.
            */
-          system: async ({tools, workspaceRoot, history}) => {
+          system: async ({tools, workspaceRoot, history, mode}) => {
             const summary = summaryOf(history);
             /*
              * The space's own notes and skills are read here, per request, so a file
@@ -251,6 +265,7 @@ function turnEngine(): TurnEngine {
               ...(workspaceRoot === undefined ? {} : {workspaceRoot}),
               ...(space === undefined ? {} : {space}),
               ...(summary === undefined ? {} : {summary}),
+              ...(mode === undefined ? {} : {mode}),
               memory: await memoryStore().read(),
             });
           },
@@ -644,13 +659,65 @@ ipcMain.handle(
           typeof input.spaceId === 'string' && input.spaceId.length > 0
             ? input.spaceId
             : (current.activeSpaceId ?? current.spaces[0]?.id);
+        const mode = input.mode === 'plan' ? 'plan' : 'normal';
         const started = await turn.start({
           ...(sessionId === undefined ? {} : {sessionId}),
           ...(spaceId === undefined ? {} : {spaceId}),
+          mode,
           text: message,
         });
         broadcast({type: 'session.changed', sessionId: started.sessionId});
         return started;
+      }
+
+      case 'turn.steer':
+        return turn.steer(id(input.sessionId), text(input.text));
+
+      case 'turn.dismissInterrupted': {
+        const sessionId = id(input.sessionId);
+        const transcript = await turn.dismissInterrupted(sessionId);
+        broadcast({type: 'session.changed', sessionId});
+        return transcript;
+      }
+
+      case 'checkpoints.undo': {
+        const sessionId = id(input.sessionId);
+        const checkpointId =
+          typeof input.checkpointId === 'string' && input.checkpointId.length > 0
+            ? input.checkpointId
+            : '';
+        if (checkpointId.length === 0) {
+          throw new Error('Undo needs a checkpoint id.');
+        }
+        const events = await sessionStore().read(sessionId);
+        const spaceId = spaceOf(events);
+        const root = workspaceIn(await settingsStore().load(), spaceId);
+        if (root === undefined) {
+          return {
+            ok: false,
+            message: 'This conversation’s Space is no longer available.',
+          };
+        }
+        const result = await checkpointStore().restore({
+          sessionId,
+          checkpointId,
+          workspaceRoot: root,
+          force: input.force === true,
+        });
+        if (result.ok) {
+          const revertedEvent = {
+            id: randomUUID(),
+            sessionId,
+            at: new Date().toISOString(),
+            type: 'checkpoint.reverted' as const,
+            checkpointId,
+            paths: result.restored ?? [],
+          };
+          await sessionStore().append(sessionId, [revertedEvent]);
+          broadcast({type: 'turn.event', sessionId, event: revertedEvent});
+          broadcast({type: 'session.changed', sessionId});
+        }
+        return result;
       }
 
       case 'turn.approve': {

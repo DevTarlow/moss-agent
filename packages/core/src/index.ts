@@ -19,20 +19,25 @@ export {
 
 export {
   decisionsIn,
+  interruptedTurnIn,
   newestTurnEvents,
   newestTurnId,
   parseSessionEvent,
   pendingGatesIn,
+  pendingQuestionsIn,
   roundDecided,
   sessionEventSchema,
   spaceOf,
   turnIdOf,
+  turnModeOf,
   unansweredCallsIn,
 } from './events.js';
 export type {
   ApprovalRequested,
+  QuestionRequested,
   SessionEvent,
   SessionEventType,
+  TurnMode,
   TurnOutcome,
 } from './events.js';
 
@@ -88,9 +93,10 @@ export type {
   SetupReport,
   SetupState,
 } from './model/setup.js';
-export {messagesFrom} from './model/messages.js';
+export {messagesFrom, trimToolOutputsForBudget} from './model/messages.js';
 export type {ChatMessage} from './model/messages.js';
-export {createOpenAiDriver} from './model/openai-driver.js';
+export {createOpenAiDriver, parseToolArguments} from './model/openai-driver.js';
+export {EndpointScheduler} from './model/scheduler.js';
 
 export {
   activeEvents,
@@ -134,6 +140,17 @@ export {
   editFileTool,
   toolNamed,
 } from './tools/core-tools.js';
+export {
+  CheckpointStore,
+  MAX_CHECKPOINT_BYTES,
+  checkpointPathsFor,
+} from './tools/checkpoints.js';
+export type {
+  CaptureResult,
+  CheckpointRecord,
+  FileSnapshot,
+  RestoreResult,
+} from './tools/checkpoints.js';
 export {jsonSchemaOf} from './tools/contract.js';
 export type {
   ToolContext,

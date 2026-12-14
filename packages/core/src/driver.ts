@@ -10,7 +10,7 @@
  * them are durable, in what order, and what to do when the driver stops at a gate
  * or fails.
  */
-import type {SessionEvent} from './events.js';
+import type {SessionEvent, TurnMode} from './events.js';
 import type {GatePreview} from './protocol.js';
 
 export interface GateDecision {
@@ -33,6 +33,10 @@ export interface DriverRun {
   text: string;
   /** The conversation as it stood before this turn, oldest first. */
   history: readonly SessionEvent[];
+  /** Optional turn mode (`plan` restricts offered tools to read-only). */
+  mode?: TurnMode;
+  /** Drains any mid-turn follow-up messages the person sent while running. */
+  drainSteer?: () => string[];
   signal: AbortSignal;
 }
 
@@ -43,6 +47,8 @@ export interface DriverResume {
   spaceId?: string;
   history: readonly SessionEvent[];
   decisions: readonly GateDecision[];
+  mode?: TurnMode;
+  drainSteer?: () => string[];
   signal: AbortSignal;
 }
 
@@ -88,6 +94,14 @@ export type DriverEvent =
       /** What the card shows beside the sentence: the change itself. */
       preview?: GatePreview;
     }
+  | {
+      type: 'checkpoint.created';
+      checkpointId: string;
+      callId: string;
+      tool: string;
+      paths: string[];
+    }
+  | {type: 'user.steer'; text: string}
   | {type: 'error'; message: string; code?: string}
   | {type: 'done'};
 

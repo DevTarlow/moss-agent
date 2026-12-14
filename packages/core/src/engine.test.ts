@@ -478,3 +478,83 @@ describe('budgets that can change between turns', () => {
     expect(afterSecond.at(-1)?.type).toBe('turn.completed');
   });
 });
+
+describe('interrupted turn recovery and mid-turn steering', () => {
+  it('flags an unclosed turn with no pending gate as interrupted and dismisses it cleanly', async () => {
+    const store = new FileSessionStore(root);
+    const sessionId = counter()();
+    await store.append(sessionId, [
+      {
+        id: 'e1',
+        sessionId,
+        at: '2026-01-01T00:00:00.000Z',
+        type: 'session.created',
+        title: 'Interrupted',
+      },
+      {
+        id: 'e2',
+        sessionId,
+        at: '2026-01-01T00:00:01.000Z',
+        turnId: 't1',
+        type: 'user.message',
+        text: 'hello',
+      },
+      {
+        id: 'e3',
+        sessionId,
+        at: '2026-01-01T00:00:02.000Z',
+        turnId: 't1',
+        type: 'turn.started',
+        agentName: 'Moss',
+      },
+    ]);
+
+    const instance = new TurnEngine({
+      store,
+      driver: fixedDriver({run: ANSWER}),
+      createId: counter(),
+      now: clock(),
+    });
+
+    const before = await instance.transcript(sessionId);
+    expect(before.interrupted).toBe(true);
+
+    const after = await instance.dismissInterrupted(sessionId);
+    expect(after.interrupted).toBeUndefined();
+    expect(after.events.at(-1)?.type).toBe('turn.aborted');
+  });
+
+  it('queues mid-turn steering and drains it to the running driver', async () => {
+    let release!: () => void;
+    const waiting = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let drained: string[] = [];
+    const driver: TurnDriver = {
+      async *run(input) {
+        yield {type: 'step'};
+        await waiting;
+        drained = input.drainSteer?.() ?? [];
+        for (const text of drained) {
+          yield {type: 'user.steer', text};
+        }
+        yield {type: 'message', text: 'Adjusted.'};
+        yield {type: 'done'};
+      },
+      async *resume() {
+        yield {type: 'done'};
+      },
+    };
+    const {engine: instance, store} = engine(driver);
+    const running = instance.start({text: 'Work'});
+    // Wait a tick for the turn to become active
+    await new Promise((r) => setTimeout(r, 10));
+    const [summary] = await store.list();
+    expect(instance.steer(summary!.id, 'use TypeScript')).toBe(true);
+    release();
+    const {sessionId} = await running;
+    expect(drained).toEqual(['use TypeScript']);
+    const events = await store.read(sessionId);
+    expect(events.some((e) => e.type === 'user.steer')).toBe(true);
+  });
+});

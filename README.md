@@ -10,7 +10,8 @@ I built Moss Agent to keep local agent work focused: one window, one conversatio
 
 - Connects to any local OpenAI-compatible model server. Sampling profiles are tuned for `llama.cpp` with **MiniCPM5 15B A2.5B (`Q4_K_M`)** at a 32K context window, and unknown models keep your server's own sampling settings untouched.
 - Keeps each conversation tied to the Space (project folder) it started in. File tools stay confined to that folder, reject path traversal and outside symlinks, and let you browse the folder tree in the right-hand pane.
-- Pauses for approval with a diff or preview before `edit_file`, `delete_file`, or overwriting an existing file. Deletions are permanent and always ask first.
+- Pauses for approval with a diff or preview before `edit_file`, `delete_file`, or overwriting an existing file. Every file mutation captures a pre-change checkpoint under your data folder so you can **Undo** edits, overwrites, moves, or deletions right from the transcript (with a warning if you edited the file manually afterward).
+- Supports read-only **Plan mode** (toggleable in the composer), mid-turn **Steer** follow-ups while a turn is running, and clean recovery if the app closes unexpectedly mid-turn.
 - Streams replies with fenced code blocks, copy buttons, daily timestamp dividers, and collapsible **Thought** blocks showing how long the model reasoned.
 - Stores cross-conversation memory for user facts (saved automatically for explicit personal statements or via `update_memory`), which you can read and edit anytime in Settings.
 - Summarizes long conversations inline before they overflow the context window so you can keep going in the same thread.

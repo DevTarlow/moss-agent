@@ -1,6 +1,6 @@
 import {describe, expect, it} from 'vitest';
 
-import {messagesFrom} from './messages.js';
+import {messagesFrom, trimToolOutputsForBudget} from './messages.js';
 import type {SessionEvent} from '../events.js';
 
 let counter = 0;
@@ -136,5 +136,37 @@ describe('messagesFrom', () => {
       content: 'four',
       reasoning_content: 'two and two',
     });
+  });
+
+  it('replays user.steer events as follow-up user messages', () => {
+    const steer: SessionEvent = {
+      id: 'st1',
+      sessionId: 's1',
+      at: '2026-01-01T00:00:00.000Z',
+      turnId: 't1',
+      type: 'user.steer',
+      text: 'focus only on src/index.ts',
+    };
+    const messages = messagesFrom([user('inspect repo'), steer], 'sys');
+    expect(messages[2]).toEqual({
+      role: 'user',
+      content: '[Follow-up while working]: focus only on src/index.ts',
+    });
+  });
+});
+
+describe('trimToolOutputsForBudget', () => {
+  it('trims oldest large tool outputs while preserving the two newest verbatim', () => {
+    const big = (tag: string) => `${tag}:${'x'.repeat(2000)}`;
+    const messages = [
+      {role: 'system' as const, content: 'sys'},
+      {role: 'tool' as const, tool_call_id: 'c1', content: big('first')},
+      {role: 'tool' as const, tool_call_id: 'c2', content: big('second')},
+      {role: 'tool' as const, tool_call_id: 'c3', content: big('third')},
+    ];
+    const trimmed = trimToolOutputsForBudget(messages, 1200);
+    expect(trimmed[1]?.content).toContain('earlier tool output trimmed');
+    expect(trimmed[2]?.content).toBe(big('second'));
+    expect(trimmed[3]?.content).toBe(big('third'));
   });
 });

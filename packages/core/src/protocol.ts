@@ -10,10 +10,11 @@
  * and no direct filesystem access from the renderer, which is what lets the
  * window stay sandboxed with no Node in it.
  */
-import type {SessionEvent} from './events.js';
+import type {SessionEvent, TurnMode} from './events.js';
 import type {ModelStatus} from './model/probe.js';
 import type {SetupReport} from './model/setup.js';
 import type {BudgetSettings, Settings} from './settings.js';
+import type {RestoreResult} from './tools/checkpoints.js';
 
 /** What the window shows about the install it is talking to. */
 export interface AppInfo {
@@ -123,6 +124,8 @@ export interface SessionTranscript {
   events: SessionEvent[];
   pendingGates: PendingGate[];
   running: boolean;
+  /** True when the newest turn was interrupted by an unclean exit and is not running. */
+  interrupted?: boolean;
 }
 
 /** One folder the file tools may work in, as the pane lists it. */
@@ -207,14 +210,29 @@ export interface AgentCallMap {
   'sessions.remove': {params: {sessionId: string}; result: SessionSummary[]};
   /** Answers with the conversation's id, so a first message can navigate to it. */
   'turn.start': {
-    params: {sessionId?: string; text: string; spaceId?: string};
+    params: {sessionId?: string; text: string; spaceId?: string; mode?: TurnMode};
     result: {sessionId: string};
+  };
+  /** Sends a mid-turn follow-up redirect to a running turn without stopping it. */
+  'turn.steer': {
+    params: {sessionId: string; text: string};
+    result: boolean;
+  };
+  /** Closes an interrupted turn left open by an unexpected shutdown. */
+  'turn.dismissInterrupted': {
+    params: {sessionId: string};
+    result: SessionTranscript;
   };
   'turn.approve': {
     params: {sessionId: string; callId: string; confirmed: boolean};
     result: undefined;
   };
   'turn.abort': {params: {sessionId: string}; result: boolean};
+  /** Restores files from a pre-mutation checkpoint created by a tool call. */
+  'checkpoints.undo': {
+    params: {sessionId: string; checkpointId: string; force?: boolean};
+    result: RestoreResult;
+  };
   /** What the model server says about itself, read when asked. */
   'model.status': {params: undefined; result: ModelStatus};
   /** Saves a new address, then reports what it finds there. */

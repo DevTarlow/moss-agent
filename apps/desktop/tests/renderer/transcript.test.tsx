@@ -279,4 +279,74 @@ describe('the transcript', () => {
     expect(html).toContain('llama-server -m model.gguf');
     expect(html).toContain('Test again');
   });
+
+  it('draws Undo for a checkpointed tool call and Undone once reverted', () => {
+    const ckpt: SessionEvent = {
+      id: 'ck1',
+      sessionId: SESSION,
+      at: AT,
+      turnId: 't1',
+      type: 'checkpoint.created',
+      checkpointId: 'ckpt-1',
+      callId: 'call-1',
+      tool: 'delete_file',
+      paths: ['notes.txt'],
+    };
+    const withUndo = renderToStaticMarkup(
+      <Transcript
+        events={[DELETE, ckpt]}
+        gates={[]}
+        live={NOTHING_STREAMING}
+        scripted={false}
+        onRetry={() => undefined}
+        onOpenSettings={() => undefined}
+        onAnswer={() => undefined}
+        onUndo={async () => ({ok: true})}
+      />,
+    );
+    expect(withUndo).toContain('Undo delete_file on notes.txt');
+
+    const reverted: SessionEvent = {
+      id: 'rv1',
+      sessionId: SESSION,
+      at: AT,
+      type: 'checkpoint.reverted',
+      checkpointId: 'ckpt-1',
+      paths: ['notes.txt'],
+    };
+    const afterUndo = renderToStaticMarkup(
+      <Transcript
+        events={[DELETE, ckpt, reverted]}
+        gates={[]}
+        live={NOTHING_STREAMING}
+        scripted={false}
+        onRetry={() => undefined}
+        onOpenSettings={() => undefined}
+        onAnswer={() => undefined}
+        onUndo={async () => ({ok: true})}
+      />,
+    );
+    expect(afterUndo).toContain('undone');
+    expect(afterUndo).not.toContain('Undo delete_file');
+  });
+
+  it('draws a recovery card when an interrupted turn is open', () => {
+    const html = renderToStaticMarkup(
+      <Transcript
+        events={[said('partial')]}
+        gates={[]}
+        interrupted
+        live={NOTHING_STREAMING}
+        scripted={false}
+        onRetry={() => undefined}
+        onOpenSettings={() => undefined}
+        onAnswer={() => undefined}
+        onResumeInterrupted={() => undefined}
+        onDismissInterrupted={() => undefined}
+      />,
+    );
+    expect(html).toContain('stopped unexpectedly');
+    expect(html).toContain('Resume');
+    expect(html).toContain('Dismiss');
+  });
 });

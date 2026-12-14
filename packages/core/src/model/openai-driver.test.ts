@@ -1,10 +1,16 @@
+import {randomUUID} from 'node:crypto';
 import {mkdtemp, readFile, rm, writeFile} from 'node:fs/promises';
 import {join} from 'node:path';
 
 import {afterEach, beforeEach, describe, expect, it} from 'vitest';
 
 import type {DriverEvent} from '../driver.js';
-import {createOpenAiDriver, type OpenAiDriverOptions} from './openai-driver.js';
+import {CheckpointStore} from '../tools/checkpoints.js';
+import {
+  createOpenAiDriver,
+  parseToolArguments,
+  type OpenAiDriverOptions,
+} from './openai-driver.js';
 
 let root: string;
 
@@ -216,5 +222,81 @@ describe('the window a turn is given', () => {
     );
     // And the model is told, in the request that follows.
     expect(JSON.stringify(server.sent[1])).toContain('truncated');
+  });
+});
+
+describe('Phase 18 hardening', () => {
+  it('repairs trailing-comma tool JSON and reports truly invalid JSON cleanly', () => {
+    expect(parseToolArguments('{"path": "a.txt",}')).toEqual({
+      ok: true,
+      args: {path: 'a.txt'},
+    });
+    const broken = parseToolArguments('{path: bad');
+    expect(broken.ok).toBe(false);
+  });
+
+  it('omits mutating tools and refuses them in Plan mode', async () => {
+    const server = fakeServer([
+      JSON.stringify([call('write_file', {path: 'a.txt', content: 'hi'})]),
+      JSON.stringify([say('Here is the plan.')]),
+    ]);
+    const driver = createOpenAiDriver({
+      config: async () => ({url: 'http://x/v1'}),
+      workspaceRoot: async () => root,
+      fetchImpl: server.fetchImpl,
+    });
+    const events: DriverEvent[] = [];
+    for await (const event of driver.run({
+      sessionId: randomUUID(),
+      turnId: 't1',
+      text: 'plan a change',
+      mode: 'plan',
+      history: [],
+      signal: new AbortController().signal,
+    })) {
+      events.push(event);
+    }
+    expect(JSON.stringify(server.sent[0])).not.toContain('"write_file"');
+    const result = events.find((event) => event.type === 'tool.result');
+    expect(result).toMatchObject({ok: false});
+    expect(String(result && 'result' in result ? result.result : '')).toContain(
+      'disabled in Plan mode',
+    );
+  });
+
+  it('captures a checkpoint when creating a new file and injects steering between rounds', async () => {
+    const ckptDir = await mkdtemp(join(root, '.ckpts-'));
+    const checkpoints = new CheckpointStore(ckptDir);
+    const server = fakeServer([
+      JSON.stringify([call('write_file', {path: 'new.txt', content: 'hello'})]),
+      JSON.stringify([say('Steered and done.')]),
+    ]);
+    const driver = createOpenAiDriver({
+      config: async () => ({url: 'http://x/v1'}),
+      workspaceRoot: async () => root,
+      checkpoints,
+      fetchImpl: server.fetchImpl,
+    });
+    let steerCalls = 0;
+    const events: DriverEvent[] = [];
+    const sessionId = randomUUID();
+    for await (const event of driver.run({
+      sessionId,
+      turnId: 't1',
+      text: 'create new.txt',
+      history: [],
+      drainSteer: () => {
+        steerCalls += 1;
+        return steerCalls === 2 ? ['also keep it short'] : [];
+      },
+      signal: new AbortController().signal,
+    })) {
+      events.push(event);
+    }
+
+    const ckpt = events.find((event) => event.type === 'checkpoint.created');
+    expect(ckpt).toBeDefined();
+    expect(events.some((event) => event.type === 'user.steer')).toBe(true);
+    expect(JSON.stringify(server.sent[1])).toContain('also keep it short');
   });
 });

@@ -12,6 +12,7 @@
  * conversation for itself would eventually send the model something the transcript
  * does not contain.
  */
+import {FALLBACK_WINDOW, reserveFor} from '../context/budget.js';
 import type {
   DriverEvent,
   DriverRecover,
@@ -19,8 +20,12 @@ import type {
   DriverRun,
   TurnDriver,
 } from '../driver.js';
-import type {SessionEvent} from '../events.js';
+import type {SessionEvent, TurnMode} from '../events.js';
 import type {MemoryStore} from '../memory/memory.js';
+import {
+  checkpointPathsFor,
+  type CheckpointStore,
+} from '../tools/checkpoints.js';
 import {ALL_TOOLS, toolNamed} from '../tools/core-tools.js';
 import {jsonSchemaOf} from '../tools/contract.js';
 import {describeGate} from '../tools/gate.js';
@@ -31,7 +36,8 @@ import type {
 } from '../tools/contract.js';
 import {chatStream} from './client.js';
 import type {OpenAiTool, OpenAiToolCall, Sampling} from './client.js';
-import {messagesFrom} from './messages.js';
+import {messagesFrom, trimToolOutputsForBudget} from './messages.js';
+import type {EndpointScheduler} from './scheduler.js';
 
 export interface ModelConfig {
   url: string;
@@ -52,12 +58,13 @@ export interface ModelConfig {
    * sampling at all rather than a guess.
    */
   sampling?: Sampling;
+  /** Maximum parallel requests allowed for this endpoint (defaults to 1). */
+  maxConcurrent?: number;
 }
 
 export interface OpenAiDriverOptions {
   /** Resolved for each invocation; a problem is reported as a failed turn. */
   config: () => Promise<ModelConfig | {problem: string}>;
-  /** The instruction this turn runs under. Phase 4 composes the real one. */
   /**
    * The instruction for this turn, built from the tools it actually offers.
    *
@@ -73,8 +80,8 @@ export interface OpenAiDriverOptions {
      * stands in for its older half.
      */
     history: readonly SessionEvent[];
+    mode?: TurnMode;
   }) => string | Promise<string>;
-  /** The folder this turn may touch, when the person has chosen one. */
   /**
    * Where this invocation may touch files.
    *
@@ -87,6 +94,10 @@ export interface OpenAiDriverOptions {
   tools?: () => readonly ToolDefinition[];
   /** Present only when this turn may write memory. */
   memory?: () => MemoryStore;
+  /** Optional pre-mutation checkpoint store so file edits/deletes can be undone. */
+  checkpoints?: CheckpointStore;
+  /** Optional concurrency limiter so single-slot local servers do not thrash. */
+  scheduler?: EndpointScheduler;
   fetchImpl?: typeof fetch;
 }
 
@@ -115,14 +126,33 @@ const DECLINED =
   'The person declined this call. Do not achieve the same change with another ' +
   'tool. Stop and say what you had done so far.';
 
+const MUTATING_TOOLS = new Set([
+  'write_file',
+  'edit_file',
+  'move_file',
+  'delete_file',
+  'run_command',
+]);
+
 export function createOpenAiDriver(options: OpenAiDriverOptions): TurnDriver {
   const tools = options.tools ?? (() => ALL_TOOLS);
 
-  /** The tools this turn may offer: no Space, no file tools. */
-  function offeredFor(root: string | undefined): readonly ToolDefinition[] {
-    return root === undefined
-      ? tools().filter((tool) => tool.requiresWorkspace !== true)
-      : tools();
+  /** The tools this turn may offer: no Space, no file tools; Plan mode is read-only. */
+  function offeredFor(
+    root: string | undefined,
+    mode: TurnMode = 'normal',
+  ): readonly ToolDefinition[] {
+    let available =
+      root === undefined
+        ? tools().filter((tool) => tool.requiresWorkspace !== true)
+        : tools();
+    if (mode === 'plan') {
+      available = available.filter(
+        (tool) =>
+          !MUTATING_TOOLS.has(tool.name) && tool.needsApproval === undefined,
+      );
+    }
+    return available;
   }
 
   function schemaOf(definition: ToolDefinition): OpenAiTool {
@@ -171,10 +201,57 @@ export function createOpenAiDriver(options: OpenAiDriverOptions): TurnDriver {
     }
   }
 
+  async function executeWithCheckpoint(input: {
+    sessionId: string;
+    callId: string;
+    definition: ToolDefinition;
+    rawArgs: unknown;
+    context: ToolContext;
+  }): Promise<{
+    outcome: ToolOutcome & {args: Record<string, unknown>};
+    checkpoint?: {checkpointId: string; paths: string[]};
+  }> {
+    const argsObj =
+      typeof input.rawArgs === 'object' && input.rawArgs !== null
+        ? (input.rawArgs as Record<string, unknown>)
+        : {};
+    const paths = checkpointPathsFor(input.definition.name, argsObj);
+    const captured =
+      options.checkpoints !== undefined && paths.length > 0
+        ? await options.checkpoints.capture({
+            sessionId: input.sessionId,
+            callId: input.callId,
+            tool: input.definition.name,
+            workspaceRoot: input.context.workspaceRoot,
+            paths,
+          })
+        : undefined;
+
+    const outcome = await execute(input.definition, input.rawArgs, input.context);
+    if (outcome.ok && captured !== undefined && options.checkpoints !== undefined) {
+      await options.checkpoints.recordAfter({
+        sessionId: input.sessionId,
+        checkpointId: captured.checkpointId,
+        workspaceRoot: input.context.workspaceRoot,
+      });
+      return {
+        outcome,
+        checkpoint: {
+          checkpointId: captured.checkpointId,
+          paths: captured.paths,
+        },
+      };
+    }
+    return {outcome};
+  }
+
   async function* turn(input: {
+    sessionId: string;
     history: readonly SessionEvent[];
     signal: AbortSignal;
     spaceId?: string;
+    mode?: TurnMode;
+    drainSteer?: () => string[];
     decisions?: readonly {callId: string; confirmed: boolean}[];
   }): AsyncGenerator<DriverEvent> {
     const resolved = await options.config();
@@ -183,6 +260,7 @@ export function createOpenAiDriver(options: OpenAiDriverOptions): TurnDriver {
       return;
     }
 
+    const mode: TurnMode = input.mode ?? 'normal';
     const root = await options.workspaceRoot?.(input.spaceId);
     const context: ToolContext | undefined =
       root === undefined
@@ -195,8 +273,9 @@ export function createOpenAiDriver(options: OpenAiDriverOptions): TurnDriver {
               ? {}
               : {contextTokens: resolved.contextTokens}),
           };
-    const offered = offeredFor(root);
+    const offered = offeredFor(root, mode);
     const schemas = offered.map(schemaOf);
+    const offeredByName = new Map(offered.map((tool) => [tool.name, tool]));
 
     const system =
       (await options.system?.({
@@ -206,10 +285,15 @@ export function createOpenAiDriver(options: OpenAiDriverOptions): TurnDriver {
         })),
         ...(root === undefined ? {} : {workspaceRoot: root}),
         history: input.history,
+        mode,
       })) ?? FALLBACK_SYSTEM;
     let working: SessionEvent[] = [...input.history];
     const seen = new Map<string, number>();
     let decisions = input.decisions;
+    const usableWindow =
+      (resolved.contextTokens ?? FALLBACK_WINDOW) -
+      reserveFor(resolved.contextTokens ?? FALLBACK_WINDOW);
+    const wireTokenBudget = Math.max(1024, Math.floor(usableWindow * 0.85));
 
     for (let round = 0; round < MAX_ROUNDS; round += 1) {
       /*
@@ -228,7 +312,7 @@ export function createOpenAiDriver(options: OpenAiDriverOptions): TurnDriver {
             continue;
           }
 
-          const definition = toolNamed(gate.tool);
+          const definition = offeredByName.get(gate.tool) ?? toolNamed(gate.tool);
           if (definition === undefined || context === undefined) {
             yield {
               type: 'tool.result',
@@ -248,10 +332,36 @@ export function createOpenAiDriver(options: OpenAiDriverOptions): TurnDriver {
               ok: false,
               result: DECLINED,
             };
+            working = [
+              ...working,
+              {
+                ...stamp(working),
+                type: 'tool.result',
+                callId: gate.callId,
+                tool: gate.tool,
+                ok: false,
+                result: DECLINED,
+              } as SessionEvent,
+            ];
             continue;
           }
 
-          const outcome = await execute(definition, gate.args, context);
+          const {outcome, checkpoint} = await executeWithCheckpoint({
+            sessionId: input.sessionId,
+            callId: gate.callId,
+            definition,
+            rawArgs: gate.args,
+            context,
+          });
+          if (checkpoint !== undefined) {
+            yield {
+              type: 'checkpoint.created',
+              checkpointId: checkpoint.checkpointId,
+              callId: gate.callId,
+              tool: gate.tool,
+              paths: checkpoint.paths,
+            };
+          }
           yield {
             type: 'tool.result',
             callId: gate.callId,
@@ -259,8 +369,33 @@ export function createOpenAiDriver(options: OpenAiDriverOptions): TurnDriver {
             ok: outcome.ok,
             result: outcome.result,
           };
+          working = [
+            ...working,
+            {
+              ...stamp(working),
+              type: 'tool.result',
+              callId: gate.callId,
+              tool: gate.tool,
+              ok: outcome.ok,
+              result: outcome.result,
+            } as SessionEvent,
+          ];
         }
         decisions = undefined;
+      }
+
+      /* Inject any mid-turn follow-up the person sent while tools were running. */
+      const steers = input.drainSteer?.() ?? [];
+      for (const steerText of steers) {
+        yield {type: 'user.steer', text: steerText};
+        working = [
+          ...working,
+          {
+            ...stamp(working),
+            type: 'user.steer',
+            text: steerText,
+          } as SessionEvent,
+        ];
       }
 
       yield {type: 'step'};
@@ -269,32 +404,49 @@ export function createOpenAiDriver(options: OpenAiDriverOptions): TurnDriver {
       let reasoning = '';
       let calls: OpenAiToolCall[] = [];
 
-      for await (const chunk of chatStream({
-        url: resolved.url,
-        ...(resolved.model === undefined ? {} : {model: resolved.model}),
-        messages: messagesFrom(working, system),
-        ...(schemas.length === 0 ? {} : {tools: schemas}),
-        ...(resolved.sampling === undefined
-          ? {}
-          : {sampling: resolved.sampling}),
-        signal: input.signal,
-        ...(options.fetchImpl === undefined
-          ? {}
-          : {fetchImpl: options.fetchImpl}),
-      })) {
-        if (chunk.type === 'reasoning') {
-          reasoning += chunk.text;
-          yield {type: 'reasoning', text: chunk.text, partial: true};
-          continue;
+      const wireMessages = trimToolOutputsForBudget(
+        messagesFrom(working, system),
+        wireTokenBudget,
+      );
+      const releaseSlot =
+        options.scheduler === undefined
+          ? undefined
+          : await options.scheduler.acquire(resolved.url, {
+              ...(resolved.maxConcurrent === undefined
+                ? {}
+                : {maxConcurrent: resolved.maxConcurrent}),
+              signal: input.signal,
+            });
+      try {
+        for await (const chunk of chatStream({
+          url: resolved.url,
+          ...(resolved.model === undefined ? {} : {model: resolved.model}),
+          messages: wireMessages,
+          ...(schemas.length === 0 ? {} : {tools: schemas}),
+          ...(resolved.sampling === undefined
+            ? {}
+            : {sampling: resolved.sampling}),
+          signal: input.signal,
+          ...(options.fetchImpl === undefined
+            ? {}
+            : {fetchImpl: options.fetchImpl}),
+        })) {
+          if (chunk.type === 'reasoning') {
+            reasoning += chunk.text;
+            yield {type: 'reasoning', text: chunk.text, partial: true};
+            continue;
+          }
+          if (chunk.type === 'text') {
+            text += chunk.text;
+            yield {type: 'text', text: chunk.text, partial: true};
+            continue;
+          }
+          if (chunk.type === 'tool_calls') {
+            calls = chunk.calls;
+          }
         }
-        if (chunk.type === 'text') {
-          text += chunk.text;
-          yield {type: 'text', text: chunk.text, partial: true};
-          continue;
-        }
-        if (chunk.type === 'tool_calls') {
-          calls = chunk.calls;
-        }
+      } finally {
+        releaseSlot?.();
       }
 
       if (text.trim().length > 0) {
@@ -306,7 +458,7 @@ export function createOpenAiDriver(options: OpenAiDriverOptions): TurnDriver {
         working = [
           ...working,
           {
-            ...stamp(input.history),
+            ...stamp(working),
             type: 'assistant.message',
             author: 'Moss',
             text,
@@ -320,10 +472,12 @@ export function createOpenAiDriver(options: OpenAiDriverOptions): TurnDriver {
         return;
       }
 
-      for (const call of calls) {
-        const args = parseArguments(call.function.arguments);
-        const callId = call.id.length > 0 ? call.id : `call_${round}`;
-        const definition = toolNamed(call.function.name);
+      for (const [callIndex, call] of calls.entries()) {
+        const callId =
+          call.id.length > 0 ? call.id : `call_${round}_${callIndex}`;
+        const parsedArgs = parseToolArguments(call.function.arguments);
+        const args = parsedArgs.ok ? parsedArgs.args : {};
+        const definition = offeredByName.get(call.function.name);
 
         yield {
           type: 'tool.call',
@@ -334,7 +488,7 @@ export function createOpenAiDriver(options: OpenAiDriverOptions): TurnDriver {
         working = [
           ...working,
           {
-            ...stamp(input.history),
+            ...stamp(working),
             type: 'tool.call',
             callId,
             tool: call.function.name,
@@ -342,28 +496,89 @@ export function createOpenAiDriver(options: OpenAiDriverOptions): TurnDriver {
           } as SessionEvent,
         ];
 
+        if (!parsedArgs.ok) {
+          const problem =
+            `The arguments for ${call.function.name} were not valid JSON (${parsedArgs.problem}). ` +
+            'Send a valid JSON object matching the tool schema.';
+          yield {
+            type: 'tool.result',
+            callId,
+            tool: call.function.name,
+            ok: false,
+            result: problem,
+          };
+          working = [
+            ...working,
+            {
+              ...stamp(working),
+              type: 'tool.result',
+              callId,
+              tool: call.function.name,
+              ok: false,
+              result: problem,
+            } as SessionEvent,
+          ];
+          continue;
+        }
+
         if (definition === undefined) {
+          const missing =
+            mode === 'plan' && toolNamed(call.function.name) !== undefined
+              ? `"${call.function.name}" is disabled in Plan mode. Finish the plan without changing files.`
+              : `There is no tool called "${call.function.name}" available in this turn.`;
           yield {
             type: 'tool.result',
             callId,
             tool: call.function.name,
             ok: false,
-            result: `There is no tool called "${call.function.name}" in this build.`,
+            result: missing,
           };
+          working = [
+            ...working,
+            {
+              ...stamp(working),
+              type: 'tool.result',
+              callId,
+              tool: call.function.name,
+              ok: false,
+              result: missing,
+            } as SessionEvent,
+          ];
           continue;
         }
-        if (context === undefined) {
+        if (context === undefined && definition.requiresWorkspace === true) {
+          const noSpace =
+            'No folder is chosen, so the file tools cannot run. Ask the person ' +
+            'to pick one in the Space panel.';
           yield {
             type: 'tool.result',
             callId,
             tool: call.function.name,
             ok: false,
-            result:
-              'No folder is chosen, so the file tools cannot run. Ask the person ' +
-              'to pick one in the Space panel.',
+            result: noSpace,
           };
+          working = [
+            ...working,
+            {
+              ...stamp(working),
+              type: 'tool.result',
+              callId,
+              tool: call.function.name,
+              ok: false,
+              result: noSpace,
+            } as SessionEvent,
+          ];
           continue;
         }
+
+        const effectiveContext: ToolContext = context ?? {
+          workspaceRoot: '',
+          signal: input.signal,
+          ...(options.memory === undefined ? {} : {memory: options.memory()}),
+          ...(resolved.contextTokens === undefined
+            ? {}
+            : {contextTokens: resolved.contextTokens}),
+        };
 
         /*
          * The gate is decided here, before the tool is offered the call — which is
@@ -372,7 +587,7 @@ export function createOpenAiDriver(options: OpenAiDriverOptions): TurnDriver {
          * so a reload redraws the same card.
          */
         const needsApproval =
-          (await definition.needsApproval?.(args, context)) === true;
+          (await definition.needsApproval?.(args, effectiveContext)) === true;
         if (needsApproval) {
           yield {
             type: 'approval.request',
@@ -393,20 +608,47 @@ export function createOpenAiDriver(options: OpenAiDriverOptions): TurnDriver {
         const attempts = (seen.get(key) ?? 0) + 1;
         seen.set(key, attempts);
         if (attempts >= 3) {
+          const loopMsg =
+            'You have already made this exact call twice. It will not answer ' +
+            'differently a third time. Change the approach, or tell the person ' +
+            'what you found so far.';
           yield {
             type: 'tool.result',
             callId,
             tool: call.function.name,
             ok: false,
-            result:
-              'You have already made this exact call twice. It will not answer ' +
-              'differently a third time. Change the approach, or tell the person ' +
-              'what you found so far.',
+            result: loopMsg,
           };
+          working = [
+            ...working,
+            {
+              ...stamp(working),
+              type: 'tool.result',
+              callId,
+              tool: call.function.name,
+              ok: false,
+              result: loopMsg,
+            } as SessionEvent,
+          ];
           continue;
         }
 
-        const outcome = await execute(definition, args, context);
+        const {outcome, checkpoint} = await executeWithCheckpoint({
+          sessionId: input.sessionId,
+          callId,
+          definition,
+          rawArgs: args,
+          context: effectiveContext,
+        });
+        if (checkpoint !== undefined) {
+          yield {
+            type: 'checkpoint.created',
+            checkpointId: checkpoint.checkpointId,
+            callId,
+            tool: call.function.name,
+            paths: checkpoint.paths,
+          };
+        }
         yield {
           type: 'tool.result',
           callId,
@@ -417,7 +659,7 @@ export function createOpenAiDriver(options: OpenAiDriverOptions): TurnDriver {
         working = [
           ...working,
           {
-            ...stamp(input.history),
+            ...stamp(working),
             type: 'tool.result',
             callId,
             tool: call.function.name,
@@ -440,17 +682,23 @@ export function createOpenAiDriver(options: OpenAiDriverOptions): TurnDriver {
   return {
     run(input: DriverRun): AsyncGenerator<DriverEvent> {
       return turn({
+        sessionId: input.sessionId,
         history: input.history,
         signal: input.signal,
         ...(input.spaceId === undefined ? {} : {spaceId: input.spaceId}),
+        ...(input.mode === undefined ? {} : {mode: input.mode}),
+        ...(input.drainSteer === undefined ? {} : {drainSteer: input.drainSteer}),
       });
     },
     resume(input: DriverResume): AsyncGenerator<DriverEvent> {
       return turn({
+        sessionId: input.sessionId,
         history: input.history,
         signal: input.signal,
         decisions: input.decisions,
         ...(input.spaceId === undefined ? {} : {spaceId: input.spaceId}),
+        ...(input.mode === undefined ? {} : {mode: input.mode}),
+        ...(input.drainSteer === undefined ? {} : {drainSteer: input.drainSteer}),
       });
     },
 
@@ -512,19 +760,47 @@ export function createOpenAiDriver(options: OpenAiDriverOptions): TurnDriver {
   };
 }
 
-/** Arguments as the model sent them, or nothing worth failing over. */
-function parseArguments(raw: string): Record<string, unknown> {
-  if (raw.trim().length === 0) {
-    return {};
+/**
+ * Arguments as the model sent them, with safe trailing-comma repair and an explicit
+ * parse failure when the model sent broken JSON rather than silently passing `{}`.
+ */
+export function parseToolArguments(
+  raw: string,
+): {ok: true; args: Record<string, unknown>} | {ok: false; problem: string} {
+  const trimmed = raw.trim();
+  if (trimmed.length === 0) {
+    return {ok: true, args: {}};
   }
-  try {
-    const parsed = JSON.parse(raw) as unknown;
-    return typeof parsed === 'object' && parsed !== null
-      ? (parsed as Record<string, unknown>)
-      : {};
-  } catch {
-    return {};
+  const tryParse = (
+    text: string,
+  ): {ok: true; args: Record<string, unknown>} | {ok: false; problem: string} => {
+    try {
+      const parsed = JSON.parse(text) as unknown;
+      if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
+        return {ok: false, problem: 'expected a JSON object'};
+      }
+      return {ok: true, args: parsed as Record<string, unknown>};
+    } catch (error) {
+      return {
+        ok: false,
+        problem: error instanceof Error ? error.message : String(error),
+      };
+    }
+  };
+
+  const direct = tryParse(trimmed);
+  if (direct.ok) {
+    return direct;
   }
+  // Small models frequently emit trailing commas inside JSON objects/arrays.
+  const repaired = trimmed.replace(/,\s*([}\]])/gu, '$1');
+  if (repaired !== trimmed) {
+    const second = tryParse(repaired);
+    if (second.ok) {
+      return second;
+    }
+  }
+  return direct;
 }
 
 /**
