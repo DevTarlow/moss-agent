@@ -133,11 +133,16 @@ try {
    * the bridge is a stored fact the window has not been told about; the click is what
    * puts it on screen, and the bubbles below are the proof that the renderer, the
    * preload and the log all survived being packed into an archive.
+   *
+   * The click lands on `.session-open`, which is the button inside the row. It used to
+   * land on `.session-item`, the `<li>` around it — a click that has never done
+   * anything, which made "the window drew no messages" fail against a window that was
+   * working, and would have gone on passing if the row had been broken instead.
    */
   await cdp.evaluate(
     DEBUG_PORT,
     `(() => {
-      const item = document.querySelector('.session-item');
+      const item = document.querySelector('.session-item .session-open');
       if (item !== null) item.click();
       return 'ok';
     })()`,
