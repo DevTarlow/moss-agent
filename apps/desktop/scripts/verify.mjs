@@ -600,7 +600,7 @@ try {
     ),
   );
   check(
-    saved.version === 3,
+    saved.version === 4,
     `the settings document came back as version ${String(saved.version)}`,
   );
   check(saved.budgets?.maxSteps === 9, 'a budget was not stored');

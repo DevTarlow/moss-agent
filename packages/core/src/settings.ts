@@ -26,8 +26,55 @@ import {DEFAULT_MODEL_URL, normaliseEndpoint} from './endpoint.js';
  * `spacesFrom` reads a stray `spaceRoot` as the first space, and an install that
  * upgrades finds its folder exactly where it left it rather than being told no
  * folder was ever chosen.
+ * Version 4 added named `endpoints` + `defaultEndpointId` so specialist bots can
+ * target distinct local or authenticated OpenAI-compatible servers. Version 1–3
+ * files carry `modelUrl` forward seamlessly as the default endpoint.
  */
-export const SETTINGS_VERSION = 3;
+export const SETTINGS_VERSION = 4;
+
+/** One OpenAI-compatible model endpoint a Bot or the default chat can use. */
+export interface EndpointConfig {
+  id: string;
+  name: string;
+  url: string;
+  /** Optional model id to request; blank lets the server use its loaded model. */
+  model?: string;
+  /**
+   * Secret reference (`env:VAR_NAME` or `keychain:<id>`).
+   * Raw API keys are never written to `settings.json`.
+   */
+  authRef?: string;
+  /** Max concurrent requests to this server (1–8, default 1 for local llama.cpp). */
+  maxConcurrent?: number;
+  samplingMode?: string;
+}
+
+/** Resolves a named endpoint, falling back to the default endpoint or `modelUrl`. */
+export function endpointIn(
+  document: Pick<Settings, 'modelUrl' | 'endpoints' | 'defaultEndpointId'>,
+  endpointId?: string,
+): EndpointConfig {
+  const list = document.endpoints ?? [];
+  if (endpointId !== undefined && endpointId.length > 0) {
+    const exact = list.find((ep) => ep.id === endpointId);
+    if (exact !== undefined) {
+      return exact;
+    }
+  }
+  const def =
+    document.defaultEndpointId === undefined
+      ? list[0]
+      : list.find((ep) => ep.id === document.defaultEndpointId) ?? list[0];
+  if (def !== undefined) {
+    return def;
+  }
+  return {
+    id: 'default',
+    name: 'Local Server',
+    url: document.modelUrl,
+    maxConcurrent: 1,
+  };
+}
 
 /**
  * One folder the file tools may work in.
@@ -139,6 +186,10 @@ export interface Settings {
   budgets?: BudgetSettings;
   /** Per-plugin enablement, approval, and config keyed by plugin name. */
   plugins?: Record<string, PluginPreference>;
+  /** Named model endpoints for multi-model / specialist-bot routing. */
+  endpoints?: EndpointConfig[];
+  /** Which endpoint new conversations and bots without an override use. */
+  defaultEndpointId?: string;
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -212,9 +263,19 @@ export class SettingsStore {
        */
       const spaces = spacesFrom(parsed.spaces, parsed.spaceRoot);
       const activeId = activeIn(spaces, parsed.activeSpaceId);
+      const endpoints = endpointsFrom(parsed.endpoints);
+      const defaultEndpointId =
+        typeof parsed.defaultEndpointId === 'string' &&
+        endpoints.some((ep) => ep.id === parsed.defaultEndpointId)
+          ? parsed.defaultEndpointId
+          : endpoints[0]?.id;
+      const effectiveModelUrl =
+        defaultEndpointId === undefined
+          ? modelUrl
+          : (endpoints.find((ep) => ep.id === defaultEndpointId)?.url ?? modelUrl);
       this.cached = {
         version: SETTINGS_VERSION,
-        modelUrl,
+        modelUrl: effectiveModelUrl,
         spaces,
         ...(activeId === undefined ? {} : {activeSpaceId: activeId}),
         ...(typeof parsed.samplingMode === 'string' &&
@@ -227,6 +288,8 @@ export class SettingsStore {
         ...(pluginsFrom(parsed.plugins) === undefined
           ? {}
           : {plugins: pluginsFrom(parsed.plugins)}),
+        ...(endpoints.length === 0 ? {} : {endpoints}),
+        ...(defaultEndpointId === undefined ? {} : {defaultEndpointId}),
       };
       return this.cached;
     } catch {
@@ -270,13 +333,22 @@ export class SettingsStore {
       patch.plugins === undefined
         ? current.plugins
         : {...(current.plugins ?? {}), ...patch.plugins};
+    const nextModelUrl =
+      patch.modelUrl === undefined
+        ? current.modelUrl
+        : normaliseEndpoint(patch.modelUrl);
+    const nextEndpoints =
+      patch.modelUrl !== undefined && current.endpoints !== undefined
+        ? current.endpoints.map((ep) =>
+            ep.id === (current.defaultEndpointId ?? current.endpoints?.[0]?.id)
+              ? {...ep, url: nextModelUrl}
+              : ep,
+          )
+        : current.endpoints;
 
     return this.commit({
       version: SETTINGS_VERSION,
-      modelUrl:
-        patch.modelUrl === undefined
-          ? current.modelUrl
-          : normaliseEndpoint(patch.modelUrl),
+      modelUrl: nextModelUrl,
       spaces,
       ...(activeId === undefined ? {} : {activeSpaceId: activeId}),
       ...(clearedOr(patch.samplingMode, current.samplingMode) === undefined
@@ -288,6 +360,125 @@ export class SettingsStore {
       ...(plugins === undefined || Object.keys(plugins).length === 0
         ? {}
         : {plugins}),
+      ...(nextEndpoints === undefined || nextEndpoints.length === 0
+        ? {}
+        : {endpoints: nextEndpoints}),
+      ...(current.defaultEndpointId === undefined
+        ? {}
+        : {defaultEndpointId: current.defaultEndpointId}),
+    });
+  }
+
+  /** Adds or updates a named model endpoint. */
+  async upsertEndpoint(endpoint: {
+    id?: string;
+    name: string;
+    url: string;
+    model?: string;
+    authRef?: string;
+    maxConcurrent?: number;
+    samplingMode?: string;
+  }): Promise<Settings> {
+    const current = await this.load();
+    const url = normaliseEndpoint(endpoint.url);
+    const name = endpoint.name.trim();
+    if (name.length === 0) {
+      throw new SettingsError('An endpoint needs a name.');
+    }
+    const maxConcurrent =
+      endpoint.maxConcurrent === undefined
+        ? 1
+        : Math.max(1, Math.min(8, Math.trunc(endpoint.maxConcurrent)));
+    const id =
+      endpoint.id !== undefined && endpoint.id.trim().length > 0
+        ? endpoint.id.trim()
+        : slugEndpointId(name, current.endpoints ?? []);
+    const baseList: EndpointConfig[] =
+      current.endpoints !== undefined && current.endpoints.length > 0
+        ? [...current.endpoints]
+        : [
+            {
+              id: 'default',
+              name: 'Local Server',
+              url: current.modelUrl,
+              maxConcurrent: 1,
+            },
+          ];
+    const clean: EndpointConfig = {
+      id,
+      name,
+      url,
+      maxConcurrent,
+      ...(endpoint.model !== undefined && endpoint.model.trim().length > 0
+        ? {model: endpoint.model.trim()}
+        : {}),
+      ...(endpoint.authRef !== undefined && endpoint.authRef.trim().length > 0
+        ? {authRef: endpoint.authRef.trim()}
+        : {}),
+      ...(endpoint.samplingMode !== undefined &&
+      endpoint.samplingMode.trim().length > 0
+        ? {samplingMode: endpoint.samplingMode.trim()}
+        : {}),
+    };
+    const existingIdx = baseList.findIndex((ep) => ep.id === id);
+    if (existingIdx >= 0) {
+      baseList[existingIdx] = clean;
+    } else {
+      baseList.push(clean);
+    }
+    const defaultEndpointId = current.defaultEndpointId ?? baseList[0]?.id;
+    const defaultUrl =
+      baseList.find((ep) => ep.id === defaultEndpointId)?.url ?? current.modelUrl;
+    return this.commit({
+      ...current,
+      version: SETTINGS_VERSION,
+      modelUrl: defaultUrl,
+      endpoints: baseList,
+      ...(defaultEndpointId === undefined ? {} : {defaultEndpointId}),
+    });
+  }
+
+  /** Removes a named model endpoint (never deletes the last remaining endpoint). */
+  async removeEndpoint(endpointId: string): Promise<Settings> {
+    const current = await this.load();
+    const list = current.endpoints ?? [];
+    const remaining = list.filter((ep) => ep.id !== endpointId);
+    if (remaining.length === list.length) {
+      return current;
+    }
+    const nextDefault =
+      current.defaultEndpointId === endpointId
+        ? remaining[0]?.id
+        : current.defaultEndpointId;
+    const nextUrl =
+      (nextDefault === undefined
+        ? undefined
+        : remaining.find((ep) => ep.id === nextDefault)?.url) ??
+      remaining[0]?.url ??
+      current.modelUrl;
+    return this.commit({
+      ...current,
+      version: SETTINGS_VERSION,
+      modelUrl: nextUrl,
+      ...(remaining.length === 0 ? {endpoints: undefined} : {endpoints: remaining}),
+      ...(nextDefault === undefined
+        ? {defaultEndpointId: undefined}
+        : {defaultEndpointId: nextDefault}),
+    });
+  }
+
+  /** Selects which endpoint is used by default across conversations and bots. */
+  async setDefaultEndpoint(endpointId: string): Promise<Settings> {
+    const current = await this.load();
+    const target = (current.endpoints ?? []).find((ep) => ep.id === endpointId);
+    if (target === undefined) {
+      return current;
+    }
+    return this.commit({
+      ...current,
+      version: SETTINGS_VERSION,
+      modelUrl: target.url,
+      defaultEndpointId: target.id,
     });
   }
 
@@ -320,6 +511,10 @@ export class SettingsStore {
         : {samplingMode: current.samplingMode}),
       ...(current.budgets === undefined ? {} : {budgets: current.budgets}),
       ...(current.plugins === undefined ? {} : {plugins: current.plugins}),
+      ...(current.endpoints === undefined ? {} : {endpoints: current.endpoints}),
+      ...(current.defaultEndpointId === undefined
+        ? {}
+        : {defaultEndpointId: current.defaultEndpointId}),
     });
   }
 
@@ -347,6 +542,10 @@ export class SettingsStore {
         : {samplingMode: current.samplingMode}),
       ...(current.budgets === undefined ? {} : {budgets: current.budgets}),
       ...(current.plugins === undefined ? {} : {plugins: current.plugins}),
+      ...(current.endpoints === undefined ? {} : {endpoints: current.endpoints}),
+      ...(current.defaultEndpointId === undefined
+        ? {}
+        : {defaultEndpointId: current.defaultEndpointId}),
     });
   }
 
@@ -596,4 +795,70 @@ function pluginsFrom(
     };
   }
   return Object.keys(out).length === 0 ? undefined : out;
+}
+
+function endpointsFrom(value: unknown): EndpointConfig[] {
+  if (!Array.isArray(value)) {
+    return [];
+  }
+  const out: EndpointConfig[] = [];
+  const seen = new Set<string>();
+  for (const item of value) {
+    if (typeof item !== 'object' || item === null) {
+      continue;
+    }
+    const rec = item as Record<string, unknown>;
+    const id = typeof rec.id === 'string' ? rec.id.trim() : '';
+    const name = typeof rec.name === 'string' ? rec.name.trim() : '';
+    const rawUrl = typeof rec.url === 'string' ? rec.url.trim() : '';
+    if (id.length === 0 || name.length === 0 || rawUrl.length === 0 || seen.has(id)) {
+      continue;
+    }
+    let url: string;
+    try {
+      url = normaliseEndpoint(rawUrl);
+    } catch {
+      continue;
+    }
+    seen.add(id);
+    const maxConcurrent =
+      typeof rec.maxConcurrent === 'number' && Number.isFinite(rec.maxConcurrent)
+        ? Math.max(1, Math.min(8, Math.trunc(rec.maxConcurrent)))
+        : 1;
+    out.push({
+      id,
+      name,
+      url,
+      maxConcurrent,
+      ...(typeof rec.model === 'string' && rec.model.trim().length > 0
+        ? {model: rec.model.trim()}
+        : {}),
+      ...(typeof rec.authRef === 'string' && rec.authRef.trim().length > 0
+        ? {authRef: rec.authRef.trim()}
+        : {}),
+      ...(typeof rec.samplingMode === 'string' && rec.samplingMode.trim().length > 0
+        ? {samplingMode: rec.samplingMode.trim()}
+        : {}),
+    });
+  }
+  return out;
+}
+
+function slugEndpointId(name: string, existing: readonly EndpointConfig[]): string {
+  const base =
+    name
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/gu, '-')
+      .replace(/^-|-$/gu, '')
+      .slice(0, 24) || 'endpoint';
+  if (!existing.some((ep) => ep.id === base)) {
+    return base;
+  }
+  for (let idx = 2; idx < 100; idx += 1) {
+    const candidate = `${base}-${String(idx)}`;
+    if (!existing.some((ep) => ep.id === candidate)) {
+      return candidate;
+    }
+  }
+  return `${base}-${createHash('sha256').update(name + String(Date.now())).digest('hex').slice(0, 6)}`;
 }

@@ -320,6 +320,29 @@ export interface AgentCallMap {
   };
   /** Re-scans plugin folders and reloads active plugins. */
   'plugins.reload': {params: undefined; result: {plugins: PluginSummary[]; pluginsDir: string}};
+  /** Adds or updates a named model endpoint; optional raw apiKey is stored encrypted in OS keychain. */
+  'endpoints.upsert': {
+    params: {
+      id?: string;
+      name: string;
+      url: string;
+      model?: string;
+      authRef?: string;
+      apiKey?: string;
+      maxConcurrent?: number;
+      samplingMode?: string;
+    };
+    result: Settings;
+  };
+  /** Removes a named model endpoint (and any keychain secret tied to it). */
+  'endpoints.remove': {params: {id: string}; result: Settings};
+  /** Sets the default model endpoint and probes it. */
+  'endpoints.setDefault': {
+    params: {id: string};
+    result: {settings: Settings; status: ModelStatus};
+  };
+  /** Probes a specific named endpoint. */
+  'endpoints.test': {params: {id: string}; result: ModelStatus};
 }
 
 export type AgentCallMethod = keyof AgentCallMap;

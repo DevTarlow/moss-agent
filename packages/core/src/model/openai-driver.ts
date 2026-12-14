@@ -50,6 +50,8 @@ export interface ModelConfig {
   url: string;
   /** Blank means the server's first loaded model. */
   model?: string;
+  /** Optional Bearer token for authenticated endpoints; never logged. */
+  apiKey?: string;
   /**
    * The window this turn runs under, as the server reported it.
    *
@@ -461,6 +463,7 @@ export function createOpenAiDriver(options: OpenAiDriverOptions): TurnDriver {
         for await (const chunk of chatStream({
           url: resolved.url,
           ...(resolved.model === undefined ? {} : {model: resolved.model}),
+          ...(resolved.apiKey === undefined ? {} : {apiKey: resolved.apiKey}),
           messages: wireMessages,
           ...(schemas.length === 0 ? {} : {tools: schemas}),
           ...(resolved.sampling === undefined
@@ -822,6 +825,7 @@ export function createOpenAiDriver(options: OpenAiDriverOptions): TurnDriver {
       for await (const chunk of chatStream({
         url: resolved.url,
         ...(resolved.model === undefined ? {} : {model: resolved.model}),
+        ...(resolved.apiKey === undefined ? {} : {apiKey: resolved.apiKey}),
         messages: [
           ...messagesFrom(input.history, system),
           {role: 'user', content: nudge},

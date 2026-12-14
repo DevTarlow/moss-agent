@@ -576,6 +576,24 @@ export function useAgent() {
     async () => window.moss.call('plugins.reload', undefined),
     [],
   );
+  const upsertEndpoint = useCallback(
+    async (params: AgentCallParams<'endpoints.upsert'>) =>
+      window.moss.call('endpoints.upsert', params),
+    [],
+  );
+  const removeEndpoint = useCallback(
+    async (id: string) => window.moss.call('endpoints.remove', {id}),
+    [],
+  );
+  const setDefaultEndpoint = useCallback(async (id: string) => {
+    const res = await window.moss.call('endpoints.setDefault', {id});
+    setModel(res.status);
+    return res;
+  }, []);
+  const testEndpoint = useCallback(
+    async (id: string) => window.moss.call('endpoints.test', {id}),
+    [],
+  );
 
   /**
    * A conversation's three verbs.
@@ -712,6 +730,10 @@ export function useAgent() {
     listPlugins,
     setPluginEnabled,
     reloadPlugins,
+    upsertEndpoint,
+    removeEndpoint,
+    setDefaultEndpoint,
+    testEndpoint,
     reloadSpaces,
     addSpace,
     removeSpace,

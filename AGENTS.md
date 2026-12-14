@@ -485,6 +485,7 @@ Each phase ends in something you can look at, and one commit.
 | 17  | The platform's own controls, and the menu         | done  |
 | 18  | Hardening: checkpoints, steer, recovery, Plan mode | done |
 | 19  | Cordis-inspired plugin kernel, policy & channels   | done |
+| 20  | Multi-endpoint model pool & extensible profiles    | done |
 
 ## The loop
 

@@ -99,8 +99,16 @@ function modelFrom(body: ModelsBody): string | undefined {
   return typeof named === 'string' && named.length > 0 ? named : undefined;
 }
 
-async function getJson(url: string, signal: AbortSignal): Promise<unknown> {
-  const response = await fetch(url, {signal, redirect: 'error'});
+async function getJson(
+  url: string,
+  signal: AbortSignal,
+  apiKey?: string,
+): Promise<unknown> {
+  const headers: Record<string, string> = {};
+  if (apiKey !== undefined && apiKey.length > 0) {
+    headers.Authorization = `Bearer ${apiKey}`;
+  }
+  const response = await fetch(url, {signal, headers, redirect: 'error'});
   if (!response.ok) {
     throw new Error(`${url} answered ${response.status}.`);
   }
@@ -109,7 +117,7 @@ async function getJson(url: string, signal: AbortSignal): Promise<unknown> {
 
 export async function probeModel(
   address: string,
-  options: {fallbackTokens: number},
+  options: {fallbackTokens: number; apiKey?: string},
 ): Promise<ModelStatus> {
   const url = normaliseEndpoint(address);
   const checkedAt = new Date().toISOString();
@@ -117,7 +125,9 @@ export async function probeModel(
 
   let model: string | undefined;
   try {
-    model = modelFrom((await getJson(`${url}/models`, signal)) as ModelsBody);
+    model = modelFrom(
+      (await getJson(`${url}/models`, signal, options.apiKey)) as ModelsBody,
+    );
   } catch (error) {
     return {
       url,
@@ -146,6 +156,7 @@ export async function probeModel(
     const props = (await getJson(
       `${endpointOrigin(url)}/props`,
       signal,
+      options.apiKey,
     )) as PropsBody;
     const window =
       props.default_generation_settings?.n_ctx ?? props.n_ctx ?? undefined;

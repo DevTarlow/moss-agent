@@ -68,11 +68,13 @@ export {
   SETTINGS_VERSION,
   SettingsError,
   SettingsStore,
+  endpointIn,
   spaceIdFor,
   workspaceIn,
 } from './settings.js';
 export type {
   BudgetSettings,
+  EndpointConfig,
   PluginPreference,
   Settings,
   SpaceSettings,

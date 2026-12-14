@@ -52,6 +52,8 @@ export interface ChatRequest {
   url: string;
   /** Blank means the server's first loaded model. */
   model?: string;
+  /** Optional Bearer token for authenticated endpoints; never logged. */
+  apiKey?: string;
   messages: ChatMessage[];
   tools?: OpenAiTool[];
   signal: AbortSignal;
@@ -166,9 +168,13 @@ export async function* chatStream(
      * in the conversation file, and in the text a later compaction sends back to the
      * model.
      */
+    const headers: Record<string, string> = {'Content-Type': 'application/json'};
+    if (request.apiKey !== undefined && request.apiKey.length > 0) {
+      headers.Authorization = `Bearer ${request.apiKey}`;
+    }
     const response = await fetchImpl(`${request.url}/chat/completions`, {
       method: 'POST',
-      headers: {'Content-Type': 'application/json'},
+      headers,
       signal: controller.signal,
       body: JSON.stringify({
         ...(request.model === undefined || request.model.length === 0

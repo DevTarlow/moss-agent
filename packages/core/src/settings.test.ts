@@ -8,6 +8,7 @@ import {
   SETTINGS_VERSION,
   SettingsError,
   SettingsStore,
+  endpointIn,
   spaceIdFor,
   workspaceIn,
 } from './settings.js';
@@ -31,9 +32,9 @@ const write = async (document: unknown): Promise<void> => {
 };
 
 describe('the settings document', () => {
-  it('is version 3', () => {
-    expect(SETTINGS_VERSION).toBe(3);
-    expect(DEFAULT_SETTINGS.version).toBe(3);
+  it('is version 4', () => {
+    expect(SETTINGS_VERSION).toBe(4);
+    expect(DEFAULT_SETTINGS.version).toBe(4);
     expect(DEFAULT_SETTINGS.spaces).toEqual([]);
   });
 
@@ -50,7 +51,7 @@ describe('the settings document', () => {
       spaceRoot: '/tmp/a-space',
     });
     const loaded = await new SettingsStore(root).load();
-    expect(loaded.version).toBe(3);
+    expect(loaded.version).toBe(4);
     expect(loaded.modelUrl).toBe('http://127.0.0.1:9999/v1');
     expect(loaded.spaces).toEqual([
       {id: spaceIdFor('/tmp/a-space'), name: 'a-space', path: '/tmp/a-space'},
@@ -79,7 +80,7 @@ describe('the settings document', () => {
     const onDisk = JSON.parse(
       await readFile(join(root, 'settings.json'), 'utf8'),
     ) as {version: number; samplingMode?: string; spaces?: unknown};
-    expect(onDisk.version).toBe(3);
+    expect(onDisk.version).toBe(4);
     expect(onDisk.samplingMode).toBe('creative');
     expect(onDisk.spaces).toEqual([]);
   });
@@ -91,7 +92,7 @@ describe('the settings document', () => {
     });
     const store = new SettingsStore(root);
     // The read is lenient so the window opens; the write is the refusal.
-    await expect(store.load()).resolves.toMatchObject({version: 3});
+    await expect(store.load()).resolves.toMatchObject({version: 4});
     await expect(
       store.save({modelUrl: 'http://127.0.0.1:8080/v1'}),
     ).rejects.toThrow(SettingsError);
@@ -321,8 +322,33 @@ describe('the settings document', () => {
   it('falls back to the defaults when the file will not parse', async () => {
     await writeFile(join(root, 'settings.json'), '{ not json', 'utf8');
     await expect(new SettingsStore(root).load()).resolves.toMatchObject({
-      version: 3,
+      version: 4,
       modelUrl: DEFAULT_SETTINGS.modelUrl,
     });
+  });
+
+  it('adds, switches, resolves, and removes named model endpoints while syncing modelUrl', async () => {
+    const store = new SettingsStore(root);
+    const added = await store.upsertEndpoint({
+      name: 'Fast Helper',
+      url: 'http://127.0.0.1:8081/v1',
+      model: 'qwen-4b',
+      authRef: 'env:LOCAL_KEY',
+      maxConcurrent: 2,
+    });
+    expect(added.endpoints).toHaveLength(2);
+    expect(endpointIn(added, 'fast-helper')).toMatchObject({
+      url: 'http://127.0.0.1:8081/v1',
+      model: 'qwen-4b',
+      maxConcurrent: 2,
+    });
+
+    const switched = await store.setDefaultEndpoint('fast-helper');
+    expect(switched.defaultEndpointId).toBe('fast-helper');
+    expect(switched.modelUrl).toBe('http://127.0.0.1:8081/v1');
+
+    const removed = await store.removeEndpoint('fast-helper');
+    expect(removed.endpoints).toHaveLength(1);
+    expect(removed.defaultEndpointId).toBe('default');
   });
 });

@@ -40,6 +40,12 @@ export function SettingsCard({
     pluginsDir: string;
   }>();
   const [draft, setDraft] = useState('');
+  const [epName, setEpName] = useState('');
+  const [epUrl, setEpUrl] = useState('');
+  const [epModel, setEpModel] = useState('');
+  const [epAuth, setEpAuth] = useState('');
+  const [epSlots, setEpSlots] = useState('1');
+  const [epStatus, setEpStatus] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
   /* Saving memory is its own errand: one flag for both made Save memory relabel the
      Test connection button across the sheet as "Checking…". */
@@ -248,6 +254,212 @@ export function SettingsCard({
           )}
 
           {report === undefined ? null : <Setup report={report} />}
+
+          <div className="setup">
+            <h3>Model endpoints</h3>
+            <p className="group-note">
+              Add extra OpenAI-compatible servers (another local port, Ollama,
+              or a remote server) so specialist bots can route to different
+              models. Reference keys as <code>env:VAR_NAME</code> or paste a
+              key to store it encrypted in your OS keychain.
+            </p>
+            {(document?.endpoints ?? []).length > 0 ? (
+              <ul className="space-plain">
+                {(document?.endpoints ?? []).map((ep) => {
+                  const isDefault =
+                    ep.id ===
+                    (document?.defaultEndpointId ??
+                      document?.endpoints?.[0]?.id);
+                  return (
+                    <li key={ep.id}>
+                      <span className="space-plain-name">
+                        {ep.name}
+                        {isDefault ? (
+                          <span className="status-quiet"> · default</span>
+                        ) : null}
+                        {ep.model !== undefined ? (
+                          <span className="status-quiet"> · {ep.model}</span>
+                        ) : null}
+                      </span>
+                      <span className="space-plain-path" title={ep.url}>
+                        {ep.url} · {String(ep.maxConcurrent ?? 1)} slot
+                        {(ep.maxConcurrent ?? 1) === 1 ? '' : 's'}
+                        {epStatus[ep.id] === undefined
+                          ? ''
+                          : ` · ${epStatus[ep.id]}`}
+                      </span>
+                      <div className="card-actions">
+                        <button
+                          type="button"
+                          className="button-quiet"
+                          aria-label={`Test ${ep.name}`}
+                          onClick={() => {
+                            void agent
+                              .testEndpoint(ep.id)
+                              .then((res) => {
+                                setEpStatus((prev) => ({
+                                  ...prev,
+                                  [ep.id]: res.ok
+                                    ? `ok (${res.model ?? 'ready'})`
+                                    : (res.error ?? 'failed'),
+                                }));
+                              })
+                              .catch((err: unknown) => {
+                                setEpStatus((prev) => ({
+                                  ...prev,
+                                  [ep.id]: String((err as Error).message),
+                                }));
+                              });
+                          }}
+                        >
+                          Test
+                        </button>
+                        {isDefault ? null : (
+                          <>
+                            <button
+                              type="button"
+                              className="button-quiet"
+                              aria-label={`Make ${ep.name} default`}
+                              onClick={() => {
+                                void agent
+                                  .setDefaultEndpoint(ep.id)
+                                  .then((res) => {
+                                    setDocument(res.settings);
+                                    setUrl(res.settings.modelUrl);
+                                    setStatus(res.status);
+                                  });
+                              }}
+                            >
+                              Use
+                            </button>
+                            <button
+                              type="button"
+                              className="button-quiet"
+                              aria-label={`Remove ${ep.name}`}
+                              onClick={() => {
+                                void agent
+                                  .removeEndpoint(ep.id)
+                                  .then(setDocument);
+                              }}
+                            >
+                              Remove
+                            </button>
+                          </>
+                        )}
+                      </div>
+                    </li>
+                  );
+                })}
+              </ul>
+            ) : null}
+
+            <div className="field-row">
+              <label className="field">
+                <span>Name</span>
+                <input
+                  className="field-input"
+                  value={epName}
+                  placeholder="Fast helper"
+                  onChange={(event) => {
+                    setEpName(event.target.value);
+                  }}
+                />
+              </label>
+              <label className="field">
+                <span>Endpoint URL</span>
+                <input
+                  className="field-input"
+                  value={epUrl}
+                  placeholder="http://127.0.0.1:8081/v1"
+                  spellCheck={false}
+                  onChange={(event) => {
+                    setEpUrl(event.target.value);
+                  }}
+                />
+              </label>
+            </div>
+            <div className="field-row">
+              <label className="field">
+                <span>Model ID (optional)</span>
+                <input
+                  className="field-input"
+                  value={epModel}
+                  placeholder="server default"
+                  spellCheck={false}
+                  onChange={(event) => {
+                    setEpModel(event.target.value);
+                  }}
+                />
+              </label>
+              <label className="field">
+                <span>API key or env:VAR (optional)</span>
+                <input
+                  className="field-input"
+                  type="password"
+                  value={epAuth}
+                  placeholder="env:OPENAI_API_KEY"
+                  autoComplete="off"
+                  onChange={(event) => {
+                    setEpAuth(event.target.value);
+                  }}
+                />
+              </label>
+              <label className="field">
+                <span>Slots</span>
+                <input
+                  className="field-input"
+                  type="number"
+                  min={1}
+                  max={8}
+                  value={epSlots}
+                  onChange={(event) => {
+                    setEpSlots(event.target.value);
+                  }}
+                />
+              </label>
+            </div>
+            <div className="sheet-actions">
+              <button
+                type="button"
+                className="button-quiet"
+                disabled={
+                  busy || epName.trim().length === 0 || epUrl.trim().length === 0
+                }
+                onClick={() => {
+                  const trimmedAuth = epAuth.trim();
+                  const isEnv = trimmedAuth.startsWith('env:');
+                  void agent
+                    .upsertEndpoint({
+                      name: epName.trim(),
+                      url: epUrl.trim(),
+                      ...(epModel.trim().length === 0
+                        ? {}
+                        : {model: epModel.trim()}),
+                      ...(trimmedAuth.length === 0
+                        ? {}
+                        : isEnv
+                          ? {authRef: trimmedAuth}
+                          : {apiKey: trimmedAuth}),
+                      maxConcurrent: Math.max(1, Math.min(8, Number(epSlots) || 1)),
+                    })
+                    .then((nextDoc) => {
+                      setDocument(nextDoc);
+                      setEpName('');
+                      setEpUrl('');
+                      setEpModel('');
+                      setEpAuth('');
+                      setEpSlots('1');
+                      setSaved('Endpoint saved.');
+                    })
+                    .catch((err: unknown) => {
+                      setProblem(String((err as Error).message));
+                    });
+                }}
+              >
+                Add endpoint
+              </button>
+            </div>
+          </div>
         </section>
 
         <section className="group">

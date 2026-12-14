@@ -107,12 +107,19 @@ export const MODEL_PROFILES: readonly ModelProfile[] = [REFERENCE_MODEL];
  * model it was not given, and sending nothing leaves the server's own sampling alone,
  * which is the only defensible default.
  */
-export function profileFor(model?: string): ModelProfile | undefined {
+export function profileFor(
+  model?: string,
+  extraProfiles: readonly ModelProfile[] = [],
+): ModelProfile | undefined {
   if (model === undefined) {
     return undefined;
   }
   const name = model.toLowerCase();
-  return MODEL_PROFILES.find((profile) =>
+  const all =
+    extraProfiles.length === 0
+      ? MODEL_PROFILES
+      : [...extraProfiles, ...MODEL_PROFILES];
+  return all.find((profile) =>
     profile.match.some((fragment) => name.includes(fragment)),
   );
 }
@@ -127,8 +134,9 @@ export function profileFor(model?: string): ModelProfile | undefined {
 export function samplingFor(
   model: string | undefined,
   mode?: string,
+  extraProfiles: readonly ModelProfile[] = [],
 ): Sampling | undefined {
-  const profile = profileFor(model);
+  const profile = profileFor(model, extraProfiles);
   if (profile === undefined) {
     return undefined;
   }

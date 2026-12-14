@@ -8,7 +8,7 @@ I built Moss Agent to keep local agent work focused: one window, one conversatio
 
 ## What it does
 
-- Connects to any local OpenAI-compatible model server. Sampling profiles are tuned for `llama.cpp` with **MiniCPM5 15B A2.5B (`Q4_K_M`)** at a 32K context window, and unknown models keep your server's own sampling settings untouched.
+- Connects to one or more local or authenticated OpenAI-compatible model endpoints (default `http://127.0.0.1:8080/v1`, with optional `env:VAR` or OS-keychain API keys and per-endpoint concurrency limits). Sampling profiles are tuned for `llama.cpp` with **MiniCPM5 15B A2.5B (`Q4_K_M`)** at a 32K context window, extensible by plugins, and unknown models keep your server's own sampling settings untouched.
 - Keeps each conversation tied to the Space (project folder) it started in. File tools stay confined to that folder, reject path traversal and outside symlinks, and let you browse the folder tree in the right-hand pane.
 - Pauses for approval with a diff or preview before `edit_file`, `delete_file`, or overwriting an existing file. Every file mutation captures a pre-change checkpoint under your data folder so you can **Undo** edits, overwrites, moves, or deletions right from the transcript (with a warning if you edited the file manually afterward).
 - Supports read-only **Plan mode** (toggleable in the composer), mid-turn **Steer** follow-ups while a turn is running, and clean recovery if the app closes unexpectedly mid-turn.

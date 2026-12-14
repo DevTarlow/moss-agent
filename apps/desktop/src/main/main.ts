@@ -39,6 +39,7 @@ import {
   createOpenAiDriver,
   createScriptedDriver,
   discoverPluginsIn,
+  endpointIn,
   estimateTokens,
   loadPluginModule,
   measureContext,
@@ -70,6 +71,8 @@ import type {
   SpaceTree,
   SpacesInfo,
 } from '@moss/core';
+
+import {SecretVault} from './secrets.js';
 
 const here = fileURLToPath(new URL('.', import.meta.url));
 
@@ -111,8 +114,14 @@ let sessions: FileSessionStore | undefined;
 let settings: SettingsStore | undefined;
 let memory: MemoryStore | undefined;
 let checkpoints: CheckpointStore | undefined;
+let secrets: SecretVault | undefined;
 const scheduler = new EndpointScheduler({defaultMaxConcurrent: 1});
 const pluginHost = new PluginHost();
+
+function secretVault(): SecretVault {
+  secrets ??= new SecretVault(app.getPath('userData'));
+  return secrets;
+}
 
 function pluginsDir(): string {
   return join(app.getPath('userData'), 'plugins');
@@ -289,10 +298,21 @@ function turnEngine(): TurnEngine {
            */
           config: async () => {
             const current = await settingsStore().load();
-            const facts = await serverFacts(current.modelUrl);
-            const sampling = samplingFor(facts?.model, current.samplingMode);
+            const ep = endpointIn(current);
+            const apiKey = await secretVault().resolve(ep.authRef);
+            const facts = await serverFacts(ep.url, apiKey);
+            const sampling = samplingFor(
+              ep.model ?? facts?.model,
+              ep.samplingMode ?? current.samplingMode,
+              pluginHost.registeredProfiles(),
+            );
             return {
-              url: current.modelUrl,
+              url: ep.url,
+              ...(ep.model === undefined ? {} : {model: ep.model}),
+              ...(apiKey === undefined ? {} : {apiKey}),
+              ...(ep.maxConcurrent === undefined
+                ? {}
+                : {maxConcurrent: ep.maxConcurrent}),
               ...(facts?.contextTokens === undefined
                 ? {}
                 : {contextTokens: facts.contextTokens}),
@@ -612,12 +632,15 @@ async function spaceTree(
   }
 }
 
-async function modelStatus(): Promise<ModelStatus> {
+async function modelStatus(endpointId?: string): Promise<ModelStatus> {
   const current = await settingsStore().load();
-  const status = await probeModel(current.modelUrl, {
+  const ep = endpointIn(current, endpointId);
+  const apiKey = await secretVault().resolve(ep.authRef);
+  const status = await probeModel(ep.url, {
     fallbackTokens: DEFAULT_CONTEXT_TOKENS,
+    ...(apiKey === undefined ? {} : {apiKey}),
   });
-  remember(status, current.modelUrl);
+  remember(status, ep.url);
   return status;
 }
 
@@ -638,7 +661,10 @@ function remember(status: ModelStatus, url: string): void {
 }
 
 /** What the server says about itself, probing when the memory is stale. */
-async function serverFacts(url: string): Promise<ModelStatus | undefined> {
+async function serverFacts(
+  url: string,
+  apiKey?: string,
+): Promise<ModelStatus | undefined> {
   if (
     lastProbe !== undefined &&
     lastProbe.url === url &&
@@ -650,6 +676,7 @@ async function serverFacts(url: string): Promise<ModelStatus | undefined> {
   try {
     const status = await probeModel(url, {
       fallbackTokens: DEFAULT_CONTEXT_TOKENS,
+      ...(apiKey === undefined ? {} : {apiKey}),
     });
     remember(status, url);
     return status.ok ? status : undefined;
@@ -1053,6 +1080,72 @@ ipcMain.handle(
 
       case 'plugins.reload':
         return reconcilePlugins(true);
+
+      case 'endpoints.upsert': {
+        const name = typeof input.name === 'string' ? input.name.trim() : '';
+        const url = typeof input.url === 'string' ? input.url.trim() : '';
+        const rawId =
+          typeof input.id === 'string' && input.id.trim().length > 0
+            ? input.id.trim()
+            : undefined;
+        let authRef =
+          typeof input.authRef === 'string' && input.authRef.trim().length > 0
+            ? input.authRef.trim()
+            : undefined;
+        const rawKey =
+          typeof input.apiKey === 'string' && input.apiKey.trim().length > 0
+            ? input.apiKey.trim()
+            : undefined;
+        const firstPass = await settingsStore().upsertEndpoint({
+          ...(rawId === undefined ? {} : {id: rawId}),
+          name,
+          url,
+          ...(typeof input.model === 'string' ? {model: input.model} : {}),
+          ...(authRef === undefined ? {} : {authRef}),
+          ...(typeof input.maxConcurrent === 'number'
+            ? {maxConcurrent: input.maxConcurrent}
+            : {}),
+          ...(typeof input.samplingMode === 'string'
+            ? {samplingMode: input.samplingMode}
+            : {}),
+        });
+        if (rawKey !== undefined) {
+          const ep = firstPass.endpoints?.find(
+            (e) => (rawId !== undefined ? e.id === rawId : e.name === name),
+          );
+          if (ep !== undefined) {
+            authRef = await secretVault().set(`endpoint:${ep.id}`, rawKey);
+            settingsCache = await settingsStore().upsertEndpoint({
+              ...ep,
+              authRef,
+            });
+            return settingsCache;
+          }
+        }
+        settingsCache = firstPass;
+        return firstPass;
+      }
+
+      case 'endpoints.remove': {
+        const epId =
+          typeof input.id === 'string' ? input.id.trim() : '';
+        await secretVault().delete(`endpoint:${epId}`).catch(() => undefined);
+        settingsCache = await settingsStore().removeEndpoint(epId);
+        return settingsCache;
+      }
+
+      case 'endpoints.setDefault': {
+        const epId =
+          typeof input.id === 'string' ? input.id.trim() : '';
+        settingsCache = await settingsStore().setDefaultEndpoint(epId);
+        return {settings: settingsCache, status: await modelStatus(epId)};
+      }
+
+      case 'endpoints.test': {
+        const epId =
+          typeof input.id === 'string' ? input.id.trim() : undefined;
+        return modelStatus(epId);
+      }
 
       case 'spaces.add': {
         /*
