@@ -13,7 +13,8 @@
  * as a whole one is a lie the window cannot detect, and a silent skip is how a
  * thread loses the message that explains it.
  */
-import {appendFile, mkdir, readFile, readdir, stat} from 'node:fs/promises';
+import {randomUUID} from 'node:crypto';
+import {appendFile, mkdir, readFile, readdir, stat, unlink} from 'node:fs/promises';
 import {join} from 'node:path';
 
 import {parseSessionEvent} from './events.js';
@@ -137,6 +138,70 @@ export class FileSessionStore {
     await next;
   }
 
+  /** Where a conversation lives, for the sentence that confirms deleting it. */
+  filePath(sessionId: string): string {
+    return this.pathFor(sessionId);
+  }
+
+  /**
+   * Renames a conversation by appending the fact.
+   *
+   * The log is never rewritten, so the first line still holds the message that started
+   * the conversation and the newest `session.renamed` is the name. That is the whole
+   * mechanism: `list()` reads the last one and calls it the title.
+   */
+  async rename(sessionId: string, title: string): Promise<void> {
+    await this.append(sessionId, [
+      {
+        id: randomUUID(),
+        sessionId,
+        at: new Date().toISOString(),
+        type: 'session.renamed',
+        title,
+      },
+    ]);
+  }
+
+  /**
+   * Takes a conversation out of the rail, or puts it back.
+   *
+   * Appended for the same reason a rename is, and reversible for a better one: archive
+   * is what a person reaches for when they are done with a conversation and not ready to
+   * destroy it, and a hidden file costs a few kilobytes.
+   */
+  async archive(sessionId: string, archived: boolean): Promise<void> {
+    await this.append(sessionId, [
+      {
+        id: randomUUID(),
+        sessionId,
+        at: new Date().toISOString(),
+        type: 'session.archived',
+        archived,
+      },
+    ]);
+  }
+
+  /**
+   * Deletes a conversation.
+   *
+   * The one destructive act in this app, and the only place a conversation file is not
+   * appended to. A file that is already gone is not an error — the row somebody clicked
+   * came from a list read a moment earlier, and a second click on a deleted row is not a
+   * fault worth a message.
+   */
+  async remove(sessionId: string): Promise<void> {
+    try {
+      await unlink(this.pathFor(sessionId));
+    } catch (error) {
+      if ((error as {code?: string}).code === 'ENOENT') {
+        return;
+      }
+      throw new SessionLogError(
+        `Could not delete this conversation: ${String((error as Error).message)}`,
+      );
+    }
+  }
+
   /**
    * The conversations the rail lists, newest first.
    *
@@ -180,10 +245,25 @@ export class FileSessionStore {
            */
           continue;
         }
+        /*
+         * The name and whether it is archived come out of the log, newest fact last:
+         * the created line names it, any rename supersedes it, and any archive hides it.
+         */
+        let title = created.title;
+        let archived = false;
+        for (const event of events) {
+          if (event.type === 'session.renamed') {
+            title = event.title;
+          }
+          if (event.type === 'session.archived') {
+            archived = event.archived;
+          }
+        }
         summaries.push({
           id: sessionId,
-          title: created.title,
+          title,
           ...(created.spaceId === undefined ? {} : {spaceId: created.spaceId}),
+          archived,
           messageCount: events.filter(
             (event) =>
               event.type === 'user.message' ||
@@ -203,6 +283,7 @@ export class FileSessionStore {
         summaries.push({
           id: sessionId,
           title: 'Damaged conversation',
+          archived: false,
           messageCount: 0,
           updatedAt: grown.toISOString(),
           problem:

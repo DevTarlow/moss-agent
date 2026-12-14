@@ -337,6 +337,28 @@ listed, and each one is here because a build got it wrong once.
     reads back where the cursor is, how far the transcript is from its newest row, and
     what the folded line says, because none of the three survives being assumed.
 
+33. **A conversation's name and its archiving are facts in its own log; deleting it is
+    the one rewrite.** A rename appends `session.renamed` and the newest one wins; an
+    archive appends `session.archived` and the opposite fact brings it back. Both are
+    events because the two rules this file already keeps leave no alternative: the rail is
+    read from the conversation files (12), so a name kept beside them would be the second
+    copy of the list that invariant exists to forbid, and the file is appended to and
+    never rewritten (22), so a rename cannot be an edit of the line that named the
+    conversation. `store.list()` reads the last of each and calls that the title and the
+    state. Deleting is the exception and the only one: it unlinks the file, it is refused
+    while a turn is running in that conversation — a running turn is appending to the file
+    being deleted — and it asks first with the path. Two things that follow and are worth
+    knowing rather than discovering: a build older than these two events reports a renamed
+    conversation as damaged at that line, and a deleted conversation takes any parked card
+    with it, because the card is a line in the file.
+
+    **The confirmations are the main process's**, and they are the half of these verbs no
+    script can prove: a native dialog cannot be clicked from the DevTools protocol, so
+    `verify` asserts the refusal under a running turn and `store.test.ts` asserts the file
+    going. The same is true of the folder picker behind `spaces.add`, and of the confirm
+    in front of forgetting a folder — which names the path and how many conversations it
+    will leave under **No folder**, because that consequence is not visible on the rail.
+
 ## The phases
 
 Each phase ends in something you can look at, and one commit.

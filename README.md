@@ -85,6 +85,15 @@ always the one the mark is on: the mark follows what you are reading. A conversa
 whose file cannot be read is listed as damaged with the line it is damaged at, rather
 than disappearing from the list it belongs to.
 
+**A conversation has a name and a menu.** The ⋯ on its row opens **Rename**, **Archive**
+and **Delete**. Renaming edits the row in place and writes a new line to the
+conversation rather than rewriting the first one, so the message it was started with is
+still the first line of the file and the name is the newest thing it says about itself.
+Archiving moves it under **Archived** at the foot of the rail and keeps the file —
+putting it back is the same menu item again. Deleting is the only thing in this app that
+destroys something: it asks first, names the file, refuses while a turn is running in
+that conversation, and has no bin behind it.
+
 **A space can carry its own instructions, and the app only ever reads them.** Put an
 `AGENTS.md` at the root of a folder and its conventions go into every prompt for that
 space — capped at 2,000 characters, with a note saying where to read the rest, and

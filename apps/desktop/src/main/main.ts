@@ -398,6 +398,9 @@ async function spacesInfo(): Promise<SpacesInfo> {
  */
 const TREE_CAP = 500;
 
+/** How long a name a conversation may be given. See `sessions.rename`. */
+const RENAME_MAX = 80;
+
 /**
  * One folder inside a space.
  *
@@ -636,6 +639,69 @@ ipcMain.handle(
 
       case 'model.setup':
         return setupReport(await modelStatus());
+
+      case 'sessions.rename': {
+        const sessionId = id(input.sessionId);
+        const title =
+          typeof input.title === 'string' ? input.title.trim() : '';
+        if (title.length === 0) {
+          throw new Error('A conversation needs a name.');
+        }
+        /*
+         * Eighty characters, because the rail is 244 pixels wide and a title is read as
+         * one line. The row ellipsises anything longer, so this is the point past which a
+         * name stops being a name and becomes a paragraph nobody can see the end of.
+         */
+        await sessionStore().rename(sessionId, title.slice(0, RENAME_MAX));
+        broadcast({type: 'session.changed', sessionId});
+        return sessionStore().list();
+      }
+
+      case 'sessions.archive': {
+        const sessionId = id(input.sessionId);
+        await sessionStore().archive(sessionId, input.archived === true);
+        broadcast({type: 'session.changed', sessionId});
+        return sessionStore().list();
+      }
+
+      case 'sessions.remove': {
+        const sessionId = id(input.sessionId);
+        const turn = turnEngine();
+        /*
+         * A running turn is writing the file being deleted. Refusing here is the
+         * difference between "the conversation is gone" and a turn that throws halfway
+         * through an answer and reports the harness as broken.
+         */
+        if (turn.isRunning(sessionId)) {
+          throw new Error(
+            'A turn is running in this conversation. Stop it, then delete the ' +
+              'conversation.',
+          );
+        }
+        const listed = await sessionStore().list();
+        const entry = listed.find((row) => row.id === sessionId);
+        if (entry === undefined) {
+          return listed;
+        }
+        const answer = await dialog.showMessageBox({
+          type: 'warning',
+          buttons: ['Delete the conversation', 'Keep it'],
+          defaultId: 1,
+          cancelId: 1,
+          message: `Delete "${entry.title}"?`,
+          detail:
+            `${sessionStore().filePath(sessionId)}\n\n` +
+            'The conversation and everything said in it are removed for good. There ' +
+            'is no bin to get it back from — "Archive" hides it instead and keeps the ' +
+            'file.',
+        });
+        if (answer.response !== 0) {
+          return listed;
+        }
+        await sessionStore().remove(sessionId);
+        broadcast({type: 'session.changed', sessionId});
+        return sessionStore().list();
+      }
 
       case 'spaces.list':
         return spacesInfo();

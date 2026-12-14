@@ -42,6 +42,14 @@ export interface SessionSummary {
   messageCount: number;
   updatedAt: string;
   /**
+   * True when the person has put this conversation away without deleting it.
+   *
+   * The file is still there and still readable; the rail moves the row into its
+   * archived group. A conversation comes back by appending the opposite fact, which is
+   * why the answer is a boolean rather than an absence.
+   */
+  archived: boolean;
+  /**
    * Why this conversation cannot be read, when it cannot.
    *
    * It is listed anyway. A file that fails to parse is the one conversation a person
@@ -155,6 +163,24 @@ export interface AgentCallMap {
   'app.info': {params: undefined; result: AppInfo};
   'sessions.list': {params: undefined; result: SessionSummary[]};
   'sessions.get': {params: {sessionId: string}; result: SessionTranscript};
+  /**
+   * The three verbs a conversation has besides being talked to.
+   *
+   * Each answers with the whole list rather than the one row it changed: a caller that
+   * patched its own copy would be a second rule about what the rail contains, and the
+   * copy that drifts is the one nobody reads.
+   */
+  'sessions.rename': {
+    params: {sessionId: string; title: string};
+    result: SessionSummary[];
+  };
+  /** Hides a conversation from the rail, or brings it back. */
+  'sessions.archive': {
+    params: {sessionId: string; archived: boolean};
+    result: SessionSummary[];
+  };
+  /** Deletes the conversation's file, after a confirmation that names it. */
+  'sessions.remove': {params: {sessionId: string}; result: SessionSummary[]};
   /** Answers with the conversation's id, so a first message can navigate to it. */
   'turn.start': {
     params: {sessionId?: string; text: string; spaceId?: string};

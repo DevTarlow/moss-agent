@@ -12,7 +12,7 @@
  * answered, whether a card survived a reload.
  */
 import {spawn} from 'node:child_process';
-import {mkdir, mkdtemp, rm, utimes, writeFile} from 'node:fs/promises';
+import {mkdir, mkdtemp, readdir, rm, utimes, writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {dirname, join, resolve} from 'node:path';
 import {fileURLToPath} from 'node:url';
@@ -390,7 +390,7 @@ try {
    * they touched until it is told — clicking is what tells it.
    */
   await evaluate(`(() => {
-    const item = document.querySelector('.session-item');
+    const item = document.querySelector('.session-open');
     if (item !== null) item.click();
     return 'ok';
   })()`);
@@ -446,7 +446,7 @@ try {
       if (beta !== undefined) beta.click();
       await wait(400);
       const clickedSpace = {shown: shown(), leaves: leaves()};
-      const row = document.querySelector('.rail-group .session-item');
+      const row = document.querySelector('.rail-group .session-open');
       if (row !== null) row.click();
       await wait(400);
       return JSON.stringify({clickedSpace, clickedConversation: shown()});
@@ -806,6 +806,155 @@ try {
     `a scrolled-up transcript jumped to ${String(heldBack.top)}px when a turn ran ${JSON.stringify(heldBack)}`,
   );
 
+  /*
+   * A conversation's three verbs: rename, archive, delete.
+   *
+   * Rename and archive are facts appended to the log, so the claims are about the file
+   * as well as the row: the created line still holds the original title, the rail reads
+   * the new one, and putting a conversation away leaves its file where it was. Deleting
+   * is refused while a turn is writing — the half of it that can be asserted from here,
+   * because the confirmation is a native dialog no click from this script can reach;
+   * that the file goes is proved in `store.test.ts`.
+   */
+  const sessionsDir = join(userDataDir, 'sessions');
+  const filesBefore = (await readdir(sessionsDir)).length;
+
+  const renamed = JSON.parse(
+    await evaluate(`(async () => {
+      const sessionId = ${JSON.stringify(sessionId)};
+      const listed = await window.moss.call('sessions.rename', {
+        sessionId,
+        title: 'A better name',
+      });
+      await new Promise((ready) => setTimeout(ready, 200));
+      return JSON.stringify({
+        titled: listed.find((row) => row.id === sessionId)?.title ?? null,
+        drawn: [...document.querySelectorAll('.pane-rail .session-title')].map(
+          (node) => node.textContent,
+        ),
+      });
+    })()`),
+  );
+  check(
+    renamed.titled === 'A better name',
+    `renaming answered with the title ${JSON.stringify(renamed.titled)}`,
+  );
+  check(
+    Array.isArray(renamed.drawn) && renamed.drawn.includes('A better name'),
+    `the rail drew ${JSON.stringify(renamed.drawn)} after a rename`,
+  );
+
+  await evaluate('location.reload()');
+  await waitForWindow();
+  await sleep(700);
+  const afterRename = JSON.parse(
+    await evaluate(`(async () => {
+      const sessionId = ${JSON.stringify(sessionId)};
+      const transcript = await window.moss.call('sessions.get', {sessionId});
+      const created = transcript.events.find((event) => event.type === 'session.created');
+      const listed = await window.moss.call('sessions.list', undefined);
+      return JSON.stringify({
+        titled: listed.find((row) => row.id === sessionId)?.title ?? null,
+        created: created?.title ?? null,
+        renames: transcript.events.filter((event) => event.type === 'session.renamed').length,
+      });
+    })()`),
+  );
+  check(
+    afterRename.titled === 'A better name',
+    `a reload read the title back as ${JSON.stringify(afterRename.titled)}`,
+  );
+  check(
+    afterRename.created === 'Say hello',
+    `the line that named the conversation was rewritten to ${JSON.stringify(afterRename.created)}`,
+  );
+  check(
+    afterRename.renames === 1,
+    `the log holds ${String(afterRename.renames)} renames, not one`,
+  );
+
+  const archived = JSON.parse(
+    await evaluate(`(async () => {
+      const sessionId = ${JSON.stringify(sessionId)};
+      const listed = await window.moss.call('sessions.archive', {
+        sessionId,
+        archived: true,
+      });
+      await new Promise((ready) => setTimeout(ready, 250));
+      const whileAway = {
+        titles: [...document.querySelectorAll('.pane-rail .session-title')].map(
+          (node) => node.textContent,
+        ),
+        groups: [...document.querySelectorAll('.pane-rail .space-name')].map(
+          (node) => node.textContent,
+        ),
+      };
+      const again = await window.moss.call('sessions.archive', {
+        sessionId,
+        archived: false,
+      });
+      await new Promise((ready) => setTimeout(ready, 250));
+      return JSON.stringify({
+        archived: listed.find((row) => row.id === sessionId)?.archived ?? null,
+        ...whileAway,
+        restored: again.find((row) => row.id === sessionId)?.archived ?? null,
+        back: [...document.querySelectorAll('.pane-rail .session-title')].map(
+          (node) => node.textContent,
+        ),
+      });
+    })()`),
+  );
+  check(
+    archived.archived === true,
+    `archiving answered ${JSON.stringify(archived.archived)}`,
+  );
+  check(
+    !archived.titles.includes('A better name'),
+    `an archived conversation was still listed under its space (${JSON.stringify(archived.titles)})`,
+  );
+  check(
+    Array.isArray(archived.back) && archived.back.includes('A better name'),
+    `putting a conversation back did not draw it again (${JSON.stringify(archived.back)})`,
+  );
+  check(
+    archived.groups.includes('Archived'),
+    `the rail drew ${JSON.stringify(archived.groups)} with nothing archived in it`,
+  );
+  check(
+    archived.restored === false,
+    'a conversation could not be put back in the rail',
+  );
+  check(
+    (await readdir(sessionsDir)).length === filesBefore,
+    'renaming or archiving changed the number of conversation files',
+  );
+
+  const refusedDelete = await evaluate(`(async () => {
+    const sessionId = ${JSON.stringify(sessionId)};
+    // Started and not awaited: the turn is running while the delete is asked for.
+    void window.moss.call('turn.start', {sessionId, text: 'Say hello again'});
+    await new Promise((ready) => setTimeout(ready, 120));
+    try {
+      await window.moss.call('sessions.remove', {sessionId});
+      return 'accepted';
+    } catch (error) {
+      return String(error.message);
+    }
+  })()`);
+  check(
+    String(refusedDelete).toLowerCase().includes('turn is running'),
+    `deleting a conversation under a running turn answered ${JSON.stringify(refusedDelete)}`,
+  );
+  await sleep(1500);
+  check(
+    (await readdir(sessionsDir)).includes(`${String(sessionId)}.jsonl`),
+    'the conversation file went missing without a delete',
+  );
+
+  console.log(
+    'verbs      ',
+    `renamed twice into one appended fact, archived and put back, ${filesBefore} files throughout, delete refused while a turn ran`,
+  );
   console.log('window     ', `3 panes, endpoint ${info.modelUrl}`);
   console.log(
     'first run  ',

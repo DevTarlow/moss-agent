@@ -365,6 +365,75 @@ export function useAgent() {
     [],
   );
 
+  /**
+   * A conversation's three verbs.
+   *
+   * Each answers with the whole list, so the rail is set from the reply rather than
+   * patched: the app's rule about what a list contains lives in one process, and a
+   * window that filtered its own copy would be a second one.
+   */
+  const renameSession = useCallback(
+    async (sessionId: string, title: string) => {
+      try {
+        setSessions(
+          await window.moss.call('sessions.rename', {sessionId, title}),
+        );
+      } catch (error) {
+        setProblem(String((error as Error).message));
+      }
+    },
+    [],
+  );
+
+  const archiveSession = useCallback(
+    async (sessionId: string, archived: boolean) => {
+      try {
+        const listed = await window.moss.call('sessions.archive', {
+          sessionId,
+          archived,
+        });
+        setSessions(listed);
+        /*
+         * Putting away the conversation on screen leaves the transcript showing
+         * something the rail no longer lists, so the window starts a draft instead —
+         * the same place a deleted conversation leaves it.
+         */
+        if (archived && selected.current === sessionId) {
+          startNew();
+        }
+      } catch (error) {
+        setProblem(String((error as Error).message));
+      }
+    },
+    [startNew],
+  );
+
+  const removeSession = useCallback(
+    async (sessionId: string) => {
+      try {
+        const listed = await window.moss.call('sessions.remove', {sessionId});
+        setSessions(listed);
+        if (selected.current !== sessionId) {
+          return;
+        }
+        /*
+         * What replaces it: the newest conversation still in the rail, or a draft when
+         * the file that went was the last one. Leaving the selection pointing at a
+         * deleted conversation would show a transcript that no longer exists.
+         */
+        const next = listed.find((row) => row.archived !== true);
+        if (next === undefined) {
+          startNew();
+        } else {
+          await open(next.id);
+        }
+      } catch (error) {
+        setProblem(String((error as Error).message));
+      }
+    },
+    [open, startNew],
+  );
+
   const stop = useCallback(async () => {
     const sessionId = selected.current;
     if (sessionId === undefined) {
@@ -406,6 +475,9 @@ export function useAgent() {
     send,
     answer,
     stop,
+    renameSession,
+    archiveSession,
+    removeSession,
     testModel,
     setupReport,
     settings,

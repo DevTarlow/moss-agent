@@ -56,6 +56,35 @@ export const summarySchema = z.object({
   replaced: z.number().int().positive().optional(),
 });
 
+/**
+ * A conversation's name, changed by the person.
+ *
+ * An event rather than a rewrite, because a conversation file is appended to and never
+ * rewritten — that is what keeps a card raised before a compaction answerable after it.
+ * The newest rename wins, and a conversation with none is titled by the message that
+ * started it. Renaming is a fact about the conversation, so it lives where the
+ * conversation lives; a list of names beside the files would be the second copy of the
+ * rail that invariant 12 exists to forbid.
+ */
+export const sessionRenamedSchema = z.object({
+  ...base,
+  type: z.literal('session.renamed'),
+  title: z.string().min(1),
+});
+
+/**
+ * A conversation taken out of the rail, or put back.
+ *
+ * The file stays. Archive is the reversible half of "I am done with this", which is why
+ * it exists beside delete rather than instead of it: one hides a conversation and the
+ * other destroys it, and a person should not have to choose the second to get the first.
+ */
+export const sessionArchivedSchema = z.object({
+  ...base,
+  type: z.literal('session.archived'),
+  archived: z.boolean(),
+});
+
 export const userMessageSchema = z.object({
   ...turnBase,
   type: z.literal('user.message'),
@@ -176,6 +205,8 @@ export const turnAbortedSchema = z.object({
 export const sessionEventSchema = z.discriminatedUnion('type', [
   sessionCreatedSchema,
   summarySchema,
+  sessionRenamedSchema,
+  sessionArchivedSchema,
   userMessageSchema,
   turnStartedSchema,
   assistantMessageSchema,

@@ -1,0 +1,130 @@
+import {mkdtemp, readdir, readFile, rm, writeFile} from 'node:fs/promises';
+import {join} from 'node:path';
+
+import {afterEach, beforeEach, describe, expect, it} from 'vitest';
+
+import {FileSessionStore, SessionLogError} from './store.js';
+
+let root: string;
+let store: FileSessionStore;
+
+beforeEach(async () => {
+  root = await mkdtemp(join(process.cwd(), '.moss-store-'));
+  store = new FileSessionStore(root);
+});
+
+afterEach(async () => {
+  await rm(root, {recursive: true, force: true});
+});
+
+/** A conversation id of the shape the generator makes, since a filename is validated. */
+function idFor(index: number): string {
+  return `00000000-0000-4000-8000-${String(index).padStart(12, '0')}`;
+}
+
+const at = '2024-01-01T00:00:00.000Z';
+
+/** A conversation with a title and one message, written the way a turn writes it. */
+async function conversation(sessionId: string, title: string): Promise<void> {
+  await store.append(sessionId, [
+    {id: `${sessionId}-1`, sessionId, at, type: 'session.created', title},
+    {
+      id: `${sessionId}-2`,
+      sessionId,
+      at,
+      turnId: 'turn',
+      type: 'user.message',
+      text: title,
+    },
+  ]);
+}
+
+describe('the conversation files', () => {
+  it('keeps the created title when nothing renamed it', async () => {
+    await conversation(idFor(1), 'Say hello');
+    const listed = await store.list();
+    expect(listed).toHaveLength(1);
+    expect(listed[0]).toMatchObject({
+      title: 'Say hello',
+      archived: false,
+      messageCount: 1,
+    });
+  });
+
+  /*
+   * A rename is appended, never a rewrite.
+   *
+   * The first line still holds the message that started the conversation, and the name
+   * is the newest `session.renamed` — which is why the file can be appended to for the
+   * rest of its life. A build that rewrote line one would be a build that could lose a
+   * card raised before a compaction.
+   */
+  it('takes a rename as the newest fact and leaves the created line alone', async () => {
+    const sessionId = idFor(2);
+    await conversation(sessionId, 'Say hello');
+    await store.rename(sessionId, 'A better name');
+    await store.rename(sessionId, 'The best name');
+
+    const listed = await store.list();
+    expect(listed[0]?.title).toBe('The best name');
+    const events = await store.read(sessionId);
+    expect(events[0]).toMatchObject({type: 'session.created', title: 'Say hello'});
+    expect(events.filter((event) => event.type === 'session.renamed')).toHaveLength(2);
+  });
+
+  it('archives and puts back, without losing the file', async () => {
+    const sessionId = idFor(3);
+    await conversation(sessionId, 'Say hello');
+    await store.archive(sessionId, true);
+    expect((await store.list())[0]?.archived).toBe(true);
+
+    await store.archive(sessionId, false);
+    const listed = await store.list();
+    expect(listed[0]?.archived).toBe(false);
+    expect(listed[0]?.title).toBe('Say hello');
+  });
+
+  it('deletes the file, and deleting it twice is not an error', async () => {
+    const sessionId = idFor(4);
+    await conversation(sessionId, 'Say hello');
+    expect(await readdir(root)).toHaveLength(1);
+
+    await store.remove(sessionId);
+    expect(await readdir(root)).toHaveLength(0);
+    await expect(store.remove(sessionId)).resolves.toBeUndefined();
+  });
+
+  /*
+   * A damaged conversation is listed with its line number rather than skipped.
+   *
+   * Skipping it made the report unreachable: the sentence that names the line is what
+   * opening the conversation answers with, and a conversation that is not in the list
+   * cannot be opened.
+   */
+  it('lists a damaged conversation instead of leaving a hole where it was', async () => {
+    const sessionId = idFor(5);
+    await store.append(sessionId, [
+      {id: 'a', sessionId, at, type: 'session.created', title: 'Broken'},
+    ]);
+    await writeFile(
+      join(root, `${sessionId}.jsonl`),
+      `{"type":"session.created","id":"a","sessionId":"${sessionId}","at":"${at}","title":"Broken"}\n{not json}\n`,
+      'utf8',
+    );
+
+    const listed = await store.list();
+    expect(listed).toHaveLength(1);
+    expect(listed[0]?.title).toBe('Damaged conversation');
+    expect(listed[0]?.problem).toContain('line 2');
+    // And opening it is what turns that into a sentence the person can act on.
+    await expect(store.read(sessionId)).rejects.toBeInstanceOf(SessionLogError);
+  });
+
+  it('names the file a conversation lives in, for the sentence that deletes it', async () => {
+    const sessionId = idFor(6);
+    await conversation(sessionId, 'Say hello');
+    expect(store.filePath(sessionId)).toBe(join(root, `${sessionId}.jsonl`));
+    const body = await readFile(store.filePath(sessionId), 'utf8');
+    expect(body.endsWith('\n')).toBe(true);
+  });
+});
