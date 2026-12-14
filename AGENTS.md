@@ -187,10 +187,16 @@ listed, and each one is here because a build got it wrong once.
     the report's order rather than re-sorting it, because the order is what the test
     asserts and a second copy of a rule is the copy that drifts.
 25. **There is one settings screen, and the numbers a turn spends are read per turn.**
-    `settings.json` is version 2: it holds the address, the folder, one sampling mode
-    and at most three budgets. Version 1 reads as version 2 with the new blocks unset —
-    that is the migration, and it is only sound because the step _added_ fields; a step
-    that renamed one would have to carry it. A budget outside its bounds is refused
+    `settings.json` is version 3: it holds the address, the folders a conversation may
+    work in, which of them a new conversation lands in, one sampling mode and at most
+    three budgets. Version 2 added the sampling mode and the budgets, and version 1
+    reads as the next step with those blocks unset — additive, which is why it cost
+    nothing. **Version 3 moved a field, so it carries it**: a stray `spaceRoot` is read
+    as the first space, and an install that upgrades finds its folder where it left it
+    rather than being told it never chose one. A space's id is derived from its path
+    rather than generated, which is what makes the same folder added twice one row, a
+    hand-edited id unable to disagree with the folder beside it, and a conversation's
+    record of its space a function of the thing it names. A budget outside its bounds is refused
     rather than clamped, because a clamped value leaves the field and the file
     disagreeing about what the app will do. The engine is handed a function, not a
     `Budgets` object, and resolves it once when a turn starts: rebuilding the engine
@@ -242,7 +248,25 @@ listed, and each one is here because a build got it wrong once.
     construction. `verify` reads the drawn card and asserts its text and its note, so
     the window's half is proved rather than assumed.
 
-29. **The first window is the only one with nothing to go on, and it carries the
+29. **A conversation records the space it was started in, and everything else follows
+    from that one line.** `session.created` carries an optional `spaceId`, written once
+    and never changed, so the rail files a conversation without guessing and a turn's
+    tools stay in the folder it began in even after somebody clicks another space. Three
+    consequences are load bearing. The *driver* is handed that id rather than the path
+    the window has selected — the engine reads it from the log, so a turn resumed after a
+    card was answered resumes in the folder the card was raised for. The *file pane's
+    subject is derived*, `the open conversation's space ?? the selected one`, so opening a
+    conversation on the left changes the right by construction rather than by a second
+    write; and a conversation that records no space is shown under its own **No folder**
+    heading rather than filed under whichever space happens to be first, because the log
+    does not say where it was and a rail that guessed would be answerable for the guess.
+    And *choosing a space starts a conversation in it*: a click that only moved a
+    highlight left the file pane showing the conversation you were reading, which is a
+    click that appears to do nothing. A space that was forgotten, or a conversation older
+    than spaces, falls back to the selected folder — which is also the rule the eval's
+    throwaway install relies on, since its fixture names a folder and no conversation.
+
+30. **The first window is the only one with nothing to go on, and it carries the
     command.** The app starts no server and downloads no model, so a fresh install's
     first sentence is "No model server is answering" — which used to be a dead end,
     because the launch line lived inside the matched-profile block and a fresh install
@@ -256,6 +280,22 @@ listed, and each one is here because a build got it wrong once.
     happened; the card has a sentence and a fix; the panel says what to run. A message
     that carried its own instructions was printed twice, in two voices, under the
     heading it repeated.
+
+31. **A space is read, never seeded, and its skills are files rather than a tool.** The
+    app writes nothing into a folder it was merely pointed at: adding a space creates no
+    `AGENTS.md` and no `.agents/`, because the one write in this app with no card in
+    front of it and nothing in the transcript afterwards is the one nobody could
+    explain. What is there is read per model request — `AGENTS.md` capped at 2,000
+    characters, and `.agents/skills/<name>/SKILL.md` listed by name, one line and the
+    path — so a file somebody just edited reaches the next step of the turn they are
+    watching. **A skill is a file the model reads with `read_file`, not a tenth tool**:
+    the nine-tool rule is about schemas costing tokens in every request and giving a
+    small model another thing to choose wrongly, and a listing costs a line per skill
+    instead. The notes sit *under* the rules in the instruction, never over them, or a
+    project note saying "reply with the whole file" would undo the `edit_file` rule. A
+    cap that shortened them silently is the failure to avoid: a cut note says it was cut
+    and names the file to read, and a list of skills that was cut says how many it left
+    out.
 
 ## The phases
 
@@ -275,6 +315,9 @@ Each phase ends in something you can look at, and one commit.
 | 9   | The setup card: what only the person can fix      | done  |
 | 10  | One settings screen, memory included              | done  |
 | 11  | A scored eval suite                               | done  |
+| 12  | Spaces: a rail of folders, and files beside it    | done  |
+| 13  | A space's notes and skills, read and never written | done |
+| 14  | The cog, and a settings screen that is findable   | done  |
 
 ## Commands
 

@@ -2,7 +2,8 @@
 
 A desktop agent for a model you run on your own computer.
 
-You type; it answers, and it can read and write files in one folder you choose.
+You type; it answers, and it can read and write files in the folders you give
+it.
 It ships no model, downloads none, and starts no server of its own — it talks to
 a model server you are already running, at `http://127.0.0.1:8080/v1` by
 default. The reference setup is llama.cpp with **MiniCPM5 15B A2.5B `Q4_K_M`** at
@@ -44,12 +45,46 @@ line to start at, so reaching the end of a long document is a few reads rather t
 the same one repeated. `edit_file` quotes the line back as it now reads, so nothing
 has to be checked twice.
 
-**Settings** is one screen, opened from the model badge in the header. It has the
-server, the folder the file tools are confined to, how the model is asked to sample,
-what a turn may spend, and memory — the last of which you can read and correct, because
-an agent that remembers things about you should show you what it wrote. A turn that
+**Settings** is one screen, opened from the cog in the top right — or by clicking the
+model badge, because a status you want to change should answer to being clicked. It
+has the server, the folders the file tools may work in, how the model is asked to
+sample, what a turn may spend, and memory — the last of which you can read and
+correct, because an agent that remembers things about you should show you what it
+wrote. A turn that
 runs out of one of those allowances says which one stopped it, how far it got, and
 which control in that screen raises it.
+
+**Spaces are folders, and the conversations live inside them.** The rail on the left is
+the list of folders you have added, and each one opens into the conversations that
+happened in it, with a **New conversation** row under them. A conversation is started
+inside a space and stays there: it records which folder it works in the first time it
+is written, so the rail can file it without asking you, and its tools stay confined to
+that folder even if you go on to click somewhere else. Choosing a space both selects it
+and starts a conversation in it, which is what makes the click do something you can
+see.
+
+The right-hand pane is then a file manager for whichever space you are looking at: the
+folder's name, what is in it, and its path at the bottom. One directory is read at a
+time, on the click that opens it, because a project folder holds more files than a pane
+can show, and the arrow beside **Files** reads everything that is open again — for the
+file another program wrote while the window was open. A folder that has been moved or
+unmounted says so where it sits rather than disappearing, and a symlink pointing outside
+a space is marked as a link and not opened, because that is exactly the path the file
+tools would refuse. Forgetting a folder takes it out of the rail and touches nothing on
+disk.
+
+**A space can carry its own instructions, and the app only ever reads them.** Put an
+`AGENTS.md` at the root of a folder and its conventions go into every prompt for that
+space — capped at 2,000 characters, with a note saying where to read the rest, and
+always beneath the app's own rules rather than above them. Put a procedure in
+`.agents/skills/<name>/SKILL.md` and the turn is told it exists, what it is for, and the
+path to read it with the file tool it already has; that is why there is no tenth tool
+and no schema spent on one. Frontmatter's `description`, or the first heading, becomes
+the one line the model sees.
+
+Nothing is created for you. Adding a folder writes no files into it, so a space stays
+exactly the folder you pointed at — and if you want those files, you write them, which
+is also how you know what is in them.
 
 **Test connection** in that screen is a diagnosis, not a green dot. It says what
 the server reported — the model, the window, whether its template can render tool
@@ -58,10 +93,11 @@ fix it: the flags only a restart can change come with the command to paste, and
 everything the app has already worked around says so, so you are not sent looking for
 a setting that is covered.
 
-What it does: a conversation appended to a file that survives a reload; answers
+What it does: a conversation appended to a file that survives a reload, filed under
+the folder it was started in; answers
 streamed from your server with its reasoning kept and replayed; nine tools —
 read, list, search, write, edit, move, delete, the time and memory — the file
-ones confined to a folder you choose in the Space panel, and a read cut short,
+ones confined to the folder of the conversation you are in, and a read cut short,
 with a note saying so and naming the line to carry on from, when a file is
 bigger than one turn can hold; an approval card before anything is replaced,
 edited or deleted, which shows the change itself — the text going and the text
@@ -115,7 +151,7 @@ is a finding about that model, not a check to loosen.
 ## What is not in this build
 
 Hosted providers and API keys, connectors, scheduled jobs, a tray, several bots, or a
-file editor. A window, one conversation, nine tools and a folder.
+file editor. A window, one conversation at a time, nine tools and a list of folders.
 
 ## Licence
 
