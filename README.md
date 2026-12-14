@@ -120,7 +120,10 @@ shortcut can be found without reading the source. There is deliberately no reloa
 long ago it moved; a small dot means a turn is running in it, and **needs you** means a
 card is waiting for an answer — including in a conversation you are not looking at, which
 is otherwise a question you would never hear. A reply that failed or was stopped says so
-there too. A conversation with a card waiting moves to the top of its folder while it
+there too, and the transcript says what happened in words rather than quoting the server
+back at you: a connection that was refused reads as the address it tried and what to do
+about it, not `fetch failed`. A conversation with a card waiting moves to the top of its
+folder while it
 waits. The magnifier beside the plus finds a conversation by name, which is the difference
 between a rail of twelve and a rail of two hundred.
 

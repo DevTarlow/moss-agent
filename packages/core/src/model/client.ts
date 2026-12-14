@@ -158,6 +158,14 @@ export async function* chatStream(
 
   try {
     resetIdle();
+    /*
+     * A refused connection is the ordinary way this fails — the server is not running,
+     * or it moved — and `fetch` reports it as `TypeError: fetch failed`, which names
+     * nothing to check and no action. What it becomes here is a sentence with the address
+     * in it and the thing to do about it, because this string lands in the transcript,
+     * in the conversation file, and in the text a later compaction sends back to the
+     * model.
+     */
     const response = await fetchImpl(`${request.url}/chat/completions`, {
       method: 'POST',
       headers: {'Content-Type': 'application/json'},
@@ -183,6 +191,16 @@ export async function* chatStream(
           ? {}
           : {stream_options: {include_usage: true}}),
       }),
+    }).catch((error: unknown): never => {
+      /* A turn the person stopped is not a failure to explain. */
+      if (request.signal.aborted) {
+        throw error;
+      }
+      const cause = error instanceof Error ? error.message : String(error);
+      throw new ModelServerError(
+        `Nothing answered at ${request.url}. Start the model server, or point ` +
+          `Settings at the one you are already running. (${cause})`,
+      );
     });
 
     if (!response.ok) {

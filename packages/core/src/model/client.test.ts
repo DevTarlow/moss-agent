@@ -244,4 +244,50 @@ describe('the sampling a request carries', () => {
     expect(body).not.toHaveProperty('top_p');
     expect(body).not.toHaveProperty('min_p');
   });
+
+  /*
+   * The ordinary failure: nothing is listening. `fetch` says `TypeError: fetch failed`,
+   * which names nothing to check and no action — and this string goes into the
+   * transcript, into the conversation file and into whatever a later compaction sends
+   * back to the model.
+   */
+  it('explains a refused connection, naming the address and the thing to do', async () => {
+    const fetchImpl = (async () => {
+      throw new TypeError('fetch failed');
+    }) as unknown as typeof fetch;
+
+    await expect(
+      (async () => {
+        for await (const _event of chatStream({
+          url: 'http://127.0.0.1:8080/v1',
+          messages: [{role: 'user', content: 'hi'}],
+          signal: new AbortController().signal,
+          fetchImpl,
+        })) {
+          // draining is the point
+        }
+      })(),
+    ).rejects.toThrow(/Nothing answered at http:\/\/127\.0\.0\.1:8080\/v1/);
+  });
+
+  it('does not dress up a turn the person stopped as a failure to explain', async () => {
+    const stop = new AbortController();
+    stop.abort();
+    const fetchImpl = (async () => {
+      throw new DOMException('The operation was aborted.', 'AbortError');
+    }) as unknown as typeof fetch;
+
+    await expect(
+      (async () => {
+        for await (const _event of chatStream({
+          url: 'http://127.0.0.1:8080/v1',
+          messages: [{role: 'user', content: 'hi'}],
+          signal: stop.signal,
+          fetchImpl,
+        })) {
+          // draining is the point
+        }
+      })(),
+    ).rejects.toThrow(/aborted/i);
+  });
 });
