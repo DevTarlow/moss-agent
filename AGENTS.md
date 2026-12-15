@@ -806,7 +806,12 @@ the modern thing directly, and do not add a polyfill nobody will delete.
 **Accessibility is a build step, not a review at the end.** Every control keeps a
 visible focus ring, every overlay traps focus, closes on Escape and hands focus back,
 streamed text is announced once when it lands rather than per token, and every colour
-pair is measured against 4.5:1 in both themes before it ships.
+pair is measured against 4.5:1 in both themes before it ships. **The ring belongs to the
+element that looks focusable**, which is not always the element that takes the cursor:
+the composer's borderless `textarea` sits inside `composer-box` so Send can be on the
+field's own row, and the box raises the ring with `:has(textarea:focus-visible)` —
+suppressing the textarea's own outline without that raises nothing, which is the failure
+`verify` reads the ring back for.
 
 **The look comes from one stylesheet and one set of files.** `docs/design-system.md`
 records the palette, the type scale, the spacing steps and the motion, and

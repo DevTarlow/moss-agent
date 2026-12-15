@@ -126,107 +126,130 @@ export function Composer({
             ))}
           </div>
         ) : null}
-        <textarea
-          ref={box}
-          rows={2}
-          value={text}
-          placeholder={
-            running
-              ? 'Send a follow-up to steer this turn, or press Stop.'
-              : planMode
-                ? 'Plan mode (read-only). Enter sends, Shift+Enter starts a line.'
-                : mentionBots.length > 1
-                  ? 'Ask anything, or @mention a teammate. Enter sends, Shift+Enter starts a line.'
-                  : 'Ask anything. Enter sends, Shift+Enter starts a line.'
-          }
-          aria-label="Message"
-          onChange={(event) => {
-            setText(event.target.value);
-            setMentionIdx(0);
+        <div
+          className="composer-box"
+          /*
+           * The box is padded and the textarea inside it is not, so the blank strip
+           * around the draft is part of the control a person will click in. Only the
+           * box's own padding takes the cursor; a press that landed on a button is
+           * that button's.
+           */
+          onMouseDown={(event) => {
+            if (event.target === event.currentTarget) {
+              event.preventDefault();
+              box.current?.focus();
+            }
           }}
-          onKeyDown={(event) => {
-            if (mentionMatch !== undefined) {
-              if (event.key === 'ArrowDown') {
-                event.preventDefault();
-                setMentionIdx((i) => (i + 1) % mentionMatch.candidates.length);
-                return;
-              }
-              if (event.key === 'ArrowUp') {
-                event.preventDefault();
-                setMentionIdx(
-                  (i) =>
-                    (i - 1 + mentionMatch.candidates.length) %
-                    mentionMatch.candidates.length,
-                );
-                return;
-              }
-              if (event.key === 'Enter' || event.key === 'Tab') {
-                const chosen =
-                  mentionMatch.candidates[
-                    mentionIdx % mentionMatch.candidates.length
-                  ];
-                if (chosen !== undefined) {
+        >
+          <textarea
+            ref={box}
+            rows={2}
+            value={text}
+            placeholder={
+              running
+                ? 'Send a follow-up to steer this turn, or press Stop.'
+                : planMode
+                  ? 'Plan mode (read-only). Enter sends, Shift+Enter starts a line.'
+                  : mentionBots.length > 1
+                    ? 'Ask anything, or @mention a teammate. Enter sends, Shift+Enter starts a line.'
+                    : 'Ask anything. Enter sends, Shift+Enter starts a line.'
+            }
+            aria-label="Message"
+            onChange={(event) => {
+              setText(event.target.value);
+              setMentionIdx(0);
+            }}
+            onKeyDown={(event) => {
+              if (mentionMatch !== undefined) {
+                if (event.key === 'ArrowDown') {
                   event.preventDefault();
-                  insertMention(chosen);
+                  setMentionIdx((i) => (i + 1) % mentionMatch.candidates.length);
+                  return;
+                }
+                if (event.key === 'ArrowUp') {
+                  event.preventDefault();
+                  setMentionIdx(
+                    (i) =>
+                      (i - 1 + mentionMatch.candidates.length) %
+                      mentionMatch.candidates.length,
+                  );
+                  return;
+                }
+                if (event.key === 'Enter' || event.key === 'Tab') {
+                  const chosen =
+                    mentionMatch.candidates[
+                      mentionIdx % mentionMatch.candidates.length
+                    ];
+                  if (chosen !== undefined) {
+                    event.preventDefault();
+                    insertMention(chosen);
+                    return;
+                  }
+                }
+                if (event.key === 'Escape') {
+                  event.preventDefault();
+                  setText((prev) => prev.replace(/@([a-z0-9_-]*)$/iu, ''));
                   return;
                 }
               }
-              if (event.key === 'Escape') {
-                event.preventDefault();
-                setText((prev) => prev.replace(/@([a-z0-9_-]*)$/iu, ''));
-                return;
+              if (event.key === 'Enter' && !event.shiftKey) {
+                if (
+                  !running ||
+                  (onSteer !== undefined && text.trim().length > 0)
+                ) {
+                  event.preventDefault();
+                  submit();
+                }
               }
-            }
-            if (event.key === 'Enter' && !event.shiftKey) {
-              if (!running || (onSteer !== undefined && text.trim().length > 0)) {
-                event.preventDefault();
-                submit();
-              }
-            }
-          }}
-        />
-        {onTogglePlan === undefined ? null : (
+            }}
+          />
           <div className="composer-bar">
-            <button
-              type="button"
-              className={
-                planMode ? 'composer-toggle is-on' : 'composer-toggle'
-              }
-              aria-pressed={planMode}
-              onClick={onTogglePlan}
-              title="Read-only exploration: draft a plan before editing files"
-            >
-              Plan mode
-            </button>
-          </div>
-        )}
-      </div>
-      <div className="composer-actions">
-        {running ? (
-          <>
-            {onSteer !== undefined && text.trim().length > 0 ? (
+            {onTogglePlan === undefined ? null : (
               <button
                 type="button"
-                className="button-primary"
-                onClick={submit}
+                className={
+                  planMode ? 'composer-toggle is-on' : 'composer-toggle'
+                }
+                aria-pressed={planMode}
+                onClick={onTogglePlan}
+                title="Read-only exploration: draft a plan before editing files"
               >
-                Steer
+                Plan mode
               </button>
-            ) : null}
-            <button type="button" className="button-quiet" onClick={onStop}>
-              Stop
-            </button>
-          </>
-        ) : (
-          <button
-            type="button"
-            className="button-primary"
-            disabled={text.trim().length === 0}
-            onClick={submit}
-          >
-            Send
-          </button>
-        )}
+            )}
+            <div className="composer-actions">
+              {running ? (
+                <>
+                  {onSteer !== undefined && text.trim().length > 0 ? (
+                    <button
+                      type="button"
+                      className="button-primary"
+                      onClick={submit}
+                    >
+                      Steer
+                    </button>
+                  ) : null}
+                  <button
+                    type="button"
+                    className="button-quiet"
+                    onClick={onStop}
+                  >
+                    Stop
+                  </button>
+                </>
+              ) : (
+                <button
+                  type="button"
+                  className="button-primary"
+                  disabled={text.trim().length === 0}
+                  onClick={submit}
+                >
+                  Send
+                </button>
+              )}
+            </div>
+          </div>
+        </div>
       </div>
     </div>
   );

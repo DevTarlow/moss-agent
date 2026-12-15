@@ -642,12 +642,37 @@ a {
   min-width: 0;
 }
 
-.composer textarea {
-  flex: 1;
-  padding: 11px 14px;
+/*
+ * The box is the control, not the textarea inside it.
+ *
+ * The border and the focus ring belong here so the Send button can sit inside the field
+ * it sends — under the textarea it hung below a column that also held Plan mode, which is
+ * how the one control a person reaches for last ended up off the row they were typing in.
+ * The textarea is borderless and transparent inside this, and the ring is drawn from it
+ * with `:has`, because the outline a person sees has to be the outline of the thing that
+ * looks focusable.
+ */
+.composer-box {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 8px 8px 8px 14px;
   border: 1px solid var(--line);
   border-radius: var(--radius-lg);
   background: var(--bg-card);
+}
+
+.composer-box:has(textarea:focus-visible) {
+  background: var(--bg-raised);
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+}
+
+.composer textarea {
+  flex: 1;
+  padding: 3px 0;
+  border: 0;
+  background: transparent;
   color: var(--text);
   font-size: var(--text-body);
   line-height: 1.5;
@@ -661,12 +686,9 @@ a {
   max-height: 9lh;
 }
 
-.composer textarea:hover:not(:disabled) {
-  background: var(--bg-raised);
-}
-
+/* The ring is the box's, above. Two rings on one field is one ring too many. */
 .composer textarea:focus-visible {
-  background: var(--bg-raised);
+  outline: none;
 }
 
 .composer textarea::placeholder {
@@ -692,6 +714,12 @@ a {
   cursor: pointer;
 }
 
+/*
+ * The row inside the box: Plan mode on the left, what sends on the right.
+ *
+ * `margin-inline-start: auto` rather than `justify-content: space-between`, because the
+ * toggle is optional and the actions must stay at the end when it is absent.
+ */
 .composer-bar {
   display: flex;
   align-items: center;
@@ -700,8 +728,9 @@ a {
 
 .composer-actions {
   display: flex;
-  align-items: flex-end;
+  align-items: center;
   gap: 6px;
+  margin-inline-start: auto;
 }
 
 .composer .composer-toggle {

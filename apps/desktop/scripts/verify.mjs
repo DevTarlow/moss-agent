@@ -703,24 +703,35 @@ try {
   /*
    * The composer's focus ring. Four rules used to set `outline: none` and put nothing
    * back, and this box was one of them — the control the window exists for, with no way
-   * to see that it had the cursor.
+   * to see that it had the cursor. The ring is read off the element that draws it: the
+   * box around the field, which holds the Send button on the field's own row, rather than
+   * the borderless textarea inside it.
    */
   const ring = JSON.parse(
     await evaluate(`(() => {
       const box = document.querySelector('.composer textarea');
-      if (box === null) return JSON.stringify({found: false});
+      const frame = document.querySelector('.composer-box');
+      if (box === null || frame === null) return JSON.stringify({found: false});
       box.focus();
-      const style = getComputedStyle(box);
+      const style = getComputedStyle(frame);
       return JSON.stringify({
         found: true,
         width: style.outlineWidth,
         line: style.outlineStyle,
         focused: document.activeElement === box,
+        /*
+         * The button is inside the box, so a ring drawn on the box has to wrap it. A
+         * button laid out below the frame it belongs to is the failure this replaced.
+         */
+        inside:
+          frame.getBoundingClientRect().bottom >=
+          document.querySelector('.composer-actions')?.getBoundingClientRect().bottom,
       });
     })()`),
   );
   check(ring.found === true, 'there is no composer in the window');
   check(ring.focused === true, 'the composer would not take the cursor');
+  check(ring.inside === true, 'the Send button sits below the box it belongs to');
   check(
     ring.line !== 'none' && ring.width !== '0px',
     `the composer draws no focus ring (${String(ring.width)} ${String(ring.line)})`,

@@ -268,8 +268,11 @@ class its React component uses. Read the rule before changing it.
   panels `sheet-dialog` (Settings, Bot, Room) and `palette-dialog` (the command palette).
 - **Chips and badges** — `chip`, `chip-good`, `chip-bad`, and the model badge in the
   header.
-- **Fields** — `field-area` and the composer's `textarea`, whose ring is the global
-  `:focus-visible` one.
+- **Fields** — `field-area`, and the composer's `composer-box`, which holds the
+  textarea, the Plan mode toggle and Send as one control: the border and the ring are the
+  box's, and the textarea inside it is borderless. The ring is the global `:focus-visible`
+  one, raised from the textarea with `:has`. A control whose parts sit on the same row is
+  a control a person reads as one thing; Send below the box it sends is not.
 
 A new colour is a token first: two hard-coded greys are two colours that disagree in the
 other theme.
