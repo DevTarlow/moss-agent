@@ -582,7 +582,7 @@ otherwise. A change that is purely visual earns one look at
 `apps/desktop/.moss-verify/window.png`, not a verify per step.
 
 **`eval` when a change could move one of its numbers.** The prompt, the tools, the
-budgets and compaction are what those fifteen jobs measure. It needs the model server, so
+budgets and compaction are what those sixteen jobs measure. It needs the model server, so
 it is not part of the loop — but a prompt change is not finished until it has been run
 against the model it was written for.
 
@@ -622,13 +622,13 @@ pnpm --filter @moss/desktop verify   # boot a real window and interrogate it
 pnpm --filter @moss/desktop package  # AppImage into apps/desktop/release/
 pnpm --filter @moss/desktop packaged # boot the packaged build and interrogate it
 pnpm --filter @moss/desktop live     # real journeys, against your model server
-pnpm --filter @moss/desktop eval     # fifteen scored jobs, against your model server
+pnpm --filter @moss/desktop eval     # sixteen scored jobs, against your model server
 ```
 
 **`eval` is the measuring instrument, and it is the reason the tuning can be argued
 about.** Every number in this app — the contract rules, the step budget, the loop
 breaker, the read cap — was chosen before there was a way to measure any of them, and
-a hand-run journey passes either way. Fifteen jobs run against the real model and record
+a hand-run journey passes either way. Sixteen jobs run against the real model and record
 what it did: which tools it called, how many steps it took, and whether the file on disk
 came out right. `--only <name>` runs one. It builds its own throwaway Space, so a job
 that deletes a file cannot delete one of yours.

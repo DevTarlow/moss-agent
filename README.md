@@ -94,13 +94,13 @@ pnpm typecheck                         # Type-check core and desktop packages
 pnpm check:docs                        # Fail when README.md or AGENTS.md names a missing repo path
 pnpm --filter @moss/desktop verify     # Boot the real app and run scripted UI/IPC verification
 pnpm --filter @moss/desktop live       # Smoke-test against a live local model server
-pnpm --filter @moss/desktop eval       # Run 15 end-to-end agent evaluation jobs against your server
+pnpm --filter @moss/desktop eval       # Run 16 end-to-end agent evaluation jobs against your server
 pnpm --filter @moss/desktop package    # Build a Linux AppImage in apps/desktop/release/
 pnpm --filter @moss/desktop packaged   # Boot and verify the unpacked packaged build
 ```
 
 - `verify` and `packaged` launch a real Electron window with a scripted turn to check the UI, IPC bridge, and transcript log without needing a model server.
-- `eval` runs 15 jobs (renaming, targeted edits, search, out-of-bounds path refusal, cross-conversation memory, large-file handling, context compaction, plan mode, checkpoint undo, specialist delegation, room mentions, and more) against your live server and scores what landed on disk.
+- `eval` runs 16 jobs (renaming, targeted edits, search, out-of-bounds path refusal, cross-conversation memory, large-file handling, context compaction, plan mode, checkpoint undo, specialist delegation, room mentions, a web read that must quote a line it fetched, and more) against your live server and scores what landed on disk.
 - `package` builds an unsigned Linux AppImage (`apps/desktop/release/Moss Agent-0.2.0.AppImage`).
 
 ## Scope and limits
