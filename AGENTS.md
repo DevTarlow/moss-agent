@@ -222,8 +222,11 @@ listed, and each one is here because a build got it wrong once.
 25. **There is one settings screen, and the numbers a turn spends are read per turn.**
     `settings.json` is version 4: it holds the endpoints a turn may be sent to and which
     one a bot uses by default, the folders a conversation may work in, which of them a new
-    conversation lands in, one sampling mode, at most three budgets, and one word for how
-    the window is lit. Version 2 added the sampling mode and the budgets, and version 1
+    conversation lands in, one sampling mode, at most three budgets, one word for how the
+    window is lit, and the two side panes — how wide the person dragged them and whether
+    they are open. That last block is additive in the way `theme` is: absent means the
+    stylesheet's own widths, so a file written before the drag lines existed reads as a
+    window nobody has dragged, and there is no version to step to. Version 2 added the sampling mode and the budgets, and version 1
     reads as the next step with those blocks unset — additive, which is why it cost
     nothing. **Version 3 moved a field, so it carries it**: a stray `spaceRoot` is read as
     the first space, and an install that upgrades finds its folder where it left it rather
@@ -665,6 +668,45 @@ listed, and each one is here because a build got it wrong once.
     a heading, four items with one nested, six table cells with a right-aligned column, a
     fenced block, and a `file:` link refused — plus the drawn text with no marker left in
     it, because a parser test cannot see what a bubble actually contains.
+
+42. **The frame is the person's: two drag lines, a remembered width, and a pane that keeps
+    it.** The rail and the inspector are sized by dragging the line between them, by the
+    arrow keys on that line, and by double-clicking it for the stylesheet's own width. Five
+    tracks with **named lines**, so a collapsed pane is a zero-width column with nothing in
+    it and the children after it cannot slide into the wrong one; `display: none` on the
+    collapsed pane is what also takes it out of the tab order. Four decisions are load
+    bearing.
+
+    **The stylesheet owns the default and the drag owns the exception**, which is why the
+    width is a custom property with its default declared in the `.panes` rule beside the two
+    responsive steps. A window nobody has dragged keeps the layout it always had, so the
+    first thing a person sees is not a number this feature invented.
+
+    **A width is measured, never recomputed.** `usePanes` asks the drawn pane how wide it is.
+    The first version derived the number from the document, which meant two answers to one
+    question the first time a container query fired — and a stale one was a real bug: the
+    inspector's ceiling came from the rail's width *before* a reset, so a 40px drag produced
+    26px and looked like a sign error. The measurement is refreshed on the container's
+    resize and on every change that moves a pane without moving the container — an open, a
+    close, a commit, a reset — but never on a drag frame.
+
+    **A drag writes the grid, not React.** The width goes straight onto `.panes` as a custom
+    property and only the width a gesture settles on becomes state, because a re-render per
+    pointer move would redraw the answer streaming beside it. Two consequences are worth
+    knowing: the style prop sets that property only when a width is stored, so React never
+    fights the drag; and collapsing removes the property, because an inline width cannot be
+    overruled by the rule that zeroes the track.
+
+    **A pane stops where it would start eating the conversation** — `CHAT_MIN_PX`, with the
+    other pane and both drag lines taken out — which is why `paneWidth` lives in `settings.ts`
+    beside `PANE_BOUNDS`: the file, the read of a hand-edited document and the drag are held
+    to one set of numbers. `verify` drags with the DevTools protocol rather than with a
+    scripted `PointerEvent`, because `setPointerCapture` needs an active pointer and a
+    synthetic event is not one — the drag throws on its first line and the block passes for
+    the wrong reason. It asserts what only a booted window can: 60px of drag is 60px of rail
+    and 60px off the conversation, the arrow keys move it, a drag as far as it will go leaves
+    the conversation its minimum, a collapsed pane is not drawn and comes back at the width
+    it had, and the width is in the document afterwards.
 
 ## The phases
 

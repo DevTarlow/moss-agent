@@ -162,11 +162,15 @@ export {createScriptedDriver} from './scripted-driver.js';
 export {FileSessionStore, SessionLogError, isSessionId} from './store.js';
 
 export {
+  CHAT_MIN_PX,
   DEFAULT_SETTINGS,
+  PANE_BOUNDS,
   SETTINGS_VERSION,
   SettingsError,
   SettingsStore,
   endpointIn,
+  paneWidth,
+  panesFrom,
   spaceIdFor,
   themeFrom,
   workspaceIn,
@@ -174,6 +178,8 @@ export {
 export type {
   BudgetSettings,
   EndpointConfig,
+  PaneSettings,
+  PaneSide,
   PluginPreference,
   Settings,
   SpaceSettings,

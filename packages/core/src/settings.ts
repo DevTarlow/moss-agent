@@ -215,10 +215,99 @@ export interface Settings {
    * disagree.
    */
   theme?: ThemeMode;
+  /**
+   * The two side panes: how wide the person dragged them, and whether they are open.
+   *
+   * A window's own frame, remembered for the same reason the theme is — it is the app's
+   * shape rather than a conversation's, so it belongs to the document and not to any log.
+   */
+  panes?: PaneSettings;
 }
 
 /** Light, dark, or whatever the desktop is set to. */
 export type ThemeMode = 'system' | 'light' | 'dark';
+
+/**
+ * How wide the two side panes are, and whether they are open.
+ *
+ * An absent width means "the stylesheet decides", which is also the responsive answer: a
+ * window nobody has dragged keeps the three steps the container queries draw, and the first
+ * drag replaces them with a number the person chose. Collapsed is stored separately from
+ * wide so that hiding the rail and bringing it back returns the width it had, rather than a
+ * width re-derived from zero.
+ *
+ * Additive, like the theme: a file written before this existed reads as a window that has
+ * never been dragged, which is what it was.
+ */
+export interface PaneSettings {
+  railWidth?: number;
+  inspectorWidth?: number;
+  railCollapsed?: boolean;
+  inspectorCollapsed?: boolean;
+}
+
+/**
+ * The bounds a pane width is held to, and the floor under the conversation.
+ *
+ * Here rather than beside the drag for the same reason `BUDGET_BOUNDS` is here: the file and
+ * the window have to be held to one set of numbers, and the read of a hand-edited document
+ * is the one place both go through.
+ */
+export const PANE_BOUNDS = {
+  rail: {min: 180, max: 460},
+  inspector: {min: 200, max: 560},
+} as const;
+
+/** The conversation keeps this much, whatever the two side panes ask for. */
+export const CHAT_MIN_PX = 380;
+
+/** Which side of the conversation a pane sits on. */
+export type PaneSide = 'rail' | 'inspector';
+
+/**
+ * A width a drag is allowed to produce.
+ *
+ * `room` is what is left of the window once the other pane, the drag lines and the
+ * conversation's own minimum are taken out, so a wide rail on a narrow window stops where it
+ * would start eating the chat rather than at its own maximum. The floor wins over the
+ * ceiling: a window too narrow for one minimum-sized pane at least lays out the same way
+ * every time, which a negative width would not.
+ */
+export function paneWidth(side: PaneSide, wanted: number, room: number): number {
+  const {min, max} = PANE_BOUNDS[side];
+  const ceiling = Math.max(min, Math.min(max, Math.round(room)));
+  return Math.max(min, Math.min(ceiling, Math.round(wanted)));
+}
+
+/** A width from a document that may have been edited by hand. */
+function paneWidthFrom(candidate: unknown): number | undefined {
+  return typeof candidate === 'number' &&
+    Number.isFinite(candidate) &&
+    candidate > 0
+    ? Math.round(candidate)
+    : undefined;
+}
+
+/** The pane layout a document holds, or nothing when it says nothing. */
+export function panesFrom(candidate: unknown): PaneSettings | undefined {
+  if (typeof candidate !== 'object' || candidate === null) {
+    return undefined;
+  }
+  const raw = candidate as Record<string, unknown>;
+  const rail = paneWidthFrom(raw.railWidth);
+  const inspector = paneWidthFrom(raw.inspectorWidth);
+  const panes: PaneSettings = {
+    ...(rail === undefined ? {} : {railWidth: rail}),
+    ...(inspector === undefined ? {} : {inspectorWidth: inspector}),
+    ...(typeof raw.railCollapsed === 'boolean'
+      ? {railCollapsed: raw.railCollapsed}
+      : {}),
+    ...(typeof raw.inspectorCollapsed === 'boolean'
+      ? {inspectorCollapsed: raw.inspectorCollapsed}
+      : {}),
+  };
+  return Object.keys(panes).length === 0 ? undefined : panes;
+}
 
 /** A theme from a document that may have been edited by hand. */
 export function themeFrom(candidate: unknown): ThemeMode | undefined {
@@ -331,6 +420,9 @@ export class SettingsStore {
         ...(themeFrom(parsed.theme) === undefined
           ? {}
           : {theme: themeFrom(parsed.theme)}),
+        ...(panesFrom(parsed.panes) === undefined
+          ? {}
+          : {panes: panesFrom(parsed.panes)}),
       };
       return this.cached;
     } catch {
@@ -364,6 +456,11 @@ export class SettingsStore {
     channels?: ChannelBinding[];
     /** Light, dark or system; `system` is stored as the choice it is. */
     theme?: ThemeMode;
+    /**
+     * Replaces the whole block, because a width that was reset is a width that is gone —
+     * a merge could not express one.
+     */
+    panes?: PaneSettings;
   }): Promise<Settings> {
     const current = await this.load();
     const spaces = patch.spaces === undefined ? current.spaces : spacesFrom(patch.spaces, undefined);
@@ -392,6 +489,8 @@ export class SettingsStore {
       patch.theme === undefined
         ? current.theme
         : (themeFrom(patch.theme) ?? current.theme);
+    const nextPanes =
+      patch.panes === undefined ? current.panes : panesFrom(patch.panes);
     const nextEndpoints =
       patch.modelUrl !== undefined && current.endpoints !== undefined
         ? current.endpoints.map((ep) =>
@@ -429,6 +528,7 @@ export class SettingsStore {
           ? {}
           : {channels: channelsFrom(patch.channels)}),
       ...(chosenTheme === undefined ? {} : {theme: chosenTheme}),
+      ...(nextPanes === undefined ? {} : {panes: nextPanes}),
     });
   }
 

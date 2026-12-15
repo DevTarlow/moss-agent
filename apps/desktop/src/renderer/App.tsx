@@ -5,12 +5,14 @@ import {CommandPalette} from './CommandPalette';
 import {Composer} from './Composer';
 import {ErrorBoundary} from './ErrorBoundary';
 import {InspectorPane} from './InspectorPane';
+import {PaneSplitter} from './PaneSplitter';
 import {Rail} from './Rail';
 import {RoomDialog} from './RoomDialog';
 import {SettingsCard} from './SettingsCard';
 import {Transcript} from './Transcript';
-import {GearIcon} from './icons';
+import {GearIcon, InspectorIcon, RailIcon} from './icons';
 import {useAgent} from './useAgent';
+import {usePanes} from './usePanes';
 
 /**
  * The window.
@@ -23,6 +25,15 @@ import {useAgent} from './useAgent';
  */
 export function App() {
   const agent = useAgent();
+  /*
+   * The frame: how wide each side pane is and whether it is open. Remembered in the
+   * settings document beside the theme, because both are the app's own shape rather than a
+   * conversation's — so a reload finds the window the way it was left.
+   */
+  const panes = usePanes({
+    load: agent.settings,
+    save: async (next) => agent.saveSettings({panes: next}),
+  });
   const [showModel, setShowModel] = useState(false);
   const [showNewBot, setShowNewBot] = useState(false);
   const [showNewRoom, setShowNewRoom] = useState(false);
@@ -85,6 +96,38 @@ export function App() {
           <span className="brand-name">Moss Agent</span>
         </div>
         <div className="header-meta">
+          {/*
+            * The two doors to a pane nobody can see. Collapsing is a click on the pane's
+            * own edge away — the drag line's double-click resets a width — but nothing on
+            * screen can bring a hidden pane back, so the way back is here, always in the
+            * same place. `aria-expanded` rather than a name that changes: a button called
+            * "Hide the rail" is called "Show the rail" a moment later, and a screen reader
+            * reads a list of controls that rename themselves as it lists them.
+            */}
+          <button
+            type="button"
+            className={panes.railOpen ? 'icon-button' : 'icon-button is-off'}
+            aria-label="Spaces and conversations"
+            aria-expanded={panes.railOpen}
+            title={panes.railOpen ? 'Hide the rail' : 'Show the rail'}
+            onClick={() => {
+              panes.toggle('rail');
+            }}
+          >
+            <RailIcon />
+          </button>
+          <button
+            type="button"
+            className={panes.inspectorOpen ? 'icon-button' : 'icon-button is-off'}
+            aria-label="Files, bots and activity"
+            aria-expanded={panes.inspectorOpen}
+            title={panes.inspectorOpen ? 'Hide the panel' : 'Show the panel'}
+            onClick={() => {
+              panes.toggle('inspector');
+            }}
+          >
+            <InspectorIcon />
+          </button>
           <button
             type="button"
             className="chip palette-trigger"
@@ -132,11 +175,17 @@ export function App() {
           </button>
         </div>
       </header>
-      <main className="panes">
+      <main
+        className="panes"
+        ref={panes.containerRef}
+        style={panes.style}
+        data-rail={panes.railOpen ? 'open' : 'closed'}
+        data-inspector={panes.inspectorOpen ? 'open' : 'closed'}
+      >
         {/*
-         * The boundary renders its children as they are, so the grid still has exactly
-         * three children. It is here rather than around the whole shell so a pane that
-         * throws leaves the header, the composer and the status line answering.
+         * The boundary renders its children as they are, so the grid still has exactly the
+         * five children it places by name. It is here rather than around the whole shell so
+         * a pane that throws leaves the header, the composer and the status line answering.
          */}
         <ErrorBoundary>
           <Rail
@@ -148,6 +197,10 @@ export function App() {
               setShowNewRoom(true);
             }}
           />
+
+          {panes.railOpen ? (
+            <PaneSplitter side="rail" {...panes.handleFor('rail')} />
+          ) : null}
 
           <section className="pane pane-chat">
             <div className="pane-head">
@@ -229,6 +282,10 @@ export function App() {
               }}
             />
           </section>
+
+          {panes.inspectorOpen ? (
+            <PaneSplitter side="inspector" {...panes.handleFor('inspector')} />
+          ) : null}
 
           <aside className="pane pane-files">
             <InspectorPane

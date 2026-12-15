@@ -52,6 +52,7 @@ import {
   mcpPlugin,
   measureContext,
   normaliseEndpoint,
+  panesFrom,
   pendingGatesIn,
   pendingQuestionsIn,
   pluginApprovalState,
@@ -1482,6 +1483,9 @@ ipcMain.handle(
           ...(themeFrom(input.theme) === undefined
             ? {}
             : {theme: themeFrom(input.theme)}),
+          ...(panesFrom(input.panes) === undefined
+            ? {}
+            : {panes: panesFrom(input.panes)}),
         });
         settingsCache = saved;
         /* The window answers a theme change by itself — `prefers-color-scheme` moves — so

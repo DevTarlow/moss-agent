@@ -71,6 +71,51 @@ export function RefreshIcon() {
   );
 }
 
+/**
+ * A pane with its own edge drawn: shows or hides a side pane.
+ *
+ * Two glyphs rather than one mirrored shape, because the marked edge is the whole message —
+ * the rail's line is on its right, where the conversation begins, and the inspector's is on
+ * its left. A direction is not something to infer from which half of the header the button
+ * was put in.
+ */
+export function RailIcon() {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      width="15"
+      height="15"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.8"
+      strokeLinecap="round"
+      aria-hidden="true"
+    >
+      <rect x="3.2" y="4.2" width="17.6" height="15.6" rx="2.6" />
+      <path d="M9.6 4.2v15.6" />
+    </svg>
+  );
+}
+
+/** The same, marked on its left edge: the inspector. */
+export function InspectorIcon() {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      width="15"
+      height="15"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.8"
+      strokeLinecap="round"
+      aria-hidden="true"
+    >
+      <rect x="3.2" y="4.2" width="17.6" height="15.6" rx="2.6" />
+      <path d="M14.4 4.2v15.6" />
+    </svg>
+  );
+}
+
 /** A magnifier: finds a conversation in a rail that has grown past one screen. */
 export function SearchIcon() {
   return (

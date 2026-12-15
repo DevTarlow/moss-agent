@@ -4,11 +4,14 @@ import {join} from 'node:path';
 import {afterEach, beforeEach, describe, expect, it} from 'vitest';
 
 import {
+  CHAT_MIN_PX,
   DEFAULT_SETTINGS,
+  PANE_BOUNDS,
   SETTINGS_VERSION,
   SettingsError,
   SettingsStore,
   endpointIn,
+  paneWidth,
   spaceIdFor,
   workspaceIn,
 } from './settings.js';
@@ -334,6 +337,58 @@ describe('the settings document', () => {
     const unchanged = await store.save({theme: 'purple' as 'dark'});
     expect(unchanged.theme).toBe('light');
     expect(await new SettingsStore(root).load()).toMatchObject({theme: 'light'});
+  });
+
+  /*
+   * The frame of the window, which is the theme's kind of fact rather than a
+   * conversation's: it is remembered, it is absent in a file that predates it, and it is
+   * clamped where it is read so a hand-edited number cannot take the chat pane away.
+   */
+  it('stores the two pane widths and whether the panes are open', async () => {
+    await write({version: 4, modelUrl: 'http://127.0.0.1:8080/v1', spaces: []});
+    const store = new SettingsStore(root);
+    expect((await store.load()).panes).toBeUndefined();
+
+    const saved = await store.save({
+      panes: {railWidth: 340, inspectorWidth: 420, railCollapsed: true},
+    });
+    expect(saved.panes).toEqual({
+      railWidth: 340,
+      inspectorWidth: 420,
+      railCollapsed: true,
+    });
+    const onDisk = JSON.parse(await readFile(join(root, 'settings.json'), 'utf8'));
+    expect(onDisk.panes.railWidth).toBe(340);
+    expect(await new SettingsStore(root).load()).toMatchObject({
+      panes: {railWidth: 340, inspectorWidth: 420, railCollapsed: true},
+    });
+  });
+
+  it('replaces the block whole, so a reset width is a width that is gone', async () => {
+    const store = new SettingsStore(root);
+    await store.save({panes: {railWidth: 340, inspectorWidth: 420}});
+    const reset = await store.save({panes: {inspectorWidth: 420}});
+    expect(reset.panes).toEqual({inspectorWidth: 420});
+  });
+
+  it('ignores a pane block that says nothing a window can be drawn from', async () => {
+    await write({
+      version: 4,
+      modelUrl: 'http://127.0.0.1:8080/v1',
+      spaces: [],
+      panes: {railWidth: -20, inspectorWidth: 'wide', railCollapsed: 'yes'},
+    });
+    expect((await new SettingsStore(root).load()).panes).toBeUndefined();
+  });
+
+  it('holds a dragged width to its bounds, and the chat to its own room', () => {
+    expect(paneWidth('rail', 5000, 900)).toBe(PANE_BOUNDS.rail.max);
+    expect(paneWidth('rail', 20, 900)).toBe(PANE_BOUNDS.rail.min);
+    // A window with no room left floors the pane rather than producing a negative width.
+    expect(paneWidth('inspector', 400, -50)).toBe(PANE_BOUNDS.inspector.min);
+    // The room in the window outranks the pane's own maximum.
+    expect(paneWidth('inspector', 520, 300)).toBe(300);
+    expect(CHAT_MIN_PX).toBeGreaterThan(0);
   });
 
   it('merges budgets rather than replacing the block', async () => {

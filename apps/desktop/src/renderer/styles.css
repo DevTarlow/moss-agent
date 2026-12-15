@@ -336,23 +336,67 @@ a {
   line-height: 1.3;
 }
 
-/* ── Three panes: 260px rail, flexible stage, 300px inspector ──────────────────── */
+/* ── Five tracks: a rail, a drag line, the conversation, a drag line, the inspector ── */
+/*
+ * Named lines rather than source order. A collapsed pane is a zero-width track with nothing
+ * drawn in it, and with a bare `1fr` layout the children after it would slide into the wrong
+ * column — the inspector would land where the rail's drag line belongs.
+ *
+ * The two widths are custom properties because the drag writes them directly, straight onto
+ * this element and never through React: a re-render per pointer move would redraw the answer
+ * streaming in the middle pane. Their defaults live here, including the two responsive
+ * steps below, so a window nobody has dragged behaves exactly as it did before there were
+ * drag lines at all.
+ */
 .panes {
+  --rail-width: 260px;
+  --inspector-width: 300px;
+  --splitter-track: 7px;
+  --rail-track: var(--splitter-track);
+  --inspector-track: var(--splitter-track);
   display: grid;
-  grid-template-columns: 260px minmax(0, 1fr) 300px;
+  grid-template-columns:
+    [rail] minmax(0, var(--rail-width))
+    [rail-line] var(--rail-track)
+    [chat] minmax(0, 1fr)
+    [inspector-line] var(--inspector-track)
+    [inspector] minmax(0, var(--inspector-width));
   min-height: 0;
 }
 
 @container (max-width: 1100px) {
   .panes {
-    grid-template-columns: 232px minmax(0, 1fr) 264px;
+    --rail-width: 232px;
+    --inspector-width: 264px;
   }
 }
 
 @container (max-width: 980px) {
   .panes {
-    grid-template-columns: 204px minmax(0, 1fr) 224px;
+    --rail-width: 204px;
+    --inspector-width: 224px;
   }
+}
+
+/*
+ * A hidden pane keeps its width in the settings document and takes none of the grid: the
+ * track goes to nothing, the drag line with it, and the pane stops being drawn at all —
+ * which is also what takes it out of the tab order. An attribute selector, so a width the
+ * person dragged in cannot hold the track open after a collapse.
+ */
+.panes[data-rail='closed'] {
+  --rail-width: 0px;
+  --rail-track: 0px;
+}
+
+.panes[data-inspector='closed'] {
+  --inspector-width: 0px;
+  --inspector-track: 0px;
+}
+
+.panes[data-rail='closed'] .pane-rail,
+.panes[data-inspector='closed'] .pane-files {
+  display: none;
 }
 
 .pane {
@@ -363,8 +407,9 @@ a {
   background: var(--bg-panel);
 }
 
+/* Placed by name, because a track is a column whether or not a pane is drawn in it. */
 .pane-rail {
-  border-right: 1px solid var(--line-soft);
+  grid-column: rail;
 }
 
 .pane-rail :focus-visible {
@@ -374,11 +419,60 @@ a {
 }
 
 .pane-chat {
+  grid-column: chat;
   background: var(--surface);
 }
 
 .pane-files {
-  border-left: 1px solid var(--line-soft);
+  grid-column: inspector;
+}
+
+/*
+ * The line between two panes is the handle that moves them, so the hairline the panes used
+ * to carry as a border is drawn here instead — one line, and a hit area wide enough to
+ * catch a pointer that meant it.
+ */
+.splitter {
+  position: relative;
+  grid-row: 1;
+  cursor: col-resize;
+  touch-action: none;
+}
+
+.splitter-rail {
+  grid-column: rail-line;
+  /* The strip takes the colour of the pane it borders, half each side of the line, so the
+     divider is the only thing visible — a 7px band of the chat's tone beside the rail's would
+     read as a groove somebody left in by accident. */
+  background: linear-gradient(to right, var(--bg-panel) 0 50%, transparent 50%);
+}
+
+.splitter-inspector {
+  grid-column: inspector-line;
+  background: linear-gradient(to left, var(--bg-panel) 0 50%, transparent 50%);
+}
+
+.splitter::before {
+  content: '';
+  position: absolute;
+  inset-block: 0;
+  inset-inline-start: 50%;
+  width: 1px;
+  translate: -50%;
+  background: var(--line-soft);
+  transition: background-color var(--ease-state), width var(--ease-state);
+}
+
+.splitter:hover::before,
+.splitter[data-dragging]::before,
+.splitter:focus-visible::before {
+  width: 2px;
+  background: var(--primary);
+}
+
+/* The ring hugs the strip it belongs to rather than floating beside a 7px column. */
+.splitter:focus-visible {
+  outline-offset: -2px;
 }
 
 .pane-head {
@@ -507,6 +601,12 @@ a {
 .rail-search:focus {
   border-color: var(--primary);
   background: var(--bg-raised);
+}
+
+/* A toggle for something that is not there: dimmed rather than tinted, so a window with both
+   panes open — the ordinary state — does not carry two green buttons in its header. */
+.icon-button.is-off {
+  color: var(--text-faint);
 }
 
 .icon-button.is-on {

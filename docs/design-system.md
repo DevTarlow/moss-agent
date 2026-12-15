@@ -274,6 +274,12 @@ class its React component uses. Read the rule before changing it.
   actions are hidden with `opacity` and revealed on `:hover` and `:focus-within` of the
   row, never with `display: none`: a control taken out of the layout is a control the
   keyboard can never reach.
+- **Splitter** — `splitter` (with `splitter-rail` / `splitter-inspector`), the 7px column
+  between two panes and the only control that sizes them: `role="separator"` with a value,
+  so it is focusable and the arrow keys move it. Its hairline is a `::before` centred in the
+  strip and the strip itself is a gradient that takes each neighbour's own tone, so the
+  divider is the only thing drawn. Collapsed, the pane is `display: none` and its track is a
+  zero — `panes[data-rail="closed"]`.
 - **Cards and sheets** — the approval card's `card-*` rules, and the native `<dialog>`
   panels `sheet-dialog` (Settings, Bot, Room) and `palette-dialog` (the command palette).
 - **Prose** — `prose-*`, what an answer's Markdown becomes: `prose-heading` (a real

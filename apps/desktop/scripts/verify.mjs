@@ -19,6 +19,8 @@ import {fileURLToPath} from 'node:url';
 
 import electronPath from 'electron';
 
+import {CHAT_MIN_PX, PANE_BOUNDS} from '@moss/core';
+
 import * as cdp from './cdp.mjs';
 import {withSandboxFlag} from './launch.mjs';
 
@@ -364,7 +366,7 @@ try {
   const gear = JSON.parse(
     await evaluate(`(async () => {
       const wait = (ms) => new Promise((ready) => setTimeout(ready, ms));
-      const button = document.querySelector('.header-meta .icon-button');
+      const button = document.querySelector('.header-meta [aria-label="Settings"]');
       if (button === null) return JSON.stringify({found: false});
       button.click();
       await wait(250);
@@ -380,6 +382,274 @@ try {
   check(gear.found === true, 'the header has no settings button');
   check(gear.opened === true, 'the settings button opened nothing');
   check(gear.closed === true, 'the settings screen would not close');
+
+  /*
+   * The two drag lines between the panes.
+   *
+   * Every claim here needs a booted window: a separator exists in a static render too, but
+   * only a real one tells you whether dragging it moves the pane, whether the arrow keys do
+   * the same job, and whether a collapsed pane comes back at the width it had. The pointer is
+   * dispatched through the DevTools protocol rather than as a synthetic `PointerEvent`,
+   * because `setPointerCapture` needs an active pointer and a scripted event is not one — the
+   * drag would throw on its first line and pass for the wrong reason.
+   */
+  const boxOf = (selector) => `(() => {
+    const node = document.querySelector(${JSON.stringify(selector)});
+    if (node === null) return null;
+    const box = node.getBoundingClientRect();
+    return {left: Math.round(box.left), top: Math.round(box.top), width: Math.round(box.width)};
+  })()`;
+  const measurePanes = async () =>
+    JSON.parse(
+      await evaluate(`(() => JSON.stringify({
+        rail: ${boxOf('.pane-rail')},
+        chat: ${boxOf('.pane-chat')},
+        inspector: ${boxOf('.pane-files')},
+        railLine: ${boxOf('.splitter-rail')},
+        inspectorLine: ${boxOf('.splitter-inspector')},
+      }))()`),
+    );
+  const storedPanes = async () =>
+    JSON.parse(
+      await evaluate(
+        `(async () => JSON.stringify((await window.moss.call('settings.get', undefined)).panes ?? null))()`,
+      ),
+    );
+  const dragLine = async (line, dx) => {
+    const x = line.left + Math.round(line.width / 2);
+    const y = line.top + 120;
+    await cdp.send(DEBUG_PORT, 'Input.dispatchMouseEvent', {
+      type: 'mousePressed',
+      x,
+      y,
+      button: 'left',
+      buttons: 1,
+      clickCount: 1,
+    });
+    for (let step = 1; step <= 6; step += 1) {
+      await cdp.send(DEBUG_PORT, 'Input.dispatchMouseEvent', {
+        type: 'mouseMoved',
+        x: x + Math.round((dx * step) / 6),
+        y,
+        button: 'left',
+        buttons: 1,
+      });
+    }
+    await cdp.send(DEBUG_PORT, 'Input.dispatchMouseEvent', {
+      type: 'mouseReleased',
+      x: x + dx,
+      y,
+      button: 'left',
+      buttons: 0,
+      clickCount: 1,
+    });
+    await sleep(200);
+  };
+  const keyOn = async (selector, key) => {
+    await evaluate(`document.querySelector(${JSON.stringify(selector)}).focus()`);
+    for (const type of ['keyDown', 'keyUp']) {
+      await cdp.send(DEBUG_PORT, 'Input.dispatchKeyEvent', {
+        type,
+        key,
+        code: key,
+        windowsVirtualKeyCode: key === 'ArrowLeft' ? 37 : 39,
+      });
+    }
+    await sleep(200);
+  };
+
+  const separators = JSON.parse(
+    await evaluate(`(() => JSON.stringify(
+      [...document.querySelectorAll('.splitter')].map((node) => ({
+        role: node.getAttribute('role'),
+        orientation: node.getAttribute('aria-orientation'),
+        name: node.getAttribute('aria-label'),
+        now: Number(node.getAttribute('aria-valuenow')),
+        min: Number(node.getAttribute('aria-valuemin')),
+        max: Number(node.getAttribute('aria-valuemax')),
+        tab: node.tabIndex,
+      })),
+    ))()`),
+  );
+  check(separators.length === 2, `the window drew ${String(separators.length)} drag lines`);
+  check(
+    separators.every(
+      (line) =>
+        line.role === 'separator' &&
+        line.orientation === 'vertical' &&
+        line.tab >= 0 &&
+        line.name !== null,
+    ),
+    `a drag line was not a separator a keyboard can reach: ${JSON.stringify(separators)}`,
+  );
+  check(
+    separators[0]?.min === PANE_BOUNDS.rail.min &&
+      separators[0]?.max === PANE_BOUNDS.rail.max &&
+      separators[1]?.min === PANE_BOUNDS.inspector.min,
+    `the drag lines reported the bounds ${JSON.stringify(separators.map((line) => [line.min, line.max]))}`,
+  );
+
+  const rest = await measurePanes();
+  check(
+    separators[0]?.now === rest.rail?.width,
+    `the rail's line said ${String(separators[0]?.now)} beside a ${String(rest.rail?.width)}px rail`,
+  );
+
+  // A drag moves both panes by the distance dragged, and the document remembers it.
+  await dragLine(rest.railLine, 60);
+  const dragged = await measurePanes();
+  check(
+    Math.abs((dragged.rail?.width ?? 0) - (rest.rail?.width ?? 0) - 60) <= 2,
+    `dragging 60px took the rail from ${String(rest.rail?.width)} to ${String(dragged.rail?.width)}`,
+  );
+  check(
+    Math.abs((rest.chat?.width ?? 0) - (dragged.chat?.width ?? 0) - 60) <= 2,
+    `the conversation went from ${String(rest.chat?.width)} to ${String(dragged.chat?.width)} while the rail grew`,
+  );
+  const remembered = await storedPanes();
+  check(
+    Math.abs((remembered?.railWidth ?? 0) - (dragged.rail?.width ?? -1)) <= 2,
+    `the document remembered ${JSON.stringify(remembered)} after a ${String(dragged.rail?.width)}px rail`,
+  );
+
+  // The arrow keys are the same control without a pointer.
+  await keyOn('.splitter-rail', 'ArrowLeft');
+  const keyed = await measurePanes();
+  check(
+    (keyed.rail?.width ?? 0) < (dragged.rail?.width ?? 0),
+    `ArrowLeft left the rail at ${String(keyed.rail?.width)}, from ${String(dragged.rail?.width)}`,
+  );
+
+  // As far as it will go, the conversation keeps its own room.
+  await dragLine(keyed.railLine, 2000);
+  const stretched = await measurePanes();
+  check(
+    (stretched.chat?.width ?? 0) >= CHAT_MIN_PX - 2,
+    `a rail dragged as far as it goes left the conversation ${String(stretched.chat?.width)}px of ${String(CHAT_MIN_PX)}px`,
+  );
+  check(
+    (stretched.rail?.width ?? 0) <= PANE_BOUNDS.rail.max + 2,
+    `the rail took ${String(stretched.rail?.width)}px despite a ${String(PANE_BOUNDS.rail.max)}px maximum`,
+  );
+
+  /*
+   * Collapsed, and back at the width it had.
+   *
+   * The two facts are stored apart for exactly this: a pane's presence is not its width, so
+   * hiding the rail and bringing it back must not re-derive one from the other.
+   */
+  const before = await measurePanes();
+  const collapsed = JSON.parse(
+    await evaluate(`(async () => {
+      const wait = (ms) => new Promise((ready) => setTimeout(ready, ms));
+      const toggle = document.querySelector('.header-meta [aria-label="Spaces and conversations"]');
+      if (toggle === null) return JSON.stringify({found: false});
+      toggle.click();
+      await wait(250);
+      /* A collapsed pane is still in the document and drawn nowhere: the claim is the
+         computed display, not that the element went away. */
+      const rail = document.querySelector('.pane-rail');
+      return JSON.stringify({
+        found: true,
+        expanded: toggle.getAttribute('aria-expanded'),
+        railDrawn:
+          rail !== null && getComputedStyle(rail).display !== 'none',
+        lineDrawn: document.querySelector('.splitter-rail') !== null,
+      });
+    })()`),
+  );
+  const collapsedShot = resolve(appRoot, '.moss-verify/panes-collapsed.png');
+  await screenshot(collapsedShot).catch(() => undefined);
+  check(collapsed.found === true, 'the header has no way to hide the rail');
+  check(collapsed.railDrawn === false, 'a collapsed rail was still drawn');
+  check(collapsed.lineDrawn === false, 'a collapsed rail left its drag line behind');
+  check(
+    collapsed.expanded === 'false',
+    `the toggle reported aria-expanded=${String(collapsed.expanded)} beside a hidden rail`,
+  );
+  const hidden = await measurePanes();
+  check(
+    hidden.chat !== null &&
+      before.chat !== null &&
+      hidden.chat.width > before.chat.width,
+    `hiding the rail gave the conversation ${String(hidden.chat?.width)} of the ${String(before.chat?.width)}px it had`,
+  );
+
+  await evaluate(`document.querySelector('.header-meta [aria-label="Spaces and conversations"]').click()`);
+  await sleep(300);
+  const reopened = await measurePanes();
+  check(
+    Math.abs((reopened.rail?.width ?? 0) - (before.rail?.width ?? -1)) <= 2,
+    `the rail came back at ${String(reopened.rail?.width)} after being ${String(before.rail?.width)}px wide`,
+  );
+
+  /*
+   * The rail is put back before the inspector is touched, because a wide rail is *supposed*
+   * to cap how far the inspector can grow — leaving it wide here measured the clamp instead
+   * of the drag, and read as the drag being 14px short.
+   */
+  await evaluate(`(() => {
+    const line = document.querySelector('.splitter-rail');
+    if (line !== null) line.dispatchEvent(new MouseEvent('dblclick', {bubbles: true}));
+    return 'ok';
+  })()`);
+  await sleep(250);
+
+  // The inspector's drag reads the other way, and a double-click goes back to the default.
+  const beforeInspector = await measurePanes();
+  await dragLine(beforeInspector.inspectorLine, -40);
+  const wider = await measurePanes();
+  check(
+    Math.abs((wider.inspector?.width ?? 0) - (beforeInspector.inspector?.width ?? 0) - 40) <= 2,
+    `dragging left took the inspector from ${String(beforeInspector.inspector?.width)} to ${String(wider.inspector?.width)}`,
+  );
+  await evaluate(`(() => {
+    const line = document.querySelector('.splitter-inspector');
+    if (line !== null) line.dispatchEvent(new MouseEvent('dblclick', {bubbles: true}));
+    return 'ok';
+  })()`);
+  await sleep(250);
+  const reset = await measurePanes();
+  check(
+    Math.abs((reset.inspector?.width ?? 0) - (rest.inspector?.width ?? -1)) <= 2,
+    `a double-click left the inspector at ${String(reset.inspector?.width)} rather than the stylesheet's ${String(rest.inspector?.width)}`,
+  );
+  const afterReset = await storedPanes();
+  check(
+    afterReset === null || afterReset.inspectorWidth === undefined,
+    `the document still held a width after it was reset: ${JSON.stringify(afterReset)}`,
+  );
+
+  /*
+   * The pointer is parked over the header. Every drag above ended with the cursor over the
+   * conversation, and a message row under the pointer reveals its own buttons — so the
+   * "hidden at rest" check further down would have measured this block's mouse position.
+   */
+  await cdp.send(DEBUG_PORT, 'Input.dispatchMouseEvent', {
+    type: 'mouseMoved',
+    x: 4,
+    y: 4,
+    buttons: 0,
+  });
+  await sleep(150);
+
+  // Put the rail back too, so everything after this reads the layout it expects.
+  await evaluate(`(() => {
+    const line = document.querySelector('.splitter-rail');
+    if (line !== null) line.dispatchEvent(new MouseEvent('dblclick', {bubbles: true}));
+    return 'ok';
+  })()`);
+  await sleep(250);
+  const restored = await measurePanes();
+  console.log(
+    'panes      ',
+    `rail ${String(rest.rail?.width)}px → dragged ${String(dragged.rail?.width)}px, keys ${String(keyed.rail?.width)}px, collapsed to ${String(hidden.chat?.width)}px of conversation and back at ${String(reopened.rail?.width)}px, inspector +40px and reset to ${String(restored.inspector?.width)}px`,
+  );
+  check(
+    Math.abs((restored.rail?.width ?? 0) - (rest.rail?.width ?? -1)) <= 2 &&
+      Math.abs((restored.inspector?.width ?? 0) - (rest.inspector?.width ?? -1)) <= 2,
+    'the panes were not put back where the rest of this run expects them',
+  );
 
   // A turn: the log gets a question, an answer and an ending.
   const started = JSON.parse(

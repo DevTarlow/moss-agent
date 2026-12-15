@@ -19,7 +19,12 @@ import type {ModelStatus} from './model/probe.js';
 import type {SetupReport} from './model/setup.js';
 import type {PluginOrigin} from './plugins/loader.js';
 import type {PluginState} from './plugins/kernel.js';
-import type {BudgetSettings, Settings, ThemeMode} from './settings.js';
+import type {
+  BudgetSettings,
+  PaneSettings,
+  Settings,
+  ThemeMode,
+} from './settings.js';
 import type {RestoreResult} from './tools/checkpoints.js';
 
 /** One plugin row as Settings lists it. */
@@ -377,6 +382,8 @@ export interface AgentCallMap {
       budgets?: BudgetSettings;
       /** Light, dark, or `system`, which follows the desktop. */
       theme?: ThemeMode;
+      /** The two side panes, as a whole block: a reset width is one that is gone. */
+      panes?: PaneSettings;
     };
     result: Settings;
   };
