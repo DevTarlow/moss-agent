@@ -945,12 +945,75 @@ a {
   font-size: var(--text-xs);
 }
 
+/* The button and the confirmation, side by side and outside one another. */
+.copy-wrap {
+  display: inline-flex;
+  align-items: center;
+}
+
+/*
+ * A glyph instead of the word: square, and named by its label for anything that reads
+ * the button rather than looking at it.
+ */
+.copy-button-icon {
+  justify-content: center;
+  min-inline-size: 26px;
+  padding: 0;
+}
+
 .copy-state:not(:empty) {
   margin-inline-start: 6px;
 }
 
 .copy-state {
   color: var(--primary);
+}
+
+/* ── What a message offers when it is looked at ────────────────────────────────── */
+/*
+ * In flow rather than floating over the text, so nothing covers a word and nothing moves
+ * when the pointer arrives: the row reserves the height, and opacity is the only thing
+ * that changes. Hidden with opacity alone — `display: none` or `visibility: hidden` takes
+ * the button out of the tab order, and a copy button the keyboard can never reach is the
+ * failure this whole component exists to avoid.
+ */
+.message-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-block-size: 26px;
+  opacity: 0;
+  transition: opacity 120ms;
+}
+
+.row:hover > .message-actions,
+.row:focus-within > .message-actions,
+.message-actions:has(.copy-button[data-copied]) {
+  opacity: 1;
+}
+
+/* No hover to reveal them with, so they are simply there. */
+@media (hover: none) {
+  .message-actions {
+    opacity: 1;
+  }
+}
+
+.message-action {
+  min-block-size: 26px;
+  padding: 3px 10px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-full);
+  background: transparent;
+  color: var(--text-dim);
+  font-size: var(--text-xs);
+  cursor: pointer;
+}
+
+.message-action:hover {
+  border-color: var(--outline);
+  background: var(--bg-card);
+  color: var(--text);
 }
 
 /* ── Folded thinking & compaction summaries ────────────────────────────────────── */

@@ -267,7 +267,10 @@ component is whatever `apps/desktop/src/renderer/styles.css` already declares fo
 class its React component uses. Read the rule before changing it.
 
 - **Buttons** — `button-primary` (the one action a panel is for) and `button-quiet`
-  (everything beside it), plus the icon-only `copy-button` in the transcript.
+  (everything beside it), plus the icon-only `copy-button` in the transcript and
+  `message-action` for **Run again**. A message's actions are hidden with `opacity` and
+  revealed on `:hover` and `:focus-within` of the row, never with `display: none`: a
+  control taken out of the layout is a control the keyboard can never reach.
 - **Cards and sheets** — the approval card's `card-*` rules, and the native `<dialog>`
   panels `sheet-dialog` (Settings, Bot, Room) and `palette-dialog` (the command palette).
 - **Chips and badges** — `chip`, `chip-good`, `chip-bad`, and the model badge in the

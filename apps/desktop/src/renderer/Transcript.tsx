@@ -67,11 +67,13 @@ export function Transcript({
   scripted,
   model,
   start,
+  running = false,
   onRetry,
   onOpenSettings,
   onAnswer,
   onAnswerQuestion,
   onOpenSession,
+  onRunAgain,
   onUndo,
   onResumeInterrupted,
   onDismissInterrupted,
@@ -89,11 +91,15 @@ export function Transcript({
   model?: ModelStatus;
   /** The server this app is built around, to start when nothing answered. */
   start?: ReferenceServer;
+  /** Whether a turn is in flight, which is when the newest message cannot be re-run. */
+  running?: boolean;
   onRetry: () => void;
   onOpenSettings: () => void;
   onAnswer: (callId: string, confirmed: boolean) => void;
   onAnswerQuestion?: (callId: string, answer: string) => void;
   onOpenSession?: (sessionId: string) => void;
+  /** Runs the newest message again, by sending it once more. */
+  onRunAgain?: (text: string) => void;
   onUndo?: (checkpointId: string, force?: boolean) => Promise<RestoreResult>;
   onResumeInterrupted?: () => void;
   onDismissInterrupted?: () => void;
@@ -277,6 +283,37 @@ export function Transcript({
     return opens;
   }, [events]);
 
+  /*
+   * The message "Run again" belongs to: the newest thing the person said.
+   *
+   * Only the newest, because re-running an older one would send it *after* everything
+   * that came since, which is not the same request at all — it is a new one wearing an
+   * old message's words. Found in the log rather than passed down, so a message the
+   * rail has and this pane does not cannot disagree with it.
+   */
+  const newestUserMessageId = useMemo(() => {
+    for (let index = events.length - 1; index >= 0; index -= 1) {
+      const event = events[index];
+      if (event?.type === 'user.message') {
+        return event.id;
+      }
+    }
+    return undefined;
+  }, [events]);
+
+  /*
+   * Whether the newest message can be sent again: no turn in flight, nothing waiting on
+   * the person, and no interrupted turn to recover first. A card is the important one —
+   * a new message abandons unanswered cards by design, so a button offering to send one
+   * would throw away a question somebody is still reading.
+   */
+  const canRunAgain =
+    onRunAgain !== undefined &&
+    !running &&
+    gates.length === 0 &&
+    questions.length === 0 &&
+    !interrupted;
+
   if (events.length === 0) {
     /*
      * The first window, when nothing is listening.
@@ -378,6 +415,31 @@ export function Transcript({
                 {dayOpens.has(event.id) ? <DayBreak at={event.at} /> : null}
                 <div className="row row-user">
                   <div className="bubble bubble-user">{event.text}</div>
+                  {/*
+                   * Copying your own words is the ordinary reason to want them back:
+                   * the message that took three minutes to phrase is the one you paste
+                   * into a bug report. Running it again is the other — a turn that
+                   * failed, or answered badly, is one button from another attempt
+                   * rather than a re-typed paragraph.
+                   */}
+                  <div className="message-actions">
+                    <CopyButton
+                      icon
+                      text={event.text}
+                      label="Copy your message"
+                    />
+                    {canRunAgain && event.id === newestUserMessageId ? (
+                      <button
+                        type="button"
+                        className="message-action"
+                        onClick={() => {
+                          onRunAgain(event.text);
+                        }}
+                      >
+                        Run again
+                      </button>
+                    ) : null}
+                  </div>
                   <Stamp at={event.at} />
                 </div>
               </Fragment>
@@ -430,6 +492,15 @@ export function Transcript({
                       </details>
                     )}
                     <Prose text={event.text} />
+                  </div>
+                  {/*
+                   * The answer is Markdown, so what a person selects is the rendered text
+                   * and what they want is often the source: copying the stored message is
+                   * the one that pastes as a table, a list or a code block rather than as
+                   * a column of broken lines.
+                   */}
+                  <div className="message-actions">
+                    <CopyButton icon text={event.text} label="Copy the answer" />
                   </div>
                   <Stamp at={event.at} />
                 </div>

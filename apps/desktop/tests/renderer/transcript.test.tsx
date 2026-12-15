@@ -456,3 +456,97 @@ describe('the transcript', () => {
     expect(html).toContain('YAML');
   });
 });
+
+/*
+ * Copying and re-running, which are the two things a person wants from a message they
+ * can already read.
+ *
+ * The names are asserted rather than the markup because the buttons carry no visible
+ * word: an icon-only button whose accessible name is "Copy" on forty rows is forty
+ * buttons a screen reader cannot tell apart.
+ */
+describe('what a message offers', () => {
+  const asked = (text: string, extra: Partial<SessionEvent> = {}): SessionEvent =>
+    ({
+      id: 'u1',
+      sessionId: SESSION,
+      at: AT,
+      turnId: 't1',
+      type: 'user.message',
+      text,
+      ...extra,
+    }) as SessionEvent;
+
+  const askAndAnswer = (again?: {running?: boolean}): string =>
+    renderToStaticMarkup(
+      <Transcript
+        events={[
+          asked('what is that song about?', {id: 'u1'}),
+          said('It is a love song.'),
+        ]}
+        gates={[]}
+        live={NOTHING_STREAMING}
+        scripted={false}
+        running={again?.running ?? false}
+        onRetry={() => undefined}
+        onOpenSettings={() => undefined}
+        onAnswer={() => undefined}
+        onRunAgain={() => undefined}
+      />,
+    );
+
+  it('names each copy button by what it copies', () => {
+    const html = askAndAnswer();
+    expect(html).toContain('aria-label="Copy your message"');
+    expect(html).toContain('aria-label="Copy the answer"');
+    /*
+     * The confirmation is a live region outside the button: a button's children are
+     * presentational, so a `role="status"` inside one is not reliably announced.
+     */
+    expect(html).toContain('class="sr-only" role="status"');
+  });
+
+  it('offers to run the newest message again, and only that one', () => {
+    const html = renderToStaticMarkup(
+      <Transcript
+        events={[
+          asked('first question', {id: 'u1'}),
+          said('first answer'),
+          asked('second question', {id: 'u2'}),
+          said('second answer', {id: 'm2'}),
+        ]}
+        gates={[]}
+        live={NOTHING_STREAMING}
+        scripted={false}
+        onRetry={() => undefined}
+        onOpenSettings={() => undefined}
+        onAnswer={() => undefined}
+        onRunAgain={() => undefined}
+      />,
+    );
+    expect(html.split('Run again').length - 1).toBe(1);
+  });
+
+  it('withholds it while a turn runs', () => {
+    expect(askAndAnswer({running: true})).not.toContain('Run again');
+  });
+
+  it('withholds it while a card or a question is waiting', () => {
+    const waiting = renderToStaticMarkup(
+      <Transcript
+        events={[asked('delete it'), DELETE]}
+        gates={[GATE]}
+        live={NOTHING_STREAMING}
+        scripted={false}
+        onRetry={() => undefined}
+        onOpenSettings={() => undefined}
+        onAnswer={() => undefined}
+        onRunAgain={() => undefined}
+      />,
+    );
+    // The card is the answer to a turn that is still standing still; sending a new
+    // message would abandon it, so the button that would is not drawn.
+    expect(waiting).toContain('This removes notes.txt for good');
+    expect(waiting).not.toContain('Run again');
+  });
+});

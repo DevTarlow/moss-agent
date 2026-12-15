@@ -181,6 +181,7 @@ export function App() {
               live={agent.live}
               model={agent.model}
               start={agent.startServer}
+              running={agent.running}
               onRetry={() => {
                 void agent.retryModel();
               }}
@@ -195,6 +196,9 @@ export function App() {
               }}
               onOpenSession={(sessionId) => {
                 void agent.open(sessionId);
+              }}
+              onRunAgain={(text) => {
+                void agent.send(text);
               }}
               onUndo={(checkpointId, force) =>
                 agent.undoCheckpoint(checkpointId, force)

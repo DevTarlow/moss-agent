@@ -445,6 +445,78 @@ try {
   );
 
   /*
+   * Copying a message and running it again.
+   *
+   * Three things a static render cannot answer and this window can. That the buttons
+   * exist and are *named* — an icon button whose name is the word "Copy" is one a screen
+   * reader cannot tell from the one above it. That the reveal is opacity rather than
+   * `display: none`, which is what makes it reachable by Tab. And that focusing it brings
+   * it back, because that is the whole reason it is not hover-only.
+   */
+  const actions = JSON.parse(
+    await evaluate(`(() => {
+      const buttons = [...document.querySelectorAll('.message-actions .copy-button')];
+      const row = document.querySelector('.row-user .message-actions');
+      return JSON.stringify({
+        names: buttons.map((button) => button.getAttribute('aria-label')),
+        again: [...document.querySelectorAll('.message-action')].map(
+          (node) => node.textContent,
+        ),
+        opacityAtRest: row === null ? null : getComputedStyle(row).opacity,
+        tabbable: buttons.every((button) => button.tabIndex >= 0),
+      });
+    })()`),
+  );
+  check(
+    actions.names.includes('Copy your message'),
+    `no copy button on the message: ${JSON.stringify(actions.names)}`,
+  );
+  check(
+    actions.names.includes('Copy the answer'),
+    `no copy button on the answer: ${JSON.stringify(actions.names)}`,
+  );
+  check(
+    actions.again.length === 1 && actions.again[0] === 'Run again',
+    `the newest message offered ${JSON.stringify(actions.again)}`,
+  );
+  check(
+    actions.tabbable === true,
+    'a copy button was taken out of the tab order',
+  );
+  check(
+    actions.opacityAtRest === '0',
+    `the message row showed its actions at rest (opacity ${String(actions.opacityAtRest)})`,
+  );
+
+  const revealed = JSON.parse(
+    await evaluate(`(async () => {
+      const wait = (ms) => new Promise((ready) => setTimeout(ready, ms));
+      const button = document.querySelector('.row-user .copy-button');
+      if (button === null) return JSON.stringify({found: false, opacity: null});
+      button.focus();
+      const row = document.querySelector('.row-user .message-actions');
+      /*
+       * The reveal is a 150ms transition, so the computed value at the instant focus
+       * lands is still the old one: reading it here is how this check failed first.
+       */
+      await wait(300);
+      const opacity = row === null ? null : getComputedStyle(row).opacity;
+      const held = row !== null && row.matches(':focus-within');
+      button.blur();
+      return JSON.stringify({found: true, opacity, held});
+    })()`),
+  );
+  check(revealed.found === true, 'the message row has no copy button');
+  check(
+    revealed.held === true,
+    'focusing the copy button did not count as focusing its row',
+  );
+  check(
+    revealed.opacity === '1',
+    `focusing the copy button left its row at opacity ${String(revealed.opacity)}`,
+  );
+
+  /*
    * The file pane follows the conversation, not the last thing clicked.
    *
    * Selecting a folder is where the *next* conversation will live; opening one is
@@ -1793,6 +1865,10 @@ try {
   console.log(
     'scrolled up',
     `left at ${String(heldBack.top)}px through a turn`,
+  );
+  console.log(
+    'messages   ',
+    `${String(actions.names.length)} copy buttons named by what they copy, Run again ×${String(actions.again.length)}, revealed on focus to ${String(revealed.opacity)}`,
   );
   console.log('picture    ', shot);
 } catch (error) {

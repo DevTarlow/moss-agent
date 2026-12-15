@@ -521,6 +521,26 @@ listed, and each one is here because a build got it wrong once.
     counts the rows and asserts the closed disclosure, because the whole failure this
     replaced was two rows where a reader expects one.
 
+    **And what a message offers is named, revealed, and appended.** Both sides carry a copy
+    button for their stored text — the person's own words, retyped or not, and the answer's
+    Markdown source rather than the rendered text a drag-select gives you. Two details are
+    not cosmetic. The button is an **icon whose accessible name says what it copies**
+    ("Copy your message", "Copy the answer"), because forty buttons called "Copy" are forty
+    a screen reader cannot tell apart, and the confirmation is a live region **outside** the
+    button, because a button's children are presentational and the announcement inside one
+    is the version nobody hears. It is hidden with **`opacity`, never `display: none` or
+    `visibility: hidden`**, and revealed on `:hover` and `:focus-within` of the row: a
+    control taken out of the tab order is a control the keyboard can never reach, and a
+    hover-only one is the same failure with a pointer. `verify` reads all three off a booted
+    window — the names, `tabIndex >= 0`, opacity `0` at rest and `1` after `focus()` — since
+    a static render proves none of them. The **newest message the person sent** also offers
+    `Run again`, which is `send` with the same words: the log is appended to, so a retry is
+    a second question and never a rewrite of the first answer, and it is withheld while a
+    turn runs, while a card or a question waits (a new message abandons unanswered cards by
+    design, so a button that would throw one away is not offered) and while an interrupted
+    turn is open. Only the newest, because re-running an older message after everything that
+    came since is a new request wearing old words.
+
 38. **An approval names the exact plugin file it was granted for, and an edit says so.**
     Approval for a Space-local plugin is stored under its absolute entry path and carries
     the SHA-256 of the entry file it was granted for. A changed hash is `modified`, not
