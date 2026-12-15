@@ -19,7 +19,7 @@ import {fileURLToPath} from 'node:url';
 
 import electronPath from 'electron';
 
-import {CHAT_MIN_PX, PANE_BOUNDS} from '@moss/core';
+import {CHAT_MIN_PX, PANE_BOUNDS} from '@moss/core/panes';
 
 import * as cdp from './cdp.mjs';
 import {withSandboxFlag} from './launch.mjs';

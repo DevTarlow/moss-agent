@@ -14,8 +14,15 @@
 import {useCallback, useEffect, useMemo, useRef, useState} from 'react';
 import type {CSSProperties} from 'react';
 
-import {CHAT_MIN_PX, PANE_BOUNDS, paneWidth} from '@moss/core';
-import type {PaneSettings, PaneSide, Settings} from '@moss/core';
+/*
+ * The pane facts come from their own module, not from the package root: the root pulls the
+ * harness in — engine, plugins, `node:crypto` — and the window needs three numbers and a
+ * clamp. Importing them from `@moss/core` grew this bundle by a hundred kilobytes and made
+ * Vite warn about a dynamic import that only ever runs in the main process.
+ */
+import {CHAT_MIN_PX, PANE_BOUNDS, paneWidth} from '@moss/core/panes';
+import type {PaneSettings, PaneSide} from '@moss/core/panes';
+import type {Settings} from '@moss/core';
 
 /** The props one drag line needs, without the side it is on. */
 export interface SplitterHandle {

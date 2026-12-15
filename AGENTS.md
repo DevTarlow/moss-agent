@@ -31,6 +31,14 @@ is why the turn machine can be written before the model is connected. A single
 `import {app} from 'electron'` in the core makes every test above it need a
 display, quietly, at the first test rather than at build time.
 
+**And the window imports the core for types, or from a module with no imports.** A
+type import disappears at compile time; a value import does not, and the package root
+carries the engine, the plugins and `node:crypto`. The one thing the window needs at
+runtime — the pane bounds and their clamp — therefore lives in `panes.ts` with nothing
+imported at all, reached as `@moss/core/panes`. Taking it from the root instead grew the
+renderer bundle by a third and pulled node built-ins into it, which is a bug that ships
+silently because the window still works on this machine.
+
 ## The invariants
 
 Each of these is silent when it breaks. That is the whole reason they are
@@ -698,9 +706,13 @@ listed, and each one is here because a build got it wrong once.
     overruled by the rule that zeroes the track.
 
     **A pane stops where it would start eating the conversation** — `CHAT_MIN_PX`, with the
-    other pane and both drag lines taken out — which is why `paneWidth` lives in `settings.ts`
+    other pane and both drag lines taken out — which is why `paneWidth` lives in `panes.ts`
     beside `PANE_BOUNDS`: the file, the read of a hand-edited document and the drag are held
-    to one set of numbers. `verify` drags with the DevTools protocol rather than with a
+    to one set of numbers. That module has **no imports**, and the window reaches it by its
+    own subpath (`@moss/core/panes`); importing the same three numbers from the package root
+    put a hundred kilobytes of the harness, `node:crypto` included, inside the renderer
+    bundle — 326 kB to 429 kB, with Vite warning about the plugin loader's dynamic import
+    that only ever runs in the main process. `verify` drags with the DevTools protocol rather than with a
     scripted `PointerEvent`, because `setPointerCapture` needs an active pointer and a
     synthetic event is not one — the drag throws on its first line and the block passes for
     the wrong reason. It asserts what only a booted window can: 60px of drag is 60px of rail

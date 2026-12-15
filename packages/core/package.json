@@ -10,6 +10,10 @@
     ".": {
       "types": "./dist/index.d.ts",
       "default": "./dist/index.js"
+    },
+    "./panes": {
+      "types": "./dist/panes.d.ts",
+      "default": "./dist/panes.js"
     }
   },
   "files": [

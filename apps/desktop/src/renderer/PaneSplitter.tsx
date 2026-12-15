@@ -17,7 +17,7 @@
 import {useRef, useState} from 'react';
 import type {PointerEvent as ReactPointerEvent, KeyboardEvent as ReactKeyboardEvent} from 'react';
 
-import type {PaneSide} from '@moss/core';
+import type {PaneSide} from '@moss/core/panes';
 
 /** How far one arrow press moves a pane, and how far a Shift press does. */
 const STEP_PX = 16;

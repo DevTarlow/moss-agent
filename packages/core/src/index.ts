@@ -162,15 +162,11 @@ export {createScriptedDriver} from './scripted-driver.js';
 export {FileSessionStore, SessionLogError, isSessionId} from './store.js';
 
 export {
-  CHAT_MIN_PX,
   DEFAULT_SETTINGS,
-  PANE_BOUNDS,
   SETTINGS_VERSION,
   SettingsError,
   SettingsStore,
   endpointIn,
-  paneWidth,
-  panesFrom,
   spaceIdFor,
   themeFrom,
   workspaceIn,
@@ -178,13 +174,15 @@ export {
 export type {
   BudgetSettings,
   EndpointConfig,
-  PaneSettings,
-  PaneSide,
   PluginPreference,
   Settings,
   SpaceSettings,
   ThemeMode,
 } from './settings.js';
+
+/* The pane facts are their own module, so the window can import them without the harness. */
+export {CHAT_MIN_PX, PANE_BOUNDS, paneWidth, panesFrom} from './panes.js';
+export type {PaneSettings, PaneSide} from './panes.js';
 
 export {PluginHost} from './plugins/kernel.js';
 export type {
