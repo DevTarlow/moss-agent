@@ -19,7 +19,7 @@ import type {ModelStatus} from './model/probe.js';
 import type {SetupReport} from './model/setup.js';
 import type {PluginOrigin} from './plugins/loader.js';
 import type {PluginState} from './plugins/kernel.js';
-import type {BudgetSettings, Settings} from './settings.js';
+import type {BudgetSettings, Settings, ThemeMode} from './settings.js';
 import type {RestoreResult} from './tools/checkpoints.js';
 
 /** One plugin row as Settings lists it. */
@@ -363,6 +363,8 @@ export interface AgentCallMap {
       modelUrl?: string;
       samplingMode?: string;
       budgets?: BudgetSettings;
+      /** Light, dark, or `system`, which follows the desktop. */
+      theme?: ThemeMode;
     };
     result: Settings;
   };

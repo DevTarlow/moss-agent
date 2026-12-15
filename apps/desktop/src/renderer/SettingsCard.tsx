@@ -16,8 +16,9 @@ import type {Agent} from './useAgent';
 /**
  * The one settings screen.
  *
- * Four groups, and nothing behind a mode switch: the server, the folder, what a turn
- * may spend, and memory. Each group says what it is for in a sentence, because a
+ * One screen, and nothing behind a mode switch: how the window is lit, which server
+ * answers, what a turn may spend, what it remembers, which folders it may touch, and
+ * which plugins are mounted. Each group says what it is for in a sentence, because a
  * number with no explanation is a number nobody changes.
  *
  * The server group reports what the server says about itself rather than what the
@@ -59,6 +60,18 @@ export function pluginActionLabel(
   }
   return enabling ? 'Approve & enable' : 'Enable';
 }
+
+/**
+ * The three ways the window can be lit.
+ *
+ * `system` is the default and the one a fresh install has, because it is the answer the
+ * app already gave before it could be asked: the desktop's own setting.
+ */
+const THEMES = [
+  {value: 'system', label: 'System'},
+  {value: 'light', label: 'Light'},
+  {value: 'dark', label: 'Dark'},
+] as const;
 
 export function SettingsCard({
   agent,
@@ -233,6 +246,7 @@ export function SettingsCard({
   };
 
   const budgets = document?.budgets ?? {};
+  const theme = document?.theme ?? 'system';
   const modes = report?.profile?.modes ?? {};
   const mode = document?.samplingMode ?? report?.profile?.defaultMode ?? '';
   const mainBot = agent.bots.find((bot) => bot.id === 'moss') ?? agent.bots.find((bot) => bot.isMain);
@@ -291,6 +305,7 @@ export function SettingsCard({
         </div>
 
         <nav className="settings-nav" aria-label="Settings sections">
+          <a href="#settings-section-appearance">Appearance</a>
           <a href="#settings-section-model">Models</a>
           <a href="#settings-section-turns">Budgets</a>
           <a href="#settings-section-memory">Memory</a>
@@ -303,6 +318,36 @@ export function SettingsCard({
             {problem}
           </p>
         )}
+
+        <section className="group" id="settings-section-appearance">
+          <h3 id="settings-appearance">Appearance</h3>
+          <p className="group-note">
+            Light, dark, or whatever this computer is set to. The window changes as
+            soon as you choose, and remembers it the next time it opens.
+          </p>
+          {/*
+            * Three radios rather than three buttons: one of them is always chosen, the
+            * arrow keys walk the group, and a screen reader says which is which. The
+            * pill is the label, so the ring has to be drawn on the label too — the
+            * input itself is clipped, and a ring on an invisible box is no ring.
+            */}
+          <fieldset className="appearance-choice" aria-labelledby="settings-appearance">
+            {THEMES.map((choice) => (
+              <label key={choice.value} className="appearance-option">
+                <input
+                  type="radio"
+                  name="theme"
+                  value={choice.value}
+                  checked={theme === choice.value}
+                  onChange={() => {
+                    void save({theme: choice.value});
+                  }}
+                />
+                <span>{choice.label}</span>
+              </label>
+            ))}
+          </fieldset>
+        </section>
 
         <section className="group" id="settings-section-model">
           <h3>Model server</h3>

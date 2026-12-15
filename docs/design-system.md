@@ -2,6 +2,10 @@
 
 The palette below is what `apps/desktop/src/renderer/styles.css` implements: every value
 there is a `:root` token, with the light block in `@media (prefers-color-scheme: light)`.
+That media query is the whole theme switch: Settings → Appearance writes `light`, `dark`
+or `system` to `settings.json`, the main process hands it to Electron's `nativeTheme
+.themeSource`, and the query answers to it. No palette is written twice, and a class on
+the document that also wanted a say would be a second answer to the same question.
 The type comes from `apps/desktop/src/renderer/fonts.css`, which declares the bundled
 variable fonts in `apps/desktop/src/renderer/fonts/`. When this document and the CSS
 disagree, the CSS is what the person sees — correct this file in the same commit.
@@ -268,6 +272,9 @@ class its React component uses. Read the rule before changing it.
   panels `sheet-dialog` (Settings, Bot, Room) and `palette-dialog` (the command palette).
 - **Chips and badges** — `chip`, `chip-good`, `chip-bad`, and the model badge in the
   header.
+- **Choices** — `appearance-choice` / `appearance-option`, the Settings → Appearance
+  switch: clipped radios with the pill as their label, so the ring draws on the pill from
+  `:has(input:focus-visible)` and the arrow keys walk the group.
 - **Fields** — `field-area`, and the composer's `composer-box`, which holds the
   textarea, the Plan mode toggle and Send as one control: the border and the ring are the
   box's, and the textarea inside it is borderless. The ring is the global `:focus-visible`

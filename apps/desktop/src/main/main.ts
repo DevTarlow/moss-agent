@@ -69,6 +69,7 @@ import {
   summarise,
   summaryOf,
   teamPlugin,
+  themeFrom,
   webPlugin,
   workspaceIn,
   discordPlugin,
@@ -1475,8 +1476,14 @@ ipcMain.handle(
           ...(typeof input.budgets === 'object' && input.budgets !== null
             ? {budgets: input.budgets as BudgetSettings}
             : {}),
+          ...(themeFrom(input.theme) === undefined
+            ? {}
+            : {theme: themeFrom(input.theme)}),
         });
         settingsCache = saved;
+        /* The window answers a theme change by itself — `prefers-color-scheme` moves — so
+           there is nothing to broadcast and nothing for the window to apply. */
+        applyTheme(saved);
         // No broadcast: the caller gets the saved document, and nothing else in the
         // window reads these fields.
         return saved;
@@ -1776,6 +1783,18 @@ ipcMain.handle(
   },
 );
 
+/**
+ * Light, dark, or whatever the desktop is set to.
+ *
+ * Electron's own `themeSource` is the switch `prefers-color-scheme` answers to, so the
+ * palettes the stylesheet already keeps — one block on `:root`, one in the light media
+ * query — follow this without a class on the document and without a second copy of every
+ * colour. It also takes the native side with it: menus, dialogs and scrollbars.
+ */
+function applyTheme(current: Settings): void {
+  nativeTheme.themeSource = current.theme ?? 'system';
+}
+
 function createWindow(): void {
   window = new BrowserWindow({
     width: 1180,
@@ -1901,7 +1920,14 @@ function installMenu(): void {
   Menu.setApplicationMenu(Menu.buildFromTemplate(template));
 }
 
-void app.whenReady().then(() => {
+void app.whenReady().then(async () => {
+  /*
+   * Read and applied before the window exists, because the first frame is painted in the
+   * theme it was created with: a window created under the desktop's dark setting and then
+   * set to light would show the wrong background before it drew itself. A settings file
+   * that cannot be read leaves the desktop's own choice, which is what it would have been.
+   */
+  applyTheme(await settingsStore().load());
   installMenu();
   void reconcilePlugins(false);
   createWindow();

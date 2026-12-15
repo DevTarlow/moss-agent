@@ -196,11 +196,12 @@ listed, and each one is here because a build got it wrong once.
 25. **There is one settings screen, and the numbers a turn spends are read per turn.**
     `settings.json` is version 4: it holds the endpoints a turn may be sent to and which
     one a bot uses by default, the folders a conversation may work in, which of them a new
-    conversation lands in, one sampling mode and at most three budgets. Version 2 added the
-    sampling mode and the budgets, and version 1 reads as the next step with those blocks
-    unset — additive, which is why it cost nothing. **Version 3 moved a field, so it
-    carries it**: a stray `spaceRoot` is read as the first space, and an install that
-    upgrades finds its folder where it left it rather than being told it never chose one.
+    conversation lands in, one sampling mode, at most three budgets, and one word for how
+    the window is lit. Version 2 added the sampling mode and the budgets, and version 1
+    reads as the next step with those blocks unset — additive, which is why it cost
+    nothing. **Version 3 moved a field, so it carries it**: a stray `spaceRoot` is read as
+    the first space, and an install that upgrades finds its folder where it left it rather
+    than being told it never chose one.
     Version 4 added `endpoints` and `defaultEndpointId`, and a version 1–3 file's
     `modelUrl` becomes the default endpoint rather than being read as one address beside
     a list that does not contain it. A space's id is derived from its path
@@ -212,6 +213,18 @@ listed, and each one is here because a build got it wrong once.
     `Budgets` object, and resolves it once when a turn starts: rebuilding the engine
     instead would forget the abort of whatever is running, and reading it per step
     would let a change mid-turn move a deadline the turn is already living under.
+
+    **And a word for how the window is lit, which the window does not apply to itself.**
+    `light`, `dark` or `system` — absent meaning `system` — is read by `main.ts` and handed
+    to Electron's `nativeTheme.themeSource`, because that is what `prefers-color-scheme`
+    answers to: the stylesheet keeps each palette in one block, so a class on the document
+    would be a second answer to the same question and a second copy of every colour. It is
+    applied in `whenReady` before `createWindow` rather than after, because the first frame
+    is painted in the theme the window was created with, and again after every save; the
+    window itself needs no code, since the media query moves under it. A word the app does
+    not know is not written, which is what a hand-edited `theme: "purple"` gets: written,
+    it would read back as no choice at all and light the window by the desktop's setting
+    while the screen that offered the choice showed nothing chosen.
 
     **A ceiling under the configured one is a ceiling that fires first.** The driver went
     back to the model at most eight times while the engine's budget was twelve and the

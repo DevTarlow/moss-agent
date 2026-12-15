@@ -204,6 +204,27 @@ export interface Settings {
   defaultEndpointId?: string;
   /** External channel pairings (e.g. Discord DMs/channels), deny-by-default. */
   channels?: ChannelBinding[];
+  /**
+   * Which way the window is lit.
+   *
+   * Absent means `system`, so a file written before this existed reads as one that
+   * follows the desktop — which is what it did. The value is applied by the main process
+   * through Electron's own `themeSource` rather than by a class on the document, because
+   * that is the switch `prefers-color-scheme` answers to: the stylesheet keeps each
+   * palette in one block, and a second copy of every colour is how the two themes come to
+   * disagree.
+   */
+  theme?: ThemeMode;
+}
+
+/** Light, dark, or whatever the desktop is set to. */
+export type ThemeMode = 'system' | 'light' | 'dark';
+
+/** A theme from a document that may have been edited by hand. */
+export function themeFrom(candidate: unknown): ThemeMode | undefined {
+  return candidate === 'light' || candidate === 'dark' || candidate === 'system'
+    ? candidate
+    : undefined;
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -307,6 +328,9 @@ export class SettingsStore {
         ...(channelsFrom(parsed.channels) === undefined
           ? {}
           : {channels: channelsFrom(parsed.channels)}),
+        ...(themeFrom(parsed.theme) === undefined
+          ? {}
+          : {theme: themeFrom(parsed.theme)}),
       };
       return this.cached;
     } catch {
@@ -338,6 +362,8 @@ export class SettingsStore {
     plugins?: Record<string, PluginPreference>;
     /** Replaces the list of paired external channel bindings. */
     channels?: ChannelBinding[];
+    /** Light, dark or system; `system` is stored as the choice it is. */
+    theme?: ThemeMode;
   }): Promise<Settings> {
     const current = await this.load();
     const spaces = patch.spaces === undefined ? current.spaces : spacesFrom(patch.spaces, undefined);
@@ -356,6 +382,16 @@ export class SettingsStore {
       patch.modelUrl === undefined
         ? current.modelUrl
         : normaliseEndpoint(patch.modelUrl);
+    /*
+     * A theme is one of three words, and a word the app does not know is not written:
+     * a hand-edited `theme: "purple"` leaves the stored choice as it was rather than
+     * storing a value that reads back as nothing and lights the window as something
+     * else.
+     */
+    const chosenTheme =
+      patch.theme === undefined
+        ? current.theme
+        : (themeFrom(patch.theme) ?? current.theme);
     const nextEndpoints =
       patch.modelUrl !== undefined && current.endpoints !== undefined
         ? current.endpoints.map((ep) =>
@@ -392,6 +428,7 @@ export class SettingsStore {
         : channelsFrom(patch.channels) === undefined
           ? {}
           : {channels: channelsFrom(patch.channels)}),
+      ...(chosenTheme === undefined ? {} : {theme: chosenTheme}),
     });
   }
 

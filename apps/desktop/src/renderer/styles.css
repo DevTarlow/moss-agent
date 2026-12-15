@@ -2578,6 +2578,68 @@ a {
   background: var(--primary-soft);
 }
 
+/* ── Appearance: three ways to be lit ──────────────────────────────────────────── */
+
+/*
+ * One choice out of three, drawn as the pills the rest of the sheet already uses.
+ *
+ * The radio is the control and the pill is its label, so the input is clipped rather than
+ * hidden with `display: none` — a control removed from the accessibility tree is a choice
+ * a screen reader cannot read, and the arrow keys have nothing to walk. The ring is drawn
+ * on the label from `:has(input:focus-visible)` for the same reason the composer's moved
+ * to its box: the outline belongs to the thing that looks chosen.
+ */
+.appearance-choice {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.appearance-option {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  min-block-size: 32px;
+  padding: 5px 14px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-full);
+  background: var(--bg-card);
+  color: var(--text-dim);
+  font-size: var(--text-sm);
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.appearance-option input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.appearance-option:hover {
+  border-color: var(--primary);
+  color: var(--text);
+}
+
+.appearance-option:has(input:checked) {
+  border-color: var(--primary);
+  background: var(--primary-soft);
+  color: var(--primary);
+  font-weight: 600;
+}
+
+.appearance-option:has(input:focus-visible) {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+}
+
 /* ── Command palette dialog ────────────────────────────────────────────────────── */
 .palette-trigger {
   font-family: var(--mono);

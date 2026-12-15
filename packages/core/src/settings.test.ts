@@ -318,6 +318,24 @@ describe('the settings document', () => {
     expect(cleared.samplingMode).toBeUndefined();
   });
 
+  /*
+   * The theme is a word, and a word with no meaning is not written. A file that said
+   * `theme: "purple"` would read back as no theme at all and light the window by the
+   * desktop's setting while the screen that chose it showed nothing chosen.
+   */
+  it('stores the theme, and a word it does not know leaves the choice alone', async () => {
+    await write({version: 4, modelUrl: 'http://127.0.0.1:8080/v1', spaces: []});
+    const store = new SettingsStore(root);
+    expect((await store.load()).theme).toBeUndefined();
+    expect((await store.save({theme: 'light'})).theme).toBe('light');
+    const onDisk = JSON.parse(await readFile(join(root, 'settings.json'), 'utf8'));
+    expect(onDisk.theme).toBe('light');
+
+    const unchanged = await store.save({theme: 'purple' as 'dark'});
+    expect(unchanged.theme).toBe('light');
+    expect(await new SettingsStore(root).load()).toMatchObject({theme: 'light'});
+  });
+
   it('merges budgets rather than replacing the block', async () => {
     const store = new SettingsStore(root);
     await store.save({budgets: {maxSteps: 6}});

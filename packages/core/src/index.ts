@@ -168,6 +168,7 @@ export {
   SettingsStore,
   endpointIn,
   spaceIdFor,
+  themeFrom,
   workspaceIn,
 } from './settings.js';
 export type {
@@ -176,6 +177,7 @@ export type {
   PluginPreference,
   Settings,
   SpaceSettings,
+  ThemeMode,
 } from './settings.js';
 
 export {PluginHost} from './plugins/kernel.js';

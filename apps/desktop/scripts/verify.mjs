@@ -653,9 +653,88 @@ try {
     typeof memory.text === 'string' && memory.text.includes('Tarlow'),
     'memory did not keep what was written',
   );
+  /*
+   * Appearance, and the fact that it is not the window's opinion.
+   *
+   * The choice is a word in settings.json that the main process hands to Electron's own
+   * `themeSource`, which is what `prefers-color-scheme` answers to — so the claim is that
+   * the media query the whole palette hangs off has moved, in a real window, after a click
+   * on the pill, and that the word is in the file the next launch reads. A window that
+   * painted itself light while the query still said dark would pass a screenshot and fail
+   * this.
+   */
+  const appearance = JSON.parse(
+    await evaluate(`(async () => {
+      const wait = (ms) => new Promise((ready) => setTimeout(ready, ms));
+      const dark = () => matchMedia('(prefers-color-scheme: dark)').matches;
+      const pills = [...document.querySelectorAll('.appearance-option input')];
+      const pick = (value) => {
+        const input = pills.find((node) => node.value === value);
+        if (input === undefined) return false;
+        input.click();
+        return true;
+      };
+      const theme = async () =>
+        (await window.moss.call('settings.get', undefined)).theme ?? 'system';
+      const chosen = document.querySelector('.appearance-option input:checked')?.value ?? null;
+      const clickedLight = pick('light');
+      await wait(400);
+      const lit = dark();
+      const storedLight = await theme();
+      pick('dark');
+      await wait(400);
+      const dimmed = dark();
+      const storedDark = await theme();
+      pick('system');
+      await wait(300);
+      return JSON.stringify({
+        section: document.querySelector('#settings-section-appearance') !== null,
+        labels: [...document.querySelectorAll('.appearance-option span')].map(
+          (node) => node.textContent,
+        ),
+        chosen,
+        clickedLight,
+        lit,
+        dimmed,
+        storedLight,
+        storedDark,
+        back: await theme(),
+      });
+    })()`),
+  );
+  check(appearance.section === true, 'the settings screen has no Appearance section');
+  check(
+    Array.isArray(appearance.labels) &&
+      appearance.labels.join(',') === 'System,Light,Dark',
+    `Appearance offered ${JSON.stringify(appearance.labels)}`,
+  );
+  check(
+    appearance.chosen === 'system',
+    `a fresh install was lit as ${String(appearance.chosen)}`,
+  );
+  check(appearance.clickedLight === true, 'Appearance has no Light choice');
+  check(
+    appearance.lit === false,
+    'choosing Light left the window preferring a dark scheme',
+  );
+  check(appearance.storedLight === 'light', 'the light choice was not written down');
+  check(
+    appearance.dimmed === true,
+    'choosing Dark left the window preferring a light scheme',
+  );
+  check(appearance.storedDark === 'dark', 'the dark choice was not written down');
+  check(
+    appearance.back === 'system',
+    `the choice went back to ${String(appearance.back)} instead of following the desktop`,
+  );
+
   console.log(
     'settings   ',
     `${String(groups)} groups, budget ${String(reread.budgets?.maxSteps)}, memory ${String(memory.text.length)} chars`,
+  );
+  console.log(
+    'appearance ',
+    `System/Light/Dark, a click moved prefers-color-scheme both ways, each choice written to settings.json`,
   );
 
   await screenshot(resolve(appRoot, '.moss-verify/settings.png'));
