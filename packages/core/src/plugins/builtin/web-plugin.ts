@@ -60,7 +60,9 @@ export interface WebPluginConfig {
   /**
    * Optional user-configured JSON search endpoint template containing `{query}`
    * (for example a self-hosted SearXNG URL: `https://search.example/search?format=json&q={query}`).
-   * When omitted, `web_search` is not offered so the model is never handed an unconfigured tool.
+   * When omitted, `web_search` reads a public search page instead. A value that is not
+   * empty and has no `{query}` is refused at call time rather than swapped for the
+   * public page, so a query never leaves for a host nobody configured.
    */
   searchEndpoint?: string;
   /** Optional custom fetch implementation (used in tests). */
@@ -830,9 +832,23 @@ export const webPlugin: MossPlugin<WebPluginConfig> = {
     const configuredSearch =
       typeof cfg.searchEndpoint === 'string' ? cfg.searchEndpoint.trim() : '';
     /* A configured endpoint is read as JSON; the default page is read as results. */
-    const jsonSearch =
-      configuredSearch.length > 0 && configuredSearch.includes('{query}');
+    const jsonSearch = configuredSearch.length > 0;
     const searchEndpoint = jsonSearch ? configuredSearch : DEFAULT_SEARCH_ENDPOINT;
+    /*
+     * An endpoint with no `{query}` in it is refused rather than replaced with the
+     * default page. A person who pastes their own SearXNG URL and misspells the
+     * placeholder has named a destination, and sending the query to DuckDuckGo
+     * instead is traffic nowhere in Settings asks for — the substitution was silent,
+     * the only sign of it being answers from a search engine that was not configured.
+     * The template has nowhere to put the query, so every search would have fetched
+     * the same URL anyway.
+     */
+    const searchEndpointProblem = searchEndpoint.includes('{query}')
+      ? undefined
+      : 'web_search cannot run: the configured search endpoint has no {query} in it, ' +
+        'so there is nowhere to put the query. Add the placeholder, for example ' +
+        'https://search.example/search?format=json&q={query} — or clear the endpoint to ' +
+        'use the public search page.';
 
     ctx.registerTool({
       name: 'web_fetch',
@@ -913,6 +929,9 @@ export const webPlugin: MossPlugin<WebPluginConfig> = {
         const query = typeof args.query === 'string' ? args.query.trim() : '';
         if (query.length === 0) {
           return failed('web_search requires a query.');
+        }
+        if (searchEndpointProblem !== undefined) {
+          return failed(searchEndpointProblem);
         }
         const target = searchEndpoint.replace(
           '{query}',

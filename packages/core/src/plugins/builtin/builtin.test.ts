@@ -525,6 +525,67 @@ describe('plugin-web', () => {
 
     await host.unload(WEB_PLUGIN_NAME);
   });
+
+  /*
+   * A configured endpoint that cannot carry the query used to be swapped for the
+   * public search page, so a misspelled placeholder read as answers from a host the
+   * person never named. The refusal is the whole point of the test: nothing left.
+   */
+  it('refuses a search endpoint with no {query} instead of searching elsewhere', async () => {
+    const requested: string[] = [];
+    const host = new PluginHost();
+    await host.mount(webPlugin, {
+      searchEndpoint: 'https://search.example/search?format=json&q=',
+      lookupImpl: async () => [{address: '93.184.216.34'}],
+      fetchImpl: (async (url: string | URL) => {
+        requested.push(String(url));
+        return new Response('{"results":[]}', {
+          status: 200,
+          headers: {'content-type': 'application/json'},
+        });
+      }) as typeof fetch,
+    });
+
+    const search = host.registeredTools().find((t) => t.name === 'web_search')!;
+    const refused = await search.execute({query: 'sade lyrics'}, toolCtx());
+    expect(refused.ok).toBe(false);
+    expect(String(refused.result)).toContain('{query}');
+    expect(requested).toEqual([]);
+
+    await host.unload(WEB_PLUGIN_NAME);
+  });
+
+  it('returns results from a configured SearXNG JSON endpoint', async () => {
+    const requested: string[] = [];
+    const host = new PluginHost();
+    await host.mount(webPlugin, {
+      searchEndpoint: 'https://search.example/search?format=json&q={query}',
+      lookupImpl: async () => [{address: '93.184.216.34'}],
+      fetchImpl: (async (url: string | URL) => {
+        requested.push(String(url));
+        return new Response(
+          JSON.stringify({
+            results: [
+              {
+                title: 'Sade — Your Love Is King',
+                url: 'https://lyrics.example/your-love-is-king',
+                content: 'Your love is king, crown you in my heart',
+              },
+            ],
+          }),
+          {status: 200, headers: {'content-type': 'application/json'}},
+        );
+      }) as typeof fetch,
+    });
+
+    const search = host.registeredTools().find((t) => t.name === 'web_search')!;
+    const found = await search.execute({query: 'sade lyrics'}, toolCtx());
+    expect(found.ok).toBe(true);
+    expect(String(found.result)).toContain('crown you in my heart');
+    expect(requested[0]).toContain('q=sade%20lyrics');
+
+    await host.unload(WEB_PLUGIN_NAME);
+  });
 });
 
 describe('plugin-mcp', () => {
