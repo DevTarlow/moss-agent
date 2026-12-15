@@ -141,8 +141,13 @@ export interface BudgetSettings {
   timeoutMs?: number;
 }
 
-/** The bounds a saved budget is held to, and what to say when one is outside them. */
-const BUDGET_BOUNDS = {
+/**
+ * The bounds a saved budget is held to, and what to say when one is outside them.
+ *
+ * Exported because the driver's own backstop has to sit above these: a ceiling under the
+ * largest settable one is a ceiling that fires first and a setting that does nothing.
+ */
+export const BUDGET_BOUNDS = {
   maxSteps: {min: 1, max: 40},
   maxToolCalls: {min: 0, max: 64},
   timeoutMs: {min: 30_000, max: 30 * 60_000},

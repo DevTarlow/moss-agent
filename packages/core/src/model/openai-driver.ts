@@ -29,6 +29,7 @@ import {
   filterToolsForPolicy,
   type PermissionPreset,
 } from '../plugins/policy.js';
+import {BUDGET_BOUNDS} from '../settings.js';
 import {ASK_USER_TOOL_NAME} from '../tools/ask-user.js';
 import {
   checkpointPathsFor,
@@ -124,11 +125,14 @@ export interface OpenAiDriverOptions {
 /**
  * How many times one invocation may go back to the model with results.
  *
- * The engine caps model steps as well; this is a second, closer ceiling so a
- * driver that keeps proposing calls stops with a sentence rather than by exhausting
- * a budget the person cannot see.
+ * This was eight, and eight is below the twelve a turn is handed and below the forty a
+ * person can set — so the ceiling a turn actually met was one nobody could see, and a
+ * failure at eight told the person to raise `Model steps` in Settings, where raising it
+ * changed nothing. The engine counts steps itself and aborts the driver the moment its
+ * budget is passed, so this is a backstop above anything configurable rather than a
+ * second, hidden limit underneath it.
  */
-const MAX_ROUNDS = 8;
+const MAX_ROUNDS = BUDGET_BOUNDS.maxSteps.max;
 
 const FALLBACK_SYSTEM =
   'You are Moss, a desktop assistant. Answer in the language the person wrote to ' +

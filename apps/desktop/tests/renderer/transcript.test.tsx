@@ -139,6 +139,48 @@ describe('the transcript', () => {
   });
 
   /*
+   * One row per call, with what it returned folded underneath.
+   *
+   * A result used to be a row of its own with a 220-character slice of its text in the
+   * open: a web turn of two calls drew four rows and a screen of page text between the
+   * question and the answer. The pair is one row now and the output is a disclosure that
+   * starts closed, which is what every harness the person has used looks like.
+   */
+  it('folds a result into the call above it', () => {
+    const answered = (ok: boolean, result: string, id: string): SessionEvent[] => [
+      DELETE,
+      {
+        id,
+        sessionId: SESSION,
+        at: AT,
+        turnId: 't1',
+        type: 'tool.result',
+        callId: 'call-1',
+        tool: 'delete_file',
+        ok,
+        result,
+      },
+    ];
+
+    const done = render(answered(true, 'x'.repeat(400), 'r7'));
+    expect(done.split('class="row row-tool"').length - 1).toBe(1);
+    expect(done).not.toContain('class="row row-result"');
+    expect(done).toContain('class="result-more"');
+    // Closed: a `<details open>` would put the whole output back on screen.
+    expect(done).not.toContain('<details class="result-more" open');
+    expect(done).toContain('400 characters');
+
+    /*
+     * A refusal is the one result that stays in the open. It is the line that explains why
+     * the next call changed tack, and hiding it hides the reason the turn went the way it
+     * did.
+     */
+    const refused = render(answered(false, 'refused: not in this Space', 'r8'));
+    expect(refused).toContain('refused: not in this Space');
+    expect(refused).not.toContain('class="result-more"');
+  });
+
+  /*
    * A finished call is quiet, and everything that is not finished is not.
    *
    * The quietness is CSS, so what a test can hold is the decision that turns it on: a

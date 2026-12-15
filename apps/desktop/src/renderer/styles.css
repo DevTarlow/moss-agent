@@ -1098,6 +1098,31 @@ summary {
   color: var(--text-faint);
 }
 
+/*
+ * A result drawn under the call that produced it.
+ *
+ * A row is a column, so the output is the second line of the call's own row rather than a
+ * row of its own — which is the whole change: eight calls used to be sixteen rows. The
+ * indent is what says it belongs to the line above it.
+ */
+.row-tool > .result-more,
+.row-tool > .row-result {
+  margin-left: 18px;
+}
+
+.result-open {
+  color: var(--text-faint);
+  cursor: pointer;
+  font-family: var(--mono);
+  font-size: var(--text-xs);
+  font-variant-numeric: tabular-nums;
+}
+
+.result-open:hover,
+.result-more:focus-within > .result-open {
+  color: var(--text-dim);
+}
+
 .result-full {
   margin: 6px 0 0;
   padding: 8px 10px;

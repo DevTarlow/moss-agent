@@ -213,6 +213,23 @@ export function Transcript({
     () => new Map(gates.map((gate) => [gate.callId, gate])),
     [gates],
   );
+  /*
+   * Which results already have a call row to live in.
+   *
+   * A result is the second half of the call above it, and it used to be drawn as its own
+   * row: eight fetches were sixteen lines of noise between the question and the answer.
+   * The pair is one row now, and this set is what keeps a result with no call — the
+   * synthetic "this call was never answered" result — from disappearing with it.
+   */
+  const calls = useMemo(() => {
+    const found = new Set<string>();
+    for (const event of events) {
+      if (event.type === 'tool.call') {
+        found.add(event.callId);
+      }
+    }
+    return found;
+  }, [events]);
   const checkpointsByCall = useMemo(() => {
     const map = new Map<
       string,
@@ -568,13 +585,43 @@ export function Transcript({
                       </div>
                     </div>
                   ) : null}
+                  {/*
+                   * The output belongs to the call that produced it, and it is closed
+                   * until somebody asks. A harness shows what it did in one line per
+                   * call; the transcript was showing two rows and a 220-character slice
+                   * for each one, which for a web turn is a screen of text between the
+                   * question and the answer. A refusal stays open: that is the line that
+                   * explains why the next call changed.
+                   */}
+                  {result === undefined ? null : result.ok === false ? (
+                    <ResultRow event={result} />
+                  ) : (
+                    <details className="result-more">
+                      <summary className="result-open">
+                        {'output'}
+                        <span className="result-size">
+                          {` ${String(resultText(result.result).length)} characters`}
+                        </span>
+                      </summary>
+                      <pre className="result-full">
+                        {resultText(result.result) || '(empty)'}
+                      </pre>
+                    </details>
+                  )}
                 </div>
               </Fragment>
             );
           }
 
           case 'tool.result':
-            return <ResultRow key={event.id} event={event} />;
+            /*
+             * Only when nothing above it owns it. A call that never reached the log — a
+             * resumed turn whose confirmation arrived from a file this build did not
+             * write — is still a fact, and half a pair is better than a fact dropped.
+             */
+            return calls.has(event.callId) ? null : (
+              <ResultRow key={event.id} event={event} />
+            );
 
           case 'turn.failed':
             return (

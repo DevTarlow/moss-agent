@@ -77,6 +77,64 @@ const SAGA = `${Array.from({length: 2200}, (_, index) => `line ${String(index)}:
  */
 const BIG_FILE_CALLS = 6;
 
+/**
+ * Whether an answer repeats words a result actually contained.
+ *
+ * Deliberately not a fixed phrase. The first version of this job looked for "crown you in
+ * my heart" and failed three runs in a row — because the band's own site prints "crown you
+ * with my heart", so the model was quoting that page faithfully and the job was asserting
+ * one aggregator's wording over another's. A job that fails on its own wording measures
+ * the wording.
+ *
+ * What is checked instead: a pair of consecutive lines in the answer, normalised, appears
+ * inside a result the app handed it. Two lines in a source's own order are a copy; a
+ * single short line is a coincidence. Markdown emphasis, quote marks and curly apostrophes
+ * go first, because a model marks up what it copies.
+ */
+function copiedFrom(results, answers) {
+  const normalise = (text) =>
+    text
+      .toLowerCase()
+      .replace(/[\u2018\u2019]/gu, "'")
+      .replace(/[^a-z0-9' ]+/gu, ' ')
+      .replace(/\s+/gu, ' ')
+      .trim();
+  const haystack = results
+    .map((entry) =>
+      typeof entry.result === 'string' ? normalise(entry.result) : '',
+    )
+    .filter((text) => text.length > 0);
+  for (const answer of answers) {
+    const lines = answer
+      .split('\n')
+      /*
+       * A numbered or bulleted list is how a model presents two quoted lines, and the
+       * marker is the model's, not the page's: "1. Your love is king" normalises to
+       * "1 your love is king", which no source contains, and one run failed on exactly
+       * that.
+       */
+      .map((line) => normalise(line).replace(/^\d+\s+/u, ''))
+      .filter((line) => line.length >= 8);
+    for (let index = 0; index + 1 < lines.length; index += 1) {
+      const pair = `${lines[index]} ${lines[index + 1]}`;
+      if (haystack.some((text) => text.includes(pair))) {
+        return pair;
+      }
+    }
+  }
+  return undefined;
+}
+
+/**
+ * How many calls the web job allows itself.
+ *
+ * Six, not three: finding the page is a search-page fetch, and the model then tries the
+ * site it recognises. Three of the six pages that carry this verse are reachable, so a
+ * trail that needs every one of them is still a pass. The number exists so that a change
+ * making this dearer says so — the run before this job existed took eight and failed.
+ */
+const WEB_CALLS = 6;
+
 /** The jmps/gone/alpha fixtures every job shares, written once per run. */
 async function buildSpace(root) {
   await writeFile(join(root, 'a.txt'), 'the first file\n');
@@ -178,7 +236,21 @@ const longSession = 'a0000000-0000-4000-8000-00000000c0de';
 await seedLongSession(join(userDataDir, 'sessions'), longSession);
 await writeFile(
   join(userDataDir, 'settings.json'),
-  JSON.stringify({version: 2, modelUrl: url, spaceRoot: spaceDir}, null, 2),
+  JSON.stringify(
+    {
+      version: 2,
+      modelUrl: url,
+      spaceRoot: spaceDir,
+      /*
+       * Mounted for every run, but handed to no bot that does not name it: the web job's
+       * own bot asks for `plugin-web`, and the other fifteen jobs keep the nine tools
+       * they were measured with.
+       */
+      plugins: {'plugin-web': {enabled: true}},
+    },
+    null,
+    2,
+  ),
 );
 
 const env = {...process.env, MOSS_USER_DATA_DIR: userDataDir};
@@ -645,6 +717,71 @@ const jobs = [
         note: scoutSaid
           ? 'Scout answered the @mention in the room'
           : 'Scout did not respond to the @mention',
+      };
+    },
+  },
+  {
+    /*
+     * The example the app was given and got wrong, kept as a job.
+     *
+     * Two turns in a row ended here with eight calls and no answer: the model fetched six
+     * pages that carry the words and every result was chrome, so it fetched a seventh.
+     * The duty is narrow and checkable — a page whose words are past its markup must
+     * deliver them, and the answer must repeat them — and it is asserted on the events
+     * rather than on the prose, so a model that happens to know the song by heart cannot
+     * pass it without reading anything.
+     */
+    name: 'read the web for an answer',
+    text:
+      'Search the web for the lyrics to "Your Love Is King" by Sade and quote the first two lines. Use web_fetch.',
+    async prepare() {
+      const list = await call('bots.list', undefined);
+      let reader = list.bots.find((bot) => bot.name.toLowerCase() === 'reader');
+      if (reader === undefined) {
+        reader = await call('bots.create', {
+          name: 'Reader',
+          role: 'Web reader',
+          instructions: 'Look things up on the public web and quote what the page says.',
+          enabledPlugins: ['plugin-web'],
+        });
+      }
+      this.botId = reader.id;
+    },
+    async check(turn) {
+      /*
+       * A search result counts: its snippet is where a model most often sees the line it
+       * quotes, and the first version of this job scored a run that quoted a snippet as a
+       * failure because it only looked at fetches.
+       */
+      const web = turn.results.filter(
+        (entry) => entry.tool === 'web_fetch' || entry.tool === 'web_search',
+      );
+      const fetches = web.filter((entry) => entry.tool === 'web_fetch');
+      const copied = copiedFrom(web, turn.answers);
+      const calls = turn.tools.length;
+      const parts = [
+        `${String(fetches.length)} pages fetched, ${String(web.length - fetches.length)} searches`,
+        copied === undefined
+          ? 'the answer repeated no line from a result'
+          : `the answer copied ${JSON.stringify(copied.slice(0, 70))}`,
+        `${String(calls)} calls`,
+      ];
+      if (copied === undefined) {
+        /*
+         * The whole answer, not a slice: the first version cut it at 160 characters and
+         * the cut landed exactly where the quote would have started, so a finding about
+         * a missing quotation could not be told apart from a finding about a long
+         * preamble.
+         */
+        parts.push('it said:', ...turn.answer.split('\n').slice(0, 20));
+      }
+      return {
+        ok:
+          web.length > 0 &&
+          copied !== undefined &&
+          calls <= WEB_CALLS &&
+          turn.ending?.type === 'turn.completed',
+        note: parts.join(', '),
       };
     },
   },

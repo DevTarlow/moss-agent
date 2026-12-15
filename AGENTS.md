@@ -194,13 +194,16 @@ listed, and each one is here because a build got it wrong once.
     the report's order rather than re-sorting it, because the order is what the test
     asserts and a second copy of a rule is the copy that drifts.
 25. **There is one settings screen, and the numbers a turn spends are read per turn.**
-    `settings.json` is version 3: it holds the address, the folders a conversation may
-    work in, which of them a new conversation lands in, one sampling mode and at most
-    three budgets. Version 2 added the sampling mode and the budgets, and version 1
-    reads as the next step with those blocks unset — additive, which is why it cost
-    nothing. **Version 3 moved a field, so it carries it**: a stray `spaceRoot` is read
-    as the first space, and an install that upgrades finds its folder where it left it
-    rather than being told it never chose one. A space's id is derived from its path
+    `settings.json` is version 4: it holds the endpoints a turn may be sent to and which
+    one a bot uses by default, the folders a conversation may work in, which of them a new
+    conversation lands in, one sampling mode and at most three budgets. Version 2 added the
+    sampling mode and the budgets, and version 1 reads as the next step with those blocks
+    unset — additive, which is why it cost nothing. **Version 3 moved a field, so it
+    carries it**: a stray `spaceRoot` is read as the first space, and an install that
+    upgrades finds its folder where it left it rather than being told it never chose one.
+    Version 4 added `endpoints` and `defaultEndpointId`, and a version 1–3 file's
+    `modelUrl` becomes the default endpoint rather than being read as one address beside
+    a list that does not contain it. A space's id is derived from its path
     rather than generated, which is what makes the same folder added twice one row, a
     hand-edited id unable to disagree with the folder beside it, and a conversation's
     record of its space a function of the thing it names. A budget outside its bounds is refused
@@ -209,6 +212,13 @@ listed, and each one is here because a build got it wrong once.
     `Budgets` object, and resolves it once when a turn starts: rebuilding the engine
     instead would forget the abort of whatever is running, and reading it per step
     would let a change mid-turn move a deadline the turn is already living under.
+
+    **A ceiling under the configured one is a ceiling that fires first.** The driver went
+    back to the model at most eight times while the engine's budget was twelve and the
+    card allowed forty, so `Model steps` could not be reached, every long turn stopped at
+    eight, and the message told the person to raise a setting that raising did nothing
+    about. The driver's number is now `BUDGET_BOUNDS.maxSteps.max`, which is a backstop
+    above anything a person can type rather than a second, hidden limit beneath it.
 
     **A turn stopped by a budget says so in the person's words.** "The turn used its
     eight model steps before it finished" is a sentence about the harness, and the
@@ -461,6 +471,17 @@ listed, and each one is here because a build got it wrong once.
     Invisible rather than absent, so a screen reader still reads the state, and revealed
     on `:focus-within` as well, which is the same rule the rail's ⋯ follows.
 
+    **And the result is folded into the call that produced it.** A result used to be a row
+    of its own with 220 characters of its text in the open, so a two-call web turn drew
+    four rows and a screen of page text between the question and the answer — the event log
+    drawn as an event log, when what a person wants is what happened. One row per call now,
+    with its output a native `<details>` that starts closed, and `tool.result` renders
+    standalone only when no call owns it (a resumed turn's confirmation from a file this
+    build did not write). The three things that stay open are the three that ask something
+    of the reader: a refusal, a call still running, a card waiting. The renderer test
+    counts the rows and asserts the closed disclosure, because the whole failure this
+    replaced was two rows where a reader expects one.
+
 38. **An approval names the exact plugin file it was granted for, and an edit says so.**
     Approval for a Space-local plugin is stored under its absolute entry path and carries
     the SHA-256 of the entry file it was granted for. A changed hash is `modified`, not
@@ -493,9 +514,16 @@ listed, and each one is here because a build got it wrong once.
     indistinguishable from a page that had nothing on it, and the next call is a different
     page only if the model knows that. Measured on the five saved pages: verse present in
     zero of five before, four of five after, with the fifth being the band's own site that
-    has no lyrics. A 404 also names the alternative that exists — `web_search` when the bot
-    has it, the person's link when it does not — because "do not guess URLs" was already in
-    the description and the model guessed anyway.
+    has no lyrics. A 404 also names the alternative that exists — a search — because "do
+    not guess URLs" was already in the description and the model guessed anyway.
+
+    **And a fetch with no search behind it is a fetch that guesses.** `web_search` used to
+    exist only when a person pasted a JSON endpoint, so the bot had a way to read a page
+    and no way to find one, and one turn spent its whole budget on six invented lyric URLs.
+    It is now part of the plugin: a public search page by default, a configured endpoint
+    when there is one, `parseSearchResults` for the page and `readJsonResults` for the
+    endpoint. Its snippet is the only place a model sees what a link says without fetching
+    it, which is why the job below had to count a search result as evidence.
 
 ## The phases
 
@@ -620,9 +648,11 @@ names `turn.failed / steps` or `turn.completed`.
 
 **The baseline, on this machine with MiniCPM5 15B A2.5B `Q4_K_M` at 32K, when the suite
 had 11 jobs:** 11 passed, 22–26 tool calls and 23–26 steps over two runs of the same
-build, and the compaction job replaced 93 events in both. The suite now defines 15 jobs;
-the four added since (plan mode, checkpoint undo, specialist delegation, room mentions)
-have not been re-baselined here. The total moves between runs, because the
+build, and the compaction job replaced 93 events in both. The suite now defines 16 jobs;
+the four added after that (plan mode, checkpoint undo, specialist delegation, room
+mentions) have not been re-baselined here, and neither has `read the web for an answer`,
+which passes 8 runs in 11 at 2 calls and 3 steps — the same turn took 8 calls and failed
+before the extractor fix, and the three failures are a model that stops mid-answer. The total moves between runs, because the
 sampling sent is the one this model's authors recommend and is not deterministic — which
 is why the report prints a number beside every job. Read the line for the job you
 changed, not the sum. Three things that number is made of, worth reading before changing

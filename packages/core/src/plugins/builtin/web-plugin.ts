@@ -352,24 +352,9 @@ export async function assertSafePublicUrl(
   return (await resolvePublicTarget(rawUrl, lookupImpl)).url;
 }
 
-/** Converts an HTML document into clean, compact readable text. */
-export function htmlToReadableText(html: string): string {
-  const withoutChrome = html
-    .replace(/<!--[\s\S]*?-->/g, '')
-    .replace(/<(script|style|noscript|svg|iframe|template)[^>]*>[\s\S]*?<\/\1>/gi, '')
-    /*
-     * A body cut mid-block leaves the opener with no closer, so the pair rule above
-     * cannot match it and a kilobyte of CSS or minified JavaScript comes out as the
-     * page's own text — in one real session the visible answer was `@font-face` rules
-     * while the words sat past the cut. Nothing tells a reader which block was closed,
-     * so an unclosed one is dropped to the end of the document: chrome is never why
-     * somebody fetched a page.
-     */
-    .replace(/<(script|style|noscript|svg|iframe|template)\b[^>]*>[\s\S]*$/i, '')
-    .replace(/<\/?(?:p|div|section|article|main|header|footer|aside|nav|h[1-6]|li|tr|blockquote|pre|br|hr)[^>]*>/gi, '\n')
-    .replace(/<[^>]+>/g, ' ');
-
-  const decoded = withoutChrome
+/** Decodes the entities a page writes, so text read from it is the page's own. */
+function decodeEntities(text: string): string {
+  return text
     .replace(/&nbsp;/gi, ' ')
     .replace(/&amp;/gi, '&')
     .replace(/&lt;/gi, '<')
@@ -394,6 +379,26 @@ export function htmlToReadableText(html: string): string {
       const n = Number.parseInt(code, 16);
       return Number.isFinite(n) && n > 0 && n < 0x110000 ? String.fromCodePoint(n) : '';
     });
+}
+
+/** Converts an HTML document into clean, compact readable text. */
+export function htmlToReadableText(html: string): string {
+  const withoutChrome = html
+    .replace(/<!--[\s\S]*?-->/g, '')
+    .replace(/<(script|style|noscript|svg|iframe|template)[^>]*>[\s\S]*?<\/\1>/gi, '')
+    /*
+     * A body cut mid-block leaves the opener with no closer, so the pair rule above
+     * cannot match it and a kilobyte of CSS or minified JavaScript comes out as the
+     * page's own text — in one real session the visible answer was `@font-face` rules
+     * while the words sat past the cut. Nothing tells a reader which block was closed,
+     * so an unclosed one is dropped to the end of the document: chrome is never why
+     * somebody fetched a page.
+     */
+    .replace(/<(script|style|noscript|svg|iframe|template)\b[^>]*>[\s\S]*$/i, '')
+    .replace(/<\/?(?:p|div|section|article|main|header|footer|aside|nav|h[1-6]|li|tr|blockquote|pre|br|hr)[^>]*>/gi, '\n')
+    .replace(/<[^>]+>/g, ' ');
+
+  const decoded = decodeEntities(withoutChrome);
 
   return decoded
     .split('\n')
@@ -403,24 +408,106 @@ export function htmlToReadableText(html: string): string {
 }
 
 /**
+ * Where a search goes when nobody configured one.
+ *
+ * The plugin used to offer `web_search` only when a person pasted a JSON endpoint, so a
+ * bot with the web plugin had a fetch and no way to find an address — and a model with a
+ * fetch and no search guesses slugs. Six guesses in a row, every one a 404, was one
+ * turn's whole budget. This page is public HTML with a stable result shape, and it is
+ * read through the same pinned, vetted transfer as any other page.
+ */
+const DEFAULT_SEARCH_ENDPOINT = 'https://html.duckduckgo.com/html/?q={query}';
+
+/** How many results a search reports. More than six is a page of links to skim. */
+const SEARCH_RESULTS = 6;
+
+/** Reads the address a result points at, unwrapping the search engine's redirect. */
+function resultTarget(href: string): string {
+  const wrapped = /[?&]uddg=([^&]+)/u.exec(href);
+  if (wrapped?.[1] !== undefined) {
+    try {
+      return decodeURIComponent(wrapped[1]);
+    } catch {
+      // A redirect wrapper that will not decode is not a link worth following.
+    }
+  }
+  return href.startsWith('//') ? `https:${href}` : href;
+}
+
+/** The text of a fragment of markup, without its tags and entities. */
+function textOf(fragment: string): string {
+  return decodeEntities(fragment.replace(/<[^>]+>/g, ' '))
+    .replace(/\s+/gu, ' ')
+    .trim();
+}
+
+/**
+ * Reads titles, links and snippets out of a search engine's HTML results page.
+ *
+ * The snippet is the part that matters: it is the only place a model can see what a link
+ * says without fetching it, and the run that made this app fix its extractor quoted a
+ * snippet correctly while inventing the line from the page it fetched next.
+ */
+export function parseSearchResults(
+  html: string,
+): Array<{title: string; url: string; snippet: string}> {
+  const snippets: Array<{at: number; text: string}> = [];
+  for (const match of html.matchAll(
+    /class="[^"]*result__snippet[^"]*"[^>]*>([\s\S]*?)<\/a>/gi,
+  )) {
+    snippets.push({at: match.index ?? 0, text: textOf(match[1] ?? '')});
+  }
+
+  const found: Array<{title: string; url: string; snippet: string}> = [];
+  for (const match of html.matchAll(
+    /<a\b([^>]*\bclass="[^"]*result__a[^"]*"[^>]*)>([\s\S]*?)<\/a>/gi,
+  )) {
+    const at = match.index ?? 0;
+    const href = /href="([^"]*)"/iu.exec(match[1] ?? '')?.[1];
+    const title = textOf(match[2] ?? '');
+    if (href === undefined || title.length === 0) {
+      continue;
+    }
+    const snippet = snippets.find((entry) => entry.at > at)?.text ?? '';
+    found.push({title, url: resultTarget(decodeEntities(href)), snippet});
+    if (found.length === SEARCH_RESULTS) {
+      break;
+    }
+  }
+  return found;
+}
+
+/**
+ * Reads a configured JSON search endpoint's answer, in the same shape as the page.
+ *
+ * Kept because a person who pointed this app at their own SearXNG should keep getting
+ * their own results; what changed is that not configuring one no longer means having no
+ * search at all.
+ */
+function readJsonResults(
+  body: string,
+): Array<{title: string; url: string; snippet: string}> {
+  const parsed = JSON.parse(body) as {
+    results?: Array<{title?: string; url?: string; content?: string; snippet?: string}>;
+  };
+  return (parsed.results ?? []).slice(0, SEARCH_RESULTS).map((item) => ({
+    title: item.title ?? '(untitled)',
+    url: item.url ?? '',
+    snippet: item.content ?? item.snippet ?? '',
+  }));
+}
+
+/**
  * What to say instead of the address the model guessed.
  *
- * A 404 is the one failure a model answers by trying the next URL it imagines, which
- * is how one real turn spent all eight steps on six lyric sites and answered nothing.
- * So a 404 names the alternative that exists — search when this bot has
- * `web_search`, the person's link when it does not — rather than repeating that
- * guessing is discouraged, which was already in the tool's description and was not
- * what it read.
+ * A 404 is the one failure a model answers by trying the next URL it imagines, which is
+ * how one real turn spent all eight steps on six lyric sites and answered nothing. So a
+ * 404 names the alternative that exists — a search — rather than repeating that guessing
+ * is discouraged, which was already in the tool's description and was not what it read.
  */
-function notFoundOrFailure(
-  status: number,
-  url: string,
-  hasSearch: boolean,
-): string {
+function notFoundOrFailure(status: number, url: string): string {
   if (status === 404 || status === 410) {
-    return hasSearch
-      ? `No page exists at ${url} (HTTP ${String(status)}). Search for the right address with web_search rather than guessing another one.`
-      : `No page exists at ${url} (HTTP ${String(status)}). This bot has no search tool, so ask the person for the exact link rather than guessing another address.`;
+    return `No page exists at ${url} (HTTP ${String(status)}). Search for the address with web_search rather than guessing another one.`;
   }
   return `HTTP ${String(status)} from ${url}. Do not guess alternative URLs unless you have an exact link.`;
 }
@@ -735,25 +822,24 @@ export const webPlugin: MossPlugin<WebPluginConfig> = {
   name: WEB_PLUGIN_NAME,
   version: '1.0.0',
   description:
-    'Adds SSRF-guarded public URL reading (`web_fetch`) with clean HTML-to-text extraction, plus optional `web_search` when a search endpoint is configured.',
+    'Adds SSRF-guarded public URL reading (`web_fetch`) with clean HTML-to-text extraction, and `web_search` — a configured JSON endpoint when one is set, a public search page otherwise.',
 
   apply(ctx, config) {
     const cfg: WebPluginConfig = config ?? {};
 
-    const searchEndpoint =
+    const configuredSearch =
       typeof cfg.searchEndpoint === 'string' ? cfg.searchEndpoint.trim() : '';
-    const hasSearch =
-      searchEndpoint.length > 0 && searchEndpoint.includes('{query}');
+    /* A configured endpoint is read as JSON; the default page is read as results. */
+    const jsonSearch =
+      configuredSearch.length > 0 && configuredSearch.includes('{query}');
+    const searchEndpoint = jsonSearch ? configuredSearch : DEFAULT_SEARCH_ENDPOINT;
 
     ctx.registerTool({
       name: 'web_fetch',
-      description: hasSearch
-        ? 'Fetch a public http(s) web page or text/JSON document and return clean readable text. ' +
-          'Find an address with web_search rather than guessing one. ' +
-          'Private networks, localhost, and cloud metadata addresses are blocked.'
-        : 'Fetch a known public http(s) URL and return clean readable text. ' +
-          'This is not a web search tool: do not guess an address, and when you have no exact link, ask the person for one. ' +
-          'Private networks, localhost, and cloud metadata addresses are blocked.',
+      description:
+        'Fetch a public http(s) web page or text/JSON document and return clean readable text. ' +
+        'Find an address with web_search rather than guessing one. ' +
+        'Private networks, localhost, and cloud metadata addresses are blocked.',
       parameters: z.object({
         url: z.string().url().describe('The public http:// or https:// URL to fetch.'),
       }),
@@ -774,7 +860,7 @@ export const webPlugin: MossPlugin<WebPluginConfig> = {
             MAX_RESPONSE_BYTES,
           );
           if (res.status < 200 || res.status >= 300) {
-            return failed(notFoundOrFailure(res.status, res.url, hasSearch));
+            return failed(notFoundOrFailure(res.status, res.url));
           }
           const cleaned = res.contentType.includes('html')
             ? htmlToReadableText(res.body)
@@ -816,60 +902,64 @@ export const webPlugin: MossPlugin<WebPluginConfig> = {
       },
     });
 
-    if (hasSearch) {
-      ctx.registerTool({
-        name: 'web_search',
-        description:
-          'Search the web using the configured search endpoint and return titles, URLs, and snippets.',
-        parameters: z.object({
-          query: z.string().min(1).max(400).describe('Search query.'),
-        }),
-        execute: async (args, context) => {
-          const query = typeof args.query === 'string' ? args.query.trim() : '';
-          if (query.length === 0) {
-            return failed('web_search requires a query.');
-          }
-          const target = searchEndpoint.replace(
-            '{query}',
-            encodeURIComponent(query),
+    ctx.registerTool({
+      name: 'web_search',
+      description:
+        'Search the public web and return titles, links and snippets. Read a page with web_fetch once a link looks right.',
+      parameters: z.object({
+        query: z.string().min(1).max(400).describe('Search query.'),
+      }),
+      execute: async (args, context) => {
+        const query = typeof args.query === 'string' ? args.query.trim() : '';
+        if (query.length === 0) {
+          return failed('web_search requires a query.');
+        }
+        const target = searchEndpoint.replace(
+          '{query}',
+          encodeURIComponent(query),
+        );
+        try {
+          const res = await fetchSafe(
+            target,
+            context.signal,
+            cfg,
+            MAX_RESPONSE_BYTES,
           );
-          try {
-            const res = await fetchSafe(
-              target,
-              context.signal,
-              cfg,
-              MAX_RESPONSE_BYTES,
-            );
-            if (res.status < 200 || res.status >= 300) {
-              return failed(`Search endpoint returned HTTP ${String(res.status)}.`);
-            }
-            if (res.truncated) {
-              return failed(
-                `Search response exceeded ${String(MAX_RESPONSE_BYTES)} bytes.`,
-              );
-            }
-            const parsed = JSON.parse(res.body) as {
-              results?: Array<{title?: string; url?: string; content?: string; snippet?: string}>;
-            };
-            const items = (parsed.results ?? []).slice(0, 6);
-            if (items.length === 0) {
-              return ok('No search results.');
-            }
-            return ok(
-              items
-                .map(
-                  (item, idx) =>
-                    `${String(idx + 1)}. ${item.title ?? '(untitled)'}\n   ${item.url ?? ''}\n   ${(item.content ?? item.snippet ?? '').slice(0, 240)}`,
-                )
-                .join('\n\n'),
-            );
-          } catch (err) {
+          if (res.status < 200 || res.status >= 300) {
+            return failed(`Search endpoint returned HTTP ${String(res.status)}.`);
+          }
+          if (res.truncated) {
             return failed(
-              `web_search failed: ${err instanceof Error ? err.message : String(err)}`,
+              `Search response exceeded ${String(MAX_RESPONSE_BYTES)} bytes.`,
             );
           }
-        },
-      });
-    }
+          const items = jsonSearch
+            ? readJsonResults(res.body)
+            : parseSearchResults(res.body);
+          if (items.length === 0) {
+            /*
+             * Not "no results": a page that could not be read and a search that found
+             * nothing are the same sentence otherwise, and one of them means try a
+             * different query while the other means the search page changed shape.
+             */
+            return failed(
+              'The search page returned no results this app could read. Fetch a page directly if you have an address.',
+            );
+          }
+          return ok(
+            items
+              .map(
+                (item, idx) =>
+                  `${String(idx + 1)}. ${item.title}\n   ${item.url}\n   ${item.snippet.slice(0, 240)}`,
+              )
+              .join('\n\n'),
+          );
+        } catch (err) {
+          return failed(
+            `web_search failed: ${err instanceof Error ? err.message : String(err)}`,
+          );
+        }
+      },
+    });
   },
 };

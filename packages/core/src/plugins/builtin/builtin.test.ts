@@ -472,7 +472,7 @@ describe('plugin-web', () => {
     }
   });
 
-  it('strips HTML chrome, blocks redirect to localhost, and only registers web_search when configured', async () => {
+  it('strips HTML chrome, blocks redirect to localhost, and offers a search with or without an endpoint', async () => {
     const cleaned = htmlToReadableText(
       '<html><head><style>body{color:red}</style><script>alert(1)</script></head><body><h1>Hello</h1><p>World &amp; friends</p></body></html>',
     );
@@ -508,7 +508,11 @@ describe('plugin-web', () => {
 
     const toolNames = host.registeredTools().map((t) => t.name);
     expect(toolNames).toContain('web_fetch');
-    expect(toolNames).not.toContain('web_search');
+    /*
+     * A bot with a fetch and no search guesses addresses, six times in one session. The
+     * search is part of the plugin now; a configured endpoint replaces where it goes.
+     */
+    expect(toolNames).toContain('web_search');
 
     const fetchTool = host.registeredTools().find((t) => t.name === 'web_fetch')!;
     const good = await fetchTool.execute({url: 'https://docs.example/guide'}, toolCtx());
