@@ -607,6 +607,39 @@ listed, and each one is here because a build got it wrong once.
     presses Enter and reads the transcript 260ms later — 5 rows with the fix, 0 and the
     draft title without it — because a check made after the turn passes either way.
 
+41. **An answer is data, drawn as elements, and the window never holds HTML.** The
+    transcript showed an answer's source: `**` in front of the important word, `- ` in
+    front of the important line, pipes and dashes where a comparison table should have
+    been. The fix is a parser that returns blocks and inline runs — `markdown.ts` — and a
+    renderer that turns them into React elements — `prose.tsx` — and not a Markdown
+    library, because a library here is a dependency, a parser and a
+    `dangerouslySetInnerHTML` sink in a window that has no HTML of its own. An answer
+    containing `<script>` was characters on the screen before Markdown support and is
+    characters on the screen after it; the renderer suite asserts exactly that, because it
+    is the property a hand-rolled renderer is one careless `innerHTML` away from losing.
+
+    **The parsing is total, because it runs on half an answer.** Every token of a
+    streaming response re-parses the whole message, so a string that is a prefix of a valid
+    answer must not be an error: a fence with no closing run is still a code block, `**bold`
+    with no closing run is still literal asterisks, and a table whose separator row has not
+    arrived yet is still a paragraph. That is also why the two-word rule exists — a
+    delimiter needs something after it and something before it that is not a space, and `_`
+    only opens at the start of a word — so `2 * 3 * 4` and `snake_case_name` survive, which
+    are the two cases a model writing about code hits constantly.
+
+    **A link does not navigate this window.** The window *is* the app, and a page in its
+    place is the end of the conversation with no way back; `app.openExternal` in the main
+    process is the only thing that opens an address, and it accepts `http` and `https` and
+    nothing else, because a scheme is a program the operating system may run. The renderer
+    cancels the click and asks, and the two activations that do not go through a click — a
+    middle-click, a window `open` — are caught in `createWindow` and turned into the same
+    request. A reload of the app itself is the one navigation allowed, because in a source
+    run Vite asks for it and refusing it would break the one reload that is wanted.
+    `verify` types "show me the markdown" at a real window and reads back the elements —
+    a heading, four items with one nested, six table cells with a right-aligned column, a
+    fenced block, and a `file:` link refused — plus the drawn text with no marker left in
+    it, because a parser test cannot see what a bubble actually contains.
+
 ## The phases
 
 Each phase ends in something you can look at, and one commit.

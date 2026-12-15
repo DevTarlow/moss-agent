@@ -53,6 +53,33 @@ async function* thought(): AsyncGenerator<DriverEvent> {
   }
 }
 
+/**
+ * A canned answer with an example of everything the transcript draws.
+ *
+ * It exists for `verify`, which types "show me the markdown" at a real window and reads the
+ * elements back: a heading, a nested list, a strong run, a table with a right-aligned
+ * column, a link and a fenced block. Words rather than a fixture file, because the thing
+ * being proved is what the window does with an answer — not what an answer should say.
+ */
+const MARKDOWN_ANSWER = [
+  '## What the file holds',
+  'The **lyrics** are on the band\u2019s own site, saved to `your-love-is-king-lyrics.txt`.',
+  '',
+  '- the song is by **Sade**',
+  '- it appears on *Diamond Life*',
+  '  - released in January 1984',
+  '- the words are *not* on a lyrics farm',
+  '',
+  '| Item | Value |',
+  '| --- | ---: |',
+  '| Lines | 34 |',
+  '| Source | [sade.com](https://www.sade.com/lyrics/your-love-is-king) |',
+  '',
+  '```ts',
+  'const lines = 34;',
+  '```',
+].join('\n');
+
 export function createScriptedDriver(): TurnDriver {
   return {
     async *run(input: DriverRun): AsyncGenerator<DriverEvent> {
@@ -65,6 +92,13 @@ export function createScriptedDriver(): TurnDriver {
         await sleep(CHUNK_MS);
       }
       yield {type: 'message', text: opening, reasoning: THOUGHT};
+
+      /* Markdown in an answer, so a booted window can be asked what it drew. */
+      if (/markdown/i.test(input.text)) {
+        yield {type: 'message', text: MARKDOWN_ANSWER, reasoning: THOUGHT};
+        yield {type: 'done'};
+        return;
+      }
 
       if (/fail/i.test(input.text)) {
         yield {

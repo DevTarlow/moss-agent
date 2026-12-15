@@ -936,6 +936,123 @@ a {
   color: var(--secondary);
 }
 
+/* ── Markdown in an answer ─────────────────────────────────────────────────────── */
+/*
+ * The bubble keeps `white-space: pre-wrap`, so a soft line break the model wrote is a line
+ * break on screen — that is what most of its answers rely on. Blocks then separate
+ * themselves: the newlines that divided them are consumed by the parser, so they cost one
+ * margin here rather than a blank line of their own.
+ */
+.prose > * + * {
+  margin-block-start: var(--space-sm);
+}
+
+.prose-p,
+.prose-quote,
+.prose-list {
+  margin: 0;
+}
+
+.prose-heading {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: var(--text-lg);
+  font-weight: 600;
+  line-height: 1.3;
+  color: var(--text);
+}
+
+/* A heading inside a bubble is a label, not a page section. */
+.prose h2 {
+  font-size: var(--text-body);
+  letter-spacing: 0.01em;
+}
+
+.prose h3,
+.prose h4,
+.prose h5,
+.prose h6 {
+  font-size: var(--text-body);
+  font-weight: 650;
+}
+
+.prose strong {
+  font-weight: 650;
+  color: var(--text);
+}
+
+.prose em {
+  font-style: italic;
+}
+
+.prose del {
+  color: var(--text-faint);
+  text-decoration: line-through;
+}
+
+.prose-list {
+  padding-inline-start: 1.35em;
+}
+
+.prose-list .prose-list {
+  margin-block-start: 2px;
+}
+
+.prose-list li + li {
+  margin-block-start: 2px;
+}
+
+.prose-list li::marker {
+  color: var(--text-faint);
+}
+
+.prose-quote {
+  padding-inline-start: 10px;
+  border-inline-start: 2px solid var(--line);
+  color: var(--text-dim);
+}
+
+.prose-rule {
+  margin: 0;
+  border: 0;
+  border-block-start: 1px solid var(--line-soft);
+}
+
+.prose-link {
+  color: var(--primary);
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 2px;
+}
+
+.prose-link:hover {
+  color: var(--secondary);
+}
+
+.prose-table-wrap {
+  overflow-x: auto;
+}
+
+.prose-table {
+  border-collapse: collapse;
+  font-size: var(--text-sm);
+  font-variant-numeric: tabular-nums;
+}
+
+.prose-table th,
+.prose-table td {
+  padding: 5px 9px;
+  border: 1px solid var(--line-soft);
+  text-align: start;
+  vertical-align: top;
+}
+
+.prose-table th {
+  background: var(--bg-panel);
+  color: var(--text);
+  font-weight: 600;
+}
+
 .copy-button {
   display: inline-flex;
   align-items: center;

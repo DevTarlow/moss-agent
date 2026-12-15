@@ -242,6 +242,18 @@ export interface FilePreview {
  */
 export interface AgentCallMap {
   'app.info': {params: undefined; result: AppInfo};
+  /**
+   * Opens a public address in the desktop's own browser.
+   *
+   * A link in an answer is a page to read beside the conversation, never a place for this
+   * window to go: the window is the app. The scheme is decided in the main process, which
+   * accepts `http` and `https` and nothing else, because a scheme is a program the
+   * operating system may run and an answer is other people's text.
+   */
+  'app.openExternal': {
+    params: {url: string};
+    result: {ok: boolean; message?: string};
+  };
   'sessions.list': {params: undefined; result: SessionSummary[]};
   'sessions.get': {params: {sessionId: string}; result: SessionTranscript};
   /**

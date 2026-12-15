@@ -1054,6 +1054,9 @@ ipcMain.handle(
       case 'app.info':
         return appInfo();
 
+      case 'app.openExternal':
+        return openPublicUrl(input.url);
+
       case 'sessions.list': {
         /*
          * The one field the file cannot answer. Everything else on a summary comes out of
@@ -1795,6 +1798,40 @@ function applyTheme(current: Settings): void {
   nativeTheme.themeSource = current.theme ?? 'system';
 }
 
+/**
+ * Hands a public address to the desktop's browser, and nothing else to anything.
+ *
+ * One function for the three ways a link is activated — a click, a middle-click, a key
+ * held down — because a second copy of the scheme rule is the copy that drifts. `http` and
+ * `https` only: a scheme is a program the operating system may run, and an answer is
+ * other people's text. Returns the reason on refusal so the window can say it rather than
+ * appear to have worked.
+ */
+async function openPublicUrl(raw: unknown): Promise<{ok: boolean; message?: string}> {
+  const address = typeof raw === 'string' ? raw.trim() : '';
+  if (address.length === 0) {
+    return {ok: false, message: 'That link has no address.'};
+  }
+  let parsed: URL;
+  try {
+    parsed = new URL(address);
+  } catch {
+    return {ok: false, message: `That is not an address: ${address.slice(0, 120)}`};
+  }
+  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+    return {
+      ok: false,
+      message: `Only http and https links open from an answer, not ${parsed.protocol}`,
+    };
+  }
+  try {
+    await shell.openExternal(parsed.toString());
+    return {ok: true};
+  } catch (error) {
+    return {ok: false, message: String((error as Error).message)};
+  }
+}
+
 function createWindow(): void {
   window = new BrowserWindow({
     width: 1180,
@@ -1824,6 +1861,33 @@ function createWindow(): void {
   });
   window.on('closed', () => {
     window = undefined;
+  });
+
+  /*
+   * The window is the app, and it never navigates away from it.
+   *
+   * A link in an answer is the one thing in the renderer that would try: the window's own
+   * click handler asks for the browser, and these two catch the activations that do not go
+   * through it — a middle-click, or a key held down — so the worst case is a page opened
+   * beside the conversation rather than a window that has become somebody's website with
+   * no way back. Electron puts a new window up by default, which here would be a second
+   * window with the same preload and none of the app.
+   */
+  window.webContents.setWindowOpenHandler(({url}) => {
+    void openPublicUrl(url);
+    return {action: 'deny'};
+  });
+  window.webContents.on('will-navigate', (event, url) => {
+    /*
+     * The app reloading itself is not a navigation away: Vite asks for that in a source
+     * run, and refusing it would break the one reload that is wanted. Anything else is an
+     * address, and an address goes to the browser.
+     */
+    if (url === window?.webContents.getURL()) {
+      return;
+    }
+    event.preventDefault();
+    void openPublicUrl(url);
   });
 
   if (DEV_SERVER !== undefined && DEV_SERVER.length > 0) {

@@ -273,6 +273,11 @@ class its React component uses. Read the rule before changing it.
   control taken out of the layout is a control the keyboard can never reach.
 - **Cards and sheets** — the approval card's `card-*` rules, and the native `<dialog>`
   panels `sheet-dialog` (Settings, Bot, Room) and `palette-dialog` (the command palette).
+- **Prose** — `prose-*`, what an answer's Markdown becomes: `prose-heading` (a real
+  `h1`–`h6` at label size, so a screen reader can still jump between its sections),
+  `prose-list`, `prose-quote`, `prose-rule`, `prose-link` and `prose-table`. The bubble
+  keeps `white-space: pre-wrap` because a soft line break is the model's own layout; the
+  blocks separate themselves with one margin rather than a blank line of their own.
 - **Chips and badges** — `chip`, `chip-good`, `chip-bad`, and the model badge in the
   header.
 - **Choices** — `appearance-choice` / `appearance-option`, the Settings → Appearance

@@ -1118,6 +1118,87 @@ try {
   );
 
   /*
+   * Markdown, off the drawn bubble.
+   *
+   * The window used to show an answer's source: asterisks in front of the important word,
+   * a hyphen in front of the important line, pipes and dashes where a table should have
+   * been. What is asserted here is that a real bubble holds the elements — a heading, a
+   * list with a sub-list, a strong run, a table with cells, a link with an address it will
+   * hand to the browser — and that no marker survived into the text. The parser has its
+   * own suite; this is the half only a booted window can answer.
+   */
+  const rendered = JSON.parse(
+    await evaluate(`(async () => {
+      const wait = (ms) => new Promise((ready) => setTimeout(ready, ms));
+      const box = document.querySelector('.composer textarea');
+      if (box === null) return JSON.stringify({found: false});
+      const setter = Object.getOwnPropertyDescriptor(
+        HTMLTextAreaElement.prototype,
+        'value',
+      ).set;
+      setter.call(box, 'show me the markdown');
+      box.dispatchEvent(new Event('input', {bubbles: true}));
+      box.dispatchEvent(new KeyboardEvent('keydown', {key: 'Enter', bubbles: true}));
+      await wait(2500);
+      const bubble = [...document.querySelectorAll('.bubble-agent .prose')].at(-1);
+      if (bubble === undefined) return JSON.stringify({found: false});
+      const link = bubble.querySelector('a.prose-link');
+      const refused = await window.moss.call('app.openExternal', {
+        url: 'file:///etc/passwd',
+      });
+      return JSON.stringify({
+        found: true,
+        text: bubble.textContent ?? '',
+        heading: bubble.querySelectorAll('.prose-heading').length,
+        items: bubble.querySelectorAll('.prose-list li').length,
+        nested: bubble.querySelectorAll('.prose-list .prose-list li').length,
+        strong: bubble.querySelectorAll('strong').length,
+        code: bubble.querySelectorAll('.code-body').length,
+        inline: bubble.querySelectorAll('.inline-code').length,
+        cells: bubble.querySelectorAll('.prose-table td, .prose-table th').length,
+        align:
+          bubble.querySelector('.prose-table tbody tr td:nth-child(2)')?.style
+            .textAlign ?? '',
+        href: link?.getAttribute('href') ?? null,
+        refused,
+      });
+    })()`),
+  );
+  check(rendered.found === true, 'the window drew no answer to read');
+  check(
+    !/\*\*|^- /mu.test(rendered.text ?? ''),
+    `a marker survived into the answer: ${JSON.stringify((rendered.text ?? '').slice(0, 80))}`,
+  );
+  check(rendered.heading >= 1, `the answer drew ${String(rendered.heading)} headings`);
+  check(rendered.items >= 4, `the answer drew ${String(rendered.items)} list items`);
+  check(
+    rendered.nested >= 1,
+    'the sub-list of an answer was rendered flat',
+  );
+  check(rendered.strong >= 1, 'bold text in an answer was rendered as plain words');
+  check(rendered.code >= 1, 'a fenced block in an answer was not a code block');
+  check(rendered.inline >= 1, 'inline code in an answer was rendered as backticks');
+  check(rendered.cells >= 4, `the table in the answer drew ${String(rendered.cells)} cells`);
+  check(
+    rendered.align === 'right',
+    `a right-aligned column drew ${JSON.stringify(rendered.align)}`,
+  );
+  check(
+    (rendered.href ?? '').startsWith('https://'),
+    `the link in the answer pointed at ${JSON.stringify(rendered.href)}`,
+  );
+  /*
+   * A link is handed to the browser and nothing else is: a scheme is a program the
+   * operating system may run, and an answer is other people's text.
+   */
+  check(
+    rendered.refused?.ok === false,
+    `a file: link was accepted: ${JSON.stringify(rendered.refused)}`,
+  );
+  const markdownShot = resolve(appRoot, '.moss-verify/markdown.png');
+  await screenshot(markdownShot);
+
+  /*
    * And the other half: somebody who scrolled up to read is left where they are. The
    * pane above is now taller than the window, so a turn that follows would move it.
    */
@@ -1869,6 +1950,10 @@ try {
   console.log(
     'messages   ',
     `${String(actions.names.length)} copy buttons named by what they copy, Run again ×${String(actions.again.length)}, revealed on focus to ${String(revealed.opacity)}`,
+  );
+  console.log(
+    'markdown   ',
+    `${String(rendered.heading)} heading, ${String(rendered.items)} list items (${String(rendered.nested)} nested), ${String(rendered.cells)} table cells, ${String(rendered.code)} block, link ${String(rendered.href)}`,
   );
   console.log('picture    ', shot);
 } catch (error) {
