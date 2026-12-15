@@ -1070,11 +1070,20 @@ a {
 
 /*
  * A glyph instead of the word: square, and named by its label for anything that reads
- * the button rather than looking at it.
+ * the button rather than looking at it. The same square as the run-again arrow beside it,
+ * from the same rule, because two numbers for one shape is the second one that drifts.
+ *
+ * Scoped to the message's line, and by a descendant selector rather than the bare class:
+ * `button-quiet` is declared further down this file, so a rule at this point that named the
+ * class alone lost the padding to it and the glyph drew 44px wide inside a 32px row.
  */
-.copy-button-icon {
+.message-meta .copy-button-icon,
+.message-meta .message-action {
+  display: inline-flex;
+  align-items: center;
   justify-content: center;
-  min-inline-size: 26px;
+  min-block-size: 24px;
+  min-inline-size: 24px;
   padding: 0;
 }
 
@@ -1088,6 +1097,20 @@ a {
 
 /* ── What a message offers when it is looked at ────────────────────────────────── */
 /*
+ * The buttons and the time are one line under the bubble.
+ *
+ * Three lines of chrome used to sit under every message — a row of buttons, a row with the
+ * clock in it, and the gap between them — which is 42px of nothing at the end of every
+ * exchange. The line is the height of the buttons whether or not they are revealed, because
+ * opacity leaves the layout alone, so the time never moves as the pointer crosses the row.
+ */
+.message-meta {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+/*
  * In flow rather than floating over the text, so nothing covers a word and nothing moves
  * when the pointer arrives: the row reserves the height, and opacity is the only thing
  * that changes. Hidden with opacity alone — `display: none` or `visibility: hidden` takes
@@ -1098,13 +1121,12 @@ a {
   display: flex;
   align-items: center;
   gap: 6px;
-  min-block-size: 26px;
   opacity: 0;
   transition: opacity 120ms;
 }
 
-.row:hover > .message-actions,
-.row:focus-within > .message-actions,
+.row:hover .message-actions,
+.row:focus-within .message-actions,
 .message-actions:has(.copy-button[data-copied]) {
   opacity: 1;
 }
@@ -1116,14 +1138,12 @@ a {
   }
 }
 
+/* The run-again arrow. Its shape is the rule above, shared with the copy glyph. */
 .message-action {
-  min-block-size: 26px;
-  padding: 3px 10px;
   border: 1px solid var(--line);
   border-radius: var(--radius-full);
   background: transparent;
   color: var(--text-dim);
-  font-size: var(--text-xs);
   cursor: pointer;
 }
 

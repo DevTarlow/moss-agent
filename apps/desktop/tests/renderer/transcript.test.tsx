@@ -8,6 +8,12 @@ import {Transcript} from '../../src/renderer/Transcript';
 const SESSION = 's1';
 const AT = '2026-06-01T12:00:00.000Z';
 const NOTHING_STREAMING: Live = {text: '', reasoning: ''};
+/*
+ * The run-again arrow's own name. It is a glyph rather than a word, so the accessible name
+ * is what the markup says about it — and the tooltip repeats the old words, which is why a
+ * search for "Run again" would answer the wrong question.
+ */
+const RUN_AGAIN = 'aria-label="Run this message again"';
 
 function render(
   events: SessionEvent[],
@@ -524,11 +530,16 @@ describe('what a message offers', () => {
         onRunAgain={() => undefined}
       />,
     );
-    expect(html.split('Run again').length - 1).toBe(1);
+    /*
+     * Counted by the name the arrow carries rather than by its word: the button is a glyph
+     * now, so a search for the text "Run again" would find the tooltip and pass whether or
+     * not the button was drawn.
+     */
+    expect(html.split(RUN_AGAIN).length - 1).toBe(1);
   });
 
   it('withholds it while a turn runs', () => {
-    expect(askAndAnswer({running: true})).not.toContain('Run again');
+    expect(askAndAnswer({running: true})).not.toContain(RUN_AGAIN);
   });
 
   it('withholds it while a card or a question is waiting', () => {
@@ -547,6 +558,6 @@ describe('what a message offers', () => {
     // The card is the answer to a turn that is still standing still; sending a new
     // message would abandon it, so the button that would is not drawn.
     expect(waiting).toContain('This removes notes.txt for good');
-    expect(waiting).not.toContain('Run again');
+    expect(waiting).not.toContain(RUN_AGAIN);
   });
 });

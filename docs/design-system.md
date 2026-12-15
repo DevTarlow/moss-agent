@@ -267,10 +267,13 @@ component is whatever `apps/desktop/src/renderer/styles.css` already declares fo
 class its React component uses. Read the rule before changing it.
 
 - **Buttons** — `button-primary` (the one action a panel is for) and `button-quiet`
-  (everything beside it), plus the icon-only `copy-button` in the transcript and
-  `message-action` for **Run again**. A message's actions are hidden with `opacity` and
-  revealed on `:hover` and `:focus-within` of the row, never with `display: none`: a
-  control taken out of the layout is a control the keyboard can never reach.
+  (everything beside it), plus the two 24px glyph squares a message draws: the icon-only
+  `copy-button`, and `message-action` for run again, whose border and colour are its own
+  rule and whose shape it shares with the copy button. They sit in `message-meta` beside
+  the message's time — one line of chrome under a bubble rather than two. A message's
+  actions are hidden with `opacity` and revealed on `:hover` and `:focus-within` of the
+  row, never with `display: none`: a control taken out of the layout is a control the
+  keyboard can never reach.
 - **Cards and sheets** — the approval card's `card-*` rules, and the native `<dialog>`
   panels `sheet-dialog` (Settings, Bot, Room) and `palette-dialog` (the command palette).
 - **Prose** — `prose-*`, what an answer's Markdown becomes: `prose-heading` (a real

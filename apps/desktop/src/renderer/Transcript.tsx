@@ -29,6 +29,7 @@ import {
   summarise,
   thoughtFor,
 } from './format';
+import {RefreshIcon} from './icons';
 import {Prose} from './prose';
 import type {Live} from './useAgent';
 
@@ -284,7 +285,7 @@ export function Transcript({
   }, [events]);
 
   /*
-   * The message "Run again" belongs to: the newest thing the person said.
+   * The message the run-again arrow belongs to: the newest thing the person said.
    *
    * Only the newest, because re-running an older one would send it *after* everything
    * that came since, which is not the same request at all — it is a new one wearing an
@@ -421,26 +422,35 @@ export function Transcript({
                    * into a bug report. Running it again is the other — a turn that
                    * failed, or answered badly, is one button from another attempt
                    * rather than a re-typed paragraph.
+                   *
+                   * The arrow is a glyph named in `aria-label`, and both buttons share the
+                   * line the time is on. The word "Run again" was a pill twice the width
+                   * of the copy beside it, and the clock had a line to itself under both —
+                   * three lines of chrome under every message for what is one line of it.
                    */}
-                  <div className="message-actions">
-                    <CopyButton
-                      icon
-                      text={event.text}
-                      label="Copy your message"
-                    />
-                    {canRunAgain && event.id === newestUserMessageId ? (
-                      <button
-                        type="button"
-                        className="message-action"
-                        onClick={() => {
-                          onRunAgain(event.text);
-                        }}
-                      >
-                        Run again
-                      </button>
-                    ) : null}
+                  <div className="message-meta">
+                    <div className="message-actions">
+                      <CopyButton
+                        icon
+                        text={event.text}
+                        label="Copy your message"
+                      />
+                      {canRunAgain && event.id === newestUserMessageId ? (
+                        <button
+                          type="button"
+                          className="message-action"
+                          aria-label="Run this message again"
+                          title="Run again"
+                          onClick={() => {
+                            onRunAgain(event.text);
+                          }}
+                        >
+                          <RefreshIcon />
+                        </button>
+                      ) : null}
+                    </div>
+                    <Stamp at={event.at} />
                   </div>
-                  <Stamp at={event.at} />
                 </div>
               </Fragment>
             );
@@ -499,10 +509,12 @@ export function Transcript({
                    * the one that pastes as a table, a list or a code block rather than as
                    * a column of broken lines.
                    */}
-                  <div className="message-actions">
-                    <CopyButton icon text={event.text} label="Copy the answer" />
+                  <div className="message-meta">
+                    <div className="message-actions">
+                      <CopyButton icon text={event.text} label="Copy the answer" />
+                    </div>
+                    <Stamp at={event.at} />
                   </div>
-                  <Stamp at={event.at} />
                 </div>
               </Fragment>
             );
@@ -925,9 +937,9 @@ export function Transcript({
  *
  * The instant is already on every stored event — `at` is part of the base every fact
  * carries — so this adds a reading of the log rather than a field to it. The clock time is
- * what fits under a message; the whole instant, seconds and year included, is the tooltip,
- * because a message answered at 14:02:31 is a message that took thirty-one seconds and
- * nothing else on screen says so.
+ * what fits beside the glyphs a message offers; the whole instant, seconds and year
+ * included, is the tooltip, because a message answered at 14:02:31 is a message that took
+ * thirty-one seconds and nothing else on screen says so.
  *
  * A row whose `at` cannot be read draws no stamp at all. A wrong time under a message is
  * worse than a missing one: nobody can tell it is wrong.

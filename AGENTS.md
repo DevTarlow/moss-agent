@@ -534,12 +534,24 @@ listed, and each one is here because a build got it wrong once.
     hover-only one is the same failure with a pointer. `verify` reads all three off a booted
     window — the names, `tabIndex >= 0`, opacity `0` at rest and `1` after `focus()` — since
     a static render proves none of them. The **newest message the person sent** also offers
-    `Run again`, which is `send` with the same words: the log is appended to, so a retry is
-    a second question and never a rewrite of the first answer, and it is withheld while a
-    turn runs, while a card or a question waits (a new message abandons unanswered cards by
-    design, so a button that would throw one away is not offered) and while an interrupted
-    turn is open. Only the newest, because re-running an older message after everything that
-    came since is a new request wearing old words.
+    to run again — a circular arrow beside the copy glyph, named "Run this message again" —
+    which is `send` with the same words: the log is appended to, so a retry is a second
+    question and never a rewrite of the first answer, and it is withheld while a turn runs,
+    while a card or a question waits (a new message abandons unanswered cards by design, so a
+    button that would throw one away is not offered) and while an interrupted turn is open.
+    Only the newest, because re-running an older message after everything that came since is
+    a new request wearing old words.
+
+    **And the time is on that line rather than under it.** A row of buttons, a row holding
+    only a clock, and the gap between them was 42px of chrome at the end of every exchange,
+    so both buttons and the stamp are one flex row — `message-meta` — and the two glyphs are
+    one 24px square from one rule, `copy-button-icon` and `message-action` sharing it,
+    because two numbers for one shape is the second one that drifts. One consequence is load
+    bearing: the line is the same height whether or not the buttons are revealed, since
+    `opacity` leaves the layout alone, so the time does not jump as the pointer crosses the
+    message. `verify` measures the distance between the clock's centre and the copy glyph's
+    instead of looking for the elements, because both were on screen the whole time the rule
+    was wrong.
 
 38. **An approval names the exact plugin file it was granted for, and an edit says so.**
     Approval for a Space-local plugin is stored under its absolute entry path and carries

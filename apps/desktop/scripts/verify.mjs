@@ -14,7 +14,7 @@
 import {spawn} from 'node:child_process';
 import {mkdir, mkdtemp, readdir, rm, utimes, writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
-import {dirname, join, resolve} from 'node:path';
+import {basename, dirname, join, resolve} from 'node:path';
 import {fileURLToPath} from 'node:url';
 
 import electronPath from 'electron';
@@ -457,11 +457,25 @@ try {
     await evaluate(`(() => {
       const buttons = [...document.querySelectorAll('.message-actions .copy-button')];
       const row = document.querySelector('.row-user .message-actions');
+      const stamp = document.querySelector('.row-user .stamp');
+      const copy = document.querySelector('.row-user .copy-button');
+      const middle = (node) => {
+        const box = node.getBoundingClientRect();
+        return box.top + box.height / 2;
+      };
       return JSON.stringify({
         names: buttons.map((button) => button.getAttribute('aria-label')),
         again: [...document.querySelectorAll('.message-action')].map(
-          (node) => node.textContent,
+          (node) => node.getAttribute('aria-label'),
         ),
+        /* How far the clock's centre sits from the copy glyph's: 0 on one line, and the
+           height of the button on two — the failure this replaced was three lines of
+           chrome under every message. */
+        offLine:
+          stamp === null || copy === null
+            ? null
+            : Math.round(Math.abs(middle(stamp) - middle(copy))),
+        width: copy === null ? null : Math.round(copy.getBoundingClientRect().width),
         opacityAtRest: row === null ? null : getComputedStyle(row).opacity,
         tabbable: buttons.every((button) => button.tabIndex >= 0),
       });
@@ -476,8 +490,12 @@ try {
     `no copy button on the answer: ${JSON.stringify(actions.names)}`,
   );
   check(
-    actions.again.length === 1 && actions.again[0] === 'Run again',
+    actions.again.length === 1 && actions.again[0] === 'Run this message again',
     `the newest message offered ${JSON.stringify(actions.again)}`,
+  );
+  check(
+    actions.offLine !== null && actions.offLine <= 2,
+    `the time sat ${String(actions.offLine)}px off the line its buttons are on`,
   );
   check(
     actions.tabbable === true,
@@ -515,6 +533,25 @@ try {
     revealed.opacity === '1',
     `focusing the copy button left its row at opacity ${String(revealed.opacity)}`,
   );
+
+  /*
+   * The revealed line, drawn.
+   *
+   * Both glyphs are `opacity: 0` at rest, so the picture this run ends with shows a
+   * message's time and no buttons — the half of the row that needs no checking. This is
+   * the one picture of what a pointer or a Tab brings out: two 24px squares and a clock,
+   * on one line.
+   */
+  await evaluate(`(async () => {
+    const wait = (ms) => new Promise((ready) => setTimeout(ready, ms));
+    const first = document.querySelector('.row-user .copy-button');
+    if (first === null) return 'no message row';
+    first.focus();
+    await wait(300);
+    return 'focused';
+  })()`);
+  const actionsShot = resolve(appRoot, '.moss-verify/message-actions.png');
+  await screenshot(actionsShot).catch(() => undefined);
 
   /*
    * The file pane follows the conversation, not the last thing clicked.
@@ -1949,7 +1986,7 @@ try {
   );
   console.log(
     'messages   ',
-    `${String(actions.names.length)} copy buttons named by what they copy, Run again ×${String(actions.again.length)}, revealed on focus to ${String(revealed.opacity)}`,
+    `${String(actions.names.length)} copy buttons named by what they copy, run again ×${String(actions.again.length)} (${String(actions.width)}px glyphs, clock ${String(actions.offLine)}px off their line), revealed on focus to ${String(revealed.opacity)}, drawn ${basename(actionsShot)}`,
   );
   console.log(
     'markdown   ',
