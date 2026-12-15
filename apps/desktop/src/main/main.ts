@@ -1770,7 +1770,7 @@ function createWindow(): void {
     // on a machine whose theme is dark. The other way round for one whose theme is
     // light: this was hard-coded to the dark background, so the window flashed dark
     // and then drew itself white.
-    backgroundColor: nativeTheme.shouldUseDarkColors ? '#0f1115' : '#f6f7f9',
+    backgroundColor: nativeTheme.shouldUseDarkColors ? '#101510' : '#F6FBF3',
     show: false,
     autoHideMenuBar: true,
     title: 'Moss Agent',

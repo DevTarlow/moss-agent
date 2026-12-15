@@ -23,7 +23,7 @@ import * as cdp from './cdp.mjs';
 import {withSandboxFlag} from './launch.mjs';
 
 const appRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..');
-const DEBUG_PORT = 9222;
+const DEBUG_PORT = Number(process.env.MOSS_DEBUG_PORT) || 9222;
 const TIMEOUT_MS = 20_000;
 
 /**
@@ -750,7 +750,7 @@ try {
     })()`),
   );
   check(menu.drawn === true, 'the ⋯ menu did not open');
-  check(menu.items === 3, `the ⋯ menu listed ${String(menu.items)} actions`);
+  check(menu.items === 4, `the ⋯ menu listed ${String(menu.items)} actions`);
   check(menu.onTop === true, 'the ⋯ menu is in the DOM and painted nowhere');
   await cdp.send(DEBUG_PORT, 'Input.dispatchKeyEvent', {
     type: 'keyDown',

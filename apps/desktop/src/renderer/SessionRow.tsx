@@ -3,6 +3,7 @@ import {memo, useState} from 'react';
 import type {SessionSummary} from '@moss/core';
 
 import {RowMenu} from './RowMenu';
+import {copyText} from './copy';
 import {when} from './format';
 import type {Agent} from './useAgent';
 
@@ -152,6 +153,12 @@ const SessionRow = memo(function SessionRow({
         label={`Actions for ${session.title}`}
         tabbable={false}
         items={[
+          {
+            text: 'Copy session ID',
+            onPick: () => {
+              copyText(session.id);
+            },
+          },
           {
             text: 'Rename',
             onPick: () => {

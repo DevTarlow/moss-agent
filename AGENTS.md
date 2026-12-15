@@ -699,7 +699,9 @@ runs.
 
 **Only the renderer is hot.** A save under `src/main` or `src/preload` changes
 nothing until Electron is restarted, which `dev` does on the next run. Quit the
-old instance before starting another, or two windows race for the same port.
+old instance before starting another, or two windows race for the same port — and
+`MOSS_DEBUG_PORT` moves the one `verify` attaches to, which is how a verify can run
+beside a window that is already open.
 
 `pnpm verify` is the check worth trusting: it boots the built window, attaches
 over the DevTools protocol and asserts that React mounted, the bridge answers
@@ -782,6 +784,15 @@ the modern thing directly, and do not add a polyfill nobody will delete.
 visible focus ring, every overlay traps focus, closes on Escape and hands focus back,
 streamed text is announced once when it lands rather than per token, and every colour
 pair is measured against 4.5:1 in both themes before it ships.
+
+**The look comes from one stylesheet and one set of files.** `docs/design-system.md`
+records the palette, the type scale, the spacing steps and the motion, and
+`apps/desktop/src/renderer/styles.css` is what implements them: a token added to a
+component's rule instead of to `:root` is a colour that is wrong in the other theme. The
+three variable fonts live in `apps/desktop/src/renderer/fonts/` and are declared by
+`apps/desktop/src/renderer/fonts.css`; they ship inside the app rather than being fetched,
+which is what keeps a packaged window offline and its text identical on a machine with no
+fonts installed. Adding a fourth family means adding its licence note beside it.
 
 ## House style
 

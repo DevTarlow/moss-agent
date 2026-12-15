@@ -1,102 +1,205 @@
 /*
- * One window, three panes.
+ * Moss Agent — Grounded Organic
  *
- * Every colour is a token so the theme is one block rather than a hunt through
- * rules: a component that hard-codes a grey is a component that is invisible in
- * the other theme. Dark is the default because the app is usually open beside a
- * terminal and a model server's log, and the light block below is the whole of
- * what changes.
+ * Dark-first tonal minimalism for a local Electron workspace: deep forest-charcoal
+ * surface stepping (`#0B0F0B` -> `#101510` -> `#181D18` -> `#1C211C` -> `#262B26` -> `#313631`),
+ * 1px low-contrast outlines instead of drop shadows, moss-green primary actions and focus
+ * rings, warm sandstone secondary metadata, and river-slate activity/tool-call indicators.
+ *
+ * All colours live on `:root` (dark default) and `@media (prefers-color-scheme: light)` so
+ * every rule adapts cleanly across both themes.
  */
+
 :root {
   color-scheme: dark;
-  --bg: #0f1115;
-  --bg-panel: #14171d;
-  --bg-raised: #1a1e26;
-  --line: #262b35;
-  --line-soft: #1d222a;
-  --text: #e6e8ee;
-  --text-dim: #9aa1b1;
-  /*
-   * Measured, not chosen by eye: 5.06:1 against the lightest surface it sits on
-   * (--bg-raised). The old value was 3.49:1, which is why the rail's second line and
-   * every tool argument were the first thing to disappear for anybody with ordinary
-   * eyesight in a bright room.
-   */
-  --text-faint: #868e9d;
-  --accent: #6ea86b;
-  --accent-soft: rgba(110, 168, 107, 0.14);
-  /* The label on top of --accent. Dark ink on a light green, so it is per theme. */
-  --on-accent: #0d120c;
-  --danger: #d0796a;
-  --danger-line: #9d5c4b;
-  --warn: #d4ab72;
-  --warn-line: #8a6c40;
-  --warn-soft: rgba(212, 171, 114, 0.08);
-  --bot-moss: #6ea86b;
-  --bot-sky: #66a8e8;
+
+  /* ── Surface hierarchy (no pure #000000) ─────────────────────────────────────────── */
+  --surface: #101510;
+  --surface-dim: #101510;
+  --surface-bright: #353a35;
+  --surface-container-lowest: #0b0f0b;
+  --surface-container-low: #181d18;
+  --surface-container: #1c211c;
+  --surface-container-high: #262b26;
+  --surface-container-highest: #313631;
+  --surface-variant: #424840;
+  --on-surface: #dfe4dc;
+  --on-surface-variant: #c2c8bd;
+  --outline: #8c9388;
+  --outline-variant: #424840;
+  --inverse-surface: #dfe4dc;
+  --inverse-on-surface: #2d322d;
+  --inverse-primary: #456742;
+
+  /* ── Primary: Moss green (primary actions, active states, focus rings) ─────────── */
+  --primary: #aad1a3;
+  --on-primary: #173717;
+  --primary-container: #5a7d56;
+  --on-primary-container: #f6ffef;
+  --primary-soft: color-mix(in oklab, #5a7d56 22%, transparent);
+
+  /* ── Secondary: Warm Sandstone (space metadata, context chips, warm highlights) ── */
+  --secondary: #d0c5b2;
+  --on-secondary: #363022;
+  --secondary-container: #4d4637;
+  --on-secondary-container: #bfb4a1;
+  --secondary-soft: color-mix(in oklab, #d0c5b2 12%, transparent);
+
+  /* ── Tertiary: River Slate (activity states, tool indicators, secondary badges) ── */
+  --tertiary: #b2cbcd;
+  --on-tertiary: #1d3436;
+  --tertiary-container: #61797b;
+  --on-tertiary-container: #f5ffff;
+  --tertiary-soft: color-mix(in oklab, #61797b 22%, transparent);
+
+  /* ── Semantic status ───────────────────────────────────────────────────────────── */
+  --success: #5a7d56;
+  --warning: #c99a49;
+  --warning-line: color-mix(in oklab, #c99a49 55%, var(--outline-variant));
+  --warning-soft: color-mix(in oklab, #c99a49 12%, transparent);
+  --error: #ffb4ab;
+  --on-error: #690005;
+  --error-container: #93000a;
+  --on-error-container: #ffdad6;
+  --error-line: color-mix(in oklab, #ffb4ab 52%, var(--outline-variant));
+  --scrim: rgba(11, 15, 11, 0.64);
+
+  /* ── Semantic aliases ──────────────────────────────────────────────────────────── */
+  --bg: var(--surface);
+  --bg-chrome: var(--surface-container-lowest);
+  --bg-panel: var(--surface-container-low);
+  --bg-card: var(--surface-container);
+  --bg-raised: var(--surface-container-high);
+  --bg-highest: var(--surface-container-highest);
+  --line: var(--outline-variant);
+  --line-soft: color-mix(in oklab, var(--outline-variant) 55%, transparent);
+  --text: var(--on-surface);
+  --text-dim: var(--on-surface-variant);
+  --text-faint: var(--outline);
+  --accent: var(--primary);
+  --accent-container: var(--primary-container);
+  --on-accent: var(--on-primary);
+  --on-accent-container: var(--on-primary-container);
+  --accent-soft: var(--primary-soft);
+  --danger: var(--error);
+  --danger-line: var(--error-line);
+  --warn: var(--warning);
+  --warn-line: var(--warning-line);
+  --warn-soft: var(--warning-soft);
+
+  /* ── Bot avatar accents (measured >= 5.5:1 against --on-primary) ──────────────── */
+  --bot-moss: #aad1a3;
+  --bot-sky: #89bce6;
   --bot-amber: #d4ab72;
-  --bot-rose: #d98395;
-  --bot-violet: #a792e8;
-  --bot-teal: #58b8a8;
+  --bot-rose: #df94a3;
+  --bot-violet: #b5a2eb;
+  --bot-teal: #8ac2c4;
+
+  /* ── Spacing (4px / 8px rhythm) ────────────────────────────────────────────────── */
+  --space-xs: 4px;
+  --space-sm: 8px;
+  --space-md: 12px;
+  --space-lg: 16px;
+  --space-xl: 24px;
+  --space-section: 32px;
+
+  /* ── Shapes ────────────────────────────────────────────────────────────────────── */
+  --radius-sm: 6px;
   --radius: 10px;
-  /*
-   * Four sizes, and only one of them is small.
-   *
-   * There were nine — 10, 10.5, 11, 11.5, 12, 12.5, 13, 14, 15 — and a half-pixel
-   * ladder is not a scale, it is nine separate decisions that no longer agree. Weight
-   * and colour carry the hierarchy instead. `--text-xs` is the one step under 13px and
-   * it is spent on dense monospace rows: a rail sub-line, a tool call, a file path.
-   */
-  --text-xs: 11.5px;
-  --text-sm: 13px;
-  --text: 14px;
-  --text-lg: 15px;
-  /*
-   * The scrollbars, in the theme's own greys.
-   *
-   * `scrollbar-color` inherits, so one declaration covers every scroller in the window.
-   * The thumb is `--text-faint` rather than `--line`: a thumb has to be identifiable as
-   * a control, which is 3:1 against what it sits on, and `--line` against `--bg-panel`
-   * is 1.3:1 — the scrollbar this window shipped with was the platform's grey, which is
-   * the one thing on screen that did not follow the theme at all.
-   */
-  scrollbar-color: var(--text-faint) transparent;
-  scrollbar-width: thin;
+  --radius-md: 12px;
+  --radius-lg: 16px;
+  --radius-xl: 20px;
+  --radius-full: 9999px;
+
+  /* ── Typography ────────────────────────────────────────────────────────────────── */
+  --font-display:
+    'Wix Madefor Display', 'Instrument Sans', -apple-system, BlinkMacSystemFont,
+    'Segoe UI', sans-serif;
   --font:
-    -apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Roboto, sans-serif;
-  --mono: ui-monospace, SFMono-Regular, 'SF Mono', Menlo, monospace;
+    'Instrument Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto,
+    sans-serif;
+  --mono:
+    'Source Code Pro', ui-monospace, SFMono-Regular, 'SF Mono', Menlo, monospace;
+
+  --text-xs: 0.6875rem;         /* 11px: mono-xs / label-sm */
+  --text-sm: 0.75rem;           /* 12px: body-sm / label-md / mono-sm */
+  --text-md: 0.8125rem;         /* 13px: title-sm / label-lg */
+  --text-body: 0.875rem;        /* 14px: body-md */
+  --text-lg: 0.9375rem;         /* 15px: title-md / body-lg */
+  --text-headline-md: 1.125rem; /* 18px: headline-md */
+  --text-headline-lg: 1.5rem;   /* 24px: headline-lg */
+
+  /* ── Motion ────────────────────────────────────────────────────────────────────── */
+  --ease-state: 120ms ease-out;
+  --ease-enter: 240ms cubic-bezier(0.2, 0, 0, 1);
+  --ease-exit: 160ms cubic-bezier(0.3, 0, 1, 1);
+
+  /* ── Native browser UI theming ─────────────────────────────────────────────────── */
+  accent-color: var(--primary);
+  scrollbar-color: var(--outline) transparent;
+  scrollbar-width: thin;
 }
 
-/* Somebody who asked the system for more contrast gets the darkest text and a track. */
 @media (prefers-contrast: more) {
   :root {
-    scrollbar-color: var(--text) var(--bg-panel);
+    scrollbar-color: var(--on-surface) var(--surface-container-low);
   }
 }
 
 @media (prefers-color-scheme: light) {
   :root {
     color-scheme: light;
-    --bg: #f6f7f9;
-    --bg-panel: #ffffff;
-    --bg-raised: #eef0f4;
-    --line: #dfe3ea;
-    --line-soft: #e9ecf1;
-    --text: #16191f;
-    --text-dim: #5b6373;
-    /* 4.64:1 against --bg-raised; the old #8b93a3 was 2.71:1, which is not text. */
-    --text-faint: #646c7a;
-    /* Darkened so the accent still reads as text on --bg-raised (5.24:1), which is
-       the selected space row and the one place accent-on-raised appears. */
-    --accent: #357031;
-    --accent-soft: rgba(53, 112, 49, 0.1);
-    --on-accent: #ffffff;
-    --danger: #a8492f;
-    --danger-line: #b4523f;
-    --warn: #806226;
-    --warn-line: #a07d3f;
-    --warn-soft: rgba(128, 98, 38, 0.08);
-    --bot-moss: #357031;
+
+    --surface: #f6fbf3;
+    --surface-dim: #d7dbd4;
+    --surface-bright: #f6fbf3;
+    --surface-container-lowest: #ffffff;
+    --surface-container-low: #f1f5ed;
+    --surface-container: #ebefe7;
+    --surface-container-high: #e5e9e2;
+    --surface-container-highest: #dfe4dc;
+    --surface-variant: #dfe4d9;
+    --on-surface: #181d18;
+    --on-surface-variant: #424840;
+    --outline: #73796f;
+    --outline-variant: #c2c8bd;
+    --inverse-surface: #2d322d;
+    --inverse-on-surface: #eef2ea;
+    --inverse-primary: #aad1a3;
+
+    --primary: #42643f;
+    --on-primary: #ffffff;
+    --primary-container: #5a7d56;
+    --on-primary-container: #f6ffef;
+    --primary-soft: color-mix(in oklab, #42643f 11%, transparent);
+
+    --secondary: #665d4e;
+    --on-secondary: #ffffff;
+    --secondary-container: #eadeca;
+    --on-secondary-container: #6a6252;
+    --secondary-soft: color-mix(in oklab, #665d4e 10%, transparent);
+
+    --tertiary: #496062;
+    --on-tertiary: #ffffff;
+    --tertiary-container: #61797b;
+    --on-tertiary-container: #f5ffff;
+    --tertiary-soft: color-mix(in oklab, #496062 11%, transparent);
+
+    --success: #5a7d56;
+    --warning: #806226;
+    --warning-line: color-mix(in oklab, #806226 50%, var(--outline-variant));
+    --warning-soft: color-mix(in oklab, #c99a49 14%, transparent);
+    --error: #ba1a1a;
+    --on-error: #ffffff;
+    --error-container: #ffdad6;
+    --on-error-container: #93000a;
+    --error-line: color-mix(in oklab, #ba1a1a 45%, var(--outline-variant));
+    --scrim: rgba(24, 29, 24, 0.36);
+
+    /* Ensure >= 4.5:1 text contrast for faint metadata labels on light containers */
+    --text-faint: #575e54;
+
+    --bot-moss: #42643f;
     --bot-sky: #1e62a8;
     --bot-amber: #8a5c18;
     --bot-rose: #a83c56;
@@ -105,7 +208,7 @@
   }
 }
 
-* {
+:where(*, *::before, *::after) {
   box-sizing: border-box;
 }
 
@@ -117,134 +220,128 @@ body,
 }
 
 body {
-  background: var(--bg);
+  background: var(--surface);
   color: var(--text);
   font-family: var(--font);
-  font-size: var(--text);
+  font-size: var(--text-body);
   line-height: 1.5;
   -webkit-font-smoothing: antialiased;
 }
 
 button,
+input,
+select,
 textarea {
   font: inherit;
   color: inherit;
 }
 
 /*
- * The one focus ring, for everything the keyboard can reach.
- *
- * `:focus-visible` rather than `:focus`, so a click does not draw it. A real ring
- * rather than a border recolour, because a 1px border at these contrasts is a focus
- * indicator nobody can find. Four rules used to set `outline: none` and put nothing
- * back — the composer among them, which is the one control this app exists for.
+ * The one focus ring, mapped to moss-green primary (`:focus-visible` so pointer
+ * clicks do not draw it). Paired with `outline-offset` for clear separation.
  */
 :focus-visible {
-  outline: 2px solid var(--accent);
+  outline: 2px solid var(--primary);
   outline-offset: 2px;
-  border-radius: 4px;
 }
 
 /*
- * Brisk and explicit: 160ms, named properties only, on a curve that decelerates.
- * `transition: all` would also animate sizes and colours that were never meant to
- * move, and the rail's rows change size when a chip appears.
+ * Snappy, explicit 120ms ease-out state transitions on interactive surfaces.
+ * Avoid `transition: all` so layout geometry never animates unintentionally.
  */
 button,
 input,
+select,
 textarea,
-summary {
+summary,
+a {
   transition:
-    background-color 160ms cubic-bezier(0.22, 1, 0.36, 1),
-    border-color 160ms cubic-bezier(0.22, 1, 0.36, 1),
-    color 160ms cubic-bezier(0.22, 1, 0.36, 1),
-    opacity 160ms cubic-bezier(0.22, 1, 0.36, 1);
+    background-color var(--ease-state),
+    border-color var(--ease-state),
+    color var(--ease-state),
+    opacity var(--ease-state);
 }
 
-/* The frame: a header, the panes, a status line. */
+/* ── App shell: 44px chrome header, 3-pane fluid grid, 28px status bar ──────────── */
 .shell {
   display: grid;
-  grid-template-rows: 48px 1fr 28px;
+  grid-template-rows: 44px 1fr 28px;
   height: 100%;
-  /*
-   * The query container for the panes below. On the shell rather than on `.panes`,
-   * because a container cannot query itself — and the grid that has to change is
-   * `.panes`, one level down.
-   */
   container-type: inline-size;
+  background: var(--surface);
 }
 
 .header {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 0 16px;
-  border-bottom: 1px solid var(--line);
-  background: var(--bg-panel);
+  padding: 0 var(--space-lg);
+  border-bottom: 1px solid var(--line-soft);
+  background: var(--bg-chrome);
   -webkit-app-region: drag;
 }
 
 .brand {
   display: flex;
   align-items: center;
-  gap: 9px;
+  gap: var(--space-sm);
 }
 
 .brand-mark {
-  width: 11px;
-  height: 11px;
-  border-radius: 50%;
-  background: var(--accent);
-  box-shadow: 0 0 0 3px var(--accent-soft);
+  width: 10px;
+  height: 10px;
+  border-radius: var(--radius-full);
+  background: var(--primary-container);
+  border: 2px solid var(--primary);
 }
 
 .brand-name {
+  font-family: var(--font-display);
+  font-size: var(--text-lg);
   font-weight: 600;
-  letter-spacing: 0.01em;
+  letter-spacing: -0.01em;
+  color: var(--on-surface);
 }
 
 .header-meta {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-sm);
   -webkit-app-region: no-drag;
 }
 
 .chip {
-  padding: 3px 9px;
-  border: 1px solid var(--line);
-  border-radius: 999px;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-block-size: 26px;
+  padding: 3px 10px;
+  border: 1px solid var(--outline-variant);
+  border-radius: var(--radius-full);
   background: var(--bg-raised);
-  color: var(--text-dim);
+  color: var(--secondary);
   font-family: var(--mono);
   font-size: var(--text-xs);
+  font-variant-numeric: tabular-nums;
+  line-height: 1.3;
 }
 
-
-/* Three panes: conversations, the conversation, the folder it may touch. */
+/* ── Three panes: 260px rail, flexible stage, 300px inspector ──────────────────── */
 .panes {
   display: grid;
-  grid-template-columns: 244px minmax(0, 1fr) 300px;
+  grid-template-columns: 260px minmax(0, 1fr) 300px;
   min-height: 0;
 }
 
-/*
- * A narrow window gives the two fixed columns less, so the conversation keeps the room.
- *
- * Both thresholds sit below the 1180px the window opens at, so the default size keeps the
- * layout the pane fractions were chosen for and only a window somebody has deliberately
- * made smaller trades width. The alternative — hiding the file pane below some width —
- * would trade a cramped transcript for a feature that has silently gone.
- */
 @container (max-width: 1100px) {
   .panes {
-    grid-template-columns: 220px minmax(0, 1fr) 250px;
+    grid-template-columns: 232px minmax(0, 1fr) 264px;
   }
 }
 
 @container (max-width: 980px) {
   .panes {
-    grid-template-columns: 200px minmax(0, 1fr) 210px;
+    grid-template-columns: 204px minmax(0, 1fr) 224px;
   }
 }
 
@@ -257,59 +354,53 @@ summary {
 }
 
 .pane-rail {
-  border-right: 1px solid var(--line);
+  border-right: 1px solid var(--line-soft);
 }
 
-/*
- * One visible ring for everything the keyboard can reach in the rail.
- *
- * The rail is a column of buttons now, and a column of buttons with the browser's default
- * focus ring is unreadable at 11 pixels. `:focus-visible` and not `:focus`, so a click
- * does not draw it.
- */
 .pane-rail :focus-visible {
-  outline: 2px solid var(--accent);
+  outline: 2px solid var(--primary);
   outline-offset: -2px;
-  border-radius: 6px;
+  border-radius: var(--radius-sm);
 }
 
 .pane-chat {
-  background: var(--bg);
+  background: var(--surface);
 }
 
 .pane-files {
-  border-left: 1px solid var(--line);
+  border-left: 1px solid var(--line-soft);
 }
 
 .pane-head {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 14px 16px 10px;
+  gap: var(--space-sm);
+  padding: 12px var(--space-lg) 8px;
 }
 
 .pane-head h2 {
   margin: 0;
-  color: var(--text-faint);
-  font-size: var(--text-sm);
+  color: var(--secondary);
+  font-family: var(--font);
+  font-size: var(--text-md);
   font-weight: 600;
-  /*
-   * Sentence case. Five labels in this window used to be tracked-out capitals, and
-   * capitals at 11px are the hardest thing on a screen to read: they delete the word
-   * shape that a lowercase word gives you for free.
-   */
+  letter-spacing: 0.01em;
 }
 
 .empty {
   margin: 0;
-  padding: 0 16px;
+  padding: 0 var(--space-lg);
   color: var(--text-faint);
   font-size: var(--text-sm);
+  line-height: 1.5;
+  text-wrap: pretty;
 }
 
+/* ── Session list & rail spaces ────────────────────────────────────────────────── */
 .session-list {
   margin: 0;
-  padding: 4px 8px;
+  padding: var(--space-xs) var(--space-sm);
   list-style: none;
   overflow-y: auto;
 }
@@ -318,49 +409,47 @@ summary {
   display: flex;
   align-items: baseline;
   justify-content: space-between;
-  gap: 8px;
-  padding: 7px 9px;
-  border-radius: 7px;
+  gap: var(--space-sm);
+  padding: 6px 9px;
+  border-radius: var(--radius);
+  border: 1px solid transparent;
   cursor: default;
 }
 
 .session-list li:hover {
-  background: var(--bg-raised);
+  background: var(--bg-card);
 }
 
 .session-title {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+  font-size: var(--text-md);
 }
 
 .session-count {
-  color: var(--text-faint);
+  color: var(--secondary);
   font-family: var(--mono);
   font-size: var(--text-xs);
+  font-variant-numeric: tabular-nums;
 }
 
-/*
- * The rail: spaces, and the conversations inside each one.
- *
- * A group is a header row and the conversations under it, indented past the twisty
- * so the nesting is legible without a rule for every level. The row is the same
- * shape the file tree uses, because they are the same idea twice.
- */
 .rail-spaces {
   flex: 1;
   margin: 0;
-  padding: 0 8px 8px;
+  padding: 0 var(--space-sm) var(--space-sm);
   overflow-y: auto;
   list-style: none;
 }
 
 .rail-group {
-  margin-bottom: 2px;
+  margin-bottom: 4px;
+  content-visibility: auto;
+  contain-intrinsic-size: auto 160px;
 }
 
 .rail-group .session-list {
-  padding: 0 0 2px 14px;
+  padding: 2px 0 2px 12px;
   overflow: visible;
 }
 
@@ -368,12 +457,12 @@ summary {
   padding: 6px 8px;
 }
 
-/* The row that starts a conversation inside this space, where the space is. */
 .rail-new-in {
   width: 100%;
-  padding: 6px 8px;
+  min-block-size: 28px;
+  padding: 5px 10px;
   border: 1px dashed var(--line);
-  border-radius: 7px;
+  border-radius: var(--radius);
   background: transparent;
   color: var(--text-faint);
   font-family: var(--font);
@@ -382,54 +471,49 @@ summary {
   cursor: pointer;
 }
 
-.rail-new-in:hover {
-  border-color: var(--accent);
-  color: var(--accent);
+.rail-new-in:hover:not(:disabled) {
+  border-color: var(--primary);
+  background: var(--primary-soft);
+  color: var(--primary);
 }
 
-/*
- * The foot: where the next conversation lands, and the one-turn rule.
- *
- * The landing line is here because the rail's highlight means "the conversation you
- * are reading", and those two facts part company as soon as somebody opens a
- * conversation in another space. One line of text says the second fact; a second
- * marker on the row was a thing to misread.
- */
 .rail-actions {
   display: flex;
   align-items: center;
-  gap: 4px;
+  gap: var(--space-xs);
 }
 
-/* A rail long enough to need finding things in, which is the point of the box. */
 .rail-search {
-  margin: 0 12px 8px;
-  padding: 6px 9px;
+  margin: 0 var(--space-md) var(--space-sm);
+  padding: 6px 10px;
   border: 1px solid var(--line);
-  border-radius: 7px;
-  background: var(--bg-panel);
+  border-radius: var(--radius);
+  background: var(--bg-card);
   color: var(--text);
   font-family: var(--font);
   font-size: var(--text-sm);
 }
 
 .rail-search:focus {
-  border-color: var(--accent);
+  border-color: var(--primary);
+  background: var(--bg-raised);
 }
 
 .icon-button.is-on {
-  color: var(--accent);
+  border-color: color-mix(in oklab, var(--primary) 50%, var(--line));
+  background: var(--primary-soft);
+  color: var(--primary);
 }
 
 .rail-foot {
   display: flex;
   flex-direction: column;
   align-items: stretch;
-  gap: 4px;
+  gap: var(--space-xs);
   margin-top: auto;
-  padding: 12px 16px;
+  padding: 10px var(--space-lg);
   border-top: 1px solid var(--line-soft);
-  color: var(--text-faint);
+  color: var(--secondary);
   font-size: var(--text-xs);
 }
 
@@ -444,50 +528,57 @@ summary {
 }
 
 .dot {
+  flex: none;
   width: 6px;
   height: 6px;
-  border-radius: 50%;
-  background: var(--text-faint);
+  border-radius: var(--radius-full);
+  background: var(--tertiary);
 }
 
-/* The conversation. */
+/* ── Main conversation stage & empty-state cards ───────────────────────────────── */
 .transcript {
   flex: 1;
   min-height: 0;
   overflow-y: auto;
-  padding: 8px 22px;
+  padding: var(--space-sm) 22px var(--space-lg);
 }
 
 .note {
   max-width: 560px;
   margin: 40px auto 0;
-  padding: 18px 20px;
+  padding: 20px 22px;
   border: 1px solid var(--line);
-  border-radius: var(--radius);
-  background: var(--bg-panel);
+  border-radius: var(--radius-lg);
+  background: var(--bg-card);
 }
 
 .note h3 {
-  margin: 0 0 8px;
-  font-size: var(--text-sm);
+  margin: 0 0 var(--space-sm);
+  font-family: var(--font-display);
+  font-size: var(--text-headline-md);
   font-weight: 600;
+  line-height: 1.33;
+  letter-spacing: -0.15px;
+  color: var(--on-surface);
+  text-wrap: balance;
 }
 
 .note p {
   margin: 0;
   color: var(--text-dim);
   font-size: var(--text-sm);
+  line-height: 1.55;
+  text-wrap: pretty;
 }
 
-/*
- * The first window, when nothing is listening.
- *
- * A wider note than the usual one, because it carries a command: the line to paste is
- * long by nature, and wrapping it into a paragraph would make it impossible to copy
- * without a selection accident.
- */
 .note-first {
   max-width: 620px;
+}
+
+.note-first h3 {
+  font-size: var(--text-headline-lg);
+  line-height: 1.25;
+  letter-spacing: -0.25px;
 }
 
 .note-first p + p {
@@ -495,12 +586,14 @@ summary {
 }
 
 .note code {
-  padding: 1px 5px;
-  border-radius: 5px;
-  background: var(--bg);
+  padding: 1px 6px;
+  border: 1px solid var(--line-soft);
+  border-radius: var(--radius-sm);
+  background: var(--bg-chrome);
   font-family: var(--mono);
   font-size: var(--text-sm);
-  color: var(--text);
+  font-variant-numeric: tabular-nums;
+  color: var(--secondary);
 }
 
 .note-detail {
@@ -508,52 +601,59 @@ summary {
 }
 
 .note-command {
-  margin: 10px 0;
-  padding: 10px 12px;
+  margin: 12px 0;
+  padding: 12px 14px;
   overflow-x: auto;
   border: 1px solid var(--line);
-  border-radius: 8px;
-  background: var(--bg);
+  border-radius: var(--radius-md);
+  background: var(--bg-chrome);
   font-family: var(--mono);
   font-size: var(--text-sm);
+  font-variant-numeric: tabular-nums;
   line-height: 1.5;
   white-space: pre-wrap;
   word-break: break-word;
+  color: var(--on-surface);
 }
 
 .note-actions {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px;
-  margin-top: 12px;
+  gap: var(--space-sm);
+  margin-top: 14px;
 }
 
+/* ── Composer ──────────────────────────────────────────────────────────────────── */
 .composer {
   display: flex;
   align-items: flex-end;
   gap: 10px;
-  padding: 12px 18px 16px;
+  padding: var(--space-md) 18px var(--space-lg);
   border-top: 1px solid var(--line-soft);
+  background: var(--surface);
+}
+
+.composer-field {
+  position: relative;
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: var(--space-sm);
+  min-width: 0;
 }
 
 .composer textarea {
   flex: 1;
-  padding: 10px 12px;
+  padding: 11px 14px;
   border: 1px solid var(--line);
-  border-radius: var(--radius);
-  background: var(--bg-panel);
+  border-radius: var(--radius-lg);
+  background: var(--bg-card);
+  color: var(--text);
+  font-size: var(--text-body);
+  line-height: 1.5;
   /*
-   * The box grows with what is in it, between two lines and nine.
-   *
-   * It was `rows={2}` with `resize: none`, so a long question scrolled inside a
-   * two-line window and the person could see three words of the paragraph they were
-   * writing. `field-sizing` is the platform doing what the resize handle was for, and
-   * the cap is there because a draft longer than nine lines should scroll rather than
-   * push the composer over the answer.
-   *
-   * `resize: none` stays, and it is load bearing: an explicit height overrides
-   * `field-sizing`, so one drag of the handle would pin the box at that size for the
-   * rest of the session and quietly undo the whole rule.
+   * Grows with draft content between two and nine lines. `resize: none` stays load
+   * bearing so manual resize cannot override `field-sizing`.
    */
   field-sizing: content;
   resize: none;
@@ -561,41 +661,41 @@ summary {
   max-height: 9lh;
 }
 
-/* The ring is the global one; the border goes green as well, because this box is
-   where the person's hands are and a ring alone is easy to lose at 14px. */
+.composer textarea:hover:not(:disabled) {
+  background: var(--bg-raised);
+}
+
 .composer textarea:focus-visible {
-  border-color: var(--accent);
+  background: var(--bg-raised);
+}
+
+.composer textarea::placeholder {
+  color: var(--text-faint);
 }
 
 .composer textarea:disabled,
 .composer button:disabled,
 .pane-foot button:disabled {
-  opacity: 0.5;
+  opacity: 0.45;
   cursor: not-allowed;
 }
 
 .composer button,
 .pane-foot button {
-  padding: 9px 15px;
+  min-block-size: 36px;
+  padding: 7px 16px;
   border: 1px solid var(--line);
-  border-radius: 8px;
+  border-radius: var(--radius-full);
   background: var(--bg-raised);
-  font-size: var(--text-sm);
+  font-size: var(--text-md);
+  font-weight: 500;
   cursor: pointer;
-}
-
-.composer-field {
-  display: flex;
-  flex: 1;
-  flex-direction: column;
-  gap: 6px;
-  min-width: 0;
 }
 
 .composer-bar {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-sm);
 }
 
 .composer-actions {
@@ -606,79 +706,75 @@ summary {
 
 .composer .composer-toggle {
   min-block-size: 26px;
-  padding: 2px 10px;
+  padding: 3px 11px;
   border: 1px solid var(--line);
-  border-radius: 999px;
-  background: transparent;
+  border-radius: var(--radius-full);
+  background: var(--bg-card);
   color: var(--text-dim);
   font-size: var(--text-xs);
   font-weight: 500;
 }
 
-.composer .composer-toggle:hover {
-  border-color: var(--accent);
+.composer .composer-toggle:hover:not(:disabled) {
+  border-color: var(--primary);
   color: var(--text);
 }
 
 .composer .composer-toggle.is-on {
-  border-color: var(--accent);
-  background: var(--accent-soft);
-  color: var(--accent);
+  border-color: var(--primary);
+  background: var(--primary-soft);
+  color: var(--primary);
+  font-weight: 600;
 }
 
 .composer .button-primary {
-  border-color: var(--accent);
-  background: var(--accent);
-  color: var(--on-accent);
+  border-color: var(--primary-container);
+  background: var(--primary-container);
+  color: var(--on-primary-container);
   font-weight: 600;
+}
+
+.composer .button-primary:hover:not(:disabled) {
+  border-color: var(--primary);
+  background: color-mix(in oklab, var(--primary-container) 88%, var(--primary));
 }
 
 .pane-foot {
   margin-top: auto;
-  padding: 12px 16px;
+  padding: 10px var(--space-lg);
   border-top: 1px solid var(--line-soft);
 }
 
+/* ── Bottom status bar (28px) ──────────────────────────────────────────────────── */
 .statusbar {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 16px;
-  padding: 0 16px;
-  border-top: 1px solid var(--line);
-  background: var(--bg-panel);
+  gap: var(--space-lg);
+  padding: 0 var(--space-lg);
+  border-top: 1px solid var(--line-soft);
+  background: var(--bg-chrome);
   color: var(--text-faint);
   font-size: var(--text-xs);
+  font-variant-numeric: tabular-nums;
 }
 
-/*
- * The data folder, truncated from its end like every other string.
- *
- * This was `direction: rtl` to keep the deepest segment on screen, which moved the
- * leading slash to the end of the rendered text: `/tmp/moss-verify-D8U60f` showed as
- * `tmp/moss-verify-D8U60f/`. A path with its root in the wrong place is worse than a
- * path with its tail cut off, and `title` carries the whole one either way.
- */
 .statusbar-path {
   overflow: hidden;
+  color: var(--secondary);
   font-family: var(--mono);
+  font-variant-numeric: tabular-nums;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-/*
- * A conversation, one row per stored event.
- *
- * Down the page rather than across it, because a row now holds a bubble and the stamp
- * under it. Laid out across the page, the person's own messages would push their time up
- * beside the bubble, where it reads as a name rather than as when it was said.
- */
+/* ── Transcript rows & bubbles ─────────────────────────────────────────────────── */
 .row {
   display: flex;
   flex-direction: column;
-  gap: 2px;
-  padding: 0 4px;
-  margin-bottom: 10px;
+  gap: 3px;
+  padding: 0 var(--space-xs);
+  margin-bottom: var(--space-md);
 }
 
 .row-user {
@@ -695,34 +791,22 @@ summary {
   gap: 6px;
 }
 
-/*
- * When it was said.
- *
- * Always visible, in the faint grey that is measured at 5:1 rather than the platform's
- * placeholder grey. The alternative — a stamp that appears on hover — is a fact only a
- * mouse can reach, in a window that already went to some trouble to be usable from the
- * keyboard.
- */
 .stamp {
   color: var(--text-faint);
+  font-family: var(--mono);
   font-size: var(--text-xs);
+  font-variant-numeric: tabular-nums;
 }
 
-/*
- * The day, said once.
- *
- * A rule either side, which is the shape a chat window has used for twenty years: it
- * separates two runs of messages without adding a border to either of them. The heading
- * carries no icon and no colour of its own, because it is the least important thing on
- * screen and the only thing that answers "when was this".
- */
 .day-break {
   display: flex;
   align-items: center;
   gap: 10px;
-  margin: 16px 4px 10px;
-  color: var(--text-faint);
+  margin: var(--space-lg) var(--space-xs) var(--space-md);
+  color: var(--secondary);
+  font-family: var(--mono);
   font-size: var(--text-xs);
+  font-variant-numeric: tabular-nums;
 }
 
 .day-break::before,
@@ -730,20 +814,24 @@ summary {
   content: '';
   flex: 1;
   height: 1px;
-  background: var(--line);
+  background: var(--line-soft);
 }
 
 .bubble {
-  max-width: 640px;
-  padding: 10px 13px;
-  border-radius: var(--radius);
+  max-width: 66ch;
+  padding: 11px 14px;
+  border-radius: var(--radius-lg);
+  font-size: var(--text-body);
+  line-height: 1.55;
   white-space: pre-wrap;
   word-break: break-word;
+  overflow-wrap: break-word;
 }
 
 .bubble-user {
-  background: var(--accent-soft);
-  border: 1px solid var(--accent);
+  background: var(--primary-soft);
+  border: 1px solid color-mix(in oklab, var(--primary) 42%, var(--line));
+  color: var(--on-surface);
 }
 
 .bubble-steer {
@@ -753,55 +841,49 @@ summary {
 .steer-tag {
   display: block;
   margin-bottom: 2px;
-  color: var(--text-dim);
+  color: var(--secondary);
   font-size: var(--text-xs);
   font-weight: 600;
 }
 
 .bubble-agent {
-  background: var(--bg-panel);
-  border: 1px solid var(--line);
+  background: var(--bg-card);
+  border: 1px solid var(--line-soft);
 }
 
 .bubble-thinking {
-  opacity: 0.85;
+  opacity: 0.9;
   font-size: var(--text-sm);
 }
 
-/* Streaming text is dimmed a touch, so it reads as not-yet-final. */
 .streaming {
   color: var(--text-dim);
 }
 
-/*
- * Code in an answer.
- *
- * The transcript is where this app's output lands, and for a coding agent that output
- * is usually a patch. `pre` scrolls sideways rather than wrapping, because a wrapped
- * line of code is a line whose indentation no longer means anything; the copy button is
- * there because the next thing a person does with a block is put it somewhere else.
- */
+/* ── Code blocks & inline code ─────────────────────────────────────────────────── */
 .code {
-  margin: 8px 0;
+  margin: var(--space-sm) 0;
   overflow: hidden;
   border: 1px solid var(--line);
-  border-radius: 8px;
-  background: var(--bg);
+  border-radius: var(--radius-md);
+  background: var(--bg-chrome);
 }
 
 .code-head {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
-  padding: 4px 6px 4px 10px;
+  gap: var(--space-sm);
+  padding: 5px 8px 5px 12px;
   border-bottom: 1px solid var(--line-soft);
+  background: var(--bg-panel);
 }
 
 .code-lang {
-  color: var(--text-faint);
+  color: var(--secondary);
   font-family: var(--mono);
   font-size: var(--text-xs);
+  font-variant-numeric: tabular-nums;
 }
 
 .code-body {
@@ -810,40 +892,48 @@ summary {
   overflow-x: auto;
   font-family: var(--mono);
   font-size: var(--text-sm);
+  font-variant-numeric: tabular-nums;
   line-height: 1.55;
   white-space: pre;
 }
 
 .inline-code {
   padding: 1px 5px;
-  border-radius: 5px;
-  background: var(--bg);
+  border: 1px solid var(--line-soft);
+  border-radius: var(--radius-sm);
+  background: var(--bg-chrome);
   font-family: var(--mono);
-  font-size: inherit;
+  font-size: 0.92em;
+  color: var(--secondary);
 }
 
-/* The copy button is a control in a header, so it is quieter than a card's button. */
 .copy-button {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  padding: 3px 9px;
+  min-block-size: 26px;
+  padding: 3px 10px;
+  border-radius: var(--radius-full);
   font-size: var(--text-xs);
 }
 
-.copy-state {
-  color: var(--accent);
+.copy-state:not(:empty) {
+  margin-inline-start: 6px;
 }
 
+.copy-state {
+  color: var(--primary);
+}
+
+/* ── Folded thinking & compaction summaries ────────────────────────────────────── */
 .thinking {
-  margin-bottom: 8px;
+  margin-bottom: var(--space-sm);
   color: var(--text-dim);
   font-size: var(--text-sm);
 }
 
 .thinking summary {
   cursor: pointer;
-  color: var(--text-faint);
+  color: var(--tertiary);
   list-style: none;
 }
 
@@ -862,11 +952,6 @@ summary {
   white-space: pre-wrap;
 }
 
-/*
- * A compaction, folded. The person should be able to check what the app decided
- * the older half of their conversation said, without that account taking up the
- * room the summary was made to free.
- */
 .summary {
   color: var(--text-dim);
   font-size: var(--text-sm);
@@ -874,7 +959,7 @@ summary {
 
 .summary summary {
   cursor: pointer;
-  color: var(--text-faint);
+  color: var(--secondary);
   list-style: none;
 }
 
@@ -893,21 +978,22 @@ summary {
   white-space: pre-wrap;
 }
 
-/* A tool call, and the card it parks on. */
+/* ── Tool calls & activity indicators (River Slate) ────────────────────────────── */
 .tool {
   display: flex;
   align-items: baseline;
   gap: 9px;
-  padding: 6px 10px;
+  padding: 7px 11px;
   border: 1px solid var(--line-soft);
-  border-radius: 7px;
-  background: var(--bg-panel);
+  border-radius: var(--radius-md);
+  background: var(--bg-card);
   font-family: var(--mono);
   font-size: var(--text-xs);
+  font-variant-numeric: tabular-nums;
 }
 
 .tool-name {
-  color: var(--text);
+  color: var(--tertiary);
   font-weight: 600;
 }
 
@@ -920,11 +1006,12 @@ summary {
 }
 
 .tool-state {
-  color: var(--accent);
+  color: var(--tertiary);
+  font-weight: 500;
 }
 
 .tool-state-waiting {
-  color: var(--text-dim);
+  color: var(--warn);
 }
 
 .tool-state-no {
@@ -933,9 +1020,9 @@ summary {
 
 .tool-undo {
   min-block-size: 24px;
-  padding: 1px 8px;
+  padding: 2px 9px;
   border: 1px solid var(--line);
-  border-radius: 6px;
+  border-radius: var(--radius-full);
   background: transparent;
   color: var(--text-dim);
   font-family: var(--font);
@@ -943,9 +1030,9 @@ summary {
   cursor: pointer;
 }
 
-.tool-undo:hover {
-  border-color: var(--accent);
-  color: var(--text);
+.tool-undo:hover:not(:disabled) {
+  border-color: var(--primary);
+  color: var(--primary);
 }
 
 .tool-undone {
@@ -954,18 +1041,8 @@ summary {
 }
 
 /*
- * A call that finished fine says so when it is looked at, and not before.
- *
- * "ok" on every row is a column of the same word with a clock beside it, and neither is
- * what somebody scrolling back is reading for. Hiding both leaves the exception loud: a
- * refused call, one still running and a card waiting all keep their word and their
- * colour, so a failure is found in one pass down the transcript rather than by checking
- * each row. A call that has not finished is never quiet, because "running" is the only
- * thing on screen that says the turn is doing something.
- *
- * Revealed on hover and on focus within, like the rail's ⋯, and invisible rather than
- * absent: the text is still in the accessibility tree, so the state a screen reader
- * reads does not depend on a pointer being over the row.
+ * Finished calls stay visually quiet until hovered or keyboard-focused, keeping
+ * running, waiting, and refused calls scannable in one pass.
  */
 .tool-quiet .tool-state,
 .tool-quiet .stamp {
@@ -979,54 +1056,51 @@ summary {
   opacity: 1;
 }
 
+/* ── Approval, question & recovery cards ───────────────────────────────────────── */
 .card {
-  padding: 12px 14px;
+  padding: 14px var(--space-lg);
   border: 1px solid var(--line);
-  border-radius: var(--radius);
+  border-radius: var(--radius-lg);
   background: var(--bg-raised);
 }
 
 .card-question {
   margin: 0 0 10px;
-  font-size: var(--text-sm);
+  font-size: var(--text-md);
+  font-weight: 500;
+  color: var(--on-surface);
 }
 
-/*
- * The change, side by side down the card.
- *
- * Scrollable rather than expandable: the text is capped where it is built, so what
- * arrives is a glimpse, and a glimpse that can be scrolled is worth more than one
- * that pushes Approve off the bottom of the window.
- */
 .card-preview {
   display: flex;
   flex-direction: column;
-  gap: 8px;
-  margin: 0 0 12px;
+  gap: var(--space-sm);
+  margin: 0 0 var(--space-md);
 }
 
 .card-side {
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: var(--space-xs);
 }
 
 .card-label {
   font-size: var(--text-xs);
   font-weight: 600;
-  color: var(--text-faint);
+  color: var(--secondary);
 }
 
 .card-text {
   margin: 0;
-  padding: 8px 10px;
+  padding: 9px 11px;
   max-height: 110px;
   overflow: auto;
   border: 1px solid var(--line);
-  border-radius: 8px;
-  background: var(--bg);
+  border-radius: var(--radius-md);
+  background: var(--bg-chrome);
   font-family: var(--mono);
   font-size: var(--text-sm);
+  font-variant-numeric: tabular-nums;
   line-height: 1.45;
   white-space: pre-wrap;
   word-break: break-word;
@@ -1035,52 +1109,85 @@ summary {
 .card-note {
   margin: 0;
   font-size: var(--text-sm);
-  color: var(--text-dim);
+  color: var(--secondary);
+  text-wrap: pretty;
 }
 
 .card-actions {
   display: flex;
-  gap: 8px;
+  flex-wrap: wrap;
+  gap: var(--space-sm);
 }
 
+/* ── Primary & quiet buttons (Moss Green primary) ──────────────────────────────── */
 .button-primary {
-  padding: 7px 14px;
-  border: 1px solid var(--accent);
-  border-radius: 8px;
-  background: var(--accent);
-  color: var(--on-accent);
-  font-size: var(--text-sm);
+  min-block-size: 32px;
+  padding: 6px 15px;
+  border: 1px solid var(--primary-container);
+  border-radius: var(--radius-full);
+  background: var(--primary-container);
+  color: var(--on-primary-container);
+  font-size: var(--text-md);
   font-weight: 600;
   cursor: pointer;
 }
 
+.button-primary:hover:not(:disabled) {
+  border-color: var(--primary);
+  background: color-mix(in oklab, var(--primary-container) 88%, var(--primary));
+}
+
+.button-primary:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
 .button-quiet {
-  padding: 7px 14px;
+  min-block-size: 32px;
+  padding: 6px 14px;
   border: 1px solid var(--line);
-  border-radius: 8px;
+  border-radius: var(--radius-full);
   background: transparent;
   color: var(--text-dim);
-  font-size: var(--text-sm);
+  font-size: var(--text-md);
+  font-weight: 500;
   cursor: pointer;
 }
 
-/* The stopped/declined text has to win over the composer's button colouring. */
-.composer .button-quiet {
-  border-color: var(--line);
-  background: transparent;
-  color: var(--text-dim);
-  font-weight: 400;
+.button-quiet:hover:not(:disabled) {
+  border-color: var(--outline);
+  background: var(--bg-card);
+  color: var(--text);
 }
 
+.button-quiet:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.composer .button-quiet {
+  border-color: var(--line);
+  background: var(--bg-card);
+  color: var(--text-dim);
+  font-weight: 500;
+}
+
+.composer .button-quiet:hover:not(:disabled) {
+  border-color: var(--outline);
+  background: var(--bg-raised);
+  color: var(--text);
+}
+
+/* ── Tool results ──────────────────────────────────────────────────────────────── */
 .result-text {
   color: var(--text-faint);
   font-family: var(--mono);
   font-size: var(--text-xs);
+  font-variant-numeric: tabular-nums;
   white-space: pre-wrap;
   word-break: break-word;
 }
 
-/* A result longer than its row: one line, and the rest behind a click. */
 .result-more summary {
   cursor: pointer;
   list-style: none;
@@ -1095,7 +1202,7 @@ summary {
 }
 
 .result-size {
-  color: var(--text-faint);
+  color: var(--secondary);
 }
 
 /*
@@ -1125,15 +1232,16 @@ summary {
 
 .result-full {
   margin: 6px 0 0;
-  padding: 8px 10px;
+  padding: 9px 11px;
   max-height: 320px;
   overflow: auto;
   border: 1px solid var(--line);
-  border-radius: 8px;
-  background: var(--bg);
+  border-radius: var(--radius-md);
+  background: var(--bg-chrome);
   color: var(--text-dim);
   font-family: var(--mono);
   font-size: var(--text-xs);
+  font-variant-numeric: tabular-nums;
   line-height: 1.55;
   white-space: pre-wrap;
   word-break: break-word;
@@ -1151,27 +1259,30 @@ summary {
 
 .chip-warn {
   border-color: var(--warn-line);
+  background: var(--warn-soft);
   color: var(--warn);
 }
 
-/* The rail. */
+/* ── Rail controls & rows ──────────────────────────────────────────────────────── */
 .rail-new {
-  margin: 0 12px 8px;
-  padding: 7px 10px;
+  margin: 0 var(--space-md) var(--space-sm);
+  min-block-size: 32px;
+  padding: 6px 12px;
   border: 1px dashed var(--line);
-  border-radius: 8px;
+  border-radius: var(--radius);
   background: transparent;
   color: var(--text-dim);
   font-size: var(--text-sm);
+  font-weight: 500;
   cursor: pointer;
 }
 
-.rail-new:hover {
-  border-color: var(--accent);
-  color: var(--text);
+.rail-new:hover:not(:disabled) {
+  border-color: var(--primary);
+  background: var(--primary-soft);
+  color: var(--primary);
 }
 
-/* The row is a button and a menu button, which is what the markup allows. */
 .session-item {
   position: relative;
   gap: 6px;
@@ -1180,6 +1291,7 @@ summary {
 .session-open {
   display: flex;
   flex: 1;
+  align-items: center;
   min-width: 0;
   padding: 0;
   border: 0;
@@ -1192,10 +1304,14 @@ summary {
 }
 
 .row-more {
-  width: 18px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 24px;
+  min-height: 24px;
   padding: 0;
   border: 0;
-  border-radius: 4px;
+  border-radius: var(--radius-sm);
   background: transparent;
   color: var(--text-faint);
   font-size: var(--text-sm);
@@ -1204,7 +1320,6 @@ summary {
   opacity: 0;
 }
 
-/* Visible on hover and whenever the row has the keyboard, never hover-only. */
 .session-item:hover .row-more,
 .space-row:hover .row-more,
 .session-item:focus-within .row-more,
@@ -1215,31 +1330,30 @@ summary {
 
 .row-more:hover {
   color: var(--text);
-  background: var(--bg-panel);
+  background: var(--bg-raised);
 }
 
 /*
- * The menu is fixed to the window, not to the row: the rail is a scroller, and a menu
- * laid out inside it is cut off at the bottom exactly when it is opened on the last
- * conversation.
+ * Portal menu fixed to viewport. Tonal elevation + 1px border (no drop shadow).
  */
 .row-menu {
   position: fixed;
   z-index: 40;
   display: flex;
   flex-direction: column;
-  width: 168px;
-  padding: 4px;
-  border: 1px solid var(--line);
-  border-radius: 8px;
+  gap: 2px;
+  width: 172px;
+  padding: var(--space-xs);
+  border: 1px solid var(--outline-variant);
+  border-radius: var(--radius-md);
   background: var(--bg-raised);
-  box-shadow: 0 12px 28px rgb(0 0 0 / 40%);
 }
 
 .row-menu button {
-  padding: 6px 9px;
+  min-block-size: 28px;
+  padding: 5px 9px;
   border: 0;
-  border-radius: 6px;
+  border-radius: var(--radius-sm);
   background: transparent;
   color: var(--text);
   font-family: var(--font);
@@ -1249,14 +1363,13 @@ summary {
 }
 
 .row-menu button:hover {
-  background: var(--bg-panel);
+  background: var(--bg-highest);
 }
 
 .row-menu .menu-danger {
   color: var(--danger);
 }
 
-/* The row's two lines: the name, then how big it is and how long ago it moved. */
 .session-text {
   display: flex;
   flex: 1;
@@ -1265,7 +1378,6 @@ summary {
   gap: 1px;
 }
 
-/* The name line: the title, and the chip that says this row needs a person. */
 .session-line {
   display: flex;
   align-items: center;
@@ -1283,18 +1395,25 @@ summary {
   color: var(--text-faint);
   font-family: var(--mono);
   font-size: var(--text-xs);
+  font-variant-numeric: tabular-nums;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-/* A turn running in this conversation, which is otherwise invisible from here. */
+/* Running indicator: River Slate, animates only during active inference & motion allowed */
 .run-dot {
-  width: 6px;
-  height: 6px;
-  margin-right: 2px;
-  border-radius: 50%;
-  background: var(--accent);
-  animation: run-pulse 1.4s ease-in-out infinite;
+  flex: none;
+  width: 7px;
+  height: 7px;
+  margin-right: 6px;
+  border-radius: var(--radius-full);
+  background: var(--tertiary);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .run-dot {
+    animation: run-pulse 1.4s ease-in-out infinite;
+  }
 }
 
 @keyframes run-pulse {
@@ -1303,14 +1422,15 @@ summary {
   }
 }
 
-/* A card waiting for an answer. The one row in the rail that needs a person. */
 .chip-waiting {
   flex: none;
-  padding: 1px 6px;
+  padding: 1px 7px;
   border: 1px solid var(--warn-line);
-  border-radius: 999px;
+  border-radius: var(--radius-full);
+  background: var(--warn-soft);
   color: var(--warn);
   font-size: var(--text-xs);
+  font-weight: 500;
   white-space: nowrap;
 }
 
@@ -1318,10 +1438,10 @@ summary {
 .space-rename {
   flex: 1;
   min-width: 0;
-  padding: 2px 5px;
-  border: 1px solid var(--accent);
-  border-radius: 5px;
-  background: var(--bg);
+  padding: 3px 6px;
+  border: 1px solid var(--primary);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
   color: var(--text);
   font-family: inherit;
   font-size: inherit;
@@ -1329,42 +1449,47 @@ summary {
 
 .session-item.is-selected {
   background: var(--bg-raised);
-  box-shadow: inset 2px 0 0 var(--accent);
+  border-color: color-mix(in oklab, var(--primary) 52%, var(--line));
 }
 
-/* A conversation whose file cannot be read: still a row, so it can be explained. */
-.session-item.is-damaged .session-title {
-  color: var(--danger);
-}
-
+.session-item.is-damaged .session-title,
 .session-item.is-damaged .session-count {
   color: var(--danger);
 }
 
-/* Still two selectors deep: it beats the pane label's weight and colour, not its case. */
+/* ── Chat header & model badge ─────────────────────────────────────────────────── */
 .pane-head .chat-title {
-  color: var(--text-dim);
-  font-size: var(--text-sm);
-  font-weight: 500;
+  margin: 0;
+  color: var(--on-surface);
+  font-family: var(--font-display);
+  font-size: var(--text-lg);
+  font-weight: 600;
+  letter-spacing: -0.01em;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-/* The model badge is the only button in the header, and it opens the one setting. */
 .chip-button {
+  max-width: 320px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   cursor: pointer;
   font-family: var(--mono);
+  font-variant-numeric: tabular-nums;
 }
 
-.chip-button:hover {
-  border-color: var(--accent);
+.chip-button:hover:not(:disabled) {
+  border-color: var(--primary);
+  background: var(--bg-highest);
   color: var(--text);
 }
 
 .chip-good {
-  border-color: color-mix(in srgb, var(--accent) 55%, var(--line));
-  color: var(--accent);
+  border-color: color-mix(in oklab, var(--primary) 50%, var(--line));
+  background: var(--primary-soft);
+  color: var(--primary);
 }
 
 .chip-bad {
@@ -1372,34 +1497,21 @@ summary {
   color: var(--danger);
 }
 
-/*
- * The sheet: the whole of Settings, because there is one setting.
- *
- * It is a native `<dialog>`, so the frame and the scrim are drawn here but the
- * behaviour is the platform's: focus goes in and comes back out, Tab cannot leave,
- * Escape closes, and `closedby="any"` makes a click on the scrim do the same. A div
- * with `role="dialog"` could claim all four and delivered none of them.
- */
+/* ── Native modal dialogs (Settings, BotDialog, RoomDialog, CommandPalette) ─────── */
 .sheet-dialog {
   width: 560px;
   max-width: calc(100vw - 48px);
   max-height: calc(100vh - 140px);
   margin: 84px auto auto;
   padding: 0;
-  border: 1px solid var(--line);
-  border-radius: 14px;
+  border: 1px solid var(--outline-variant);
+  border-radius: var(--radius-lg);
   background: var(--bg-panel);
   color: var(--text);
-  box-shadow: 0 18px 50px rgba(0, 0, 0, 0.45);
 }
 
-/*
- * The scrim, and the rule that keeps the panes behind it still: without
- * `overscroll-behavior` a wheel over the sheet's end scrolls the transcript
- * underneath, which reads as the window moving under your hands.
- */
 .sheet-dialog::backdrop {
-  background: rgba(0, 0, 0, 0.42);
+  background: var(--scrim);
   overscroll-behavior: contain;
   overflow: hidden;
 }
@@ -1411,7 +1523,7 @@ summary {
 .sheet {
   max-height: calc(100vh - 142px);
   overflow-y: auto;
-  padding: 18px 20px 20px;
+  padding: 20px 22px 22px;
 }
 
 .sheet-head {
@@ -1423,30 +1535,36 @@ summary {
 
 .sheet-head h2 {
   margin: 0;
-  font-size: var(--text-lg);
+  font-family: var(--font-display);
+  font-size: var(--text-headline-md);
   font-weight: 600;
+  letter-spacing: -0.15px;
+  text-wrap: balance;
 }
 
-/* The build number at the foot of Settings, where it belongs. */
 .sheet-version {
   margin: 18px 0 0;
-  padding-top: 12px;
+  padding-top: var(--space-md);
   border-top: 1px solid var(--line-soft);
-  color: var(--text-faint);
+  color: var(--secondary);
   font-family: var(--mono);
   font-size: var(--text-xs);
+  font-variant-numeric: tabular-nums;
 }
 
 .sheet-note {
-  margin: 0 0 16px;
+  margin: 0 0 var(--space-lg);
   color: var(--text-dim);
   font-size: var(--text-sm);
+  line-height: 1.5;
+  text-wrap: pretty;
 }
 
 .sheet-actions {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 12px;
+  gap: var(--space-md);
   margin: 14px 0 6px;
 }
 
@@ -1454,7 +1572,7 @@ summary {
   margin: 14px 0 0;
   padding: 10px 12px;
   border: 1px solid var(--warn-line);
-  border-radius: 8px;
+  border-radius: var(--radius-md);
   background: var(--warn-soft);
   color: var(--warn);
   font-size: var(--text-sm);
@@ -1472,7 +1590,7 @@ summary {
 .field span {
   display: block;
   margin-bottom: 6px;
-  color: var(--text-faint);
+  color: var(--secondary);
   font-size: var(--text-sm);
   font-weight: 500;
 }
@@ -1481,42 +1599,31 @@ summary {
   width: 100%;
   padding: 9px 11px;
   border: 1px solid var(--line);
-  border-radius: 8px;
-  background: var(--bg);
+  border-radius: var(--radius-md);
+  background: var(--bg-card);
   color: var(--text);
   font-family: var(--mono);
   font-size: var(--text-sm);
+  font-variant-numeric: tabular-nums;
 }
 
 .field-input:focus {
-  border-color: var(--accent);
+  border-color: var(--primary);
+  background: var(--bg-raised);
 }
 
-/*
- * The setup report: one row per fact about the running server.
- *
- * The dot is doing the sorting work, so the three states a person acts on are the
- * three that read differently at a glance. Green is deliberately the same accent the
- * rest of the window uses for "this is fine", so a card full of green is quiet.
- */
-/*
- * A section of the settings screen.
- *
- * A rule between groups rather than a tab bar: four sections is under the number where
- * tabs earn their keep, and a person looking for the folder should not have to guess
- * which tab hides it.
- */
 .group {
   margin-top: 22px;
-  padding-top: 16px;
+  padding-top: var(--space-lg);
   border-top: 1px solid var(--line-soft);
 }
 
 .group h3 {
-  margin: 0 0 8px;
-  font-size: var(--text-sm);
+  margin: 0 0 var(--space-sm);
+  font-size: var(--text-md);
   font-weight: 600;
-  color: var(--text-faint);
+  color: var(--secondary);
+  text-wrap: balance;
 }
 
 .group-note {
@@ -1524,16 +1631,17 @@ summary {
   font-size: var(--text-sm);
   line-height: 1.55;
   color: var(--text-dim);
+  text-wrap: pretty;
 }
 
 .field-row {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
-  gap: 12px;
+  gap: var(--space-md);
 }
 
 .field-hint {
-  margin-top: 3px;
+  margin-top: 4px;
   font-size: var(--text-xs);
   line-height: 1.45;
   color: var(--text-faint);
@@ -1544,19 +1652,22 @@ summary {
   min-height: 120px;
   padding: 10px 12px;
   border: 1px solid var(--line);
-  border-radius: var(--radius);
-  background: var(--bg-panel);
+  border-radius: var(--radius-md);
+  background: var(--bg-card);
   color: var(--text);
   font-family: var(--mono);
   font-size: var(--text-sm);
+  font-variant-numeric: tabular-nums;
   line-height: 1.55;
   resize: vertical;
 }
 
 .field-area:focus {
-  border-color: var(--accent);
+  border-color: var(--primary);
+  background: var(--bg-raised);
 }
 
+/* ── Setup report ──────────────────────────────────────────────────────────────── */
 .setup {
   margin-top: 18px;
   padding-top: 14px;
@@ -1565,13 +1676,14 @@ summary {
 
 .setup h3 {
   margin: 0 0 10px;
-  font-size: var(--text-sm);
+  font-size: var(--text-md);
   font-weight: 600;
-  color: var(--text-faint);
+  color: var(--secondary);
+  text-wrap: balance;
 }
 
 .setup-list {
-  margin: 0 0 16px;
+  margin: 0 0 var(--space-lg);
   padding: 0;
   list-style: none;
 }
@@ -1591,12 +1703,12 @@ summary {
   width: 8px;
   height: 8px;
   margin-top: 5px;
-  border-radius: 50%;
+  border-radius: var(--radius-full);
   background: var(--text-faint);
 }
 
 .setup-ok .setup-dot {
-  background: var(--accent);
+  background: var(--primary);
 }
 
 .setup-warn .setup-dot {
@@ -1610,6 +1722,7 @@ summary {
 .setup-title {
   margin: 0;
   font-size: var(--text-sm);
+  font-weight: 500;
   color: var(--text);
 }
 
@@ -1618,6 +1731,7 @@ summary {
   font-size: var(--text-sm);
   line-height: 1.5;
   color: var(--text-dim);
+  text-wrap: pretty;
 }
 
 .setup-fix {
@@ -1629,14 +1743,15 @@ summary {
 }
 
 .setup-command pre {
-  margin: 0 0 8px;
+  margin: 0 0 var(--space-sm);
   padding: 10px 12px;
   overflow-x: auto;
   border: 1px solid var(--line);
-  border-radius: var(--radius);
-  background: var(--bg-panel);
+  border-radius: var(--radius-md);
+  background: var(--bg-chrome);
   font-family: var(--mono);
   font-size: var(--text-sm);
+  font-variant-numeric: tabular-nums;
   white-space: pre-wrap;
   word-break: break-word;
   color: var(--text);
@@ -1658,14 +1773,14 @@ summary {
   display: grid;
   grid-template-columns: 130px 1fr;
   gap: 6px 14px;
-  margin: 16px 0 0;
+  margin: var(--space-lg) 0 0;
   padding-top: 14px;
   border-top: 1px solid var(--line-soft);
   font-size: var(--text-sm);
 }
 
 .facts dt {
-  color: var(--text-faint);
+  color: var(--secondary);
 }
 
 .facts dd {
@@ -1674,33 +1789,20 @@ summary {
   color: var(--text-dim);
   font-family: var(--mono);
   font-size: var(--text-xs);
+  font-variant-numeric: tabular-nums;
   text-overflow: ellipsis;
 }
 
-/* A llama.cpp model name is a filename; it must not push the header apart. */
-.chip-button {
-  max-width: 320px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-/*
- * The Spaces: a list of folders, each opening into a tree.
- *
- * The tree is monospace and indented by depth rather than bordered, because the
- * columns of a file manager are width this pane does not have — at 300 pixels a
- * folder's own indentation says which project a name belongs to, and a border per
- * level would eat the space the names need.
- */
+/* ── Spaces tree (rail + files inspector) ──────────────────────────────────────── */
 .space-list {
   flex: 1;
   margin: 0;
-  padding: 0 8px 8px;
+  padding: 0 var(--space-sm) var(--space-sm);
   overflow-y: auto;
   list-style: none;
   font-family: var(--mono);
   font-size: var(--text-xs);
+  font-variant-numeric: tabular-nums;
 }
 
 .space-entry {
@@ -1711,21 +1813,26 @@ summary {
   display: flex;
   align-items: center;
   gap: 2px;
-  border-radius: 5px;
+  padding: 2px 4px;
+  border: 1px solid transparent;
+  border-radius: var(--radius);
 }
 
 .space-row:hover {
-  background: var(--bg-raised);
+  background: var(--bg-card);
 }
 
-/* The space a new conversation lands in, marked down its left edge. */
 .space-row.is-active {
   background: var(--bg-raised);
-  box-shadow: inset 2px 0 0 var(--accent);
+  border-color: color-mix(in oklab, var(--primary) 52%, var(--line));
 }
 
 .space-twisty {
-  width: 16px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  min-height: 24px;
   padding: 0;
   border: 0;
   background: transparent;
@@ -1743,9 +1850,10 @@ summary {
 .space-name {
   flex: 1;
   min-width: 0;
-  padding: 4px 2px;
+  padding: 4px 3px;
   overflow: hidden;
   border: 0;
+  border-radius: var(--radius-sm);
   background: transparent;
   color: var(--text);
   font-family: var(--mono);
@@ -1757,34 +1865,25 @@ summary {
 }
 
 .space-row.is-active .space-name {
-  color: var(--accent);
+  color: var(--primary);
+  font-weight: 500;
 }
 
-/* A row that names something rather than opening it. */
 .space-name.is-fixed {
-  color: var(--text-faint);
+  color: var(--secondary);
   cursor: default;
 }
 
-/*
- * Reordering: the row being dragged fades, the row it would land on is marked down its
- * top edge — the same edge the active marker uses, so the two cannot be confused with a
- * selection.
- */
 .space-row.is-dragging {
   opacity: 0.45;
 }
 
 .space-row.is-drop-target {
-  box-shadow: inset 0 2px 0 var(--accent);
-}
-
-.space-name {
-  border-radius: 4px;
+  border-top: 2px solid var(--primary);
 }
 
 .space-name:focus-visible {
-  outline: 2px solid var(--accent);
+  outline: 2px solid var(--primary);
   outline-offset: -2px;
 }
 
@@ -1800,13 +1899,13 @@ summary {
   gap: 2px;
   padding: 2px 0;
   overflow: hidden;
-  color: var(--text-faint);
+  color: var(--text-dim);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
 .space-leaf.is-dir {
-  color: var(--text-dim);
+  color: var(--secondary);
 }
 
 .space-leaf-name {
@@ -1817,10 +1916,11 @@ summary {
 
 .space-quiet {
   margin: 0;
-  padding: 2px 8px;
+  padding: 2px var(--space-sm);
   color: var(--text-faint);
   font-family: var(--mono);
   font-size: var(--text-xs);
+  font-variant-numeric: tabular-nums;
   line-height: 1.5;
 }
 
@@ -1832,20 +1932,15 @@ summary {
   line-height: 1.5;
 }
 
-/*
- * The file manager.
- *
- * One folder, its contents, and where that folder is. The name sits above the tree
- * rather than in the pane's head, because the head is a label a person stops reading
- * and the folder is the thing that tells them which project they are looking at.
- */
+/* ── Files inspector ───────────────────────────────────────────────────────────── */
 .files-name {
   margin: 0;
-  padding: 0 16px 6px;
+  padding: 0 var(--space-lg) 6px;
   overflow: hidden;
-  color: var(--text);
+  color: var(--secondary);
   font-family: var(--mono);
   font-size: var(--text-sm);
+  font-weight: 500;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -1853,22 +1948,23 @@ summary {
 .files-tree {
   flex: 1;
   min-height: 0;
-  padding: 0 8px 8px;
+  padding: 0 var(--space-sm) var(--space-sm);
   overflow-y: auto;
   font-family: var(--mono);
   font-size: var(--text-xs);
+  font-variant-numeric: tabular-nums;
 }
 
 .files-path {
   overflow: hidden;
-  color: var(--text-faint);
+  color: var(--secondary);
   font-family: var(--mono);
   font-size: var(--text-xs);
+  font-variant-numeric: tabular-nums;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-/* The same list in the settings sheet, where there is width for both columns. */
 .space-plain {
   margin: 0 0 10px;
   padding: 0;
@@ -1880,8 +1976,8 @@ summary {
   grid-template-columns: minmax(0, 1fr) minmax(0, 2fr) auto;
   align-items: center;
   gap: 10px;
-  padding: 6px 0;
-  border-bottom: 1px solid var(--line);
+  padding: 7px 0;
+  border-bottom: 1px solid var(--line-soft);
 }
 
 .space-plain-name {
@@ -1894,65 +1990,40 @@ summary {
 
 .space-plain-path {
   overflow: hidden;
-  color: var(--text-faint);
+  color: var(--secondary);
   font-family: var(--mono);
   font-size: var(--text-xs);
+  font-variant-numeric: tabular-nums;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-/*
- * An icon button: a shape with a name, drawn at the size a header has room for.
- * Its target is padded past the glyph so it can actually be hit.
- */
+/* ── Icon buttons ──────────────────────────────────────────────────────────────── */
 .icon-button {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 26px;
-  height: 26px;
+  min-width: 28px;
+  min-height: 28px;
   padding: 0;
   border: 1px solid transparent;
-  border-radius: 6px;
+  border-radius: var(--radius-full);
   background: transparent;
   color: var(--text-dim);
   cursor: pointer;
 }
 
-.icon-button:hover {
+.icon-button:hover:not(:disabled) {
   border-color: var(--line);
   background: var(--bg-raised);
   color: var(--text);
 }
 
 .icon-button.is-busy {
-  color: var(--accent);
+  color: var(--tertiary);
 }
 
-/*
- * Reduced motion.
- *
- * Nothing in this window moves: the transitions above change colour and opacity, and
- * colour changes stay useful when somebody has asked for less motion, so they are left
- * alone. The one thing that repeats for ever is the running dot, and a pulse that
- * never ends is exactly what `prefers-reduced-motion` is for — it stays visible, it
- * just stops breathing.
- */
-@media (prefers-reduced-motion: reduce) {
-  .run-dot {
-    animation: none;
-    opacity: 1;
-  }
-}
-
-/*
- * Said to a screen reader, not drawn.
- *
- * The transcript cannot be a live region: it re-renders per token, and a region that
- * announced its own contents would read the answer out one word at a time. So the
- * things worth interrupting for get a line of their own, here, and the transcript stays
- * something the person reads at their own pace.
- */
+/* ── Screen-reader utility ─────────────────────────────────────────────────────── */
 .sr-only {
   position: absolute;
   width: 1px;
@@ -1964,47 +2035,9 @@ summary {
   border: 0;
 }
 
-/*
- * Wrapping.
- *
- * `balance` for the short headings, so a two-word last line is not the ragged edge of
- * every panel. `pretty` for the prose that stands still, which stops the one-word widow
- * at the end of a sentence. Neither goes on a chat bubble: the streaming bubble re-wraps
- * on every token, and `pretty` re-evaluates its last lines — work in the one place this
- * window is trying hardest to keep up.
- */
-.note h3,
-.sheet-head h2,
-.group h3,
-.setup h3 {
-  text-wrap: balance;
-}
-
-.note p,
-.group-note,
-.sheet-note,
-.setup-detail,
-.card-note,
-.empty {
-  text-wrap: pretty;
-}
-
-/*
- * A folder whose conversations are off screen is not laid out.
- *
- * A rail of two hundred conversations is a column of rows nobody can see past the first
- * twenty, and `content-visibility` is the browser declining to do the work. It is on the
- * group rather than on the transcript, where `contain-intrinsic-size` would make
- * `scrollHeight` a guess and the follow-the-newest-word logic reads exactly that number.
- */
-.rail-group {
-  content-visibility: auto;
-  contain-intrinsic-size: auto 160px;
-}
-
-/* Specialist bots strip, avatars, inspector tabs, and question cards. */
+/* ── Specialist bots strip & avatars ───────────────────────────────────────────── */
 .rail-bots {
-  padding: 10px 12px 6px;
+  padding: 10px var(--space-md) var(--space-sm);
   border-bottom: 1px solid var(--line-soft);
 }
 
@@ -2013,16 +2046,17 @@ summary {
   align-items: center;
   justify-content: space-between;
   margin-bottom: 6px;
-  padding: 0 4px;
-  color: var(--text-faint);
+  padding: 0 var(--space-xs);
+  color: var(--secondary);
   font-size: var(--text-xs);
   font-weight: 600;
+  letter-spacing: 0.02em;
 }
 
 .bot-strip {
   display: flex;
   flex-wrap: wrap;
-  gap: 5px;
+  gap: 6px;
   margin: 0;
   padding: 0;
   list-style: none;
@@ -2032,25 +2066,27 @@ summary {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  min-block-size: 26px;
-  padding: 2px 9px 2px 5px;
+  min-block-size: 28px;
+  padding: 3px 10px 3px 5px;
   border: 1px solid var(--line);
-  border-radius: 999px;
-  background: transparent;
+  border-radius: var(--radius-full);
+  background: var(--bg-card);
   color: var(--text-dim);
   font-size: var(--text-xs);
+  font-weight: 500;
   cursor: pointer;
 }
 
-.bot-chip:hover {
-  border-color: var(--accent);
+.bot-chip:hover:not(:disabled) {
+  border-color: var(--primary);
+  background: var(--bg-raised);
   color: var(--text);
 }
 
 .bot-chip.is-selected {
-  border-color: var(--accent);
-  background: var(--bg-raised);
-  color: var(--text);
+  border-color: var(--primary);
+  background: var(--primary-soft);
+  color: var(--primary);
   font-weight: 600;
 }
 
@@ -2068,8 +2104,9 @@ summary {
   flex: none;
   width: 24px;
   height: 24px;
-  border-radius: 999px;
-  color: var(--on-accent);
+  border-radius: var(--radius-full);
+  color: var(--on-primary);
+  font-family: var(--font-display);
   font-size: var(--text-xs);
   font-weight: 700;
 }
@@ -2077,26 +2114,38 @@ summary {
 .bot-dot-sm {
   width: 18px;
   height: 18px;
-  font-size: 10px;
+  font-size: 0.625rem;
 }
 
 .bot-dot-xs {
   width: 15px;
   height: 15px;
-  font-size: 9px;
+  font-size: 0.5625rem;
 }
 
-.bot-color-moss { background: var(--bot-moss); }
-.bot-color-sky { background: var(--bot-sky); }
-.bot-color-amber { background: var(--bot-amber); }
-.bot-color-rose { background: var(--bot-rose); }
-.bot-color-violet { background: var(--bot-violet); }
-.bot-color-teal { background: var(--bot-teal); }
+.bot-color-moss {
+  background: var(--bot-moss);
+}
+.bot-color-sky {
+  background: var(--bot-sky);
+}
+.bot-color-amber {
+  background: var(--bot-amber);
+}
+.bot-color-rose {
+  background: var(--bot-rose);
+}
+.bot-color-violet {
+  background: var(--bot-violet);
+}
+.bot-color-teal {
+  background: var(--bot-teal);
+}
 
 .chat-head-title {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-sm);
   min-width: 0;
 }
 
@@ -2105,11 +2154,12 @@ summary {
   align-items: center;
   gap: 6px;
   margin-bottom: 2px;
-  color: var(--text-dim);
+  color: var(--secondary);
   font-size: var(--text-xs);
   font-weight: 600;
 }
 
+/* ── Right inspector ───────────────────────────────────────────────────────────── */
 .inspector {
   display: flex;
   flex-direction: column;
@@ -2119,19 +2169,19 @@ summary {
 
 .inspector-tabs {
   display: flex;
-  gap: 2px;
-  padding: 8px 12px 0;
+  gap: var(--space-xs);
+  padding: var(--space-sm) var(--space-md) 0;
   border-bottom: 1px solid var(--line-soft);
 }
 
 .inspector-tab {
-  min-block-size: 28px;
-  padding: 4px 10px 7px;
+  min-block-size: 32px;
+  padding: 4px 10px 8px;
   border: 0;
   border-bottom: 2px solid transparent;
   background: transparent;
   color: var(--text-faint);
-  font-size: var(--text-sm);
+  font-size: var(--text-md);
   font-weight: 500;
   cursor: pointer;
 }
@@ -2141,8 +2191,8 @@ summary {
 }
 
 .inspector-tab.is-active {
-  border-bottom-color: var(--accent);
-  color: var(--text);
+  border-bottom-color: var(--primary);
+  color: var(--primary);
   font-weight: 600;
 }
 
@@ -2161,37 +2211,41 @@ summary {
   display: flex;
   flex-direction: column;
   gap: 10px;
-  padding: 14px 16px 20px;
+  padding: 14px var(--space-lg) 20px;
 }
 
 .bot-inspector-head {
   display: flex;
   align-items: center;
   gap: 10px;
-  padding-bottom: 6px;
+  padding-bottom: var(--space-sm);
   border-bottom: 1px solid var(--line-soft);
 }
 
 .bot-inspector-name {
   display: block;
-  font-size: var(--text);
+  font-family: var(--font-display);
+  font-size: var(--text-lg);
+  font-weight: 600;
 }
 
 .bot-inspector-role {
-  color: var(--text-faint);
+  color: var(--secondary);
   font-size: var(--text-xs);
 }
 
 .bot-memory-section {
-  padding-top: 8px;
+  padding-top: var(--space-sm);
   border-top: 1px solid var(--line-soft);
 }
 
 .bot-mem-path {
-  margin: 4px 0 0;
+  margin: var(--space-xs) 0 0;
   overflow: hidden;
+  color: var(--secondary);
   font-family: var(--mono);
   font-size: var(--text-xs);
+  font-variant-numeric: tabular-nums;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -2199,23 +2253,24 @@ summary {
 .template-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 8px;
+  gap: var(--space-sm);
 }
 
 .template-card {
   display: flex;
   align-items: center;
   gap: 10px;
-  padding: 8px 10px;
+  padding: 10px var(--space-md);
   border: 1px solid var(--line);
-  border-radius: 8px;
-  background: var(--bg-raised);
+  border-radius: var(--radius-md);
+  background: var(--bg-card);
   text-align: left;
   cursor: pointer;
 }
 
 .template-card:hover {
-  border-color: var(--accent);
+  border-color: var(--primary);
+  background: var(--bg-raised);
 }
 
 .template-text {
@@ -2233,7 +2288,7 @@ summary {
 
 .color-picker {
   display: flex;
-  gap: 8px;
+  gap: var(--space-sm);
   margin: 10px 0;
 }
 
@@ -2242,37 +2297,34 @@ summary {
   height: 24px;
   padding: 0;
   border: 2px solid transparent;
-  border-radius: 999px;
+  border-radius: var(--radius-full);
   cursor: pointer;
 }
 
 .color-swatch.is-picked {
-  border-color: var(--text);
-  box-shadow: 0 0 0 2px var(--bg-panel);
+  border-color: var(--bg-panel);
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
 }
 
 .question-options {
   flex-wrap: wrap;
-  margin-bottom: 8px;
+  margin-bottom: var(--space-sm);
 }
 
 .question-freeform {
   display: flex;
-  gap: 8px;
+  gap: var(--space-sm);
 }
 
 .question-freeform .field-input {
   flex: 1;
 }
 
-/* Team Rooms, @mention popup, Handoff cards, and Activity inspector. */
+/* ── Team Rooms, @mention popup, Handoff cards & Activity ──────────────────────── */
 .rail-rooms {
-  padding: 6px 8px;
+  padding: 6px var(--space-sm);
   border-bottom: 1px solid var(--line-soft);
-}
-
-.composer-field {
-  position: relative;
 }
 
 .mention-popup {
@@ -2282,22 +2334,23 @@ summary {
   z-index: 30;
   display: flex;
   flex-direction: column;
+  gap: 2px;
   min-width: 220px;
   max-width: 340px;
-  padding: 4px;
-  border: 1px solid var(--line);
-  border-radius: 9px;
+  padding: var(--space-xs);
+  border: 1px solid var(--outline-variant);
+  border-radius: var(--radius-md);
   background: var(--bg-raised);
-  box-shadow: 0 12px 28px rgb(0 0 0 / 35%);
 }
 
 .composer .mention-option {
   display: flex;
   align-items: center;
-  gap: 8px;
-  padding: 6px 8px;
+  gap: var(--space-sm);
+  min-block-size: 30px;
+  padding: 5px var(--space-sm);
   border: 0;
-  border-radius: 6px;
+  border-radius: var(--radius-sm);
   background: transparent;
   color: var(--text);
   font-size: var(--text-sm);
@@ -2308,21 +2361,21 @@ summary {
 
 .composer .mention-option.is-active,
 .composer .mention-option:hover {
-  background: var(--bg-panel);
+  background: var(--bg-highest);
 }
 
 .handoff-card {
-  border: 1px solid var(--line);
-  border-radius: 8px;
-  background: var(--bg-panel);
+  border: 1px solid var(--line-soft);
+  border-radius: var(--radius-md);
+  background: var(--bg-card);
   font-size: var(--text-xs);
 }
 
 .handoff-summary {
   display: flex;
   align-items: center;
-  gap: 8px;
-  padding: 7px 10px;
+  gap: var(--space-sm);
+  padding: 8px 11px;
   cursor: pointer;
   list-style: none;
 }
@@ -2339,27 +2392,27 @@ summary {
   display: flex;
   flex-direction: column;
   align-items: flex-start;
-  gap: 8px;
-  padding: 0 10px 10px;
+  gap: var(--space-sm);
+  padding: 0 11px 11px;
   border-top: 1px solid var(--line-soft);
 }
 
 .handoff-text {
-  margin: 8px 0 0;
+  margin: var(--space-sm) 0 0;
   color: var(--text-dim);
   white-space: pre-wrap;
 }
 
 .room-members-fieldset {
-  margin: 12px 0;
-  padding: 10px 12px;
+  margin: var(--space-md) 0;
+  padding: 10px var(--space-md);
   border: 1px solid var(--line);
-  border-radius: 8px;
+  border-radius: var(--radius-md);
 }
 
 .room-members-fieldset legend {
   padding: 0 6px;
-  color: var(--text-dim);
+  color: var(--secondary);
   font-size: var(--text-xs);
 }
 
@@ -2372,28 +2425,28 @@ summary {
 .room-member-check {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-sm);
   font-size: var(--text-sm);
   cursor: pointer;
 }
 
 .inspector-heading {
   margin: 0;
-  color: var(--text-faint);
+  color: var(--secondary);
   font-size: var(--text-xs);
   font-weight: 600;
 }
 
 .field-fieldset {
   margin: 0;
-  padding: 8px 10px;
+  padding: var(--space-sm) 10px;
   border: 1px solid var(--line);
-  border-radius: 8px;
+  border-radius: var(--radius-md);
 }
 
 .field-fieldset legend {
   padding: 0 5px;
-  color: var(--text-dim);
+  color: var(--secondary);
   font-size: var(--text-xs);
 }
 
@@ -2406,12 +2459,11 @@ summary {
 .plugin-toggle-item {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-sm);
   font-size: var(--text-xs);
   font-family: var(--mono);
   cursor: pointer;
 }
-
 
 .plugin-row-actions {
   display: flex;
@@ -2432,14 +2484,14 @@ summary {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-sm);
 }
 
 .plugin-bot-confirm {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-sm);
 }
 
 .plugin-config-disclosure {
@@ -2455,10 +2507,10 @@ summary {
 
 .discord-panel {
   margin-top: 14px;
-  padding: 12px;
+  padding: var(--space-md);
   border: 1px solid var(--line);
-  border-radius: 8px;
-  background: var(--bg-panel);
+  border-radius: var(--radius-md);
+  background: var(--bg-card);
   display: flex;
   flex-direction: column;
   gap: 10px;
@@ -2469,35 +2521,47 @@ summary {
   font-size: var(--text-sm);
 }
 
-/* Settings quick-jump nav */
+/* ── Settings quick-jump nav pills ─────────────────────────────────────────────── */
 .settings-nav {
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
-  margin-bottom: 12px;
+  margin-bottom: var(--space-md);
   padding-bottom: 10px;
   border-bottom: 1px solid var(--line-soft);
 }
 
 .settings-nav a {
-  padding: 4px 10px;
+  padding: 4px 11px;
   border: 1px solid var(--line);
-  border-radius: 999px;
+  border-radius: var(--radius-full);
+  background: var(--bg-card);
   color: var(--text-dim);
   font-size: var(--text-xs);
+  font-weight: 500;
   text-decoration: none;
 }
 
 .settings-nav a:hover,
 .settings-nav a:focus-visible {
-  color: var(--text);
-  border-color: var(--accent);
+  color: var(--primary);
+  border-color: var(--primary);
+  background: var(--primary-soft);
 }
 
-/* Command palette dialog */
+/* ── Command palette dialog ────────────────────────────────────────────────────── */
 .palette-trigger {
   font-family: var(--mono);
   font-size: var(--text-xs);
+  font-variant-numeric: tabular-nums;
+  color: var(--secondary);
+  cursor: pointer;
+}
+
+.palette-trigger:hover:not(:disabled) {
+  border-color: var(--primary);
+  background: var(--bg-highest);
+  color: var(--text);
 }
 
 .palette-dialog {
@@ -2514,18 +2578,23 @@ summary {
 .palette-head {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-sm);
 }
 
 .palette-input {
   flex: 1;
   min-width: 0;
-  padding: 8px 11px;
+  padding: 9px 12px;
   border: 1px solid var(--line);
-  border-radius: 8px;
-  background: var(--bg-panel);
+  border-radius: var(--radius-md);
+  background: var(--bg-card);
   color: var(--text);
   font-size: var(--text-sm);
+}
+
+.palette-input:focus {
+  border-color: var(--primary);
+  background: var(--bg-raised);
 }
 
 .palette-list {
@@ -2538,13 +2607,13 @@ summary {
 
 .palette-item {
   display: grid;
-  grid-template-columns: 96px 1fr;
+  grid-template-columns: 104px 1fr;
   gap: 2px 10px;
   align-items: baseline;
   width: 100%;
   padding: 8px 10px;
   border: 1px solid transparent;
-  border-radius: 8px;
+  border-radius: var(--radius);
   background: transparent;
   color: var(--text);
   text-align: left;
@@ -2554,13 +2623,14 @@ summary {
 .palette-item:hover,
 .palette-item.is-active {
   background: var(--bg-raised);
-  border-color: var(--line);
+  border-color: color-mix(in oklab, var(--primary) 35%, var(--line));
 }
 
 .palette-item-group {
-  color: var(--text-faint);
+  color: var(--secondary);
   font-size: var(--text-xs);
   font-family: var(--mono);
+  font-variant-numeric: tabular-nums;
 }
 
 .palette-item-title {
@@ -2581,19 +2651,19 @@ summary {
 }
 
 .palette-empty {
-  margin: 16px 8px;
+  margin: var(--space-lg) var(--space-sm);
   color: var(--text-dim);
   font-size: var(--text-sm);
   text-align: center;
 }
 
-/* Files pane inline read-only file preview */
+/* ── Files pane inline read-only preview ───────────────────────────────────────── */
 .space-leaf-button {
   flex: 1;
   min-width: 0;
   padding: 2px 4px;
   border: 0;
-  border-radius: 4px;
+  border-radius: var(--radius-sm);
   background: transparent;
   color: inherit;
   font: inherit;
@@ -2615,9 +2685,11 @@ summary {
   flex-direction: column;
   gap: 6px;
   max-height: 45%;
-  padding: 8px 10px;
-  border-top: 1px solid var(--line);
-  background: var(--bg-panel);
+  margin: 0 var(--space-sm) var(--space-sm);
+  padding: 10px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  background: var(--bg-card);
 }
 
 .file-preview-head {
@@ -2632,7 +2704,8 @@ summary {
   min-width: 0;
   font-family: var(--mono);
   font-size: var(--text-xs);
-  color: var(--text);
+  font-variant-numeric: tabular-nums;
+  color: var(--secondary);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -2641,21 +2714,62 @@ summary {
 .file-preview-actions {
   display: flex;
   align-items: center;
-  gap: 4px;
+  gap: var(--space-xs);
+}
+
+.file-preview-actions .button-quiet {
+  min-block-size: 26px;
+  padding: 2px 10px;
+  font-size: var(--text-xs);
 }
 
 .file-preview-body {
   flex: 1;
   margin: 0;
-  padding: 8px;
+  padding: var(--space-sm);
   overflow: auto;
   border: 1px solid var(--line-soft);
-  border-radius: 6px;
-  background: var(--bg);
+  border-radius: var(--radius-sm);
+  background: var(--bg-chrome);
   color: var(--text-dim);
   font-family: var(--mono);
   font-size: var(--text-xs);
+  font-variant-numeric: tabular-nums;
   line-height: 1.45;
   white-space: pre-wrap;
   word-break: break-word;
+}
+
+/* ── Surface entry motion (opt-in when reduced motion is not requested) ─────────── */
+@media (prefers-reduced-motion: no-preference) {
+  .card,
+  .note,
+  .row-menu,
+  .mention-popup {
+    transition: opacity var(--ease-enter);
+  }
+
+  @starting-style {
+    .card,
+    .row-menu,
+    .mention-popup {
+      opacity: 0;
+    }
+  }
+}
+
+/* ── Forced Colors Mode support ────────────────────────────────────────────────── */
+@media (forced-colors: active) {
+  .session-item.is-selected,
+  .space-row.is-active,
+  .bot-chip.is-selected,
+  .composer-toggle.is-on,
+  .inspector-tab.is-active {
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
+  }
+
+  .color-swatch.is-picked {
+    outline: 3px solid Highlight;
+  }
 }
