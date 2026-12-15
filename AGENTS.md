@@ -393,6 +393,20 @@ listed, and each one is here because a build got it wrong once.
     reads back where the cursor is, how far the transcript is from its newest row, and
     what the folded line says, because none of the three survives being assumed.
 
+    **And the pane scrolls, never the window.** A window that owns its own scroll regions
+    must not be scrollable itself, so `html`, `body` and `#root` carry `overflow: hidden` —
+    and the failure that earned it looked like the app coming apart rather than like one
+    element in the wrong place. The 1px live region beside a copy button is
+    `position: absolute`, no element between it and the shell established a containing
+    block for it, so it was laid out against the viewport: it escaped the transcript's
+    scroll clip, sat below the window, and grew the document to **2384px in a 743px
+    window**. The whole app then scrolled up under the title bar with a screen of empty
+    surface below the status bar, and "can go quite far" was the only symptom. `.transcript`
+    therefore carries `position: relative`, so an absolutely positioned child belongs to
+    the pane that scrolls it, and `verify` asserts the document and the window are the same
+    height after a turn long enough to have something below the fold — the check fails at
+    2384px without the fix, which is what makes it worth its line.
+
 33. **A conversation's name and its archiving are facts in its own log; deleting it is
     the one rewrite.** A rename appends `session.renamed` and the newest one wins; an
     archive appends `session.archived` and the opposite fact brings it back. Both are

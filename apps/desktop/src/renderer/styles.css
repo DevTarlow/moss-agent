@@ -212,11 +212,21 @@
   box-sizing: border-box;
 }
 
+/*
+ * The window is exactly the viewport, and nothing can make it taller.
+ *
+ * `overflow` here is the guard, not the fix: the pane that scrolled grew the document to
+ * 875px in a 743px window, and the app could be pulled up under the title bar leaving a
+ * screen of empty surface below the status bar. Any window that owns its own scrolling
+ * needs the document to be unable to scroll at all, because the failure looks like the app
+ * breaking rather than like one element in the wrong place.
+ */
 html,
 body,
 #root {
   height: 100%;
   margin: 0;
+  overflow: hidden;
 }
 
 body {
@@ -536,7 +546,17 @@ a {
 }
 
 /* ── Main conversation stage & empty-state cards ───────────────────────────────── */
+/*
+ * `position: relative` is load bearing rather than decorative.
+ *
+ * An absolutely positioned box is clipped by, and scrolls with, its own containing block.
+ * The live region beside a copy button is 1px and `clip-path`-hidden, and with nothing
+ * positioned between it and the shell it was laid out against the viewport: it escaped the
+ * pane's scroll clip, sat 132px below the window, and grew the document to 875px in a
+ * 743px window, so the whole app scrolled up under the title bar.
+ */
 .transcript {
+  position: relative;
   flex: 1;
   min-height: 0;
   overflow-y: auto;

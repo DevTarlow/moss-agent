@@ -1099,6 +1099,12 @@ try {
               inRow: stamp.closest('.row') !== null,
             },
         headings: document.querySelectorAll('.transcript .day-break').length,
+        // The window itself, which must never be the thing that scrolls.
+        page: {
+          scrollHeight: document.scrollingElement.scrollHeight,
+          clientHeight: document.scrollingElement.clientHeight,
+          scrollTop: document.scrollingElement.scrollTop,
+        },
       });
     })()`),
   );
@@ -1152,6 +1158,20 @@ try {
   check(
     composed.headings >= 1,
     'the transcript named no day above its messages',
+  );
+
+  /*
+   * The window is the viewport, and only the panes inside it scroll.
+   *
+   * An absolutely positioned box that lands below its scroller — the 1px live region beside
+   * a copy button, in the build that shipped before this check — grows the document instead
+   * of being clipped, and the whole app can then be pulled up under the title bar with a
+   * screen of empty surface below the status bar. Both numbers come off the running window,
+   * after a turn long enough that there is something below the fold to escape.
+   */
+  check(
+    composed.page.scrollHeight === composed.page.clientHeight,
+    `the document was ${String(composed.page.scrollHeight)}px tall in a ${String(composed.page.clientHeight)}px window, so the app can be scrolled off itself`,
   );
 
   /*
@@ -1971,6 +1991,10 @@ try {
   console.log(
     'composer   ',
     `cursor held during and after the turn, ${String(composed.bottomGap)}px from the end, thinking folded as “${String(composed.folded?.label)}”`,
+  );
+  console.log(
+    'page       ',
+    `document ${String(composed.page.scrollHeight)}px in a ${String(composed.page.clientHeight)}px window, so the shell owns the scrolling`,
   );
   console.log(
     'stamps     ',
