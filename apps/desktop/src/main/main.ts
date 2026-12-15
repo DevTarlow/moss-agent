@@ -1126,8 +1126,24 @@ ipcMain.handle(
             : (bot.defaultSpaceId ??
               current.activeSpaceId ??
               current.spaces[0]?.id);
+        /*
+         * A new conversation's id is chosen here rather than inside the engine, and the
+         * window is told before the turn writes anything.
+         *
+         * `turn.start` answers when the turn is over, so a window that waited for the
+         * answer learned the id at the worst possible moment: the first exchange of
+         * every new conversation was drawn all at once, after it finished, because each
+         * event of that turn had arrived for a conversation the window had not opened
+         * and was filtered out. The id travels down the same event channel as those
+         * events and one step ahead of them, which is what lets the window adopt the
+         * conversation synchronously and draw the turn as it happens.
+         */
+        const openedId = sessionId ?? randomUUID();
+        if (sessionId === undefined) {
+          broadcast({type: 'session.opened', sessionId: openedId});
+        }
         const started = await turn.start({
-          ...(sessionId === undefined ? {} : {sessionId}),
+          sessionId: openedId,
           ...(spaceId === undefined ? {} : {spaceId}),
           botId: bot.id,
           agentName: bot.name,

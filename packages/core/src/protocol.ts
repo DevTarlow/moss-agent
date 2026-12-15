@@ -492,6 +492,16 @@ export type AgentUiEvent =
       command: 'new-conversation' | 'find-conversation' | 'command-palette';
     }
   | {type: 'session.changed'; sessionId: string}
+  /*
+   * The conversation a new message created, sent before that turn's first event.
+   *
+   * `turn.start` answers when the turn is *over*, so a window that waited for it drew
+   * the first exchange of every new conversation all at once, a moment after it
+   * finished — the header still saying "New conversation" and the transcript still
+   * saying nothing had been said while the answer streamed to a conversation nothing
+   * was looking at.
+   */
+  | {type: 'session.opened'; sessionId: string}
   | {
       type: 'turn.delta';
       sessionId: string;

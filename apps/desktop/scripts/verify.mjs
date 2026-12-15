@@ -38,6 +38,14 @@ const LONG_MESSAGE = [
   ...Array.from({length: 40}, (_, index) => `line ${String(index + 2)}.`),
 ].join('\n');
 
+/**
+ * The first thing said in a conversation started from the composer.
+ *
+ * A word nothing else in the run writes, because the check below asks the transcript
+ * whether it is on screen and the seeded conversations are full of ordinary sentences.
+ */
+const DRAFT_MESSAGE = 'A draft, drawn while it answers.';
+
 const sleep = cdp.sleep;
 const evaluate = (expression) => cdp.evaluate(DEBUG_PORT, expression);
 const waitForWindow = () => cdp.waitForWindow(DEBUG_PORT, TIMEOUT_MS);
@@ -1551,6 +1559,85 @@ try {
     'clicking a file in the Files pane did not open the inline preview',
   );
 
+  /*
+   * A new conversation is the conversation on screen from the moment it is sent.
+   *
+   * The window learned which conversation its message had landed in only when
+   * `turn.start` answered, which is when the turn is over — so the first exchange of
+   * every new conversation was drawn all at once, a moment after it finished, and the
+   * window showed "New conversation" over a transcript saying nothing had been said
+   * while the answer streamed into a conversation nothing was looking at. This clicks
+   * the rail's own New conversation row, types, presses Enter, and looks *during* the
+   * turn: a check made afterwards passes either way.
+   */
+  const draft = JSON.parse(
+    await evaluate(`(async () => {
+      const wait = (ms) => new Promise((ready) => setTimeout(ready, ms));
+      const button = document.querySelector('.pane-rail .rail-new-in');
+      if (button === null) return JSON.stringify({found: false});
+      button.click();
+      await wait(150);
+      /* Rows rather than the empty state's sentence: a draft draws no row at all. */
+      const rows = () => document.querySelectorAll('.transcript .row').length;
+      const empty = rows();
+      const box = document.querySelector('.composer textarea');
+      if (box === null) return JSON.stringify({found: true, box: false, empty});
+      box.focus();
+      const setter = Object.getOwnPropertyDescriptor(
+        HTMLTextAreaElement.prototype,
+        'value',
+      ).set;
+      setter.call(box, ${JSON.stringify(DRAFT_MESSAGE)});
+      box.dispatchEvent(new Event('input', {bubbles: true}));
+      box.dispatchEvent(
+        new KeyboardEvent('keydown', {key: 'Enter', bubbles: true}),
+      );
+      await wait(260);
+      const said = (text) =>
+        document.querySelector('.transcript')?.textContent?.includes(text) === true;
+      const during = {
+        typed: said(${JSON.stringify(DRAFT_MESSAGE)}),
+        rows: rows(),
+        title: document.querySelector('.chat-title')?.textContent ?? '',
+      };
+      await wait(2400);
+      return JSON.stringify({
+        found: true,
+        box: true,
+        empty,
+        during,
+        after: {
+          title: document.querySelector('.chat-title')?.textContent ?? '',
+          current: document.querySelectorAll(
+            '.pane-rail .session-open[aria-current="page"]',
+          ).length,
+          said: said(${JSON.stringify(DRAFT_MESSAGE)}),
+        },
+      });
+    })()`),
+  );
+  check(draft.found === true, 'the rail has no New conversation row');
+  check(draft.box === true, 'the window has no composer');
+  check(draft.empty === 0, `a new conversation started with ${String(draft.empty)} rows in it`);
+  check(
+    draft.during?.typed === true,
+    `the message just sent was not on screen while its turn ran (${JSON.stringify(draft.during)})`,
+  );
+  check(
+    typeof draft.during?.rows === 'number' && draft.during.rows > 0,
+    `the transcript was still empty 260ms into the first turn (${JSON.stringify(draft.during)})`,
+  );
+  check(
+    typeof draft.after?.title === 'string' &&
+      draft.after.title !== 'New conversation',
+    `the header still said ${JSON.stringify(draft.after?.title)} after the turn`,
+  );
+  check(
+    draft.after?.current === 1,
+    `the rail marked ${String(draft.after?.current)} rows as the conversation on screen`,
+  );
+  check(draft.after?.said === true, 'the new conversation lost its first message');
+
   console.log(
     'palette    ',
     `modal opened (${String(phase24.itemCount)} items, focused input), ${String(phase24.tabs.length)} inspector tabs, ${String(phase24.searchHits)} search hits, file preview ${String(phase24.previewVisible)}`,
@@ -1608,6 +1695,10 @@ try {
   console.log(
     'stamps     ',
     `“${String(composed.stamped?.text)}” under ${String(composed.headings)} day heading(s), tooltip “${String(composed.stamped?.title)}”`,
+  );
+  console.log(
+    'new draft  ',
+    `${String(draft.during?.rows)} rows 260ms into the first turn, titled “${String(draft.after?.title)}” and current in the rail`,
   );
   console.log(
     'scrolled up',

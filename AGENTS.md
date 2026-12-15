@@ -525,6 +525,29 @@ listed, and each one is here because a build got it wrong once.
     endpoint. Its snippet is the only place a model sees what a link says without fetching
     it, which is why the job below had to count a search result as evidence.
 
+40. **A new conversation's id is named before its turn runs, and the window adopts it
+    the moment it hears it.** `turn.start` answers when the turn is *over*, so the window
+    used to learn which conversation its message had landed in at the end of the first
+    turn — and until then the header said "New conversation" over a transcript saying
+    nothing had been said, while every event of that turn arrived for an id the window
+    had not opened and was dropped by the filter that keeps other conversations out. The
+    first exchange of every new conversation was therefore drawn all at once, a moment
+    after it finished, which is the one moment nobody is still watching. Main now picks
+    the id (`randomUUID`, the shape `isSessionId` is written for), announces it as
+    `session.opened` down the same event channel as the turn's own events and one step
+    ahead of them, and passes it to `turn.start`; the window adopts it synchronously in
+    the listener, before the filter, because a `sessions.get` round trip there would
+    either miss events already broadcast or overwrite the ones on screen with a copy read
+    a moment ago. **Only a draft adopts one**: an existing conversation sends its own id,
+    and `session.opened` is broadcast from the `turn.start` IPC case alone, never from the
+    scheduled and channel turns that create conversations too — a window that adopted the
+    first `session.created` it saw would jump to somebody's schedule running in the
+    background. The fallback `open(started.sessionId)` in `send` stays for a window that
+    missed the announcement, and it is the reason the bug looked like a slow turn rather
+    than a lost conversation. `verify` clicks the rail's New conversation row, types,
+    presses Enter and reads the transcript 260ms later — 5 rows with the fix, 0 and the
+    draft title without it — because a check made after the turn passes either way.
+
 ## The phases
 
 Each phase ends in something you can look at, and one commit.

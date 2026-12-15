@@ -272,6 +272,29 @@ export function useAgent() {
         void refresh();
         return;
       }
+      /*
+       * The conversation this window's own draft just became.
+       *
+       * It is adopted here, synchronously and before the filter below, because the turn
+       * that created it is already writing: waiting for `turn.start` to answer would
+       * wait for the whole turn, and every event of it would be dropped as belonging to
+       * a conversation that is not open. Only a draft adopts one — an existing
+       * conversation sends its own id, so main never announces a conversation this
+       * window did not just create.
+       */
+      if (event.type === 'session.opened') {
+        if (selected.current !== undefined) {
+          return;
+        }
+        selected.current = event.sessionId;
+        seen.current = new Set();
+        setSelectedId(event.sessionId);
+        setEvents([]);
+        setGates([]);
+        setQuestions([]);
+        setInterrupted(false);
+        return;
+      }
       if (event.sessionId !== selected.current) {
         return;
       }
@@ -353,6 +376,13 @@ export function useAgent() {
           mode,
           text,
         });
+        /*
+         * The conversation was already adopted while it ran — `session.opened` arrives
+         * before the turn's first event — so this is the fallback for a window that
+         * somehow missed the announcement, not the ordinary path. Reading the transcript
+         * back mid-turn would also be the wrong answer: it replaces the events that are
+         * already on screen with a copy read a moment ago.
+         */
         if (selected.current === undefined) {
           await open(started.sessionId);
         }
