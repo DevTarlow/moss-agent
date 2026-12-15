@@ -158,6 +158,32 @@ listed, and each one is here because a build got it wrong once.
     is a real signal and the turn is reported as failed — and a response that called
     a tool is never silent, because this model returns empty content whenever it
     calls one.
+
+    **And a turn that says it will do something and does not is asked once more with
+    its tools.** The same failure one step later: asked what a file it had just
+    written was about, this model answered "Let me check the song's context to give
+    you an accurate answer." and stopped — 1 step, 0 tool calls, `web_fetch` in the
+    request and unused, stored as a **completed** turn, so the window showed a promise
+    where the answer should have been and nothing said anything was wrong. The
+    contract already forbids the shape ("Do not announce a call: make it"), which is
+    exactly why the rule had to be in code as well: `lastSaid` and `calledSinceSaid`
+    say the turn ended on a sentence with no call after it, and `looksLikeAPromise`
+    reads that sentence — short, opening with an announcement, no `?` and not "let me
+    know", because a sign-off and a question back are answers the person would not
+    want asked again. The continuation is an ordinary `run` over the log (the promise
+    is in it, and a card that paused the turn already has its result in it) carrying a
+    `nudge` the driver sends as the last thing the model reads. It is a **run and not
+    a prose rescue**, because the page a model promised to read is a page only it can
+    fetch: the silent-turn `recover` offers no tools and would answer around the tool.
+    Two boundaries are load bearing. A **second promise is a failure** with code
+    `promise` and its own sentence, not a completion. And a turn that has **already
+    spent its steps** is left as it ended rather than continued, because the budget
+    message is about what the model spent and naming a promise failure on top of it
+    would report the wrong cause. Measured on the conversation that produced the rule:
+    3 continuations, 2 made the fetch they had promised and 1 answered from the lyrics
+    it had already saved, and the 6 replays of the original request that came before
+    it promised none of the time — which is why the rule is a rescue rather than a
+    rewrite of the turn.
 21. **A loop is broken in code.** The same call and arguments a third time is
     refused with a sentence that says what it already tried. The contract asks for
     this; a small model does not do it.

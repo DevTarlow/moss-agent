@@ -294,6 +294,8 @@ export function createOpenAiDriver(options: OpenAiDriverOptions): TurnDriver {
     drainSteer?: () => string[];
     decisions?: readonly {callId: string; confirmed: boolean}[];
     questionAnswers?: readonly {callId: string; answer: string}[];
+    /** The harness's sentence for a continued turn. See `DriverRun.nudge`. */
+    nudge?: string;
   }): AsyncGenerator<DriverEvent> {
     const resolved = await options.config(input.botId);
     if ('problem' in resolved) {
@@ -350,6 +352,21 @@ export function createOpenAiDriver(options: OpenAiDriverOptions): TurnDriver {
         ...(extensions.length === 0 ? {} : {extensions}),
       })) ?? FALLBACK_SYSTEM;
     let working: SessionEvent[] = [...input.history];
+    /*
+     * The harness's own sentence, when this is the continuation of a turn that ended
+     * on a promise. It goes into the conversation this invocation sends and nowhere
+     * else: it is scaffolding around one request, not something either side said.
+     */
+    if (input.nudge !== undefined && input.nudge.trim().length > 0) {
+      working = [
+        ...working,
+        {
+          ...stamp(working),
+          type: 'user.message',
+          text: input.nudge,
+        } as SessionEvent,
+      ];
+    }
     const seen = new Map<string, number>();
     let decisions = input.decisions;
     let questionAnswers = input.questionAnswers;
@@ -860,6 +877,7 @@ export function createOpenAiDriver(options: OpenAiDriverOptions): TurnDriver {
         ...(input.agentName === undefined ? {} : {agentName: input.agentName}),
         ...(input.mode === undefined ? {} : {mode: input.mode}),
         ...(input.drainSteer === undefined ? {} : {drainSteer: input.drainSteer}),
+        ...(input.nudge === undefined ? {} : {nudge: input.nudge}),
       });
     },
     resume(input: DriverResume): AsyncGenerator<DriverEvent> {

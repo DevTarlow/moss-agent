@@ -58,6 +58,66 @@ export interface Budgets {
   timeoutMs: number;
 }
 
+/**
+ * How long a reply may be and still be read as an announcement rather than an answer.
+ *
+ * The one measured was 57 characters: "Let me check the song's context to give you an
+ * accurate answer." A paragraph that opens "Let me" and then answers is a real answer,
+ * so length is the discriminator that keeps this rule off replies it was not written
+ * for. The cap is generous against the observed case and tight against a paragraph.
+ */
+const PROMISE_CAP_CHARS = 240;
+
+/** The openings that announce an action rather than report one. */
+const ANNOUNCEMENT =
+  /^(?:let\s+me|let's|i'll|i\s+will|i'm\s+going\s+to|first,?\s+let\s+me|now,?\s+let\s+me)\b/iu;
+
+/**
+ * Whether a reply is a promise to do something rather than the answer to it.
+ *
+ * A capability of a small model, not a mistake in it: asked about a file it had just
+ * written, this one answered "Let me check the song's context to give you an accurate
+ * answer." and stopped, with the tool to check it offered and one step spent. The
+ * prompt already forbids the shape — "Do not announce a call: make it" — and the reply
+ * still arrived, which is why the rule is also here.
+ *
+ * Three sorts of words are excluded rather than rescued, because each is an answer the
+ * person would not want asked again. A **sign-off** opens the same way and promises
+ * nothing: "Let me know if you want more." A reply that **asks something back** is
+ * still talking to the person, so the `?` decides it. And a **long** reply is an
+ * answer whatever its first three words were.
+ */
+export function looksLikeAPromise(text: string): boolean {
+  const trimmed = text.trim();
+  if (trimmed.length === 0 || trimmed.length > PROMISE_CAP_CHARS) {
+    return false;
+  }
+  if (trimmed.includes('?')) {
+    return false;
+  }
+  if (/^let\s+me\s+know\b/iu.test(trimmed)) {
+    return false;
+  }
+  return ANNOUNCEMENT.test(trimmed);
+}
+
+/**
+ * The sentence a promised turn is asked again with.
+ *
+ * It quotes the promise back, because a model that has forgotten what it said cannot
+ * tell what is missing, and it offers both ways out — make the call, or answer with
+ * what is already there — because the second is often the better answer and a rescue
+ * that demands a call would spend the request it was given on a worse turn.
+ */
+export function continuationFor(promised: string): string {
+  return (
+    `Your last reply was: "${promised.slice(0, PROMISE_CAP_CHARS)}"\n\n` +
+    'You announced that and then stopped without calling a tool, so the turn ended ' +
+    'with a promise instead of an answer. Make the call now if it is still needed, ' +
+    'or answer the question with what you already have.'
+  );
+}
+
 export type EngineUpdate =
   | {type: 'delta'; channel: 'text' | 'reasoning'; text: string}
   | {type: 'event'; event: SessionEvent};
@@ -119,6 +179,14 @@ interface TurnState {
   botId?: string;
   text: string;
   visibleText: boolean;
+  /**
+   * The newest words this turn stored, and whether a call has been offered since.
+   *
+   * Together they answer the one question the end of an invocation has to ask: did
+   * the turn finish on a sentence about work, with no work in it?
+   */
+  lastSaid?: string;
+  calledSinceSaid: boolean;
   /**
    * When the current response's first reasoning token arrived, and how long it
    * took to reach its first word.
@@ -493,6 +561,7 @@ export class TurnEngine {
       ...(params.botId === undefined ? {} : {botId: params.botId}),
       text: '',
       visibleText: false,
+      calledSinceSaid: false,
       steerQueue: [],
     };
     this.active.set(params.sessionId, state);
@@ -546,106 +615,192 @@ export class TurnEngine {
       }
       return state.steerQueue.splice(0, state.steerQueue.length);
     };
-    try {
-      const source =
-        params.mode === 'run'
-          ? this.driver.run({
-              sessionId: params.sessionId,
-              turnId: params.turnId,
-              ...(spaceId === undefined ? {} : {spaceId}),
-              ...(botId === undefined ? {} : {botId}),
-              agentName: params.agentName,
-              mode: turnMode,
-              drainSteer,
-              text: params.text ?? '',
-              history: params.history,
-              signal: state.controller.signal,
-            })
-          : this.driver.resume({
-              sessionId: params.sessionId,
-              turnId: params.turnId,
-              ...(spaceId === undefined ? {} : {spaceId}),
-              ...(botId === undefined ? {} : {botId}),
-              agentName: params.agentName,
-              mode: turnMode,
-              drainSteer,
-              history: params.history,
-              decisions: params.decisions ?? [],
-              ...(params.questionAnswers === undefined
-                ? {}
-                : {questionAnswers: params.questionAnswers}),
-              signal: state.controller.signal,
-            });
+    /*
+     * One invocation, and one continuation if the first ended on a promise.
+     *
+     * A promise is asked for again with its tools rather than answered for it: the
+     * page it said it would fetch is a page only it can fetch. `nudge` is both the
+     * reason for the next pass and the guard against a third — a model that promises
+     * twice is reported, not asked a third time, because the second silence is a real
+     * signal and so is the second promise.
+     */
+    let nudge: string | undefined;
+    for (;;) {
+      let source: AsyncGenerator<DriverEvent>;
+      try {
+        if (nudge !== undefined) {
+          /*
+           * The continuation is an ordinary run over the conversation as the log now
+           * holds it: the promise is in it, any card that paused the turn already has
+           * its result in it, and no decision is left to apply. So the folder, the bot
+           * and the clock are the ones this turn started with, and only the sentence
+           * at the end is new.
+           */
+          source = this.driver.run({
+            sessionId: params.sessionId,
+            turnId: params.turnId,
+            ...(spaceId === undefined ? {} : {spaceId}),
+            ...(botId === undefined ? {} : {botId}),
+            agentName: params.agentName,
+            mode: turnMode,
+            drainSteer,
+            text: '',
+            history: await this.store.read(params.sessionId),
+            nudge,
+            signal: state.controller.signal,
+          });
+        } else if (params.mode === 'run') {
+          source = this.driver.run({
+            sessionId: params.sessionId,
+            turnId: params.turnId,
+            ...(spaceId === undefined ? {} : {spaceId}),
+            ...(botId === undefined ? {} : {botId}),
+            agentName: params.agentName,
+            mode: turnMode,
+            drainSteer,
+            text: params.text ?? '',
+            history: params.history,
+            signal: state.controller.signal,
+          });
+        } else {
+          source = this.driver.resume({
+            sessionId: params.sessionId,
+            turnId: params.turnId,
+            ...(spaceId === undefined ? {} : {spaceId}),
+            ...(botId === undefined ? {} : {botId}),
+            agentName: params.agentName,
+            mode: turnMode,
+            drainSteer,
+            history: params.history,
+            decisions: params.decisions ?? [],
+            ...(params.questionAnswers === undefined
+              ? {}
+              : {questionAnswers: params.questionAnswers}),
+            signal: state.controller.signal,
+          });
+        }
 
-      for await (const event of source) {
-        if (event.type === 'done') {
-          break;
+        for await (const event of source) {
+          if (event.type === 'done') {
+            break;
+          }
+          await this.consume(event, params, state);
+          if (state.failure !== undefined) {
+            state.controller.abort();
+            break;
+          }
+          if (state.controller.signal.aborted) {
+            break;
+          }
         }
-        await this.consume(event, params, state);
-        if (state.failure !== undefined) {
-          state.controller.abort();
-          break;
-        }
-        if (state.controller.signal.aborted) {
-          break;
+      } catch (error) {
+        if (!state.controller.signal.aborted) {
+          state.failure = {message: describeError(error)};
         }
       }
-    } catch (error) {
-      if (!state.controller.signal.aborted) {
-        state.failure = {message: describeError(error)};
-      }
-    }
 
-    if (state.timedOut) {
-      await this.end(params, state, 'timeout');
-      return;
-    }
-    if (state.failure !== undefined) {
-      await this.end(
-        params,
-        state,
-        'failed',
-        state.failure.message,
-        state.failure.code,
-      );
-      return;
-    }
-    if (state.controller.signal.aborted) {
-      await this.end(params, state, 'aborted');
-      return;
-    }
-    if (state.gates.size > 0 || state.questions.size > 0) {
-      /*
-       * Waiting is a real outcome, not a completion. The cards are in the log, and
-       * leaving the turn without a terminal event is what makes a reload show the
-       * same cards and a new message abandon them.
-       */
-      return;
-    }
-    if (!state.visibleText) {
-      /*
-       * A turn that offered no words and no card is a failure, but before it is
-       * reported the model is asked once more with its own reasoning handed back:
-       * in the observed failure the answer existed and had only been put in the
-       * private channel. The rescue runs here, inside the invocation, because
-       * `active` is the one-turn lock — releasing it first would let another turn
-       * write to this conversation while the rescue was still running.
-       */
-      const rescued = await this.rescue(params, state);
-      if (rescued) {
-        await this.end(params, state, 'completed');
+      if (state.timedOut) {
+        await this.end(params, state, 'timeout');
         return;
       }
-      await this.end(
-        params,
-        state,
-        'failed',
-        'The model returned no reply. Try again, or rephrase the request.',
-        'silent',
-      );
+      if (state.failure !== undefined) {
+        await this.end(
+          params,
+          state,
+          'failed',
+          state.failure.message,
+          state.failure.code,
+        );
+        return;
+      }
+      if (state.controller.signal.aborted) {
+        await this.end(params, state, 'aborted');
+        return;
+      }
+      if (state.gates.size > 0 || state.questions.size > 0) {
+        /*
+         * Waiting is a real outcome, not a completion. The cards are in the log, and
+         * leaving the turn without a terminal event is what makes a reload show the
+         * same cards and a new message abandon them.
+         */
+        return;
+      }
+      if (!state.visibleText) {
+        /*
+         * A turn that offered no words and no card is a failure, but before it is
+         * reported the model is asked once more with its own reasoning handed back:
+         * in the observed failure the answer existed and had only been put in the
+         * private channel. The rescue runs here, inside the invocation, because
+         * `active` is the one-turn lock — releasing it first would let another turn
+         * write to this conversation while the rescue was still running.
+         */
+        const rescued = await this.rescue(params, state);
+        if (rescued) {
+          await this.end(params, state, 'completed');
+          return;
+        }
+        await this.end(
+          params,
+          state,
+          'failed',
+          'The model returned no reply. Try again, or rephrase the request.',
+          'silent',
+        );
+        return;
+      }
+
+      /*
+       * Words that announce a call, with no call after them, are a promise rather
+       * than an answer: "Let me check the song's context" was stored as a completed
+       * turn, 1 step and 0 tool calls, while the page it had decided to read was
+       * never read. So the turn is asked again, with the tools it promised to use.
+       */
+      const promised = this.promiseSaid(state);
+      if (promised !== undefined) {
+        if (nudge !== undefined) {
+          await this.end(
+            params,
+            state,
+            'failed',
+            'It said what it was going to do and then stopped without doing it, ' +
+              'twice. Nothing above it was done. Name the file or the page you ' +
+              'mean, or ask again.',
+            'promise',
+          );
+          return;
+        }
+        if (state.steps >= state.budgets.maxSteps) {
+          /*
+           * The continuation is another request, and this turn has no room for one.
+           * Its words stay as said: the budget message is about what the model spent,
+           * and inventing a promise failure on top of it would name the wrong cause.
+           */
+          await this.end(params, state, 'completed');
+          return;
+        }
+        nudge = continuationFor(promised);
+        continue;
+      }
+
+      await this.end(params, state, 'completed');
       return;
     }
-    await this.end(params, state, 'completed');
+  }
+
+  /**
+   * The sentence this turn ended on, when it announced work it never did.
+   *
+   * Both halves are facts the engine keeps: what was last stored as this turn's words,
+   * and whether a call was offered after them. The reading of the words is
+   * `looksLikeAPromise`'s, and it is deliberately narrow — a wrong rescue costs a
+   * request, but a rule that fires on real answers would teach the model to distrust
+   * every short reply.
+   */
+  private promiseSaid(state: TurnState): string | undefined {
+    if (state.calledSinceSaid || state.lastSaid === undefined) {
+      return undefined;
+    }
+    return looksLikeAPromise(state.lastSaid) ? state.lastSaid : undefined;
   }
 
   /**
@@ -804,11 +959,14 @@ export class TurnEngine {
         ]);
         state.visibleText = true;
         state.text = '';
+        state.lastSaid = text;
+        state.calledSinceSaid = false;
         return;
       }
       case 'tool.call': {
         this.chargeOnce(state, event.callId);
         state.calls.set(event.callId, event.tool);
+        state.calledSinceSaid = true;
         await this.append(sessionId, [
           {
             ...this.base(sessionId),
@@ -842,6 +1000,7 @@ export class TurnEngine {
       case 'approval.request': {
         this.chargeOnce(state, event.callId);
         state.gates.add(event.callId);
+        state.calledSinceSaid = true;
         await this.append(sessionId, [
           {
             ...this.base(sessionId),
@@ -859,6 +1018,7 @@ export class TurnEngine {
       case 'question.request': {
         this.chargeOnce(state, event.callId);
         state.questions.add(event.callId);
+        state.calledSinceSaid = true;
         await this.append(sessionId, [
           {
             ...this.base(sessionId),

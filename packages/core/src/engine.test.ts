@@ -4,7 +4,7 @@ import {join} from 'node:path';
 import {afterEach, beforeEach, describe, expect, it} from 'vitest';
 
 import type {DriverEvent, TurnDriver} from './driver.js';
-import {TurnBusyError, TurnEngine} from './engine.js';
+import {TurnBusyError, TurnEngine, looksLikeAPromise} from './engine.js';
 import {pendingGatesIn} from './events.js';
 import {FileSessionStore, SessionLogError} from './store.js';
 
@@ -205,6 +205,110 @@ describe('a turn', () => {
     const {sessionId} = await turnEngine.start({text: 'Anything?'});
     const last = (await store.read(sessionId)).at(-1);
     expect(last).toMatchObject({type: 'turn.failed', code: 'silent'});
+  });
+});
+
+describe('a turn that ended on a promise', () => {
+  /*
+   * The observed failure: asked what a file it had just written was about, the model
+   * answered "Let me check the song's context to give you an accurate answer." and
+   * stopped — 1 step, 0 tool calls, stored as a completed turn. The page was never
+   * read and the person was told nothing was wrong.
+   */
+  const PROMISE = 'Let me check the song\u2019s context to give you an accurate answer.';
+
+  /** A driver that promises on its first invocation and answers on the second. */
+  function promisingDriver(options: {answers: boolean}): {
+    driver: TurnDriver;
+    nudges: Array<string | undefined>;
+  } {
+    const nudges: Array<string | undefined> = [];
+    const driver: TurnDriver = {
+      async *run(input) {
+        nudges.push(input.nudge);
+        yield {type: 'step'};
+        if (input.nudge === undefined) {
+          yield {type: 'message', text: PROMISE};
+          yield {type: 'done'};
+          return;
+        }
+        yield {
+          type: 'message',
+          text: options.answers
+            ? 'It is a love song about total devotion.'
+            : 'Let me fetch the page now.',
+        };
+        yield {type: 'done'};
+      },
+      async *resume() {
+        yield {type: 'step'};
+        yield {type: 'done'};
+      },
+    };
+    return {driver, nudges};
+  }
+
+  it('asks once more, and stores the answer it should have given', async () => {
+    const {driver, nudges} = promisingDriver({answers: true});
+    const {engine: turnEngine, store} = engine(driver);
+    const {sessionId} = await turnEngine.start({text: 'What is that about?'});
+
+    const events = await store.read(sessionId);
+    expect(nudges).toHaveLength(2);
+    expect(nudges[1]).toContain('You announced that and then stopped');
+    expect(events.filter((event) => event.type === 'assistant.message')).toHaveLength(2);
+    expect(events.at(-1)).toMatchObject({type: 'turn.completed'});
+    const answer = events.at(-2);
+    expect(answer?.type === 'assistant.message' ? answer.text : '').toContain(
+      'love song',
+    );
+  });
+
+  it('reports a second promise rather than calling the turn finished', async () => {
+    const {driver, nudges} = promisingDriver({answers: false});
+    const {engine: turnEngine, store} = engine(driver);
+    const {sessionId} = await turnEngine.start({text: 'What is that about?'});
+
+    const last = (await store.read(sessionId)).at(-1);
+    expect(nudges).toHaveLength(2);
+    expect(last).toMatchObject({type: 'turn.failed', code: 'promise'});
+    const said = last?.type === 'turn.failed' ? last.message : '';
+    expect(said).toContain('stopped without doing it');
+  });
+
+  it('leaves a short answer that opens the same way alone', async () => {
+    const {engine: turnEngine, store} = engine(
+      fixedDriver({
+        run: [
+          {type: 'step'},
+          {type: 'message', text: 'Let me know if you want the whole album.'},
+          {type: 'done'},
+        ],
+      }),
+    );
+    const {sessionId} = await turnEngine.start({text: 'Thanks'});
+    const events = await store.read(sessionId);
+    expect(events.at(-1)).toMatchObject({type: 'turn.completed'});
+    expect(events.filter((event) => event.type === 'assistant.message')).toHaveLength(1);
+  });
+});
+
+describe('the words that count as a promise', () => {
+  it('reads an announcement with no answer behind it', () => {
+    expect(looksLikeAPromise('Let me check that page for you.')).toBe(true);
+    expect(looksLikeAPromise("I'll search for the lyrics first.")).toBe(true);
+    expect(looksLikeAPromise("Let me check the song\u2019s context.")).toBe(true);
+  });
+
+  it('leaves a sign-off, a question and a paragraph alone', () => {
+    expect(looksLikeAPromise('Let me know if you want more.')).toBe(false);
+    expect(looksLikeAPromise('Let me see \u2014 which file did you mean?')).toBe(false);
+    expect(
+      looksLikeAPromise(
+        `Let me explain what the song is about. ${'It is a love song. '.repeat(20)}`,
+      ),
+    ).toBe(false);
+    expect(looksLikeAPromise('It is a love song about devotion.')).toBe(false);
   });
 });
 

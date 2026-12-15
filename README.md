@@ -81,6 +81,8 @@ Moss Agent gives the model nine built-in tools by default. Shell execution and e
 
 Large file reads cap automatically based on the server's context window and report the next line number to continue from. Whole-file overwrites (`write_file`) are refused on files larger than one read so nothing gets truncated; `edit_file` handles targeted edits on large files.
 
+A turn that announces work and then stops without doing it — "Let me check that page" with no page fetched — is asked once more with its tools, and reported as a failed turn if it does it twice. A promise is never shown as an answer.
+
 ### Workspace instructions and skills
 
 If a Space has an `AGENTS.md` at its root, its contents are added to the system prompt (capped at 2,000 characters, with a note pointing to `read_file` for the rest). Any `.agents/skills/<name>/SKILL.md` files in the Space are listed by name and description so the model can read them when needed.

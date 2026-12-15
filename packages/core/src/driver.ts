@@ -42,6 +42,15 @@ export interface DriverRun {
   text: string;
   /** The conversation as it stood before this turn, oldest first. */
   history: readonly SessionEvent[];
+  /**
+   * A sentence from the harness, sent as the last thing the model reads.
+   *
+   * Only the continuation of a turn that ended on a promise carries one: the model
+   * announced a call and made none, so it is told that in words and given the tools
+   * again. It is not a stored event — the person never said it, and a log that
+   * recorded it as theirs would be a conversation claiming words nobody spoke.
+   */
+  nudge?: string;
   /** Optional turn mode (`plan` restricts offered tools to read-only). */
   mode?: TurnMode;
   /** Drains any mid-turn follow-up messages the person sent while running. */

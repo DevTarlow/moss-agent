@@ -300,3 +300,57 @@ describe('Phase 18 hardening', () => {
     expect(JSON.stringify(server.sent[1])).toContain('also keep it short');
   });
 });
+
+describe('the nudge a continued turn carries', () => {
+  /** One run whose events are collected, with the nudge when a test gives one. */
+  async function runWith(
+    options: OpenAiDriverOptions,
+    nudge?: string,
+  ): Promise<DriverEvent[]> {
+    const driver = createOpenAiDriver(options);
+    const events: DriverEvent[] = [];
+    for await (const event of driver.run({
+      sessionId: 's',
+      turnId: 't',
+      text: '',
+      history: [],
+      ...(nudge === undefined ? {} : {nudge}),
+      signal: new AbortController().signal,
+    })) {
+      events.push(event);
+    }
+    return events;
+  }
+
+  it('sends it as the last thing the model reads', async () => {
+    const server = fakeServer([JSON.stringify([say('Here it is.')])]);
+    await runWith(
+      {
+        config: async () => ({url: 'http://x/v1'}),
+        workspaceRoot: async () => root,
+        fetchImpl: server.fetchImpl,
+      },
+      'You announced that and then stopped without calling a tool.',
+    );
+
+    const messages = server.sent[0]?.messages as Array<{
+      role: string;
+      content: string;
+    }>;
+    const last = messages.at(-1);
+    expect(last?.role).toBe('user');
+    expect(last?.content).toContain('You announced that');
+  });
+
+  it('sends nothing extra when there is no promise to continue', async () => {
+    const server = fakeServer([JSON.stringify([say('Here it is.')])]);
+    await runWith({
+      config: async () => ({url: 'http://x/v1'}),
+      workspaceRoot: async () => root,
+      fetchImpl: server.fetchImpl,
+    });
+
+    const messages = server.sent[0]?.messages as Array<{role: string}>;
+    expect(messages.some((message) => message.role === 'user')).toBe(false);
+  });
+});
