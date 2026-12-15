@@ -393,8 +393,8 @@ describe('plugin-web', () => {
       expect(result.ok).toBe(true);
       const text = String(result.result);
       expect(text).toContain('truncated');
-      expect(text).toContain('response body capped at 32768 bytes');
-      // 32 KB cap at 4 KB per pull: reading stopped well before the end.
+      expect(text).toContain('response body capped at 262144 bytes');
+      // 256 KB ceiling at 4 KB per pull: reading stopped well before the end.
       expect(pulled).toBeLessThan(128);
       const bodyPart = text.slice(
         text.indexOf('\n\n') + 2,
@@ -407,11 +407,86 @@ describe('plugin-web', () => {
     }
   });
 
+  it('extracts text from a page whose words sit past sixty-four kilobytes of chrome', async () => {
+    /*
+     * The reference failure: these are the proportions of a lyric page, where the
+     * first 64 KB is scripts and base64 fonts and the sentence somebody asked for is
+     * behind all of it. Capping the raw body put the cut inside the chrome, so every
+     * fetch returned navigation. Read, extract, then cap.
+     */
+    const chrome = `<script>${'const track = 1;'.repeat(6000)}</script>`;
+    const paragraph = '<p>One line of a page.</p>';
+    const pages: Record<string, string> = {
+      '/heavy': `<html><head>${chrome}</head><body><p>The words are here.</p></body></html>`,
+      '/scripted': `<html><head>${chrome}</head><body><div id="app"></div></body></html>`,
+      '/long': `<html><body>${paragraph.repeat(2000)}</body></html>`,
+    };
+    expect(pages['/heavy']!.length).toBeGreaterThan(64 * 1024);
+
+    const host = new PluginHost();
+    await host.mount(webPlugin, {
+      lookupImpl: async () => [{address: '93.184.216.34'}],
+      fetchImpl: (async (url: string | URL) => {
+        const path = new URL(String(url)).pathname;
+        return new Response(pages[path] ?? '', {
+          status: 200,
+          headers: {'content-type': 'text/html; charset=utf-8'},
+        });
+      }) as typeof fetch,
+    });
+    try {
+      const tool = host
+        .registeredTools()
+        .find((candidate) => candidate.name === 'web_fetch')!;
+
+      const heavy = await tool.execute(
+        {url: 'https://heavy.example/heavy'},
+        toolCtx('', 32_768),
+      );
+      expect(heavy.ok).toBe(true);
+      expect(String(heavy.result)).toContain('The words are here.');
+      expect(String(heavy.result)).not.toContain('const track = 1;');
+
+      // A page that is only scripts says so, rather than looking like a short page.
+      const scripted = await tool.execute(
+        {url: 'https://heavy.example/scripted'},
+        toolCtx('', 32_768),
+      );
+      expect(scripted.ok).toBe(true);
+      expect(String(scripted.result)).toContain('drawn by its own scripts');
+
+      // The context cap applies to the text that came out, not to the bytes read.
+      const long = await tool.execute(
+        {url: 'https://heavy.example/long'},
+        toolCtx('', 16_384),
+      );
+      const longText = String(long.result);
+      const body = longText.slice(
+        longText.indexOf('\n\n') + 2,
+        longText.indexOf('\n\n['),
+      );
+      expect(body.length).toBe(8192);
+      expect(longText).toContain('truncated');
+    } finally {
+      await host.unload(WEB_PLUGIN_NAME);
+    }
+  });
+
   it('strips HTML chrome, blocks redirect to localhost, and only registers web_search when configured', async () => {
     const cleaned = htmlToReadableText(
       '<html><head><style>body{color:red}</style><script>alert(1)</script></head><body><h1>Hello</h1><p>World &amp; friends</p></body></html>',
     );
     expect(cleaned).toBe('Hello\nWorld & friends');
+
+    /*
+     * A body cut mid-block has an opener and no closer. The pair rule cannot match
+     * it, so before this was handled a page came back as its own stylesheet — the
+     * failure a real session hit four times out of five pages fetched.
+     */
+    expect(htmlToReadableText('<p>Kept</p><style>@font-face{src:url(x)}')).toBe('Kept');
+    expect(htmlToReadableText('<p>Kept</p><script>let a = 1;')).toBe('Kept');
+    // Both numeric entity forms, because a page writes its apostrophes one way.
+    expect(htmlToReadableText('<p>it&#x27;s here&#8230;</p>')).toBe("it's here…");
 
     const host = new PluginHost();
     await host.mount(webPlugin, {

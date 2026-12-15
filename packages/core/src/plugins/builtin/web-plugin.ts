@@ -8,6 +8,12 @@
  * IP for the actual connection so a second DNS answer cannot rebind it, strips HTML
  * chrome down to readable plain text, and streams response bodies through a hard
  * byte ceiling.
+ *
+ * The ceiling is on the bytes read, and the context limit is applied to the text
+ * afterwards. Reading first and capping second is the order that matters: a real page
+ * spends most of its first sixty-four kilobytes on scripts, styles and base64 fonts,
+ * so a cap applied to the raw body returns navigation and nothing else — four of five
+ * lyric pages in one session came back that way while the words sat past the cut.
  */
 import {lookup as dnsLookup} from 'node:dns/promises';
 import {request as httpRequest} from 'node:http';
@@ -29,6 +35,8 @@ const MAX_WEB_BYTES = 32_768;
 const MIN_WEB_BYTES = 2_048;
 /** Absolute ceiling on anything one request will read, even for search JSON. */
 const MAX_RESPONSE_BYTES = 256 * 1024;
+/** Under this much readable text, a page is reported as script-drawn, not empty. */
+const MIN_READABLE_CHARS = 200;
 
 /** One request whose hostname was resolved and vetted before connecting. */
 export interface PinnedHttpRequest {
@@ -349,6 +357,15 @@ export function htmlToReadableText(html: string): string {
   const withoutChrome = html
     .replace(/<!--[\s\S]*?-->/g, '')
     .replace(/<(script|style|noscript|svg|iframe|template)[^>]*>[\s\S]*?<\/\1>/gi, '')
+    /*
+     * A body cut mid-block leaves the opener with no closer, so the pair rule above
+     * cannot match it and a kilobyte of CSS or minified JavaScript comes out as the
+     * page's own text — in one real session the visible answer was `@font-face` rules
+     * while the words sat past the cut. Nothing tells a reader which block was closed,
+     * so an unclosed one is dropped to the end of the document: chrome is never why
+     * somebody fetched a page.
+     */
+    .replace(/<(script|style|noscript|svg|iframe|template)\b[^>]*>[\s\S]*$/i, '')
     .replace(/<\/?(?:p|div|section|article|main|header|footer|aside|nav|h[1-6]|li|tr|blockquote|pre|br|hr)[^>]*>/gi, '\n')
     .replace(/<[^>]+>/g, ' ');
 
@@ -358,9 +375,23 @@ export function htmlToReadableText(html: string): string {
     .replace(/&lt;/gi, '<')
     .replace(/&gt;/gi, '>')
     .replace(/&quot;/gi, '"')
-    .replace(/&#39;/gi, "'")
+    .replace(/&apos;/gi, "'")
+    .replace(/&mdash;/gi, '—')
+    .replace(/&ndash;/gi, '–')
+    .replace(/&hellip;/gi, '…')
+    .replace(/&[lr]squo;/gi, "'")
+    .replace(/&[lr]dquo;/gi, '"')
+    /*
+     * Both numeric forms, because a page that writes an apostrophe the long way
+     * usually writes it as `&#x27;` — the decimal-only version left `&#x27;` in the
+     * text, and a model that copies a quote out of a result gets a literal entity.
+     */
     .replace(/&#(\d+);/g, (_m, code: string) => {
       const n = Number.parseInt(code, 10);
+      return Number.isFinite(n) && n > 0 && n < 0x110000 ? String.fromCodePoint(n) : '';
+    })
+    .replace(/&#x([0-9a-f]+);/gi, (_m, code: string) => {
+      const n = Number.parseInt(code, 16);
       return Number.isFinite(n) && n > 0 && n < 0x110000 ? String.fromCodePoint(n) : '';
     });
 
@@ -369,6 +400,29 @@ export function htmlToReadableText(html: string): string {
     .map((line) => line.replace(/[ \t]+/g, ' ').trim())
     .filter((line) => line.length > 0)
     .join('\n');
+}
+
+/**
+ * What to say instead of the address the model guessed.
+ *
+ * A 404 is the one failure a model answers by trying the next URL it imagines, which
+ * is how one real turn spent all eight steps on six lyric sites and answered nothing.
+ * So a 404 names the alternative that exists — search when this bot has
+ * `web_search`, the person's link when it does not — rather than repeating that
+ * guessing is discouraged, which was already in the tool's description and was not
+ * what it read.
+ */
+function notFoundOrFailure(
+  status: number,
+  url: string,
+  hasSearch: boolean,
+): string {
+  if (status === 404 || status === 410) {
+    return hasSearch
+      ? `No page exists at ${url} (HTTP ${String(status)}). Search for the right address with web_search rather than guessing another one.`
+      : `No page exists at ${url} (HTTP ${String(status)}). This bot has no search tool, so ask the person for the exact link rather than guessing another address.`;
+  }
+  return `HTTP ${String(status)} from ${url}. Do not guess alternative URLs unless you have an exact link.`;
 }
 
 /** Reads a fetch Response body incrementally and stops at `maxBytes`. */
@@ -686,11 +740,20 @@ export const webPlugin: MossPlugin<WebPluginConfig> = {
   apply(ctx, config) {
     const cfg: WebPluginConfig = config ?? {};
 
+    const searchEndpoint =
+      typeof cfg.searchEndpoint === 'string' ? cfg.searchEndpoint.trim() : '';
+    const hasSearch =
+      searchEndpoint.length > 0 && searchEndpoint.includes('{query}');
+
     ctx.registerTool({
       name: 'web_fetch',
-      description:
-        'Fetch a public http(s) web page or text/JSON document and return clean readable text. ' +
-        'Private networks, localhost, and cloud metadata addresses are blocked.',
+      description: hasSearch
+        ? 'Fetch a public http(s) web page or text/JSON document and return clean readable text. ' +
+          'Find an address with web_search rather than guessing one. ' +
+          'Private networks, localhost, and cloud metadata addresses are blocked.'
+        : 'Fetch a known public http(s) URL and return clean readable text. ' +
+          'This is not a web search tool: do not guess an address, and when you have no exact link, ask the person for one. ' +
+          'Private networks, localhost, and cloud metadata addresses are blocked.',
       parameters: z.object({
         url: z.string().url().describe('The public http:// or https:// URL to fetch.'),
       }),
@@ -703,37 +766,45 @@ export const webPlugin: MossPlugin<WebPluginConfig> = {
           MIN_WEB_BYTES,
           Math.min(MAX_WEB_BYTES, readLimitBytes(context.contextTokens)),
         );
-        /*
-         * Raw bytes allowed for the output cap. HTML markup and multi-byte UTF-8
-         * mean the body can be much larger than the readable text returned, so this
-         * leaves headroom while still giving the stream a hard stopping point.
-         */
-        const maxBytes = Math.min(
-          MAX_RESPONSE_BYTES,
-          Math.max(4096, cap * 4),
-        );
         try {
-          const res = await fetchSafe(url, context.signal, cfg, maxBytes);
+          const res = await fetchSafe(
+            url,
+            context.signal,
+            cfg,
+            MAX_RESPONSE_BYTES,
+          );
           if (res.status < 200 || res.status >= 300) {
-            return failed(`HTTP ${String(res.status)} from ${res.url}`);
+            return failed(notFoundOrFailure(res.status, res.url, hasSearch));
           }
           const cleaned = res.contentType.includes('html')
             ? htmlToReadableText(res.body)
             : res.body.trim();
           const shown = cleaned.slice(0, cap);
           const omitted = cleaned.length - shown.length;
-          if (omitted > 0 || res.truncated) {
-            const notes: string[] = [];
-            if (omitted > 0) {
-              notes.push(
-                `truncated ${String(omitted)} characters to fit the context window`,
-              );
-            }
-            if (res.truncated) {
-              notes.push(
-                `response body capped at ${String(maxBytes)} bytes`,
-              );
-            }
+          const notes: string[] = [];
+          if (omitted > 0) {
+            notes.push(
+              `truncated ${String(omitted)} characters to fit the context window`,
+            );
+          }
+          if (res.truncated) {
+            notes.push(
+              `response body capped at ${String(MAX_RESPONSE_BYTES)} bytes, so the end of this page was never read`,
+            );
+          }
+          /*
+           * A page whose text is drawn by its own scripts cleans down to its
+           * navigation, and 112 characters of menu reads like a page that had no
+           * content rather than like one that was never going to have any. Saying
+           * which is the difference between the next call being a different page and
+           * the same page again.
+           */
+          if (cleaned.length < MIN_READABLE_CHARS && res.body.length >= 8192) {
+            notes.push(
+              'almost nothing readable came out of this page: its content is drawn by its own scripts, and fetching it again will not change that',
+            );
+          }
+          if (notes.length > 0) {
             return ok(`URL: ${res.url}\n\n${shown}\n\n[${notes.join('; ')}]`);
           }
           return ok(`URL: ${res.url}\n\n${cleaned || '(empty response)'}`);
@@ -745,9 +816,7 @@ export const webPlugin: MossPlugin<WebPluginConfig> = {
       },
     });
 
-    const searchEndpoint =
-      typeof cfg.searchEndpoint === 'string' ? cfg.searchEndpoint.trim() : '';
-    if (searchEndpoint.length > 0 && searchEndpoint.includes('{query}')) {
+    if (hasSearch) {
       ctx.registerTool({
         name: 'web_search',
         description:

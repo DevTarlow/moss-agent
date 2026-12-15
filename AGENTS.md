@@ -478,6 +478,25 @@ listed, and each one is here because a build got it wrong once.
     lookup returns the one vetted address so a second DNS answer cannot rebind it. The
     builtin tests cover IPv6 literals, DNS answers and redirect hops alongside IPv4.
 
+    **And the byte cap is a cap on reading, not on what the model sees.** The order was
+    raw body capped, then HTML cleaned, and a cap applied to markup is a cap applied to
+    nothing the person asked for: one real session fetched six lyric pages, and the words
+    were in four of them, and every result came back as `@font-face` rules or three lines
+    of A–Z navigation, because the first sixty-four kilobytes of a page is scripts, styles
+    and base64 fonts. So the read ceiling is 256 KB, the text is cleaned from all of it,
+    and `readLimitBytes` caps the *text* afterwards — context cost unchanged, page
+    recovered. Two rules make truncation safe rather than merely bigger. A block cut
+    mid-`<script>` has an opener and no closer, so the pair rule cannot match it and its
+    own body would be read as page text: an unclosed chrome block is dropped to the end of
+    the document. And a page that cleans down to almost nothing says so — "its content is
+    drawn by its own scripts" — because 112 characters of menu is otherwise
+    indistinguishable from a page that had nothing on it, and the next call is a different
+    page only if the model knows that. Measured on the five saved pages: verse present in
+    zero of five before, four of five after, with the fifth being the band's own site that
+    has no lyrics. A 404 also names the alternative that exists — `web_search` when the bot
+    has it, the person's link when it does not — because "do not guess URLs" was already in
+    the description and the model guessed anyway.
+
 ## The phases
 
 Each phase ends in something you can look at, and one commit.
