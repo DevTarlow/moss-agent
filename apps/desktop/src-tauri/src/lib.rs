@@ -7,7 +7,7 @@ pub mod state;
 pub mod store;
 pub mod tools;
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use tauri::menu::{MenuBuilder, MenuItemBuilder, SubmenuBuilder};
@@ -41,6 +41,7 @@ use crate::protocol::AgentUiEvent;
 use crate::state::AppState;
 
 const DEV_DATA_DIR: &str = "Moss Agent Dev";
+const PROD_DATA_DIR: &str = "Moss Agent";
 
 fn resolve_data_dir(app: &tauri::App) -> PathBuf {
     if let Ok(override_dir) = std::env::var("MOSS_USER_DATA_DIR") {
@@ -58,6 +59,46 @@ fn resolve_data_dir(app: &tauri::App) -> PathBuf {
         }
     }
     app_data
+}
+
+/// Takes over the folder the Electron build kept for this same install, once.
+///
+/// Before the stores are built, because a store pointed at an empty folder writes into it: by
+/// the time anything has loaded, the folder is in use and the takeover has nothing to do. The
+/// override wins over all of it, since a `MOSS_USER_DATA_DIR` is somebody asking for exactly
+/// that folder and not for a copy of another one.
+fn adopt_previous_install(app: &tauri::App, data_dir: &Path) {
+    if std::env::var("MOSS_USER_DATA_DIR")
+        .map(|v| !v.trim().is_empty())
+        .unwrap_or(false)
+    {
+        return;
+    }
+    let Ok(config_dir) = app.path().config_dir() else {
+        return;
+    };
+    let name = if cfg!(debug_assertions) {
+        DEV_DATA_DIR
+    } else {
+        PROD_DATA_DIR
+    };
+    let legacy = store::adopt::legacy_dir_in(&config_dir, name);
+    if legacy == data_dir {
+        return;
+    }
+    match tauri::async_runtime::block_on(store::adopt::adopt_legacy_data(data_dir, &legacy)) {
+        store::adopt::Adopted::Copied { from, entries } => {
+            eprintln!(
+                "moss-agent: took over {} from {} (settings, conversations and the rest)",
+                entries.join(", "),
+                from.display()
+            );
+        }
+        store::adopt::Adopted::Left(reason) => {
+            eprintln!("moss-agent: left {} alone: {reason}", legacy.display());
+        }
+        store::adopt::Adopted::Nothing => {}
+    }
 }
 
 fn build_menu(app: &tauri::App) -> tauri::Result<tauri::menu::Menu<tauri::Wry>> {
@@ -106,6 +147,7 @@ pub fn run() {
         .plugin(tauri_plugin_opener::init())
         .setup(|app| {
             let data_dir = resolve_data_dir(app);
+            adopt_previous_install(app, &data_dir);
             let version = app.package_info().version.to_string();
             let state = AppState::build(app.handle().clone(), data_dir, version);
 

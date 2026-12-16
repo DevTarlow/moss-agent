@@ -306,21 +306,26 @@ pub fn read_file_tool() -> ToolDefinition {
     }
 }
 
-async fn matching_lines(abs: &Path, needle: &str, canonical_root: &Path) -> (Vec<String>, Option<u64>) {
-    let Ok(meta) = fs::metadata(abs).await else {
+async fn matching_lines(
+    read: &Path,
+    shown: &Path,
+    needle: &str,
+    canonical_root: &Path,
+) -> (Vec<String>, Option<u64>) {
+    let Ok(meta) = fs::metadata(read).await else {
         return (Vec::new(), None);
     };
     if meta.len() > MAX_SEARCH_BYTES {
         return (Vec::new(), Some(meta.len()));
     }
-    let Ok(body) = fs::read(abs).await else {
+    let Ok(body) = fs::read(read).await else {
         return (Vec::new(), None);
     };
     let check_len = body.len().min(4096);
     if body[..check_len].contains(&0) {
         return (Vec::new(), None);
     }
-    let path = shown_from_root(canonical_root, abs);
+    let path = shown_from_root(canonical_root, shown);
     let text = String::from_utf8_lossy(&body);
     let mut out = Vec::new();
     for (idx, line) in text.split('\n').enumerate() {
@@ -376,7 +381,7 @@ pub fn search_files_tool() -> ToolDefinition {
                     return ToolOutcome::failed(format!("There is no \"{base}\" in this Space."));
                 };
                 if aimed.is_file() {
-                    let (lines, skipped) = matching_lines(&target, &needle, &canonical_root).await;
+                    let (lines, skipped) = matching_lines(&target, &target, &needle, &canonical_root).await;
                     if let Some(sz) = skipped {
                         return ToolOutcome::ok(format!(
                             "\"{base}\" is {sz} bytes, more than a search reads through ({MAX_SEARCH_BYTES}): read it with read_file and `from`, or search for a phrase nearer what you want."
@@ -396,6 +401,7 @@ pub fn search_files_tool() -> ToolDefinition {
 
                 let mut hits = Vec::new();
                 let mut skipped = Vec::new();
+                let mut escaped = Vec::new();
                 let mut queue = VecDeque::new();
                 queue.push_back((target, 0usize));
                 let mut scanned = 0usize;
@@ -417,7 +423,40 @@ pub fn search_files_tool() -> ToolDefinition {
                             continue;
                         }
                         let abs = entry.path();
-                        let is_dir = entry.file_type().await.map(|t| t.is_dir()).unwrap_or(false);
+                        let file_type = entry.file_type().await.ok();
+                        let is_link = file_type.as_ref().map(|t| t.is_symlink()).unwrap_or(false);
+                        /*
+                         * `read_dir` reports the link rather than what it points at, so an
+                         * unfollowed check here reads `/etc/passwd` through any link left in
+                         * the Space and quotes its lines back as a hit. A link is therefore
+                         * resolved the same way every other path is, and the ones that leave
+                         * the Space are named in the result: a search that quietly skipped a
+                         * file would be answering "nothing matches" about a file it never read.
+                         */
+                        let read_path = if is_link {
+                            match resolve_inside_workspace(
+                                Path::new(&ctx.workspace_root),
+                                &abs.to_string_lossy(),
+                            )
+                            .await
+                            {
+                                Ok(resolved) => resolved,
+                                Err(_) => {
+                                    escaped.push(shown_from_root(&canonical_root, &abs));
+                                    continue;
+                                }
+                            }
+                        } else {
+                            abs.clone()
+                        };
+                        let is_dir = if is_link {
+                            fs::metadata(&read_path)
+                                .await
+                                .map(|m| m.is_dir())
+                                .unwrap_or(false)
+                        } else {
+                            file_type.map(|t| t.is_dir()).unwrap_or(false)
+                        };
                         if is_dir {
                             if depth < MAX_SEARCH_DEPTH {
                                 queue.push_back((abs.clone(), depth + 1));
@@ -435,7 +474,7 @@ pub fn search_files_tool() -> ToolDefinition {
                         if name.to_lowercase().contains(&needle) {
                             hits.push(shown_from_root(&canonical_root, &abs));
                         }
-                        let (lines, skip) = matching_lines(&abs, &needle, &canonical_root).await;
+                        let (lines, skip) = matching_lines(&read_path, &abs, &needle, &canonical_root).await;
                         if let Some(sz) = skip {
                             skipped.push(format!("{} ({sz} bytes)", shown_from_root(&canonical_root, &abs)));
                         }
@@ -459,6 +498,12 @@ pub fn search_files_tool() -> ToolDefinition {
                     notes.push(format!(
                         "too big to search through: {} — read those with read_file and `from`, or search for a phrase nearer what you want",
                         skipped.join(", ")
+                    ));
+                }
+                if !escaped.is_empty() {
+                    notes.push(format!(
+                        "not searched, because they point outside this Space: {} — a link is followed only where it lands inside the folder you are working in",
+                        escaped.join(", ")
                     ));
                 }
                 let capped: String = notes.into_iter().map(|n| format!("\n[{n}]")).collect();
@@ -865,3 +910,92 @@ pub fn all_core_tools() -> Vec<ToolDefinition> {
         ask_user_tool(),
     ]
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::collections::HashMap;
+    use tokio_util::sync::CancellationToken;
+
+    use crate::tools::contract::ToolContext;
+
+    fn temp_dir(prefix: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("{prefix}_{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).expect("temp dir");
+        dir
+    }
+
+    fn context(root: &Path) -> Arc<ToolContext> {
+        Arc::new(ToolContext {
+            workspace_root: root.to_string_lossy().to_string(),
+            cancel: CancellationToken::new(),
+            session_id: "session".to_string(),
+            space_id: None,
+            bot_id: None,
+            memory: None,
+            bot_memory: None,
+            context_tokens: Some(32_768),
+        })
+    }
+
+    async fn search(root: &Path, query: &str) -> String {
+        let tool = search_files_tool();
+        let mut args = HashMap::new();
+        args.insert("query".to_string(), Value::String(query.to_string()));
+        let outcome = (tool.execute)(args, context(root)).await;
+        assert!(outcome.ok, "search failed: {:?}", outcome.result);
+        outcome.result.as_str().unwrap_or("").to_string()
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_link_that_leaves_the_space_is_named_rather_than_read() {
+        let space = temp_dir("moss_search_link");
+        let outside = temp_dir("moss_search_outside");
+        tokio::fs::write(outside.join("secrets.txt"), "spectre-of-a-secret\n")
+            .await
+            .unwrap();
+        tokio::fs::create_dir_all(space.join("notes")).await.unwrap();
+        tokio::fs::write(space.join("notes").join("kept.txt"), "spectre inside the space\n")
+            .await
+            .unwrap();
+        tokio::fs::symlink(outside.join("secrets.txt"), space.join("escape.txt"))
+            .await
+            .unwrap();
+
+        let result = search(&space, "spectre").await;
+        assert!(
+            result.contains("notes/kept.txt:1: spectre inside the space"),
+            "a normal nested file must still match: {result}"
+        );
+        assert!(
+            !result.contains("spectre-of-a-secret"),
+            "a link out of the Space must not be read: {result}"
+        );
+        assert!(
+            result.contains("not searched, because they point outside this Space: escape.txt"),
+            "the search must say what it did not look in: {result}"
+        );
+
+        let _ = tokio::fs::remove_dir_all(&space).await;
+        let _ = tokio::fs::remove_dir_all(&outside).await;
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_link_that_stays_inside_the_space_is_searched() {
+        let space = temp_dir("moss_search_inner_link");
+        tokio::fs::create_dir_all(space.join("real")).await.unwrap();
+        tokio::fs::write(space.join("real").join("page.txt"), "spectre from a link\n")
+            .await
+            .unwrap();
+        tokio::fs::symlink(space.join("real"), space.join("alias")).await.unwrap();
+
+        let result = search(&space, "spectre").await;
+        assert!(result.contains("spectre from a link"), "unexpected result: {result}");
+        assert!(!result.contains("not searched"), "nothing escaped: {result}");
+
+        let _ = tokio::fs::remove_dir_all(&space).await;
+    }
+}
+

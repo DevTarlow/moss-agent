@@ -15,13 +15,17 @@ mod common;
 use std::collections::HashMap;
 
 use common::{Harness, MockReply, MockServer, TempDir};
+use moss_agent_lib::engine::team::DelegationInput;
 use moss_agent_lib::engine::turn::StartTurnInput;
 use moss_agent_lib::plugins::web::WEB_PLUGIN_NAME;
-use moss_agent_lib::protocol::{BudgetSettings, PluginPreference, SessionEvent, TurnMode};
-use moss_agent_lib::store::bots::UpdateBotPatch;
+use moss_agent_lib::protocol::{
+    turn_mode_of, BudgetSettings, PluginPreference, SessionEvent, SessionKind, TurnMode,
+};
+use moss_agent_lib::store::bots::{CreateBotInput, UpdateBotPatch};
 use moss_agent_lib::store::settings::{SettingsPatch, UpsertEndpointInput};
 use serde_json::json;
 use tokio::fs;
+use tokio_util::sync::CancellationToken;
 
 /// A search endpoint that cannot answer.
 ///
@@ -448,3 +452,114 @@ async fn a_refused_path_is_a_result_the_model_can_read_and_move_on_from() {
         "the turn went on and answered after the refusal"
     );
 }
+
+/// A plan the person asked to see must not be carried out by a specialist it never mentions.
+///
+/// `delegate_work` is not a writing tool, so Plan mode left it in the request, and the turn
+/// it starts is a conversation of its own whose log says nothing about the mode the person
+/// chose — the child was offered `write_file` and could change the file while the transcript
+/// said a plan was being written. The fix is that a delegation inherits Plan from the
+/// parent's own log: the mode is stored there per turn, so the child reads the same answer a
+/// resumed turn would.
+#[tokio::test]
+async fn a_plan_turn_does_not_change_files_through_a_specialist() {
+    let (data, _space, mock, h, space_id) = ready("plan-delegation").await;
+    let _keep = &data;
+
+    h.bots
+        .create(CreateBotInput {
+            id: Some("scribe".to_string()),
+            name: "Scribe".to_string(),
+            role: Some("Writes and edits files on request.".to_string()),
+            avatar: None,
+            instructions: None,
+            is_main: Some(false),
+            default_space_id: None,
+            endpoint_id: None,
+            sampling_mode: None,
+            permission_preset: None,
+            enabled_plugins: Some(vec!["plugin-team".to_string()]),
+            budgets: None,
+        })
+        .await
+        .expect("create the specialist");
+
+    mock.enqueue(MockReply::Message {
+        reasoning: None,
+        content: "Plan: hand the file to Scribe.".to_string(),
+    })
+    .await;
+    let parent = h
+        .engine
+        .start(StartTurnInput {
+            session_id: None,
+            text: "Plan how to write notes.md".to_string(),
+            space_id: Some(space_id.clone()),
+            bot_id: Some("moss".to_string()),
+            agent_name: Some("Moss".to_string()),
+            session_meta: None,
+            skip_user_message: false,
+            mode: Some(TurnMode::Plan),
+        })
+        .await
+        .expect("start the plan turn");
+    settle(&h, &parent).await;
+
+    let requests_before = mock.recorded_requests.lock().await.len();
+    mock.enqueue(MockReply::Message {
+        reasoning: None,
+        content: "I would write notes.md with the three lines you asked for.".to_string(),
+    })
+    .await;
+    let res = h
+        .team
+        .delegate_work(DelegationInput {
+            from_bot_id: "moss".to_string(),
+            to_bot_id: "scribe".to_string(),
+            task: "Write notes.md in the space.".to_string(),
+            context: None,
+            parent_session_id: parent.clone(),
+            parent_call_id: "call_plan_delegate".to_string(),
+            space_id: Some(space_id.clone()),
+            cancel: CancellationToken::new(),
+        })
+        .await;
+    assert!(res.ok, "delegation failed: {}", res.reply);
+
+    let listed = h.sessions.list().await;
+    let child = listed
+        .iter()
+        .find(|s| matches!(s.kind, Some(SessionKind::Delegation)))
+        .expect("the delegated conversation is listed");
+    let child_events = h
+        .engine
+        .transcript(&child.id)
+        .await
+        .expect("read the delegated conversation")
+        .events;
+    assert_eq!(
+        turn_mode_of(&child_events),
+        TurnMode::Plan,
+        "a plan turn's specialist is bound by the plan too"
+    );
+
+    let requests = mock.recorded_requests.lock().await;
+    let child_request = &requests[requests_before];
+    let offered: Vec<&str> = child_request["tools"]
+        .as_array()
+        .expect("the child request carries tools")
+        .iter()
+        .filter_map(|t| t["function"]["name"].as_str())
+        .collect();
+    assert!(
+        offered.contains(&"read_file"),
+        "a plan-bound specialist can still read: {offered:?}"
+    );
+    for writing in ["write_file", "edit_file", "delete_file", "move_file"] {
+        assert!(
+            !offered.contains(&writing),
+            "{writing} was offered to the specialist of a plan turn: {offered:?}"
+        );
+    }
+}
+

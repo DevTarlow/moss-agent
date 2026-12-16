@@ -15,6 +15,18 @@ turn there. The reference setup is llama.cpp with MiniCPM5 15B A2.5B
 Development runs against the `Moss Agent Dev` user-data folder rather than
 `Moss Agent`, so existing user conversations stay untouched.
 
+**An install that predates Tauri is taken over once, at launch.** The Electron build kept
+everything at `<config dir>/Moss Agent` and this one keeps it under the identifier's data
+folder, so the migration started from an empty window with a year of conversations still on
+disk one directory away — `store/adopt.rs` copies `settings.json`, `memory.md`, `sessions`,
+`bots`, `rooms`, `checkpoints` and `plugins` into the new folder before the stores are built,
+and only into a folder that is not already in use. Three things it will not do: overwrite a
+file the app already has, take a `settings.json` from a newer version (that document is one
+this build refuses to write, and adopting it would leave a fresh install unable to save), or
+carry the old encrypted secret store — Electron's key lived in its own profile, so a copied
+blob would never decrypt, and an API key is re-entered once. `MOSS_USER_DATA_DIR` wins over
+all of it, because an override is somebody asking for exactly that folder.
+
 ## Layout
 
 ```
@@ -110,10 +122,26 @@ listed, and each one is here because a build got it wrong once.
    not contain, so an edit built from it failed and the model went looking again for
    what it had already been shown.
 
+   **And a link is followed only where it lands inside the Space.** `read_dir` reports a
+   symbolic link rather than what it points at, so the walk resolved the folder it started
+   in and then read every entry unfollowed: one link left in a Space quoted lines out of
+   `/etc/passwd` as a hit, which is invariant 6 broken from the far side. Each entry that
+   is a link now goes through `resolve_inside_workspace` like every other path, a link that
+   stays inside is searched through, and the ones that leave are named in the result for
+   the reason in the paragraph above — a merged tree full of links (a `node_modules` from a
+   monorepo, say) must not turn into an answer that says nothing matches.
+
 8. **A capability the person turned off is absent, not discouraged.** A tool the
    turn cannot use is missing from the list rather than present and refused, and
    the prompt's `# Tools you have` block is built from the tools the driver
-   actually wrapped.
+   actually wrapped. **And Plan mode's absence travels**: `delegate_work` is not a
+   writing tool, so Plan mode left it in the request, and the turn it starts is a
+   conversation of its own whose log says nothing about the mode the person chose — the
+   specialist was offered `write_file` and could change the file while the transcript
+   said a plan was being written. A delegation now reads the parent's stored turn and
+   inherits Plan, which is the same answer a resumed turn reads and the reason the child
+   cannot be clamped by memory. Refusing the call instead was the alternative and would
+   have taken research delegation away from the one mode that is all research.
 9. **A turn that says nothing is a failure, not an answer.** A response with no
    visible text is asked once more with its own reasoning handed back. **A turn
    that called a tool is not silent**: this model returns empty content whenever

@@ -1,3 +1,4 @@
+pub mod adopt;
 pub mod bots;
 pub mod checkpoints;
 pub mod endpoint;

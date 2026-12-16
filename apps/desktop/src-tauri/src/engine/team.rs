@@ -11,8 +11,8 @@ use tokio_util::sync::CancellationToken;
 
 use crate::engine::turn::{SessionMeta, StartTurnInput, TurnEngine};
 use crate::protocol::{
-    pending_gates_in, pending_questions_in, AgentUiEvent, BotProfile, HandoffStatus, RoomInfo,
-    SessionEvent, SessionKind, TurnMode,
+    pending_gates_in, pending_questions_in, turn_mode_of, AgentUiEvent, BotProfile, HandoffStatus,
+    RoomInfo, SessionEvent, SessionKind, TurnMode,
 };
 use crate::store::bots::{is_bot_id, BotStore};
 use crate::store::memory::MemoryStore;
@@ -430,6 +430,18 @@ impl TeamOrchestrator {
         prompt_lines.push("Return a clear, concise result so your teammate can continue.".to_string());
 
         let task_short: String = input.task.chars().take(40).collect();
+        /*
+         * Plan mode has to survive the hop. The child is a conversation of its own, so its
+         * log says nothing about the mode the person chose in the parent, and a turn that
+         * was forbidden every writing tool could have one of its specialists write the file
+         * instead — the person reading the plan would never see it. The parent's own log is
+         * the answer, because the mode is stored there per turn; the child inherits Plan and
+         * nothing else, since a delegation is never the person's own turn.
+         */
+        let child_mode = match self.store.read(&input.parent_session_id).await {
+            Ok(parent_events) if turn_mode_of(&parent_events) == TurnMode::Plan => TurnMode::Plan,
+            _ => TurnMode::Normal,
+        };
         let res = engine
             .start(StartTurnInput {
                 session_id: Some(child_session_id.clone()),
@@ -446,7 +458,7 @@ impl TeamOrchestrator {
                     parent_call_id: Some(input.parent_call_id.clone()),
                 }),
                 skip_user_message: false,
-                mode: None,
+                mode: Some(child_mode),
             })
             .await;
 
