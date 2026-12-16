@@ -5,6 +5,7 @@ import {
   botsUsingPlugin,
   pluginActionLabel,
   pluginModifiedNotice,
+  searchEndpointError,
 } from '../../src/renderer/SettingsCard';
 import {applyThemeMeta} from '../../src/renderer/useAgent';
 
@@ -62,6 +63,35 @@ describe('Settings plugin approval prompts', () => {
         modified: false,
       }),
     ).toBe('Disable');
+  });
+});
+
+describe('searchEndpointError', () => {
+  it('accepts an empty field, which means the bundled search page', () => {
+    expect(searchEndpointError('')).toBeUndefined();
+    expect(searchEndpointError('   ')).toBeUndefined();
+  });
+
+  it('accepts an http or https template with {query} in it', () => {
+    expect(
+      searchEndpointError('https://search.example/search?q={query}&format=json'),
+    ).toBeUndefined();
+    expect(searchEndpointError('http://127.0.0.1:8888/search?q={query}')).toBeUndefined();
+  });
+
+  it('refuses a template with nowhere to put the words', () => {
+    const problem = searchEndpointError('https://search.example/search?format=json');
+    expect(problem).toContain('{query}');
+    expect(problem).toContain('where the words go');
+  });
+
+  it('refuses something that is not an address, and a scheme the fetch will not open', () => {
+    expect(searchEndpointError('search.example/?q={query}')).toContain(
+      'not an address this app can open',
+    );
+    const scheme = searchEndpointError('file:///tmp/x?q={query}');
+    expect(scheme).toContain('Only http and https');
+    expect(scheme).toContain('file:');
   });
 });
 

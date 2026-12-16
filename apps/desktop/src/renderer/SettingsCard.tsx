@@ -62,7 +62,36 @@ export function pluginActionLabel(
 }
 
 /**
- * The three ways the window can be lit.
+ * Why a search endpoint cannot be saved, or nothing when it can.
+ *
+ * The backend refuses a template without `{query}` at the moment a search runs, which
+ * reaches the model as a failed tool call several steps into a turn. The same sentence in
+ * the field, before Save, is the difference between a setting that cannot be entered and a
+ * search that cannot work.
+ *
+ * Empty is allowed and means the bundled public page, so this validates only what was typed.
+ */
+export function searchEndpointError(value: string): string | undefined {
+  const trimmed = value.trim();
+  if (trimmed === '') {
+    return undefined;
+  }
+  if (!trimmed.includes('{query}')) {
+    return 'The address needs {query} where the words go — for example https://search.example/search?q={query}&format=json.';
+  }
+  let parsed: URL;
+  try {
+    parsed = new URL(trimmed.replace('{query}', 'test'));
+  } catch {
+    return 'That is not an address this app can open. Use an http or https one.';
+  }
+  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+    return `Only http and https addresses can be fetched; ${parsed.protocol} is not one of them.`;
+  }
+  return undefined;
+}
+
+/** The three ways the window can be lit.
  *
  * `system` is the default and the one a fresh install has, because it is the answer the
  * app already gave before it could be asked: the desktop's own setting.
@@ -101,6 +130,11 @@ export function SettingsCard({
   const [pluginConfigDrafts, setPluginConfigDrafts] = useState<
     Record<string, string>
   >({});
+  /* The search endpoint as a field of its own, keyed by plugin preference key. The JSON
+     disclosure stays for the fields nobody has a form for yet. */
+  const [searchEndpoints, setSearchEndpoints] = useState<Record<string, string>>(
+    {},
+  );
   const [grantConfirm, setGrantConfirm] = useState<{
     key: string;
     target: 'main' | 'all';
@@ -191,6 +225,12 @@ export function SettingsCard({
             existing === undefined ? '{}' : JSON.stringify(existing, null, 2);
         }
         setPluginConfigDrafts(drafts);
+        const endpoints: Record<string, string> = {};
+        for (const plug of pluginsRes.plugins) {
+          const configured = loaded.plugins?.[plug.key]?.config?.searchEndpoint;
+          endpoints[plug.key] = typeof configured === 'string' ? configured : '';
+        }
+        setSearchEndpoints(endpoints);
       } catch (error) {
         if (!cancelled) {
           setProblem((error as Error).message);
@@ -282,6 +322,63 @@ export function SettingsCard({
         target === 'main' ? (mainBot?.name ?? 'Moss') : 'all bots';
       setSaved(`Enabled ${pluginName} for ${label}.`);
       setGrantConfirm(undefined);
+    } catch (error) {
+      setProblem(String((error as Error).message));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  /*
+   * Saves the search endpoint into the same preference the JSON disclosure writes, so the
+   * two halves of one plugin's configuration cannot disagree: the field is merged into the
+   * parsed draft rather than replacing it, and an emptied field removes the key so the
+   * bundled page comes back.
+   */
+  const saveSearchEndpoint = async (plugin: PluginSummary): Promise<void> => {
+    setBusy(true);
+    setProblem(undefined);
+    setSaved(undefined);
+    try {
+      const typed = searchEndpoints[plugin.key] ?? '';
+      const invalid = searchEndpointError(typed);
+      if (invalid !== undefined) {
+        setProblem(invalid);
+        return;
+      }
+      const draft = pluginConfigDrafts[plugin.key] ?? '{}';
+      let parsed: Record<string, unknown>;
+      try {
+        parsed = JSON.parse(draft) as Record<string, unknown>;
+      } catch {
+        setProblem(
+          `The ${plugin.name} JSON below is not valid JSON, so the endpoint was not saved.`,
+        );
+        return;
+      }
+      const next: Record<string, unknown> = {...parsed};
+      if (typed.trim() === '') {
+        delete next.searchEndpoint;
+      } else {
+        next.searchEndpoint = typed.trim();
+      }
+      setPluginList(
+        await agent.setPluginEnabled({
+          name: plugin.name,
+          key: plugin.key,
+          enabled: plugin.enabled,
+          config: next,
+        }),
+      );
+      setPluginConfigDrafts((prev) => ({
+        ...prev,
+        [plugin.key]: JSON.stringify(next, null, 2),
+      }));
+      setSaved(
+        typed.trim() === ''
+          ? `Search endpoint cleared; ${plugin.name} will use the bundled search page.`
+          : `Search endpoint saved for ${plugin.name}.`,
+      );
     } catch (error) {
       setProblem(String((error as Error).message));
     } finally {
@@ -972,6 +1069,55 @@ export function SettingsCard({
                         </>
                       ) : null}
                     </div>
+                    {plugin.name === 'plugin-web' ? (
+                      <div className="plugin-search">
+                        <label className="field">
+                          <span>Search endpoint</span>
+                          <input
+                            className="field-input"
+                            value={searchEndpoints[plugin.key] ?? ''}
+                            spellCheck={false}
+                            placeholder="https://your-searxng/search?q={query}&format=json"
+                            aria-label={`Search endpoint for ${pluginRef}`}
+                            aria-describedby={`search-help-${plugin.key}`}
+                            onChange={(event) => {
+                              const value = event.target.value;
+                              setSearchEndpoints((prev) => ({
+                                ...prev,
+                                [plugin.key]: value,
+                              }));
+                            }}
+                            onKeyDown={(event) => {
+                              if (event.key === 'Enter') {
+                                event.preventDefault();
+                                void saveSearchEndpoint(plugin);
+                              }
+                            }}
+                          />
+                        </label>
+                        <p className="group-note" id={`search-help-${plugin.key}`}>
+                          Leave this empty and a search reads DuckDuckGo&rsquo;s
+                          public HTML page, which answers this app with a bot
+                          challenge rather than results — a search then says it
+                          was blocked instead of that nothing matched. An
+                          endpoint that answers JSON is what makes searching
+                          work: a SearXNG instance at{' '}
+                          <code>/search?q=&#123;query&#125;&amp;format=json</code>{' '}
+                          needs no configuration beyond this field.
+                        </p>
+                        <button
+                          type="button"
+                          className="button-quiet"
+                          disabled={busy}
+                          aria-label={`Save search endpoint for ${pluginRef}`}
+                          onClick={() => {
+                            void saveSearchEndpoint(plugin);
+                          }}
+                        >
+                          Save search endpoint
+                        </button>
+                      </div>
+                    ) : null}
                     {isConfigurable ? (
                       <details className="plugin-config-disclosure">
                         <summary>Configure {plugin.name} JSON</summary>

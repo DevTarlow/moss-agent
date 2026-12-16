@@ -673,6 +673,10 @@ today. The one cross-half check that still exists is
     **And a fetch with no search behind it is a fetch that guesses.** `web_search` used to
     exist only when a person pasted a JSON endpoint, so the bot had a way to read a page
     and no way to find one, and one turn spent its whole budget on six invented lyric URLs.
+    The endpoint is a field of its own in Settings rather than a key inside the plugin's JSON
+    box, and the `{query}` check runs in the window before the save as well as in the tool
+    before the request: the backend's refusal arrives as a failed tool call several steps into
+    a turn, which is a sentence the person never sees.
     It is now part of the plugin: a public search page by default, a configured endpoint
     when there is one, `parseSearchResults` for the page and `readJsonResults` for the
     endpoint. Its snippet is the only place a model sees what a link says without fetching

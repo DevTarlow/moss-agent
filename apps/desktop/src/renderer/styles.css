@@ -2818,6 +2818,24 @@ a {
   font-size: var(--text-xs);
   cursor: pointer;
 }
+/*
+ * The search endpoint is a field rather than a paragraph in a JSON box, so it takes the
+ * row's whole width and its own breathing room; the Save button sits under the field it
+ * saves rather than in the row's action group, which toggles the plugin.
+ */
+.plugin-search {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 6px;
+}
+.plugin-search .group-note {
+  margin: 0;
+}
+.plugin-search .button-quiet {
+  align-self: flex-start;
+}
 
 .discord-panel {
   margin-top: 14px;
