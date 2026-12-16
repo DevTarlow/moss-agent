@@ -21,6 +21,12 @@ const MAX_WEB_BYTES: usize = 32_768;
 const MIN_WEB_BYTES: usize = 2_048;
 const MAX_RESPONSE_BYTES: usize = 256 * 1024;
 const MIN_READABLE_CHARS: usize = 200;
+/// Where a search goes when nobody configured one.
+///
+/// This page answers HTTP 202 with a bot challenge as often as it answers with results —
+/// measured from one machine on 2026-12-16, for every query, with either method and either
+/// user agent. So the tool's honesty about which of the two it got matters more than the
+/// page itself: see `SearchVerdict`.
 const DEFAULT_SEARCH_ENDPOINT: &str = "https://html.duckduckgo.com/html/?q={query}";
 const SEARCH_RESULTS: usize = 6;
 
@@ -392,6 +398,90 @@ fn parse_search_results(html: &str) -> Vec<SearchHit> {
     found
 }
 
+/// What one search endpoint's answer turned out to be.
+///
+/// The distinction is the point of the type. A search that found nothing and a search that
+/// never ran are one sentence to a model, and that sentence costs a turn: on 2026-12-16 a
+/// blocked DuckDuckGo page (HTTP 202 with its anomaly challenge) came back as "No search
+/// results found", so the model reworded the same question eight times, guessed two URLs,
+/// and the turn died on its step budget with no answer at all. Absence is a fact about the
+/// web only when the endpoint says so.
+enum SearchVerdict {
+    Hits(Vec<SearchHit>),
+    /// The endpoint said, in its own words, that it has no matches.
+    Empty,
+    /// Not a results page: a challenge, a block, or a shape this app cannot read.
+    Blocked(String),
+}
+
+/// Reads what a search endpoint's answer is, rather than assuming the worst of it.
+///
+/// A page with no result markers is three different things — an empty search, a bot
+/// challenge, or markup this app no longer recognises — and only the endpoint's own
+/// "no results" sentence makes absence one of them.
+fn interpret_search_page(status: u16, body: &str) -> SearchVerdict {
+    let hits = parse_search_results(body);
+    if !hits.is_empty() {
+        return SearchVerdict::Hits(hits);
+    }
+    if !(200..300).contains(&status) {
+        return SearchVerdict::Blocked(format!("answered HTTP {status}"));
+    }
+    let lower = body.to_lowercase();
+    if lower.contains("anomaly") || lower.contains("challenge") {
+        return SearchVerdict::Blocked(format!(
+            "answered HTTP {status} with a bot challenge instead of results"
+        ));
+    }
+    if lower.contains("no results") || lower.contains("no-results") {
+        return SearchVerdict::Empty;
+    }
+    SearchVerdict::Blocked(format!(
+        "answered HTTP {status} with a page this app can read no results out of"
+    ))
+}
+
+/// What the model is told, in each of the three cases.
+///
+/// The blocked sentence is long on purpose: it has to stop a spiral, so it says what
+/// happened, that this is not an empty result, and what to do instead. The empty sentence
+/// is an answer rather than a failure, so it is `ok` and says rewording will not help.
+fn search_outcome(query: &str, source: &str, verdict: SearchVerdict) -> ToolOutcome {
+    match verdict {
+        SearchVerdict::Hits(hits) => ToolOutcome::ok(
+            hits.iter()
+                .enumerate()
+                .map(|(i, h)| {
+                    if h.snippet.is_empty() {
+                        format!("{}. {}\n   {}", i + 1, h.title, h.url)
+                    } else {
+                        format!("{}. {}\n   {}\n   {}", i + 1, h.title, h.url, h.snippet)
+                    }
+                })
+                .collect::<Vec<_>>()
+                .join("\n"),
+        ),
+        SearchVerdict::Empty => ToolOutcome::ok(format!(
+            "No results for \"{query}\": {source} has nothing that matches. That is an answer rather than a failure to look, so rewording this question is unlikely to help — search a different subject, or say what you could not find."
+        )),
+        SearchVerdict::Blocked(why) => ToolOutcome::failed(format!(
+            "web_search did not run: {source} {why}. This is not \"no results\" — the search itself is refused from this machine, and rewording will not change it. Say that search is unavailable, and fetch a page only if you already have its address."
+        )),
+    }
+}
+
+/// The host a search endpoint answered from, for the sentence the model reads.
+///
+/// Named in the sentence because a person who configured their own endpoint needs to know
+/// which one refused, and an address is the only part of the answer that stays true when
+/// the page changes shape.
+fn host_of(url: &str) -> String {
+    Url::parse(url)
+        .ok()
+        .and_then(|u| u.host_str().map(str::to_string))
+        .unwrap_or_else(|| url.to_string())
+}
+
 #[derive(Deserialize)]
 struct JsonSearchResp {
     results: Option<Vec<JsonSearchItem>>,
@@ -474,7 +564,7 @@ pub fn web_tools(search_endpoint: Option<String>) -> Vec<ToolDefinition> {
 
     let search_tool = ToolDefinition {
         name: "web_search".to_string(),
-        description: "Search the web for pages matching a query. Returns up to 6 results with titles, links and short snippets — use this to find an address rather than guessing URLs.".to_string(),
+        description: "Search the web for pages matching a query. Returns up to 6 results with titles, links and short snippets — use this to find an address rather than guessing URLs. A result that says no results is an answer; a result that says the search did not run is a block, and rewording the query will not get past it.".to_string(),
         parameters_schema: json!({
             "type": "object",
             "properties": {
@@ -506,41 +596,45 @@ pub fn web_tools(search_endpoint: Option<String>) -> Vec<ToolDefinition> {
                 let target_url = template.replace("{query}", &encoded);
 
                 match fetch_safe(&target_url, MAX_RESPONSE_BYTES, &ctx.cancel).await {
-                    Ok((_, content_type, body, status, _)) => {
-                        if !(200..300).contains(&status) {
-                            return ToolOutcome::failed(format!("Search endpoint answered HTTP {status}."));
-                        }
-                        let hits = if content_type.contains("application/json") || body.trim_start().starts_with('{') {
-                            serde_json::from_str::<JsonSearchResp>(&body)
-                                .ok()
-                                .and_then(|r| r.results)
-                                .unwrap_or_default()
-                                .into_iter()
-                                .take(SEARCH_RESULTS)
-                                .map(|item| SearchHit {
-                                    title: item.title.unwrap_or_else(|| "(untitled)".to_string()),
-                                    url: item.url.unwrap_or_default(),
-                                    snippet: item.content.or(item.snippet).unwrap_or_default(),
-                                })
-                                .collect::<Vec<_>>()
-                        } else {
-                            parse_search_results(&body)
-                        };
-                        if hits.is_empty() {
-                            return ToolOutcome::ok(format!("No search results found for \"{query}\"."));
-                        }
-                        let lines: Vec<String> = hits
-                            .into_iter()
-                            .enumerate()
-                            .map(|(i, h)| {
-                                if h.snippet.is_empty() {
-                                    format!("{}. {}\n   {}", i + 1, h.title, h.url)
-                                } else {
-                                    format!("{}. {}\n   {}\n   {}", i + 1, h.title, h.url, h.snippet)
+                    Ok((final_url, content_type, body, status, _)) => {
+                        let source = host_of(&final_url);
+                        let verdict = if content_type.contains("application/json")
+                            || body.trim_start().starts_with('{')
+                        {
+                            /*
+                             * A structured answer needs no guessing: an empty list is the
+                             * endpoint saying it found nothing, and unreadable JSON is the
+                             * endpoint not answering the question that was asked.
+                             */
+                            match serde_json::from_str::<JsonSearchResp>(&body) {
+                                Ok(parsed) => {
+                                    let hits: Vec<SearchHit> = parsed
+                                        .results
+                                        .unwrap_or_default()
+                                        .into_iter()
+                                        .take(SEARCH_RESULTS)
+                                        .map(|item| SearchHit {
+                                            title: item
+                                                .title
+                                                .unwrap_or_else(|| "(untitled)".to_string()),
+                                            url: item.url.unwrap_or_default(),
+                                            snippet: item.content.or(item.snippet).unwrap_or_default(),
+                                        })
+                                        .collect();
+                                    if hits.is_empty() {
+                                        SearchVerdict::Empty
+                                    } else {
+                                        SearchVerdict::Hits(hits)
+                                    }
                                 }
-                            })
-                            .collect();
-                        ToolOutcome::ok(lines.join("\n"))
+                                Err(_) => SearchVerdict::Blocked(format!(
+                                    "answered HTTP {status} with JSON this app could not read"
+                                )),
+                            }
+                        } else {
+                            interpret_search_page(status, &body)
+                        };
+                        search_outcome(query, &source, verdict)
                     }
                     Err(e) => ToolOutcome::failed(format!("web_search failed: {e}")),
                 }
@@ -554,6 +648,84 @@ pub fn web_tools(search_endpoint: Option<String>) -> Vec<ToolDefinition> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The shape of the page DuckDuckGo answered with on 2026-12-16: HTTP 202, no result
+    /// markers, and its anomaly challenge in the body.
+    const CHALLENGE_PAGE: &str = r#"<!DOCTYPE html><html><head><title>DuckDuckGo</title></head>
+<body><div class="anomaly-modal__title">Unfortunately, bots use DuckDuckGo too.</div>
+<form id="challenge-form" class="challenge-form"><div class="anomaly-modal__mask"></div></form>
+</body></html>"#;
+
+    /// A results page with the one thing a model can use: a title, a link, and a snippet.
+    const RESULTS_PAGE: &str = r#"<div class="result"><h2 class="result__title">
+<a rel="nofollow" class="result__a" href="//duckduckgo.com/l/?uddg=https%3A%2F%2Fwww.azlyrics.com%2Flyrics%2Fcleosol%2Fself.html&amp;rut=abc">Cleo Sol - Self Lyrics | AZLyrics</a></h2>
+<a class="result__snippet" href="//duckduckgo.com/l/?uddg=x">Self lyrics by Cleo Sol, from the album Mother.</a></div>
+<div class="result"><h2 class="result__title">
+<a rel="nofollow" class="result__a" href="https://genius.com/Cleo-sol-self-lyrics">Cleo Sol – Self Lyrics | Genius Lyrics</a></h2>
+<a class="result__snippet" href="https://genius.com/">Read the lyrics and annotations.</a></div>"#;
+
+    fn text(outcome: &ToolOutcome) -> String {
+        outcome
+            .result
+            .as_str()
+            .map(str::to_string)
+            .unwrap_or_default()
+    }
+
+    #[test]
+    fn a_blocked_search_is_not_reported_as_no_results() {
+        let verdict = interpret_search_page(202, CHALLENGE_PAGE);
+        assert!(matches!(verdict, SearchVerdict::Blocked(_)));
+        let outcome = search_outcome("Cleo Sol Self lyrics", "html.duckduckgo.com", verdict);
+        let said = text(&outcome);
+        assert!(!outcome.ok, "a blocked search is a failure, not an answer");
+        assert!(said.contains("did not run"), "{said}");
+        assert!(said.contains("202"), "the status is the one fact to check: {said}");
+        assert!(
+            said.contains("not \"no results\""),
+            "the sentence has to say what it is not: {said}"
+        );
+        assert!(!said.contains("No results for"), "{said}");
+    }
+
+    #[test]
+    fn an_endpoint_that_says_it_found_nothing_is_an_answer() {
+        let page = r#"<html><body><div class="no-results">No results.</div></body></html>"#;
+        let verdict = interpret_search_page(200, page);
+        assert!(matches!(verdict, SearchVerdict::Empty));
+        let outcome = search_outcome("Clqeo Sol", "html.duckduckgo.com", verdict);
+        let said = text(&outcome);
+        assert!(outcome.ok, "an empty search is not a tool failure");
+        assert!(said.contains("No results for \"Clqeo Sol\""), "{said}");
+        assert!(said.contains("unlikely to help"), "{said}");
+    }
+
+    #[test]
+    fn an_unreadable_page_is_a_block_rather_than_an_absence() {
+        // A page that is neither results nor an empty-results sentence: markup this app
+        // no longer recognises is not the same fact as "the web has nothing".
+        let verdict = interpret_search_page(200, "<html><body><p>Something else.</p></body></html>");
+        assert!(matches!(verdict, SearchVerdict::Blocked(_)));
+    }
+
+    #[test]
+    fn a_results_page_yields_titles_links_and_unwrapped_targets() {
+        let verdict = interpret_search_page(200, RESULTS_PAGE);
+        let SearchVerdict::Hits(ref hits) = verdict else {
+            panic!("expected hits");
+        };
+        assert_eq!(hits.len(), 2);
+        assert_eq!(hits[0].title, "Cleo Sol - Self Lyrics | AZLyrics");
+        assert_eq!(
+            hits[0].url, "https://www.azlyrics.com/lyrics/cleosol/self.html",
+            "the search engine's redirect wrapper is not the address the model fetches"
+        );
+        assert!(hits[0].snippet.contains("from the album Mother"), "{}", hits[0].snippet);
+        assert_eq!(hits[1].url, "https://genius.com/Cleo-sol-self-lyrics");
+        let outcome = search_outcome("Cleo Sol Self lyrics", "html.duckduckgo.com", verdict);
+        assert!(outcome.ok);
+        assert!(text(&outcome).contains("https://www.azlyrics.com/lyrics/cleosol/self.html"));
+    }
 
     #[test]
     fn blocks_private_and_reserved_ips() {

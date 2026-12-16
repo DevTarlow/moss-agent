@@ -18,12 +18,23 @@ Development runs against the `Moss Agent Dev` user-data folder rather than
 ## Layout
 
 ```
-packages/core       The harness. The turn state machine, the model client and
-                    the tools, plus the types the window is typed by. Imports
-                    nothing from Electron and has no React in it.
-apps/desktop        The Electron app: src/main (window and IPC), src/preload
-                    (the bridge), src/renderer (React).
+packages/core       The types the window is typed by, and the harness as it was
+                    written in TypeScript before the Tauri migration.
+apps/desktop        The Tauri app: src-tauri (the harness, the model client and
+                    the tools a turn actually runs) and src/renderer (React).
 ```
+
+**The harness is Rust now, and `packages/core` is not it.** The turn machine, the tools,
+the plugins and the stores live in `apps/desktop/src-tauri/src`, and the renderer imports
+`@moss/core` only for types (plus `panes.ts`, which it imports at runtime by a subpath
+because it imports nothing itself). The consequence is worth stating plainly, because it
+already cost a real turn: a rule that exists only in the TypeScript core is a rule the app
+does not have. `web_search`'s blocked-versus-empty distinction was one — it was fixed in TS,
+dropped in the migration commit `1055eea`, and the 2026-12-16 session failed on the same
+behaviour the TS fix had already closed, while 271 TS tests kept passing a program that no
+longer ships. So a change to how a turn behaves belongs in `src-tauri/src` with a test
+beside it, and the TS core is documentation with a test suite rather than a second
+implementation to keep in step.
 
 **The dependency rule that matters:** `packages/core` imports nothing from
 Electron. That is what lets the harness run under a test with no window, and it
@@ -194,7 +205,12 @@ listed, and each one is here because a build got it wrong once.
     rewrite of the turn.
 21. **A loop is broken in code.** The same call and arguments a third time is
     refused with a sentence that says what it already tried. The contract asks for
-    this; a small model does not do it.
+    this; a small model does not do it. **And the same tool failing three times is the
+    same loop one step out**: the arguments differ and the question does not, so the
+    fourth call is refused with the count and the tool's own last reason quoted back.
+    Eight reworded `web_search` calls on a blocked engine was one turn's whole budget
+    and produced nothing; the counter starts over when the tool works again, because a
+    read that succeeded says the tool is usable for this turn.
 22. **A summary is appended, and the newest turn is never in it.** A conversation
     that outgrows the window is compacted by writing a `summary` event that names
     the last event it stands in for; the request builder starts after that event and
@@ -720,6 +736,33 @@ listed, and each one is here because a build got it wrong once.
     the conversation its minimum, a collapsed pane is not drawn and comes back at the width
     it had, and the width is in the document afterwards.
 
+43. **A turn that runs out of steps still owes an answer, and gets one request to give it.**
+    The failing turn was asked for two songs' lyrics, fetched the first page, could not find
+    the second, and ended on "It ran out of model steps" with an answer's worth of text in
+    its log and nothing in the transcript. So a `steps` failure is not the end: one plain
+    request goes out, with no tools offered, carrying the conversation as it now stands and
+    a sentence saying the budget is spent and to answer with what it has and name what it
+    could not get. Words that come back are stored as an ordinary message and the turn is
+    `completed`, because that is what a person sees — an answer, with its gap named. A
+    second silence is still a failure. Two boundaries are load bearing. The **promise**
+    continuation from invariant 20 is still not attempted on a spent budget, which is why
+    this request offers no tools at all. And the **driver's cancellation is not the person's
+    Stop**: `driver_cancel` halts a model invocation whose budget is gone, while
+    `cancel` means the turn was stopped or timed out — one token for both made the turn look
+    stopped to the only code that could still ask for the answer, and the first version of
+    this fix did nothing for exactly that reason.
+
+44. **A search that was blocked is not a search that found nothing.** Three things produce a
+    page with no result markers: an empty search, a bot challenge, and markup this app no
+    longer reads. Only the endpoint's own "no results" sentence makes absence a fact about
+    the web; everything else is `SearchVerdict::Blocked` and a refusal that says the status,
+    that this is not "no results", and that rewording will not change it. Measured on one
+    machine on 2026-12-16: `html.duckduckgo.com` answered HTTP 202 with its anomaly challenge
+    for every query, by `GET` and by form `POST`, under a browser user agent and under the
+    app's own — so the page is not the thing to rely on, and the sentence is. A configured
+    JSON endpoint needs no interpretation: an empty list is the endpoint saying it found
+    nothing, and unreadable JSON is it not answering the question that was asked.
+
 ## The phases
 
 Each phase ends in something you can look at, and one commit.
@@ -751,6 +794,7 @@ Each phase ends in something you can look at, and one commit.
 | 22  | Bot-to-bot collaboration & Team Rooms (plugin-team)| done |
 | 23  | First-party opt-in plugins (shell, web, MCP, schedules, Discord) | done |
 | 24  | UI polish: Command Palette (Ctrl+K), search, file preview, skill capture | done |
+| 25  | A search that says which failure it had, a stuck tool stopped, a spent budget answered | done |
 
 ## The loop
 
@@ -768,6 +812,16 @@ rendering to static markup. Anything that needs focus, scrolling, a key press or
 layout still belongs in `verify`. The desktop package's include used to point at a
 `tests/` directory that did not exist and `passWithNoTests` made that a pass, so
 `pnpm test` said the whole package was green while it had never run a line of it.
+
+**The harness's own suite is `cargo test`, and `tests/scenarios.rs` is the one written for
+this.** Each test there is named after a turn that went wrong once — a reworded search on a
+blocked engine, a budget spent with nothing said — and drives the real engine, tools and
+stores with only the model scripted, so it needs no model server and finishes in
+hundredths of a second. A session that fails in a new way earns a test in that file before
+it earns a fix: the assertion is what makes the fix a fix rather than a hope. The harness
+both files drive lives in `tests/common`, and `tests/backend_e2e.rs` keeps the wide
+integration turns, which are worth their length precisely because nothing in them is
+scripted to be convenient.
 
 **`verify` at the end of a batch, not after every edit.** It builds the renderer and
 boots a real window, so it costs tens of seconds rather than one. Run it before any
@@ -811,6 +865,7 @@ pnpm build            # tsc -b for the core and the main process
 pnpm build:web        # the renderer bundle — build is two commands
 pnpm typecheck        # including the renderer and the test projects
 pnpm test             # vitest, everywhere
+cd apps/desktop/src-tauri && cargo test   # the harness that ships: unit, e2e, scenarios
 pnpm check:docs       # backticked repo paths in README.md and AGENTS.md exist
 pnpm --filter @moss/desktop dev      # tsc -b, then Vite + Electron
 pnpm --filter @moss/desktop verify   # boot a real window and interrogate it

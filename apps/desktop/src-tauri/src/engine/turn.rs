@@ -50,6 +50,15 @@ const DEFAULT_TIMEOUT_MS: u64 = 5 * 60_000;
 const PROMISE_CAP_CHARS: usize = 240;
 
 const DECLINED_MSG: &str = "The person declined this call. Do not achieve the same change with another tool. Stop and say what you had done so far.";
+
+/// How many times one tool may fail in a turn before it is taken away.
+///
+/// A small model does not change its approach after a failure; it changes its wording and
+/// tries the same thing again. On 2026-12-16 that was eight `web_search` calls on an engine
+/// that was refusing every one of them, and the turn died on its step budget with nothing
+/// answered. Three is the count the contract already asks for — the exact-call loop breaker
+/// refuses on the third — and the fourth call is the first that cannot be a new attempt.
+const STUCK_TOOL_FAILURES: usize = 3;
 const FALLBACK_SYSTEM: &str = "You are Moss, a desktop assistant. Answer in the language the person wrote to you in, and keep to it. Be brief and concrete.";
 
 #[derive(Debug, Clone, Copy)]
@@ -183,7 +192,17 @@ struct DriveParams {
 struct TurnState {
     budgets: Budgets,
     turn_id: String,
+    /// The person's Stop, and the turn's deadline. Only those two cancel it.
     cancel: CancellationToken,
+    /**
+     * Ends the model invocation without meaning the turn was stopped.
+     *
+     * A budget is spent by the driver, and halting its work is not the person stopping the
+     * turn: the answer a turn still owes when it runs out of steps is asked for afterwards,
+     * over a request this token has not cancelled. One token for both put that answer out
+     * of reach, because the turn looked stopped to the only code that could ask for it.
+     */
+    driver_cancel: CancellationToken,
     timed_out: Arc<AtomicBool>,
     started_at: Instant,
     steps: u64,
@@ -642,6 +661,7 @@ impl TurnEngine {
             budgets,
             turn_id: params.turn_id.clone(),
             cancel: cancel.clone(),
+            driver_cancel: CancellationToken::new(),
             timed_out,
             started_at: Instant::now(),
             steps: 0,
@@ -679,7 +699,7 @@ impl TurnEngine {
 
         loop {
             let (tx, mut rx) = mpsc::channel::<DriverEvent>(128);
-            let driver_cancel = state.cancel.clone();
+            let driver_cancel = state.driver_cancel.clone();
 
             if self.scripted {
                 let is_resume = params.is_resume && nudge.is_none();
@@ -730,7 +750,7 @@ impl TurnEngine {
                 }
                 self.consume(ev, &params.session_id, state).await;
                 if state.failure.is_some() {
-                    state.cancel.cancel();
+                    state.driver_cancel.cancel();
                     break;
                 }
                 if state.cancel.is_cancelled() {
@@ -743,6 +763,32 @@ impl TurnEngine {
                 return;
             }
             if let Some((msg, code)) = state.failure.take() {
+                /*
+                 * A turn that ran out of steps still owes an answer, and by then it is
+                 * usually holding one: the failing turn had fetched one of the two pages it
+                 * was asked for and died with the text in its log and nothing in the
+                 * transcript. One request with no tools offered turns "It ran out of model
+                 * steps" into "here it is, and I could not get the other one" — a sentence
+                 * a person can read without knowing what a step budget is.
+                 */
+                if code.as_deref() == Some("steps") && !self.scripted {
+                    let history = self.store.read(&params.session_id).await.unwrap_or_default();
+                    let nudge = "You have used this turn's step budget, so no more tool calls will run. Answer now, in prose, with what you already have — say what you found, and say plainly what you could not get.".to_string();
+                    if self
+                        .final_answer(
+                            &params.session_id,
+                            &history,
+                            space_id.as_deref(),
+                            state,
+                            nudge,
+                        )
+                        .await
+                    {
+                        self.end(&params.session_id, state, "completed", None, None)
+                            .await;
+                        return;
+                    }
+                }
                 self.end(&params.session_id, state, "failed", Some(msg), code).await;
                 return;
             }
@@ -974,6 +1020,12 @@ impl TurnEngine {
             }
 
             let mut seen_calls: HashMap<String, usize> = HashMap::new();
+            /*
+             * Per tool, the failures since it last worked, and the last reason it gave. A
+             * tool that keeps failing is the same loop as a repeated call, one step out:
+             * the arguments differ, the question does not.
+             */
+            let mut unproductive: HashMap<String, (usize, String)> = HashMap::new();
             let mut pending_decisions = Some(decisions);
             let mut pending_qas = Some(question_answers);
 
@@ -1348,6 +1400,22 @@ impl TurnEngine {
                         continue;
                     }
 
+                    /*
+                     * A tool that has failed three times this turn will not answer on the
+                     * fourth, whatever the arguments say. The refusal is a result rather
+                     * than an error, so the turn goes on and can still answer.
+                     */
+                    if let Some((fails, reason)) = unproductive.get(&call.function.name) {
+                        if *fails >= STUCK_TOOL_FAILURES {
+                            let stuck_msg = format!(
+                                "{} has failed {} times this turn and the last reason was: {}. Do not call it again in this turn — answer with what you already have, and say what you could not get.",
+                                call.function.name, fails, reason
+                            );
+                            Self::emit_tool_err(&tx, &mut working, &session_id, &call_id, &call.function.name, stuck_msg).await;
+                            continue;
+                        }
+                    }
+
                     let (outcome, ckpt) = Self::execute_with_checkpoint(
                         &checkpoints,
                         &session_id,
@@ -1357,6 +1425,24 @@ impl TurnEngine {
                         tool_ctx.clone(),
                     )
                     .await;
+                    /*
+                     * A call that worked says the tool is usable for this turn, so its
+                     * failures start over: refusing the fourth fetch because three earlier
+                     * ones hit dead addresses would take away a tool that is now working.
+                     */
+                    if outcome.ok {
+                        unproductive.remove(&call.function.name);
+                    } else {
+                        let reason: String = match outcome.result.as_str() {
+                            Some(s) => s.chars().take(200).collect(),
+                            None => "no reason given".to_string(),
+                        };
+                        let entry = unproductive
+                            .entry(call.function.name.clone())
+                            .or_insert((0, String::new()));
+                        entry.0 += 1;
+                        entry.1 = reason;
+                    }
                     if let Some((ckpt_id, paths)) = ckpt {
                         let _ = tx
                             .send(DriverEvent::CheckpointCreated {
@@ -1518,12 +1604,45 @@ impl TurnEngine {
         })
     }
 
+    /// Asks the model once more for the answer it thought instead of said.
     async fn rescue(
         &self,
         session_id: &str,
         history: &[SessionEvent],
         space_id: Option<&str>,
         state: &mut TurnState,
+    ) -> bool {
+        let reasoning = state.silent_reasoning.as_deref().unwrap_or("").trim();
+        let nudge = if !reasoning.is_empty() {
+            let tail: String = reasoning
+                .chars()
+                .rev()
+                .take(2000)
+                .collect::<String>()
+                .chars()
+                .rev()
+                .collect();
+            format!("While thinking, you wrote: {tail}\n\nYou never wrote the answer. Write it now, as prose, without calling a tool.")
+        } else {
+            "Your last reply had no words in it at all. Write the answer now, as prose, without calling a tool.".to_string()
+        };
+        self.final_answer(session_id, history, space_id, state, nudge)
+            .await
+    }
+
+    /// One last request, with no tools offered, for words the turn owed and never said.
+    ///
+    /// Two turns arrive here: the one that thought and said nothing, and the one that spent
+    /// its step budget still working. They differ only in the sentence the model reads, so
+    /// they share one copy of the request — two copies of the instruction assembly is two
+    /// copies that drift, and the one that drifts is the one nobody looks at.
+    async fn final_answer(
+        &self,
+        session_id: &str,
+        history: &[SessionEvent],
+        space_id: Option<&str>,
+        state: &mut TurnState,
+        nudge: String,
     ) -> bool {
         if state.cancel.is_cancelled() {
             return false;
@@ -1538,21 +1657,6 @@ impl TurnEngine {
         .await
         else {
             return false;
-        };
-
-        let reasoning = state.silent_reasoning.as_deref().unwrap_or("").trim();
-        let nudge = if !reasoning.is_empty() {
-            let tail: String = reasoning
-                .chars()
-                .rev()
-                .take(2000)
-                .collect::<String>()
-                .chars()
-                .rev()
-                .collect();
-            format!("While thinking, you wrote: {tail}\n\nYou never wrote the answer. Write it now, as prose, without calling a tool.")
-        } else {
-            "Your last reply had no words in it at all. Write the answer now, as prose, without calling a tool.".to_string()
         };
 
         let current_settings = self.settings.load().await;
