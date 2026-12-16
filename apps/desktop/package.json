@@ -5,68 +5,35 @@
   "type": "module",
   "description": "The Moss Agent window.",
   "productName": "Moss Agent",
-  "main": "dist/main/main.js",
   "scripts": {
-    "dev": "tsc -b && node scripts/dev.mjs",
-    "build": "tsc -b && vite build",
-    "typecheck": "tsc -b && tsc -p tsconfig.renderer.json",
+    "dev": "vite",
+    "build": "tsc -p tsconfig.renderer.json && vite build",
+    "typecheck": "tsc -p tsconfig.renderer.json",
     "test": "vitest run",
-    "verify": "pnpm build && node scripts/verify.mjs",
-    "live": "pnpm build && node scripts/live.mjs",
-    "package": "pnpm build && electron-builder --linux AppImage --publish never",
-    "package:dir": "pnpm build && electron-builder --dir --publish never",
-    "packaged": "node scripts/packaged.mjs",
-    "eval": "pnpm build && node scripts/eval.mjs"
+    "tauri": "tauri",
+    "tauri:dev": "tauri dev",
+    "tauri:build": "tauri build"
   },
   "dependencies": {
     "@moss/core": "workspace:*",
+    "@tauri-apps/api": "^2.10.1",
     "react": "^19.3.0",
     "react-dom": "^19.3.0"
   },
   "devDependencies": {
+    "@tauri-apps/cli": "^2.10.1",
     "@types/node": "^22.20.2",
     "@types/react": "^19.3.0",
     "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "^6.1.1",
-    "electron": "^44.9.3",
-    "electron-builder": "^26.15.3",
     "typescript": "^6.0.3",
     "vite": "^8.3.0",
     "vitest": "^5.0.0"
   },
   "license": "Apache-2.0",
   "author": "DevTarlow",
-  "build": {
-    "appId": "com.moss.agent",
-    "productName": "Moss Agent",
-    "copyright": "Copyright (c) 2026 DevTarlow",
-    "directories": {
-      "output": "release",
-      "buildResources": "assets"
-    },
-    "files": [
-      "dist/**/*",
-      "!dist/**/*.map",
-      "package.json"
-    ],
-    "extraMetadata": {
-      "main": "dist/main/main.js"
-    },
-    "linux": {
-      "target": [
-        "AppImage"
-      ],
-      "category": "Utility",
-      "icon": "assets/moss-logo.png",
-      "synopsis": "A desktop agent for a model you run yourself",
-      "syncDesktopName": true
-    },
-    "executableName": "moss-agent",
-    "asar": true
-  },
   "repository": {
     "type": "git",
     "url": "git+https://github.com/DevTarlow/moss-agent.git"
-  },
-  "desktopName": "moss-agent"
+  }
 }

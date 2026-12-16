@@ -24,13 +24,14 @@ I built Moss Agent to keep local agent work focused: one window, one conversatio
 - Stores cross-conversation memory for user facts (saved automatically for explicit personal statements or via `update_memory`), which you can read and edit anytime in Settings.
 - Summarizes long conversations inline before they overflow the context window so you can keep going in the same thread.
 - Reads `AGENTS.md` at a Space's root and picks up `.agents/skills/<name>/SKILL.md` files on demand without dropping hidden config files into your folders.
-- Supports lightweight Cordis-inspired plugins (`moss-plugin.json` + `apply(ctx)`) with reversible live enable/disable, declarative permission presets (`read-only`, `ask-writes`, `workspace-auto`), and a `ChannelAdapter` seam for optional external chat bridges.
+- Supports built-in opt-in plugins (`plugin-shell`, `plugin-web`, `plugin-mcp`, `plugin-schedules`, `plugin-discord`, `plugin-team`) with reversible live enable/disable, declarative permission presets (`read-only`, `ask-writes`, `workspace-auto`), and Space-local `moss-plugin.json` manifest discovery and approval tracking.
 - Supports keyboard navigation across the conversation rail (arrow keys, `Home`/`End`, `Enter`), `Ctrl`/`Cmd`+`N` for a new chat, `Ctrl`/`Cmd`+`K` to search, and `Escape` to close dialogs. Each row's ⋯ menu renames it, archives it, deletes it, or copies its session ID to the clipboard.
 
 ## Prerequisites
 
 - Node.js `20.19` or newer
 - pnpm `11`
+- Rust toolchain (`rustc` and `cargo` via `rustup`) and Tauri v2 system prerequisites (on Ubuntu/Debian: `build-essential`, `curl`, `wget`, `file`, `libxdo-dev`, `libssl-dev`, `libwebkit2gtk-4.1-dev`, `libayatana-appindicator3-dev`, `librsvg2-dev`)
 - A local model server with an OpenAI-compatible API (such as `llama-server` from `llama.cpp`)
 
 ## Getting started
@@ -39,7 +40,7 @@ I built Moss Agent to keep local agent work focused: one window, one conversatio
 
    ```bash
    pnpm install
-   pnpm dev
+   pnpm tauri:dev
    ```
 
 2. Start your local model server:
@@ -91,30 +92,29 @@ If a Space has an `AGENTS.md` at its root, its contents are added to the system 
 ## Development and packaging
 
 ```bash
-pnpm dev                               # Run the Electron app in development
-pnpm test                              # Run unit tests across all packages
-pnpm typecheck                         # Type-check core and desktop packages
-pnpm check:docs                        # Fail when README.md or AGENTS.md names a missing repo path
-pnpm --filter @moss/desktop verify     # Boot the real app and run scripted UI/IPC verification
-pnpm --filter @moss/desktop live       # Smoke-test against a live local model server
-pnpm --filter @moss/desktop eval       # Run 16 end-to-end agent evaluation jobs against your server
-pnpm --filter @moss/desktop package    # Build a Linux AppImage in apps/desktop/release/
-pnpm --filter @moss/desktop packaged   # Boot and verify the unpacked packaged build
+pnpm tauri:dev                                                  # Run the Tauri desktop app in development
+pnpm tauri:build                                                # Build the release Tauri binary and bundles
+pnpm dev                                                        # Run the Vite frontend dev server only
+pnpm build                                                      # Type-check and build the Vite frontend
+pnpm typecheck                                                  # Type-check core and desktop TypeScript
+pnpm test                                                       # Run Vitest unit tests across all JS workspaces
+cargo test --manifest-path apps/desktop/src-tauri/Cargo.toml    # Run Rust backend unit tests
+pnpm check:docs                                                 # Fail when README.md or AGENTS.md names a missing repo path
 ```
 
-- `verify` and `packaged` launch a real Electron window with a scripted turn to check the UI, IPC bridge, and transcript log without needing a model server.
-- `eval` runs 16 jobs (renaming, targeted edits, search, out-of-bounds path refusal, cross-conversation memory, large-file handling, context compaction, plan mode, checkpoint undo, specialist delegation, room mentions, a web read that must quote a line it fetched, and more) against your live server and scores what landed on disk.
-- `package` builds an unsigned Linux AppImage (`apps/desktop/release/Moss Agent-0.2.0.AppImage`).
+- `pnpm tauri:dev` starts Vite on `http://localhost:5273` and launches the native Tauri window backed by the Rust backend (using a separate `Moss Agent Dev` user-data directory, or `MOSS_USER_DATA_DIR` if set).
+- Set `MOSS_SCRIPTED=1` to run deterministic scripted turns through the real Tauri backend without requiring a local model server.
+- `pnpm tauri:build` compiles the production renderer and release binary/bundles under `apps/desktop/src-tauri/target/release/`.
 
 ## Scope and limits
 
 Moss Agent keeps its core small and local-first, while letting you opt into extra capabilities through lightweight plugins:
 
 - **Built-in opt-in plugins** (disabled by default in Settings → Plugins): `plugin-shell` (always-gated `run_command` started in the Space folder; the command runs with your account's access to the host, not confined to the Space), `plugin-web` (SSRF-guarded `web_fetch` that refuses loopback and private IPv4 and IPv6 ranges, including IPv4-mapped, ULA, link-local, NAT64, 6to4 and Teredo forms, pins the vetted DNS answer, re-vets every redirect hop, reads up to 256 KB of a page and strips its scripts and styles before the text is capped to a share of your context window, so a page whose words sit past the markup still arrives, and says when a page is drawn by its own scripts rather than returning a menu; `web_search` returns titles, links and snippets from a public search page, and a configured JSON endpoint such as your own SearXNG replaces where it looks, because a bot with a fetch and no search guesses addresses and a guess is a 404), `plugin-mcp` (stdio & Streamable HTTP MCP bridge), `plugin-schedules` (in-app interval/cron tasks while Moss Agent is open), and `plugin-discord` (native WebSocket Discord bridge with gateway resume/reconnect, OS keychain token storage, and deny-by-default sender pairing).
-- **Per-bot plugin access**: enabling a plugin mounts it, while each Bot's `enabledPlugins` chooses which plugins it may use. Settings shows how many bots have each plugin enabled and can enable it for Moss or all bots with confirmation; the Bot inspector keeps the per-bot checkboxes. Space-local plugins are approved by absolute path and entry-file content, so two Spaces with the same plugin name do not share an approval and a changed entry file is asked about again: Settings marks the row "Plugin modified — re-approve to run the edited entry file." and changes its action to **Re-approve & enable**, so an edit during local plugin iteration is visible instead of the plugin simply stopping.
+- **Per-bot plugin access**: enabling a plugin mounts it, while each Bot's `enabledPlugins` chooses which plugins it may use. Settings shows how many bots have each plugin enabled and can enable it for Moss or all bots with confirmation; the Bot inspector keeps the per-bot checkboxes. Space-local `moss-plugin.json` manifests are discovered and quarantine-tracked by absolute path and SHA-256 content digest; standalone JavaScript ESM (`.mjs`) plugins are not executed by the native Rust runtime and report as unsupported (`plugin-mcp` handles external tools).
 - **Team collaboration** (`plugin-team`, enabled by default): specialist Bots with layered memory, bounded `delegate_work`, silent `note_bot`, and multi-bot Team Rooms with `@mention` routing.
 - **No bundled weights or embedded server**: Moss Agent connects to your local OpenAI-compatible server (or any additional endpoints you add in Settings). The one destination it uses that you did not name is `plugin-web`'s search: with the plugin on and no endpoint configured it reads a public search page, and the query is all it sends.
-- Packaging currently targets Linux (`AppImage`) and is unsigned, so your desktop environment may ask before running it.
+- Desktop builds target Tauri v2 (verified on Linux/WebKitGTK), and release bundles produced under `apps/desktop/src-tauri/target/release/` are unsigned unless configured with your own signing keys.
 
 ## Inspirations
 

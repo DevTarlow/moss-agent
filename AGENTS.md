@@ -877,20 +877,7 @@ the one place a missing file is invisible until it is needed: the code is inside
 archive, `app.isPackaged` is true, and nothing above it was proved that way. `asar` is
 on, and it stays on only for as long as that check passes.
 
-**`MOSS_NO_SANDBOX=1` is turned into a flag in exactly one place.** Where
-unprivileged user namespaces are available, Electron's sandbox uses those and never
-looks at `chrome-sandbox`; a GitHub runner restricts them, so it falls back to the
-helper, finds one `pnpm install` created under an ordinary account, and aborts before
-drawing anything. `apps/desktop/scripts/launch.mjs` is what reads the variable, and every launcher —
-`dev`, `verify`, `packaged` — goes through it. It has already drifted once: `dev` and
-`packaged` took the flag and `verify` did not, so CI set an environment variable that
-nothing downstream read and the window step failed on a runner while passing on a
-laptop. A fifth launcher that builds its own argument list is how it happens again.
-
-`verify`, `packaged` and `live` share `apps/desktop/scripts/cdp.mjs` — how they find the page,
-evaluate an expression and take a picture — and `apps/desktop/scripts/launch.mjs` for the sandbox
-flag. Two copies of either would drift, and the copy that drifts is the one nobody
-runs.
+**Tauri v2 migration note:** Electron, `electron-builder`, and the CDP/Electron launcher scripts (`launch.mjs`, `cdp.mjs`, `dev.mjs`, `verify.mjs`, `packaged.mjs`) were replaced by the native Rust backend in `src-tauri/` (`pnpm tauri:dev`, `pnpm tauri:build`, `cargo test`).
 
 **Only the renderer is hot.** A save under `src/main` or `src/preload` changes
 nothing until Electron is restarted, which `dev` does on the next run. Quit the

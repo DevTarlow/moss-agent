@@ -10,8 +10,11 @@
   },
   "scripts": {
     "dev": "pnpm --filter @moss/desktop dev",
-    "build": "tsc -b",
+    "build": "pnpm --filter @moss/desktop build",
     "build:web": "pnpm --filter @moss/desktop build",
+    "tauri": "pnpm --filter @moss/desktop tauri",
+    "tauri:dev": "pnpm --filter @moss/desktop tauri:dev",
+    "tauri:build": "pnpm --filter @moss/desktop tauri:build",
     "typecheck": "pnpm -r typecheck",
     "test": "pnpm -r test",
     "check:docs": "node scripts/check-docs.mjs",

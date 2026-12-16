@@ -19,6 +19,7 @@ import type {
 } from '@moss/core';
 
 import {latestUiEvent, onUiEvent} from './events';
+import {callTauri} from './tauri';
 
 /** Text that has arrived but is not in the log yet. */
 export interface Live {
@@ -170,7 +171,7 @@ export function useAgent() {
      * rail showing the list it had before and nothing on screen saying it was stale.
      */
     try {
-      setSessions(await window.moss.call('sessions.list', undefined));
+      setSessions(await callTauri('sessions.list', undefined));
     } catch (error) {
       setProblem((error as Error).message);
     }
@@ -178,7 +179,7 @@ export function useAgent() {
 
   const open = useCallback(async (sessionId: string) => {
     try {
-      const transcript = await window.moss.call('sessions.get', {sessionId});
+      const transcript = await callTauri('sessions.get', {sessionId});
       seen.current = new Set(transcript.events.map((event) => event.id));
       selected.current = sessionId;
       setSelectedId(sessionId);
@@ -213,21 +214,19 @@ export function useAgent() {
        * never loaded and the window sat on "Starting" for ever with nothing saying why.
        */
       try {
-        setInfo(await window.moss.call('app.info', undefined));
+        setInfo(await callTauri('app.info', undefined));
       } catch (error) {
         setProblem((error as Error).message);
       }
       // The badge: one probe at launch, then only when the address changes.
-      void window.moss.call('model.status', undefined).then((first) => {
+      void callTauri('model.status', undefined).then((first) => {
         setModel(first);
         if (!first.ok) {
           void loadStart();
         }
       }, () => undefined);
-      void window.moss
-        .call('spaces.list', undefined)
-        .then(setSpaces, () => undefined);
-      void window.moss.call('bots.list', undefined).then(
+      void callTauri('spaces.list', undefined).then(setSpaces, () => undefined);
+      void callTauri('bots.list', undefined).then(
         (res) => {
           setBots(res.bots);
           setBotTemplates(res.templates);
@@ -235,7 +234,7 @@ export function useAgent() {
         () => undefined,
       );
       try {
-        const listed = await window.moss.call('sessions.list', undefined);
+        const listed = await callTauri('sessions.list', undefined);
         setSessions(listed);
         /*
          * Open the newest conversation on launch. A card that is waiting belongs to
@@ -365,7 +364,7 @@ export function useAgent() {
          * conversation. An existing one keeps the space its log already names, which
          * is why nothing is sent for it.
          */
-        const started = await window.moss.call('turn.start', {
+        const started = await callTauri('turn.start', {
           ...(selected.current === undefined
             ? {}
             : {sessionId: selected.current}),
@@ -404,7 +403,7 @@ export function useAgent() {
       }
       setRunning(true);
       try {
-        await window.moss.call('turn.answerQuestion', {
+        await callTauri('turn.answerQuestion', {
           sessionId,
           callId,
           answer: answerText,
@@ -425,7 +424,7 @@ export function useAgent() {
       return;
     }
     try {
-      await window.moss.call('turn.steer', {sessionId, text});
+      await callTauri('turn.steer', {sessionId, text});
     } catch (error) {
       setProblem(String((error as Error).message));
     }
@@ -437,7 +436,7 @@ export function useAgent() {
       return;
     }
     try {
-      const transcript = await window.moss.call('turn.dismissInterrupted', {
+      const transcript = await callTauri('turn.dismissInterrupted', {
         sessionId,
       });
       seen.current = new Set(transcript.events.map((event) => event.id));
@@ -456,7 +455,7 @@ export function useAgent() {
         return {ok: false, message: 'No conversation is open.'};
       }
       try {
-        const res = await window.moss.call('checkpoints.undo', {
+        const res = await callTauri('checkpoints.undo', {
           sessionId,
           checkpointId,
           force,
@@ -482,7 +481,7 @@ export function useAgent() {
       }
       setRunning(true);
       try {
-        await window.moss.call('turn.approve', {sessionId, callId, confirmed});
+        await callTauri('turn.approve', {sessionId, callId, confirmed});
       } catch (error) {
         setProblem(String((error as Error).message));
       } finally {
@@ -504,12 +503,12 @@ export function useAgent() {
    * which space is active, and the copy that drifts is the one nobody reads.
    */
   const reloadSpaces = useCallback(async () => {
-    setSpaces(await window.moss.call('spaces.list', undefined));
+    setSpaces(await callTauri('spaces.list', undefined));
   }, []);
 
   const addSpace = useCallback(async () => {
     try {
-      setSpaces(await window.moss.call('spaces.add', undefined));
+      setSpaces(await callTauri('spaces.add', undefined));
     } catch (error) {
       setProblem(String((error as Error).message));
     }
@@ -517,7 +516,7 @@ export function useAgent() {
 
   const removeSpace = useCallback(async (spaceId: string) => {
     try {
-      setSpaces(await window.moss.call('spaces.remove', {spaceId}));
+      setSpaces(await callTauri('spaces.remove', {spaceId}));
     } catch (error) {
       setProblem(String((error as Error).message));
     }
@@ -526,7 +525,7 @@ export function useAgent() {
   /** Renames a folder in the rail. Nothing it points at moves. */
   const renameSpace = useCallback(async (spaceId: string, name: string) => {
     try {
-      setSpaces(await window.moss.call('spaces.rename', {spaceId, name}));
+      setSpaces(await callTauri('spaces.rename', {spaceId, name}));
     } catch (error) {
       setProblem(String((error as Error).message));
     }
@@ -540,7 +539,7 @@ export function useAgent() {
    */
   const moveSpace = useCallback(async (spaceId: string, toIndex: number) => {
     try {
-      setSpaces(await window.moss.call('spaces.move', {spaceId, toIndex}));
+      setSpaces(await callTauri('spaces.move', {spaceId, toIndex}));
     } catch (error) {
       setProblem(String((error as Error).message));
     }
@@ -549,7 +548,7 @@ export function useAgent() {
   /** Shows a folder in the desktop's own file manager. */
   const revealSpace = useCallback(async (spaceId: string) => {
     try {
-      await window.moss.call('spaces.reveal', {spaceId});
+      await callTauri('spaces.reveal', {spaceId});
     } catch (error) {
       setProblem(String((error as Error).message));
     }
@@ -557,7 +556,7 @@ export function useAgent() {
 
   const selectSpace = useCallback(async (spaceId: string) => {
     try {
-      setSpaces(await window.moss.call('spaces.select', {spaceId}));
+      setSpaces(await callTauri('spaces.select', {spaceId}));
     } catch (error) {
       setProblem(String((error as Error).message));
     }
@@ -566,7 +565,7 @@ export function useAgent() {
   /** One folder of one space, for the tree. Answers; it holds nothing. */
   const readTree = useCallback(
     async (spaceId: string, path?: string): Promise<SpaceTree> =>
-      window.moss.call('spaces.tree', {
+      callTauri('spaces.tree', {
         spaceId,
         ...(path === undefined ? {} : {path}),
       }),
@@ -576,14 +575,14 @@ export function useAgent() {
   /** Capped, read-only preview of a file inside a Space. */
   const readFilePreview = useCallback(
     async (spaceId: string, path: string) =>
-      window.moss.call('spaces.readPreview', {spaceId, path}),
+      callTauri('spaces.readPreview', {spaceId, path}),
     [],
   );
 
   /** Full-text search across stored conversations. */
   const searchSessions = useCallback(
     async (query: string, limit?: number) =>
-      window.moss.call('sessions.search', {
+      callTauri('sessions.search', {
         query,
         ...(limit === undefined ? {} : {limit}),
       }),
@@ -606,7 +605,7 @@ export function useAgent() {
    */
   const loadStart = useCallback(async () => {
     try {
-      const report = await window.moss.call('model.setup', undefined);
+      const report = await callTauri('model.setup', undefined);
       setStartServer(report.start);
     } catch {
       // A report that cannot be read costs the panel its command, not the window.
@@ -621,7 +620,7 @@ export function useAgent() {
    */
   const retryModel = useCallback(async () => {
     try {
-      const again = await window.moss.call('model.status', undefined);
+      const again = await callTauri('model.status', undefined);
       setModel(again);
       if (!again.ok) {
         await loadStart();
@@ -632,77 +631,77 @@ export function useAgent() {
   }, [loadStart]);
 
   const testModel = useCallback(async (url: string) => {
-    const status = await window.moss.call('model.set', {url});
+    const status = await callTauri('model.set', {url});
     setModel(status);
     return status;
   }, []);
 
   /** The diagnosis behind that status, read only when somebody asks for it. */
   const setupReport = useCallback(
-    async () => window.moss.call('model.setup', undefined),
+    async () => callTauri('model.setup', undefined),
     [],
   );
 
   /** The settings document, the memory file and the writes for both. */
   const settings = useCallback(
-    async (): Promise<Settings> => window.moss.call('settings.get', undefined),
+    async (): Promise<Settings> => callTauri('settings.get', undefined),
     [],
   );
   const saveSettings = useCallback(
     async (patch: AgentCallParams<'settings.save'>): Promise<Settings> =>
-      window.moss.call('settings.save', patch),
+      callTauri('settings.save', patch),
     [],
   );
   const memory = useCallback(
-    async () => window.moss.call('memory.get', undefined),
+    async () => callTauri('memory.get', undefined),
     [],
   );
   const saveMemory = useCallback(
-    async (text: string) => window.moss.call('memory.set', {text}),
+    async (text: string) => callTauri('memory.set', {text}),
     [],
   );
   const listPlugins = useCallback(
-    async () => window.moss.call('plugins.list', undefined),
+    async () => callTauri('plugins.list', undefined),
     [],
   );
   const setPluginEnabled = useCallback(
     async (params: AgentCallParams<'plugins.setEnabled'>) =>
-      window.moss.call('plugins.setEnabled', params),
+      callTauri('plugins.setEnabled', params),
     [],
   );
   const reloadPlugins = useCallback(
-    async () => window.moss.call('plugins.reload', undefined),
+    async () => callTauri('plugins.reload', undefined),
     [],
   );
   const listChannels = useCallback(
-    async () => window.moss.call('channels.list', undefined),
+    async () => callTauri('channels.list', undefined),
     [],
   );
   const saveChannels = useCallback(
     async (params: AgentCallParams<'channels.save'>) =>
-      window.moss.call('channels.save', params),
+      callTauri('channels.save', params),
     [],
   );
   const upsertEndpoint = useCallback(
     async (params: AgentCallParams<'endpoints.upsert'>) =>
-      window.moss.call('endpoints.upsert', params),
+      callTauri('endpoints.upsert', params),
     [],
   );
   const removeEndpoint = useCallback(
-    async (id: string) => window.moss.call('endpoints.remove', {id}),
+    async (id: string) => callTauri('endpoints.remove', {id}),
     [],
   );
   const setDefaultEndpoint = useCallback(async (id: string) => {
-    const res = await window.moss.call('endpoints.setDefault', {id});
+    const res = await callTauri('endpoints.setDefault', {id});
     setModel(res.status);
     return res;
   }, []);
   const testEndpoint = useCallback(
-    async (id: string) => window.moss.call('endpoints.test', {id}),
+    async (id: string) => callTauri('endpoints.test', {id}),
     [],
   );
   const reloadBots = useCallback(async () => {
-    const res = await window.moss.call('bots.list', undefined);
+    const res = await callTauri('bots.list', undefined);
     setBots(res.bots);
     setBotTemplates(res.templates);
     return res.bots;
@@ -716,7 +715,7 @@ export function useAgent() {
   );
   const createBot = useCallback(
     async (input: AgentCallParams<'bots.create'>) => {
-      const created = await window.moss.call('bots.create', input);
+      const created = await callTauri('bots.create', input);
       await reloadBots();
       setActiveBotId(created.id);
       startNew();
@@ -726,7 +725,7 @@ export function useAgent() {
   );
   const updateBot = useCallback(
     async (botId: string, patch: AgentCallParams<'bots.update'>['patch']) => {
-      const updated = await window.moss.call('bots.update', {botId, patch});
+      const updated = await callTauri('bots.update', {botId, patch});
       await reloadBots();
       return updated;
     },
@@ -734,7 +733,7 @@ export function useAgent() {
   );
   const removeBot = useCallback(
     async (botId: string) => {
-      const remaining = await window.moss.call('bots.remove', {botId});
+      const remaining = await callTauri('bots.remove', {botId});
       setBots(remaining);
       if (activeBotId === botId) {
         setActiveBotId('moss');
@@ -744,17 +743,17 @@ export function useAgent() {
     [activeBotId],
   );
   const getBotMemory = useCallback(
-    async (botId: string) => window.moss.call('bots.memoryGet', {botId}),
+    async (botId: string) => callTauri('bots.memoryGet', {botId}),
     [],
   );
   const setBotMemory = useCallback(
     async (botId: string, text: string) =>
-      window.moss.call('bots.memorySet', {botId, text}),
+      callTauri('bots.memorySet', {botId, text}),
     [],
   );
   const createRoom = useCallback(
     async (input: AgentCallParams<'rooms.create'>) => {
-      const room = await window.moss.call('rooms.create', input);
+      const room = await callTauri('rooms.create', input);
       await refresh();
       await open(room.sessionId);
       return room;
@@ -763,12 +762,12 @@ export function useAgent() {
   );
   const getRoomMemory = useCallback(
     async (sessionId: string) =>
-      window.moss.call('rooms.memoryGet', {sessionId}),
+      callTauri('rooms.memoryGet', {sessionId}),
     [],
   );
   const setRoomMemory = useCallback(
     async (sessionId: string, text: string) =>
-      window.moss.call('rooms.memorySet', {sessionId, text}),
+      callTauri('rooms.memorySet', {sessionId, text}),
     [],
   );
 
@@ -783,7 +782,7 @@ export function useAgent() {
     async (sessionId: string, title: string) => {
       try {
         setSessions(
-          await window.moss.call('sessions.rename', {sessionId, title}),
+          await callTauri('sessions.rename', {sessionId, title}),
         );
       } catch (error) {
         setProblem(String((error as Error).message));
@@ -795,7 +794,7 @@ export function useAgent() {
   const archiveSession = useCallback(
     async (sessionId: string, archived: boolean) => {
       try {
-        const listed = await window.moss.call('sessions.archive', {
+        const listed = await callTauri('sessions.archive', {
           sessionId,
           archived,
         });
@@ -818,7 +817,7 @@ export function useAgent() {
   const removeSession = useCallback(
     async (sessionId: string) => {
       try {
-        const listed = await window.moss.call('sessions.remove', {sessionId});
+        const listed = await callTauri('sessions.remove', {sessionId});
         setSessions(listed);
         if (selected.current !== sessionId) {
           return;
@@ -849,7 +848,7 @@ export function useAgent() {
     /* The one control a person reaches for when a model loops. It must not be the one
        that throws an unhandled rejection and changes nothing. */
     try {
-      await window.moss.call('turn.abort', {sessionId});
+      await callTauri('turn.abort', {sessionId});
     } catch (error) {
       setProblem((error as Error).message);
     }

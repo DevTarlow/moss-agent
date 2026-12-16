@@ -1,0 +1,579 @@
+use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
+use std::sync::{Arc, OnceLock};
+use std::time::Duration;
+
+use futures_util::StreamExt;
+use regex::Regex;
+use reqwest::redirect::Policy;
+use serde::Deserialize;
+use serde_json::json;
+use tokio::net::lookup_host;
+use tokio_util::sync::CancellationToken;
+use url::Url;
+
+use crate::tools::contract::{ToolDefinition, ToolOutcome};
+use crate::tools::limits::read_limit_bytes;
+
+pub const WEB_PLUGIN_NAME: &str = "plugin-web";
+const MAX_REDIRECTS: usize = 5;
+const FETCH_TIMEOUT_MS: u64 = 15_000;
+const MAX_WEB_BYTES: usize = 32_768;
+const MIN_WEB_BYTES: usize = 2_048;
+const MAX_RESPONSE_BYTES: usize = 256 * 1024;
+const MIN_READABLE_CHARS: usize = 200;
+const DEFAULT_SEARCH_ENDPOINT: &str = "https://html.duckduckgo.com/html/?q={query}";
+const SEARCH_RESULTS: usize = 6;
+
+fn is_private_v4(ip: Ipv4Addr) -> bool {
+    let o = ip.octets();
+    o[0] == 0
+        || o[0] == 10
+        || o[0] == 127
+        || (o[0] == 169 && o[1] == 254)
+        || (o[0] == 172 && (16..=31).contains(&o[1]))
+        || (o[0] == 192 && o[1] == 168)
+        || (o[0] == 100 && (64..=127).contains(&o[1]))
+        || o[0] >= 224
+}
+
+fn is_private_v6(ip: Ipv6Addr) -> bool {
+    let s = ip.segments();
+    if ip.is_unspecified() || ip.is_loopback() || ip.is_multicast() {
+        return true;
+    }
+    if let Some(v4) = ip.to_ipv4_mapped().or_else(|| ip.to_ipv4()) {
+        return is_private_v4(v4);
+    }
+    // IPv4-translated (::ffff:0:0:0/96)
+    if s[0..4] == [0, 0, 0, 0] && s[4] == 0xffff && s[5] == 0 {
+        let v4 = Ipv4Addr::new((s[6] >> 8) as u8, s[6] as u8, (s[7] >> 8) as u8, s[7] as u8);
+        return is_private_v4(v4);
+    }
+    // NAT64
+    if s[0] == 0x0064 && s[1] == 0xff9b {
+        if s[2..6] == [0, 0, 0, 0] {
+            let v4 = Ipv4Addr::new((s[6] >> 8) as u8, s[6] as u8, (s[7] >> 8) as u8, s[7] as u8);
+            return is_private_v4(v4);
+        }
+        if s[2] == 0x0001 {
+            return true;
+        }
+    }
+    // 6to4
+    if s[0] == 0x2002 {
+        let v4 = Ipv4Addr::new((s[1] >> 8) as u8, s[1] as u8, (s[2] >> 8) as u8, s[2] as u8);
+        return is_private_v4(v4);
+    }
+    // Teredo
+    if s[0] == 0x2001 && s[1] == 0x0000 {
+        let inv = Ipv4Addr::new(
+            ((s[6] ^ 0xffff) >> 8) as u8,
+            (s[6] ^ 0xffff) as u8,
+            ((s[7] ^ 0xffff) >> 8) as u8,
+            (s[7] ^ 0xffff) as u8,
+        );
+        if is_private_v4(inv) {
+            return true;
+        }
+        let plain = Ipv4Addr::new((s[2] >> 8) as u8, s[2] as u8, (s[3] >> 8) as u8, s[3] as u8);
+        return is_private_v4(plain);
+    }
+    // ULA fc00::/7, link-local fe80::/10, site-local fec0::/10
+    (s[0] & 0xfe00) == 0xfc00 || (s[0] & 0xffc0) == 0xfe80 || (s[0] & 0xffc0) == 0xfec0
+}
+
+pub fn is_private_or_reserved_ip(ip: IpAddr) -> bool {
+    match ip {
+        IpAddr::V4(v4) => is_private_v4(v4),
+        IpAddr::V6(v6) => is_private_v6(v6),
+    }
+}
+
+struct ResolvedTarget {
+    url: Url,
+    host: String,
+    pinned: SocketAddr,
+}
+
+async fn resolve_public_target(raw_url: &str) -> Result<ResolvedTarget, String> {
+    let parsed = Url::parse(raw_url).map_err(|_| format!("Invalid URL: \"{raw_url}\"."))?;
+    let scheme = parsed.scheme();
+    if scheme != "http" && scheme != "https" {
+        return Err(format!("Only http and https URLs are allowed (got \"{scheme}:\")."));
+    }
+    let raw_host = parsed
+        .host_str()
+        .ok_or_else(|| format!("Invalid URL: \"{raw_url}\"."))?;
+    let host = raw_host.trim_start_matches('[').trim_end_matches(']').to_lowercase();
+    if host == "localhost"
+        || host.ends_with(".localhost")
+        || host.ends_with(".local")
+        || host.ends_with(".internal")
+    {
+        return Err(format!("Refused private or local host \"{raw_host}\"."));
+    }
+    let port = parsed.port_or_known_default().unwrap_or(80);
+    if let Ok(ip) = host.parse::<IpAddr>() {
+        if is_private_or_reserved_ip(ip) {
+            return Err(format!("Refused private or reserved IP address \"{host}\"."));
+        }
+        return Ok(ResolvedTarget {
+            url: parsed,
+            host,
+            pinned: SocketAddr::new(ip, port),
+        });
+    }
+
+    let addrs: Vec<SocketAddr> = lookup_host((host.as_str(), port))
+        .await
+        .map_err(|_| format!("Could not resolve hostname \"{host}\"."))?
+        .collect();
+    if addrs.is_empty() {
+        return Err(format!("Could not resolve hostname \"{host}\"."));
+    }
+    for addr in &addrs {
+        if is_private_or_reserved_ip(addr.ip()) {
+            return Err(format!(
+                "Refused \"{host}\" because it resolves to a private or reserved IP ({}).",
+                addr.ip()
+            ));
+        }
+    }
+    Ok(ResolvedTarget {
+        url: parsed,
+        host,
+        pinned: addrs[0],
+    })
+}
+
+async fn fetch_safe(
+    raw_url: &str,
+    max_bytes: usize,
+    cancel: &CancellationToken,
+) -> Result<(String, String, String, u16, bool), String> {
+    let mut current = raw_url.to_string();
+
+    for _hop in 0..=MAX_REDIRECTS {
+        let target = resolve_public_target(&current).await?;
+        let client = reqwest::Client::builder()
+            .timeout(Duration::from_millis(FETCH_TIMEOUT_MS))
+            .redirect(Policy::none())
+            .resolve(&target.host, target.pinned)
+            .build()
+            .map_err(|e| e.to_string())?;
+
+        let req = client
+            .get(target.url.clone())
+            .header("user-agent", "MossAgent/1.0 (+local)")
+            .header("accept", "text/markdown, text/plain, text/html, application/json;q=0.9");
+
+        let resp = tokio::select! {
+            _ = cancel.cancelled() => return Err("Aborted.".to_string()),
+            r = req.send() => r.map_err(|e| e.to_string())?,
+        };
+        let status = resp.status().as_u16();
+        let location = resp
+            .headers()
+            .get("location")
+            .and_then(|v| v.to_str().ok())
+            .map(str::to_string);
+        let content_type = resp
+            .headers()
+            .get("content-type")
+            .and_then(|v| v.to_str().ok())
+            .unwrap_or("text/plain")
+            .to_lowercase();
+
+        if (300..400).contains(&status) {
+            if let Some(loc) = location {
+                current = target
+                    .url
+                    .join(&loc)
+                    .map_err(|_| format!("Invalid redirect URL: \"{loc}\"."))?
+                    .to_string();
+                continue;
+            }
+        }
+
+        let mut stream = resp.bytes_stream();
+        let mut buf = Vec::new();
+        let mut truncated = false;
+        while let Some(chunk_res) = tokio::select! {
+            _ = cancel.cancelled() => return Err("Aborted.".to_string()),
+            next = stream.next() => next,
+        } {
+            let chunk = chunk_res.map_err(|e| e.to_string())?;
+            let remaining = max_bytes.saturating_sub(buf.len());
+            if remaining == 0 {
+                truncated = true;
+                break;
+            }
+            if chunk.len() <= remaining {
+                buf.extend_from_slice(&chunk);
+            } else {
+                buf.extend_from_slice(&chunk[..remaining]);
+                truncated = true;
+                break;
+            }
+        }
+
+        return Ok((
+            target.url.to_string(),
+            content_type,
+            String::from_utf8_lossy(&buf).to_string(),
+            status,
+            truncated,
+        ));
+    }
+
+    Err(format!("Too many redirects (more than {MAX_REDIRECTS})."))
+}
+
+fn decode_entities(text: &str) -> String {
+    static DEC_RE: OnceLock<Regex> = OnceLock::new();
+    static HEX_RE: OnceLock<Regex> = OnceLock::new();
+    let mut s = text
+        .replace("&nbsp;", " ")
+        .replace("&amp;", "&")
+        .replace("&lt;", "<")
+        .replace("&gt;", ">")
+        .replace("&quot;", "\"")
+        .replace("&apos;", "'")
+        .replace("&mdash;", "—")
+        .replace("&ndash;", "–")
+        .replace("&hellip;", "…")
+        .replace("&lsquo;", "'")
+        .replace("&rsquo;", "'")
+        .replace("&ldquo;", "\"")
+        .replace("&rdquo;", "\"");
+    let dec_re = DEC_RE.get_or_init(|| Regex::new(r"&#(\d+);").unwrap());
+    s = dec_re
+        .replace_all(&s, |caps: &regex::Captures| {
+            caps.get(1)
+                .and_then(|m| m.as_str().parse::<u32>().ok())
+                .and_then(char::from_u32)
+                .map(|c| c.to_string())
+                .unwrap_or_default()
+        })
+        .to_string();
+    let hex_re = HEX_RE.get_or_init(|| Regex::new(r"(?i)&#x([0-9a-f]+);").unwrap());
+    hex_re
+        .replace_all(&s, |caps: &regex::Captures| {
+            caps.get(1)
+                .and_then(|m| u32::from_str_radix(m.as_str(), 16).ok())
+                .and_then(char::from_u32)
+                .map(|c| c.to_string())
+                .unwrap_or_default()
+        })
+        .to_string()
+}
+
+pub fn html_to_readable_text(html: &str) -> String {
+    static COMM_RE: OnceLock<Regex> = OnceLock::new();
+    static CHROME_RE: OnceLock<Regex> = OnceLock::new();
+    static UNCLOSED_RE: OnceLock<Regex> = OnceLock::new();
+    static BLOCK_RE: OnceLock<Regex> = OnceLock::new();
+    static TAG_RE: OnceLock<Regex> = OnceLock::new();
+
+    let s = COMM_RE
+        .get_or_init(|| Regex::new(r"<!--[\s\S]*?-->").unwrap())
+        .replace_all(html, "");
+    let s = CHROME_RE
+        .get_or_init(|| {
+            Regex::new(r"(?is)<(?:script|style|noscript|svg|iframe|template)\b[^>]*>[\s\S]*?</(?:script|style|noscript|svg|iframe|template)>").unwrap()
+        })
+        .replace_all(&s, "");
+    let s = UNCLOSED_RE
+        .get_or_init(|| {
+            Regex::new(r"(?is)<(?:script|style|noscript|svg|iframe|template)\b[^>]*>[\s\S]*$").unwrap()
+        })
+        .replace_all(&s, "");
+    let s = BLOCK_RE
+        .get_or_init(|| {
+            Regex::new(r"(?i)</?(?:p|div|section|article|main|header|footer|aside|nav|h[1-6]|li|tr|blockquote|pre|br|hr)[^>]*>").unwrap()
+        })
+        .replace_all(&s, "\n");
+    let s = TAG_RE
+        .get_or_init(|| Regex::new(r"<[^>]+>").unwrap())
+        .replace_all(&s, " ");
+
+    decode_entities(&s)
+        .lines()
+        .map(|l| l.split([' ', '\t']).filter(|w| !w.is_empty()).collect::<Vec<_>>().join(" "))
+        .filter(|l| !l.is_empty())
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+fn result_target(href: &str) -> String {
+    static UDDG_RE: OnceLock<Regex> = OnceLock::new();
+    if let Some(caps) = UDDG_RE.get_or_init(|| Regex::new(r"[?&]uddg=([^&]+)").unwrap()).captures(href) {
+        if let Some(val) = caps.get(1) {
+            if let Ok(decoded) = url::form_urlencoded::parse(format!("x={}", val.as_str()).as_bytes())
+                .next()
+                .map(|(_, v)| v.to_string())
+                .ok_or(())
+            {
+                return decoded;
+            }
+        }
+    }
+    if href.starts_with("//") {
+        format!("https:{href}")
+    } else {
+        href.to_string()
+    }
+}
+
+fn text_of(fragment: &str) -> String {
+    static TAG_RE: OnceLock<Regex> = OnceLock::new();
+    let stripped = TAG_RE
+        .get_or_init(|| Regex::new(r"<[^>]+>").unwrap())
+        .replace_all(fragment, " ");
+    decode_entities(&stripped)
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+struct SearchHit {
+    title: String,
+    url: String,
+    snippet: String,
+}
+
+fn parse_search_results(html: &str) -> Vec<SearchHit> {
+    static SNIP_RE: OnceLock<Regex> = OnceLock::new();
+    static RES_RE: OnceLock<Regex> = OnceLock::new();
+    static HREF_RE: OnceLock<Regex> = OnceLock::new();
+
+    let snip_re = SNIP_RE.get_or_init(|| {
+        Regex::new(r#"(?is)class="[^"]*result__snippet[^"]*"[^>]*>([\s\S]*?)</a>"#).unwrap()
+    });
+    let res_re = RES_RE.get_or_init(|| {
+        Regex::new(r#"(?is)<a\b([^>]*\bclass="[^"]*result__a[^"]*"[^>]*)>([\s\S]*?)</a>"#).unwrap()
+    });
+    let href_re = HREF_RE.get_or_init(|| Regex::new(r#"href="([^"]*)""#).unwrap());
+
+    let snippets: Vec<(usize, String)> = snip_re
+        .captures_iter(html)
+        .filter_map(|c| {
+            let m = c.get(0)?;
+            let txt = c.get(1).map(|x| text_of(x.as_str())).unwrap_or_default();
+            Some((m.start(), txt))
+        })
+        .collect();
+
+    let mut found = Vec::new();
+    for caps in res_re.captures_iter(html) {
+        let Some(whole) = caps.get(0) else { continue };
+        let attrs = caps.get(1).map(|m| m.as_str()).unwrap_or("");
+        let title = caps.get(2).map(|m| text_of(m.as_str())).unwrap_or_default();
+        let Some(href) = href_re.captures(attrs).and_then(|c| c.get(1)).map(|m| m.as_str()) else {
+            continue;
+        };
+        if title.is_empty() {
+            continue;
+        }
+        let snippet = snippets
+            .iter()
+            .find(|(at, _)| *at > whole.start())
+            .map(|(_, t)| t.clone())
+            .unwrap_or_default();
+        found.push(SearchHit {
+            title,
+            url: result_target(&decode_entities(href)),
+            snippet,
+        });
+        if found.len() >= SEARCH_RESULTS {
+            break;
+        }
+    }
+    found
+}
+
+#[derive(Deserialize)]
+struct JsonSearchResp {
+    results: Option<Vec<JsonSearchItem>>,
+}
+
+#[derive(Deserialize)]
+struct JsonSearchItem {
+    title: Option<String>,
+    url: Option<String>,
+    content: Option<String>,
+    snippet: Option<String>,
+}
+
+fn not_found_or_failure(status: u16, url: &str) -> String {
+    if status == 404 || status == 410 {
+        format!("No page exists at {url} (HTTP {status}). Search for the address with web_search rather than guessing another one.")
+    } else {
+        format!("HTTP {status} from {url}. Do not guess alternative URLs unless you have an exact link.")
+    }
+}
+
+pub fn web_tools(search_endpoint: Option<String>) -> Vec<ToolDefinition> {
+    let fetch_tool = ToolDefinition {
+        name: "web_fetch".to_string(),
+        description: "Fetch a public HTTP/HTTPS web page and return readable plain text (capped to fit the context window). Blocks private/local network addresses and verifies every redirect.".to_string(),
+        parameters_schema: json!({
+            "type": "object",
+            "properties": {
+                "url": { "type": "string", "description": "The public http:// or https:// URL to fetch." }
+            },
+            "required": ["url"]
+        }),
+        requires_workspace: false,
+        needs_approval: None,
+        execute: Arc::new(|args, ctx| {
+            Box::pin(async move {
+                let raw_url = args.get("url").and_then(|v| v.as_str()).map(str::trim).unwrap_or("");
+                if raw_url.is_empty() {
+                    return ToolOutcome::failed("web_fetch needs a url.");
+                }
+                let text_cap = read_limit_bytes(ctx.context_tokens).clamp(MIN_WEB_BYTES, MAX_WEB_BYTES);
+                match fetch_safe(raw_url, MAX_RESPONSE_BYTES, &ctx.cancel).await {
+                    Ok((final_url, content_type, body, status, raw_truncated)) => {
+                        if !(200..300).contains(&status) {
+                            return ToolOutcome::failed(not_found_or_failure(status, &final_url));
+                        }
+                        let is_html = content_type.contains("text/html") || content_type.contains("application/xhtml");
+                        let readable = if is_html {
+                            html_to_readable_text(&body)
+                        } else {
+                            body.trim().to_string()
+                        };
+                        if readable.is_empty() {
+                            return ToolOutcome::ok(format!(
+                                "[{final_url} ({status})]\n(This page had no readable text — it likely draws its contents with JavaScript, which web_fetch cannot run.)"
+                            ));
+                        }
+                        let (shown, cut) = if readable.chars().count() > text_cap {
+                            (readable.chars().take(text_cap).collect::<String>(), true)
+                        } else {
+                            (readable.clone(), raw_truncated)
+                        };
+                        let sparse = if is_html && shown.chars().count() < MIN_READABLE_CHARS && body.chars().count() > 1000 {
+                            "\n[note: very little text came out of this page; it may rely on JavaScript to load its content]"
+                        } else {
+                            ""
+                        };
+                        let note = if cut {
+                            format!("\n[truncated to {text_cap} characters]")
+                        } else {
+                            String::new()
+                        };
+                        ToolOutcome::ok(format!("[{final_url} ({status})]\n{shown}{sparse}{note}"))
+                    }
+                    Err(e) => ToolOutcome::failed(format!("web_fetch refused or failed: {e}")),
+                }
+            })
+        }),
+    };
+
+    let search_tool = ToolDefinition {
+        name: "web_search".to_string(),
+        description: "Search the web for pages matching a query. Returns up to 6 results with titles, links and short snippets — use this to find an address rather than guessing URLs.".to_string(),
+        parameters_schema: json!({
+            "type": "object",
+            "properties": {
+                "query": { "type": "string", "description": "The search query." }
+            },
+            "required": ["query"]
+        }),
+        requires_workspace: false,
+        needs_approval: None,
+        execute: Arc::new(move |args, ctx| {
+            let endpoint_cfg = search_endpoint.clone();
+            Box::pin(async move {
+                let query = args.get("query").and_then(|v| v.as_str()).map(str::trim).unwrap_or("");
+                if query.is_empty() {
+                    return ToolOutcome::failed("web_search needs a query.");
+                }
+                let custom = endpoint_cfg.as_deref().map(str::trim).unwrap_or("");
+                if !custom.is_empty() && !custom.contains("{query}") {
+                    return ToolOutcome::failed(
+                        "The configured search endpoint in plugin-web must contain a {query} placeholder.",
+                    );
+                }
+                let template = if custom.is_empty() {
+                    DEFAULT_SEARCH_ENDPOINT
+                } else {
+                    custom
+                };
+                let encoded: String = url::form_urlencoded::byte_serialize(query.as_bytes()).collect();
+                let target_url = template.replace("{query}", &encoded);
+
+                match fetch_safe(&target_url, MAX_RESPONSE_BYTES, &ctx.cancel).await {
+                    Ok((_, content_type, body, status, _)) => {
+                        if !(200..300).contains(&status) {
+                            return ToolOutcome::failed(format!("Search endpoint answered HTTP {status}."));
+                        }
+                        let hits = if content_type.contains("application/json") || body.trim_start().starts_with('{') {
+                            serde_json::from_str::<JsonSearchResp>(&body)
+                                .ok()
+                                .and_then(|r| r.results)
+                                .unwrap_or_default()
+                                .into_iter()
+                                .take(SEARCH_RESULTS)
+                                .map(|item| SearchHit {
+                                    title: item.title.unwrap_or_else(|| "(untitled)".to_string()),
+                                    url: item.url.unwrap_or_default(),
+                                    snippet: item.content.or(item.snippet).unwrap_or_default(),
+                                })
+                                .collect::<Vec<_>>()
+                        } else {
+                            parse_search_results(&body)
+                        };
+                        if hits.is_empty() {
+                            return ToolOutcome::ok(format!("No search results found for \"{query}\"."));
+                        }
+                        let lines: Vec<String> = hits
+                            .into_iter()
+                            .enumerate()
+                            .map(|(i, h)| {
+                                if h.snippet.is_empty() {
+                                    format!("{}. {}\n   {}", i + 1, h.title, h.url)
+                                } else {
+                                    format!("{}. {}\n   {}\n   {}", i + 1, h.title, h.url, h.snippet)
+                                }
+                            })
+                            .collect();
+                        ToolOutcome::ok(lines.join("\n"))
+                    }
+                    Err(e) => ToolOutcome::failed(format!("web_search failed: {e}")),
+                }
+            })
+        }),
+    };
+
+    vec![fetch_tool, search_tool]
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn blocks_private_and_reserved_ips() {
+        assert!(is_private_or_reserved_ip("127.0.0.1".parse().unwrap()));
+        assert!(is_private_or_reserved_ip("10.0.0.5".parse().unwrap()));
+        assert!(is_private_or_reserved_ip("169.254.169.254".parse().unwrap()));
+        assert!(is_private_or_reserved_ip("192.168.1.1".parse().unwrap()));
+        assert!(is_private_or_reserved_ip("172.16.4.2".parse().unwrap()));
+        assert!(is_private_or_reserved_ip("::1".parse().unwrap()));
+        assert!(is_private_or_reserved_ip("::ffff:127.0.0.1".parse().unwrap()));
+        assert!(is_private_or_reserved_ip("fd12:3456::1".parse().unwrap()));
+        assert!(!is_private_or_reserved_ip("93.184.216.34".parse().unwrap()));
+    }
+
+    #[test]
+    fn strips_html_chrome_and_entities() {
+        let html = "<html><head><style>body{color:red}</style><script>alert(1)</script></head><body><h1>Hello</h1><p>Tom &amp; Jerry&#x27;s</p></body></html>";
+        let txt = html_to_readable_text(html);
+        assert!(txt.contains("Hello"));
+        assert!(txt.contains("Tom & Jerry's"));
+        assert!(!txt.contains("alert(1)"));
+    }
+}

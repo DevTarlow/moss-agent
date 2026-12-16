@@ -14,6 +14,7 @@
  * schemes a desktop should hand to the operating system.
  */
 import {Fragment, createElement} from 'react';
+import {invoke} from '@tauri-apps/api/core';
 
 import {CopyButton} from './CopyButton';
 import {parse, parseInline} from './markdown';
@@ -50,7 +51,7 @@ function LinkRun({href, parts}: {href: string; parts: readonly Inline[]}) {
       rel="noreferrer"
       onClick={(event) => {
         event.preventDefault();
-        void window.moss.call('app.openExternal', {url: href});
+        void invoke('app_open_external', {url: href});
       }}
     >
       <Runs parts={parts} />

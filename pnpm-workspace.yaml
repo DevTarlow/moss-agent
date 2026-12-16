@@ -16,8 +16,6 @@ cacheDir: .npmcache
 # script, so turning it on before the NSIS target exists is a script that runs
 # for no reason.
 allowBuilds:
-  '@google/genai': set this to true or false
   electron: true
   electron-winstaller: false
   esbuild: true
-  protobufjs: set this to true or false

@@ -60,37 +60,21 @@ jobs:
       - name: Typecheck
         run: pnpm -r typecheck
 
-      - name: Test
+      - name: Test (JS)
         run: pnpm -r test
 
-      # Boots a real window over the DevTools protocol and drives it through its own
-      # bridge: React mounted, a scripted turn completed with a tool call, a card
-      # parked and came back from the log after a reload, approving it finished the
-      # turn, and a failing turn was reported as one. Needs no model server — the
-      # turn is canned — so this is the half a unit test cannot reach.
-      #
-      # `MOSS_NO_SANDBOX` is not optional here. A runner restricts unprivileged user
-      # namespaces, so Electron falls back to its SUID helper, finds one that
-      # `pnpm install` created under an ordinary account, and aborts before drawing
-      # anything: "The SUID sandbox helper binary was found, but is not configured
-      # correctly". `scripts/launch.mjs` is what turns this variable into the flag.
-      - name: Window
-        run: xvfb-run --auto-servernum pnpm --filter @moss/desktop verify
-        env:
-          MOSS_NO_SANDBOX: '1'
+      - name: Install Tauri Linux dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libxdo-dev libssl-dev patchelf
 
-      # It downloads an Electron release and builds an AppImage, so it is not
-      # worth paying for on every change — run it from the Actions tab before a
-      # release, or when `package.json` or the build config has moved.
-      - name: Package the app
-        if: ${{ inputs.package }}
-        run: pnpm --filter @moss/desktop package
+      - uses: dtolnay/rust-toolchain@stable
 
-      # A package that builds and does not start is the failure this step exists
-      # for, and it is invisible from the source tree: the code is inside an archive
-      # and `app.isPackaged` is true.
-      - name: Boot what packaging built
+      - name: Check & Test (Rust)
+        run: |
+          cargo check --manifest-path apps/desktop/src-tauri/Cargo.toml
+          cargo test --manifest-path apps/desktop/src-tauri/Cargo.toml
+
+      - name: Build Tauri bundle
         if: ${{ inputs.package }}
-        run: xvfb-run --auto-servernum pnpm --filter @moss/desktop packaged
-        env:
-          MOSS_NO_SANDBOX: '1'
+        run: pnpm tauri:build
