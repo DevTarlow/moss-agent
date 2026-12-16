@@ -48,11 +48,12 @@ longer ships. So a change to how a turn behaves belongs in `src-tauri/src` with 
 beside it, and the TS core is documentation with a test suite rather than a second
 implementation to keep in step.
 
-**The dependency rule that matters:** `packages/core` imports nothing from
-Electron. That is what lets the harness run under a test with no window, and it
-is why the turn machine can be written before the model is connected. A single
-`import {app} from 'electron'` in the core makes every test above it need a
-display, quietly, at the first test rather than at build time.
+**The dependency rule that mattered, and still binds `packages/core`:** it imports nothing
+from Electron. That is what let the harness run under a test with no window, and it is why
+the turn machine could be written before the model was connected. A single
+`import {app} from 'electron'` in the core made every test above it need a display, quietly,
+at the first test rather than at build time. Keeping that package free of a window is also
+what keeps it readable as the record of a rule rather than as a program.
 
 **And the window imports the core for types, or from a module with no imports.** A
 type import disappears at compile time; a value import does not, and the package root
@@ -66,6 +67,13 @@ silently because the window still works on this machine.
 
 Each of these is silent when it breaks. That is the whole reason they are
 listed, and each one is here because a build got it wrong once.
+
+**Read them in the past tense where they mention `verify`.** That script booted the Electron
+window, attached over the DevTools protocol and interrogated it, and it was how most of these
+were proved. It went with Electron and has no Rust replacement, so a sentence saying what
+`verify` asserted is the evidence a rule was earned on rather than a check this tree runs
+today. The one cross-half check that still exists is
+`apps/desktop/tests/renderer/contract.test.ts`, and it covers names, not a window.
 
 1. **One turn at a time, and the conversation on disk is the state machine.** A
    paused turn's pending calls are derived from the stored log, never held in
@@ -295,17 +303,20 @@ listed, and each one is here because a build got it wrong once.
     instead would forget the abort of whatever is running, and reading it per step
     would let a change mid-turn move a deadline the turn is already living under.
 
-    **And a word for how the window is lit, which the window does not apply to itself.**
-    `light`, `dark` or `system` — absent meaning `system` — is read by `main.ts` and handed
-    to Electron's `nativeTheme.themeSource`, because that is what `prefers-color-scheme`
-    answers to: the stylesheet keeps each palette in one block, so a class on the document
-    would be a second answer to the same question and a second copy of every colour. It is
-    applied in `whenReady` before `createWindow` rather than after, because the first frame
-    is painted in the theme the window was created with, and again after every save; the
-    window itself needs no code, since the media query moves under it. A word the app does
-    not know is not written, which is what a hand-edited `theme: "purple"` gets: written,
-    it would read back as no choice at all and light the window by the desktop's setting
-    while the screen that offered the choice showed nothing chosen.
+    **And a word for how the window is lit, which reaches the window twice.** `light`, `dark`
+    or `system` — absent meaning `system` — goes to the native window through
+    `apply_theme_to_window` (`WebviewWindow::set_theme`) before the first frame, and to the
+    document through the `<meta name="color-scheme">` tag the renderer rewrites on mount and
+    after every save. The second half is the one that decides colours: the stylesheet keeps
+    every token once, written `light-dark(light, dark)`, and `:root:has(> head >
+    meta[name='color-scheme'])` moves `color-scheme` with the tag — so a class on the document
+    would be a second answer to the same question and a second copy of every colour, and
+    `@media (prefers-color-scheme: light)` wrote the light palette out twice. The native half
+    is what paints the frame and the scrollbars; WebKitGTK does not reliably turn that into a
+    `prefers-color-scheme` the CSS could follow, which is why the tag exists at all. A word the
+    app does not know is not written, which is what a hand-edited `theme: "purple"` gets:
+    written, it would read back as no choice at all and light the window by the desktop's
+    setting while the screen that offered the choice showed nothing chosen.
 
     **A ceiling under the configured one is a ceiling that fires first.** The driver went
     back to the model at most eight times while the engine's budget was twelve and the
@@ -356,8 +367,8 @@ listed, and each one is here because a build got it wrong once.
     card that had been reopened and not on the card that had just appeared. An
     `ApprovalRequested` already carries everything a `PendingGate` has, so both sides
     hand the event on as it is, and a field added to it now reaches the window by
-    construction. `verify` reads the drawn card and asserts its text and its note, so
-    the window's half is proved rather than assumed.
+    construction. `verify` read the drawn card and asserted its text and its note, so
+    the window's half was proved rather than assumed.
 
 29. **A conversation records the space it was started in, and everything else follows
     from that one line.** `session.created` carries an optional `spaceId`, written once
@@ -444,9 +455,9 @@ listed, and each one is here because a build got it wrong once.
     it dropped focus as well — one click back into the window per exchange, in a window
     built for going back and forth. The box stays typable while a turn runs and
     takes the cursor back when the turn ends, but only where focus was dropped to the
-    body: an element the person clicked keeps it. `verify` types into the composer and
-    reads back where the cursor is, how far the transcript is from its newest row, and
-    what the folded line says, because none of the three survives being assumed.
+    body: an element the person clicked keeps it. `verify` typed into the composer and
+    read back where the cursor was, how far the transcript sat from its newest row, and
+    what the folded line said, because none of the three survives being assumed.
 
     **And the pane scrolls, never the window.** A window that owns its own scroll regions
     must not be scrollable itself, so `html`, `body` and `#root` carry `overflow: hidden` —
@@ -458,7 +469,7 @@ listed, and each one is here because a build got it wrong once.
     window**. The whole app then scrolled up under the title bar with a screen of empty
     surface below the status bar, and "can go quite far" was the only symptom. `.transcript`
     therefore carries `position: relative`, so an absolutely positioned child belongs to
-    the pane that scrolls it, and `verify` asserts the document and the window are the same
+    the pane that scrolls it, and `verify` asserted the document and the window were the same
     height after a turn long enough to have something below the fold — the check fails at
     2384px without the fix, which is what makes it worth its line.
 
@@ -479,7 +490,7 @@ listed, and each one is here because a build got it wrong once.
 
     **The confirmations are the main process's**, and they are the half of these verbs no
     script can prove: a native dialog cannot be clicked from the DevTools protocol, so
-    `verify` asserts the refusal under a running turn and `store.test.ts` asserts the file
+    `verify` asserted the refusal under a running turn and `store.test.ts` asserts the file
     going. The same is true of the folder picker behind `spaces.add`, and of the confirm
     in front of forgetting a folder — which names the path and how many conversations it
     will leave under **No folder**, because that consequence is not visible on the rail.
@@ -519,7 +530,7 @@ listed, and each one is here because a build got it wrong once.
     **The ⋯ is in that set, reached with `ArrowRight` and left with `ArrowLeft`**, because a
     roving tabindex that forgets the menu turns a fix into a regression: the actions on a
     conversation would become mouse-only. A folder row is not in the set and keeps its own
-    stop, since no arrow could reach it. `verify` asserts all three — one stop, no menu
+    stop, since no arrow could reach it. `verify` asserted all three — one stop, no menu
     stop, and `ArrowRight` actually landing on the menu button.
 
     **And `list()` is memoised, which is not the index.** It ran on every turn start, every
@@ -529,19 +540,21 @@ listed, and each one is here because a build got it wrong once.
     nothing the file does not, is invalidated by this store's own appends and deletes, and
     is thrown away with the process — which is why it is not the sidecar index that
     invariant 12 exists to forbid. It is also why a file another program wrote is still
-    read: the key is the file, not a promise that nothing changed. `verify` prints the pair
-    (6.8ms cold, 1.6ms warm over 52 seeded conversations on this machine) and asserts only
-    that both answers agree, because a timing is evidence rather than a check.
+    read: the key is the file, not a promise that nothing changed. `verify` printed the pair
+    (6.8ms cold, 1.6ms warm over 52 seeded conversations on this machine) and asserted only
+    that both answers agreed, because a timing is evidence rather than a check.
 
-36. **The application menu is the app's, not Electron's.** With none installed, Electron
-    puts its own View submenu in the window, and it carries Reload on `Ctrl`/`Cmd`+`R` —
-    which throws away the draft in the composer and the answer that was streaming, for a
-    shortcut nobody asked this app for. `installMenu` in
-    `main.ts` therefore installs the Edit roles the clipboard needs on macOS, the app's
-    own two shortcuts, and no reload; Developer Tools is there in a source run and absent
-    from a packaged one. **A shortcut lives in the menu**, because the menu is the only
-    place it can be discovered — and the menu cannot reach into React, so it travels to the
-    window as an `app.command` over the one event channel rather than as a third one.
+36. **The application menu is the app's, not the toolkit's.** Electron put its own View
+    submenu in a window with no menu, and it carried Reload on `Ctrl`/`Cmd`+`R` — which
+    throws away the draft in the composer and the answer that was streaming, for a shortcut
+    nobody asked this app for. `build_menu` in `lib.rs` therefore builds the menu itself: a
+    Conversations submenu with the app's three shortcuts, the Edit roles the clipboard needs
+    on macOS, and Window — and no reload. **A shortcut lives in the menu**, because the menu
+    is the only place it can be discovered — and the menu cannot reach into React, so it
+    travels to the window as an `app.command` over the one event channel rather than as a
+    third one. Two things the Tauri build gives away for free rather than typing out: there
+    is no Developer Tools item to leave out of a packaged build, and a WebKitGTK window's
+    own context menu is not the application menu.
 
     **A `position: fixed` menu is portalled to the body**, and the failure it prevents is
     invisible in every cheap check. `fixed` means the viewport only while no ancestor
@@ -550,8 +563,8 @@ listed, and each one is here because a build got it wrong once.
     `content-visibility: auto` does, and the ⋯ menu was therefore laid out against the group
     instead of the window, then clipped to the group's own box — in the DOM, styled,
     `visibility: visible`, `elementFromPoint` returning the rail, and painted nowhere.
-    `verify` now hit-tests a point inside the menu, because "the element exists" was true
-    the whole time it was broken.
+    The Electron `verify` hit-tested a point inside the menu, because "the element exists"
+    was true the whole time it was broken; that check has no replacement yet.
 
 37. **A message's time is the one fact the log already had; the window only reads it.**
     Every event carries `at` for ordering, so drawing a timestamp stored nothing and needed
@@ -569,7 +582,7 @@ listed, and each one is here because a build got it wrong once.
     `Intl` decides whether it reads 14:02 or 2:02 PM, which is why the format tests fix
     `TZ` and pass a locale instead of asserting whatever this machine is set to. An `at`
     that cannot be parsed draws **no** stamp, because a wrong time under a message is worse
-    than a missing one — nobody can tell it is wrong. `verify` reads the drawn `<time>`, its
+    than a missing one — nobody can tell it is wrong. `verify` read the drawn `<time>`, its
     `datetime` and its tooltip off a real window.
 
     **A call that went fine is quiet; nothing else is.** The tool row's `ok` and its time
@@ -600,7 +613,7 @@ listed, and each one is here because a build got it wrong once.
     is the version nobody hears. It is hidden with **`opacity`, never `display: none` or
     `visibility: hidden`**, and revealed on `:hover` and `:focus-within` of the row: a
     control taken out of the tab order is a control the keyboard can never reach, and a
-    hover-only one is the same failure with a pointer. `verify` reads all three off a booted
+    hover-only one is the same failure with a pointer. `verify` read all three off a booted
     window — the names, `tabIndex >= 0`, opacity `0` at rest and `1` after `focus()` — since
     a static render proves none of them. The **newest message the person sent** also offers
     to run again — a circular arrow beside the copy glyph, named "Run this message again" —
@@ -618,7 +631,7 @@ listed, and each one is here because a build got it wrong once.
     because two numbers for one shape is the second one that drifts. One consequence is load
     bearing: the line is the same height whether or not the buttons are revealed, since
     `opacity` leaves the layout alone, so the time does not jump as the pointer crosses the
-    message. `verify` measures the distance between the clock's centre and the copy glyph's
+    message. `verify` measured the distance between the clock's centre and the copy glyph's
     instead of looking for the elements, because both were on screen the whole time the rule
     was wrong.
 
@@ -684,8 +697,8 @@ listed, and each one is here because a build got it wrong once.
     first `session.created` it saw would jump to somebody's schedule running in the
     background. The fallback `open(started.sessionId)` in `send` stays for a window that
     missed the announcement, and it is the reason the bug looked like a slow turn rather
-    than a lost conversation. `verify` clicks the rail's New conversation row, types,
-    presses Enter and reads the transcript 260ms later — 5 rows with the fix, 0 and the
+    than a lost conversation. `verify` clicked the rail's New conversation row, typed,
+    pressed Enter and read the transcript 260 ms later — 5 rows with the fix, 0 and the
     draft title without it — because a check made after the turn passes either way.
 
 41. **An answer is data, drawn as elements, and the window never holds HTML.** The
@@ -716,7 +729,7 @@ listed, and each one is here because a build got it wrong once.
     middle-click, a window `open` — are caught in `createWindow` and turned into the same
     request. A reload of the app itself is the one navigation allowed, because in a source
     run Vite asks for it and refusing it would break the one reload that is wanted.
-    `verify` types "show me the markdown" at a real window and reads back the elements —
+    `verify` typed "show me the markdown" at a real window and read back the elements —
     a heading, four items with one nested, six table cells with a right-aligned column, a
     fenced block, and a `file:` link refused — plus the drawn text with no marker left in
     it, because a parser test cannot see what a bubble actually contains.
@@ -756,8 +769,8 @@ listed, and each one is here because a build got it wrong once.
     own subpath (`@moss/core/panes`); importing the same three numbers from the package root
     put a hundred kilobytes of the harness, `node:crypto` included, inside the renderer
     bundle — 326 kB to 429 kB, with Vite warning about the plugin loader's dynamic import
-    that only ever runs in the main process. `verify` drags with the DevTools protocol rather than with a
-    scripted `PointerEvent`, because `setPointerCapture` needs an active pointer and a
+    that only ever runs in the main process. `verify` dragged with the DevTools protocol
+    rather than with a scripted `PointerEvent`, because `setPointerCapture` needs an active pointer and a
     synthetic event is not one — the drag throws on its first line and the block passes for
     the wrong reason. It asserts what only a booted window can: 60px of drag is 60px of rail
     and 60px off the conversation, the arrow keys move it, a drag as far as it will go leaves
@@ -829,17 +842,21 @@ Each phase ends in something you can look at, and one commit.
 Every task runs the same way, and the order is what makes it quick.
 
 **Read before changing.** The file the task names, end to end, plus whatever calls it and
-the tests that exercise it. `packages/core` and one renderer component at a time is
-usually the whole of it.
+the tests that exercise it. One module under `apps/desktop/src-tauri/src` and one renderer
+component at a time is usually the whole of it; `packages/core` is read for the types the
+window is written against and for the record of how a rule was first stated, not as the
+program that runs.
 
 **Typecheck and test after each change.** `pnpm typecheck` and `pnpm test` are seconds,
 and both answer questions the compiler and the suite already know. The renderer has a
 suite of its own — `apps/desktop/tests/renderer` — which reaches the formatting, the
-markdown parser and the markup the transcript draws without needing a window, by
-rendering to static markup. Anything that needs focus, scrolling, a key press or a
-layout still belongs in `verify`. The desktop package's include used to point at a
-`tests/` directory that did not exist and `passWithNoTests` made that a pass, so
-`pnpm test` said the whole package was green while it had never run a line of it.
+markdown parser, the markup the transcript draws and the names the two halves of the app
+call each other by, without needing a window, by rendering to static markup and by reading
+the Rust sources as text. Anything that needs focus, scrolling, a key press or a layout
+belonged in `verify`, and now belongs to a booted window somebody has to open. The desktop
+package's include used to point at a `tests/` directory that did not exist and
+`passWithNoTests` made that a pass, so `pnpm test` said the whole package was green while it
+had never run a line of it.
 
 **The harness's own suite is `cargo test`, and `tests/scenarios.rs` is the one written for
 this.** Each test there is named after a turn that went wrong once — a reworded search on a
@@ -851,17 +868,23 @@ both files drive lives in `tests/common`, and `tests/backend_e2e.rs` keeps the w
 integration turns, which are worth their length precisely because nothing in them is
 scripted to be convenient.
 
-**`verify` at the end of a batch, not after every edit.** It builds the renderer and
-boots a real window, so it costs tens of seconds rather than one. Run it before any
-commit that touches the window, a card, the first-run panel or the bridge — those are
-claims only a booted window can make — and once at the end of a group of related edits
-otherwise. A change that is purely visual earns one look at
-`apps/desktop/.moss-verify/window.png`, not a verify per step.
+**Boot the app when the change is about what a window does.** `pnpm tauri:dev` builds the
+Rust backend and starts Vite under it, which is tens of seconds rather than one — so it is
+not part of the loop, and it is the only way to see a card, the first-run panel, focus,
+scrolling or a layout. Two cheap versions of the same question: `pnpm --filter
+@moss/desktop build` proves the renderer bundles, and a scripted run is the app with no
+model server behind it:
 
-**`eval` when a change could move one of its numbers.** The prompt, the tools, the
-budgets and compaction are what those sixteen jobs measure. It needs the model server, so
-it is not part of the loop — but a prompt change is not finished until it has been run
-against the model it was written for.
+```bash
+MOSS_SCRIPTED=1 MOSS_USER_DATA_DIR=/tmp/moss-smoke pnpm tauri:dev
+```
+
+**The prompt, the tools, the budgets and compaction are measured against a real model, and
+nothing in this repository currently measures them.** The sixteen-job eval went with the
+Electron main process it drove and has not been ported to the Rust harness, so the numbers
+in this file are what it found before the migration rather than a suite anyone can run
+today. Treat a prompt change as unmeasured until somebody ports it, and read the paragraphs
+that survived it as findings rather than as a check.
 
 **Commit when the task is done.** One commit per task, carrying the README and this file,
 because a change a person can see is not finished until they say so. A task that
@@ -889,27 +912,28 @@ you are editing.
 
 ```bash
 pnpm install          # the store lives in .pnpm-store
-pnpm build            # tsc -b for the core and the main process
-pnpm build:web        # the renderer bundle — build is two commands
-pnpm typecheck        # including the renderer and the test projects
-pnpm test             # vitest, everywhere
-cd apps/desktop/src-tauri && cargo test   # the harness that ships: unit, e2e, scenarios
+pnpm build            # the renderer bundle: tsc -p tsconfig.renderer.json, then vite build
+pnpm typecheck        # the core's projects and the renderer
+pnpm test             # vitest, everywhere: the core's suite and apps/desktop/tests
 pnpm check:docs       # backticked repo paths in README.md and AGENTS.md exist
-pnpm --filter @moss/desktop dev      # tsc -b, then Vite + Electron
-pnpm --filter @moss/desktop verify   # boot a real window and interrogate it
-pnpm --filter @moss/desktop package  # AppImage into apps/desktop/release/
-pnpm --filter @moss/desktop packaged # boot the packaged build and interrogate it
-pnpm --filter @moss/desktop live     # real journeys, against your model server
-pnpm --filter @moss/desktop eval     # sixteen scored jobs, against your model server
+cd apps/desktop/src-tauri && cargo test   # the harness that ships: unit, e2e, scenarios
+pnpm tauri:dev        # Vite on :5273 under the Rust backend, in the Dev data folder
+pnpm tauri:build      # the release binary and bundles, into src-tauri/target/release/
 ```
 
-**`eval` is the measuring instrument, and it is the reason the tuning can be argued
+The three that are gone and still described below in the past tense: `verify` (booted the
+Electron window over the DevTools protocol), `packaged` (booted the packaged AppImage) and
+`eval` (sixteen scored jobs against a real model). None of them has a Rust equivalent yet,
+so what a booted window does is checked by hand and a change to the prompt is measured by
+nobody.
+
+**The eval was the measuring instrument, and it is why the tuning can still be argued
 about.** Every number in this app — the contract rules, the step budget, the loop
 breaker, the read cap — was chosen before there was a way to measure any of them, and
-a hand-run journey passes either way. Sixteen jobs run against the real model and record
+a hand-run journey passed either way. Sixteen jobs ran against the real model and recorded
 what it did: which tools it called, how many steps it took, and whether the file on disk
-came out right. `--only <name>` runs one. It builds its own throwaway Space, so a job
-that deletes a file cannot delete one of yours.
+came out right. `--only <name>` ran one. It built its own throwaway Space, so a job
+that deletes a file could not delete one of yours.
 
 Two rules about reading it. **A job asserts the app's duty, not the model's manners** —
 the refusal job passes when the app refuses a path outside the Space and the answer
@@ -951,33 +975,37 @@ a prompt:
   budget stopped it; "tell me what the first part is made of" is the same app behaviour
   and finishes in one call. A job that fails on its own wording measures the wording.
 
-**Packaging is proven by running what it made.** `packaged` boots
-`release/linux-unpacked/moss-agent` — not the AppImage, which is a squashfs image
-that would test its own tooling — with a throwaway `MOSS_USER_DATA_DIR`, and asserts
-the same three things a source run does: the window mounts, a turn completes with a
-tool call, and a reload comes back from the log. It exists because a packaged build is
-the one place a missing file is invisible until it is needed: the code is inside an
-archive, `app.isPackaged` is true, and nothing above it was proved that way. `asar` is
-on, and it stays on only for as long as that check passes.
+**A packaged build is the one place a missing file is invisible until it is needed** —
+the renderer is inside the binary's resource tree, `frontendDist` points at
+`../dist/renderer`, and nothing above it was proved that way. `pnpm tauri:build` writes the
+binary and the bundles into `src-tauri/target/release/`; running that binary with a
+throwaway `MOSS_USER_DATA_DIR` and `MOSS_SCRIPTED=1` is the whole check, and it is done by
+hand. The Electron build had a script for it (`packaged`) and the script went with Electron.
 
-**Tauri v2 migration note:** Electron, `electron-builder`, and the CDP/Electron launcher scripts (`launch.mjs`, `cdp.mjs`, `dev.mjs`, `verify.mjs`, `packaged.mjs`) were replaced by the native Rust backend in `src-tauri/` (`pnpm tauri:dev`, `pnpm tauri:build`, `cargo test`).
+**The migration itself, for the record:** Electron, `electron-builder`, and the CDP launcher
+scripts (`launch.mjs`, `cdp.mjs`, `dev.mjs`, `verify.mjs`, `packaged.mjs`) were replaced by
+the native Rust backend in `src-tauri/`. The turn machine, the tools, the plugins and the
+stores moved with it; the TypeScript core stayed behind as documentation with a test suite,
+which is why invariant 1 of this file repeats that a rule living only there is a rule the
+app does not have.
 
-**Only the renderer is hot.** A save under `src/main` or `src/preload` changes
-nothing until Electron is restarted, which `dev` does on the next run. Quit the
-old instance before starting another, or two windows race for the same port — and
-`MOSS_DEBUG_PORT` moves the one `verify` attaches to, which is how a verify can run
-beside a window that is already open.
+**Only the renderer is hot.** A save under `apps/desktop/src/renderer` is a browser
+reload; a save under `src-tauri` is a `cargo` rebuild, which `pnpm tauri:dev` does on the
+next run and which takes long enough to be worth batching. Quit the old instance before
+starting another, or two windows race for the same Vite port — `5273`, named in
+`tauri.conf.json`.
 
-`pnpm verify` is the check worth trusting: it boots the built window, attaches
-over the DevTools protocol and asserts that React mounted, the bridge answers
-both calls and an event arrived. A screenshot proves what a compositor drew;
-this proves what the app did. It also points the window at a port nothing listens
-on — before the first conversation exists, because that is when a person meets the
-panel — and asserts what the first-run panel says: the address it tried, a command
-containing `llama-server`, and a **Test again** button. At the end it types into
-the composer and presses Enter, because the cursor's place, the transcript's distance
-from its newest row and the wording of a folded thought are claims only a running
-window can answer.
+**What a booted window can be asked is a claim nobody currently checks.** The Electron
+`verify` booted the built window, attached over the DevTools protocol, and asserted that
+React mounted, that the bridge answered both calls, that an event arrived, what the
+first-run panel said, where the cursor was and how far the transcript sat from its newest
+row. A screenshot proves what a compositor drew; that proved what the app did. The nearest
+thing left is `apps/desktop/tests/renderer/contract.test.ts`, which reads the Rust sources
+as text and asserts that every command the window names is in `generate_handler!` (and the
+reverse), that the event channel is spelled the same in both halves, and that each
+`AgentUiEvent` field and each stored `SessionEvent` tag matches — the class of bug the
+Electron boot used to catch. It cannot see a window that fails to mount, so that one is
+still a manual check.
 
 **In a sandbox that fails to find a Node library** — `GLIBCXX_... not found`,
 from a bundled Node on `PATH` — run the command as
@@ -1041,9 +1069,11 @@ the guide it returns and follow it instead of inventing the pattern.
 **Reach for the platform before writing the workaround.** Semantic markup, native
 `<dialog>`/`popover`/`<details>`, container queries, `:focus-visible`, `field-sizing`,
 `content-visibility` and the `:root` tokens beat a custom widget, a JS shim or a
-dependency. The window is one Chromium — 152 in Electron 44 — with no browser matrix to
-satisfy, so a feature the guide calls "Newly available" needs no fallback here. Write
-the modern thing directly, and do not add a polyfill nobody will delete.
+dependency. The window is one engine per platform and no browser matrix: WebKitGTK 2.52 on
+Linux, WebKit on macOS, WebView2 on Windows — all three current enough for `light-dark()`,
+`:has()`, CSS nesting and container queries, which the stylesheet already uses. So a feature
+the guide calls "Newly available" needs no fallback here. Write the modern thing directly,
+and do not add a polyfill nobody will delete.
 
 **Accessibility is a build step, not a review at the end.** Every control keeps a
 visible focus ring, every overlay traps focus, closes on Escape and hands focus back,
@@ -1053,7 +1083,7 @@ element that looks focusable**, which is not always the element that takes the c
 the composer's borderless `textarea` sits inside `composer-box` so Send can be on the
 field's own row, and the box raises the ring with `:has(textarea:focus-visible)` —
 suppressing the textarea's own outline without that raises nothing, which is the failure
-`verify` reads the ring back for.
+`verify` read the ring back for.
 
 **The look comes from one stylesheet and one set of files.** `docs/design-system.md`
 records the palette, the type scale, the spacing steps and the motion, and

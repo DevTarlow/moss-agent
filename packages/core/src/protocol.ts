@@ -1,9 +1,10 @@
 /**
- * The contract between the three halves of the app.
+ * The contract between the two halves of the app.
  *
- * It lives in the core rather than in a package of its own because all three
- * readers already depend on the core: the main process calls into it, the preload
- * bridge types itself from it, and the window imports its types only.
+ * The window imports these types and nothing else from the core; the Rust backend
+ * is what answers, and the pair of names on either side of that boundary is held
+ * together by `apps/desktop/tests/renderer/contract.test.ts` rather than by the
+ * compiler.
  *
  * The window has exactly two ways in. `call` asks a question and gets an answer;
  * `onEvent` subscribes to the stream a turn produces. There is no third channel
@@ -531,7 +532,7 @@ export type AgentUiEvent =
     }
   | {type: 'turn.event'; sessionId: string; event: SessionEvent};
 
-/** The object the preload exposes as `window.moss`. */
+/** What a bridge over those two channels has to look like. */
 export interface AgentBridge {
   call<M extends AgentCallMethod>(
     method: M,

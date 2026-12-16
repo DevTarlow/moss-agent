@@ -2,8 +2,8 @@
   "files": [],
   "references": [
     {"path": "./packages/core"},
-    // The app project: building from here compiles the core, the main process
-    // and the preload, in dependency order.
+    // The app project: building from here compiles the core and the renderer,
+    // in dependency order.
     {"path": "./apps/desktop/tsconfig.json"}
   ]
 }

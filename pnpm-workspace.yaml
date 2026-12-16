@@ -10,12 +10,8 @@ storeDir: .pnpm-store
 cacheDir: .npmcache
 
 # pnpm blocks dependency build scripts by default. esbuild fetches its platform
-# binary in one, and Electron downloads the browser binary the app runs on.
-#
-# The installer stays off until a Windows build is actually cut: it is a build
-# script, so turning it on before the NSIS target exists is a script that runs
-# for no reason.
+# binary in one, and that is the only dependency here that still needs one: the
+# app's own build is `vite` for the renderer and `cargo` for the backend, and
+# neither downloads a binary to run.
 allowBuilds:
-  electron: true
-  electron-winstaller: false
   esbuild: true

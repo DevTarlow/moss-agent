@@ -1,18 +1,20 @@
 # Moss Agent design system
 
 The palette below is what `apps/desktop/src/renderer/styles.css` implements: every value
-there is a `:root` token, with the light block in `@media (prefers-color-scheme: light)`.
-That media query is the whole theme switch: Settings → Appearance writes `light`, `dark`
-or `system` to `settings.json`, the main process hands it to Electron's `nativeTheme
-.themeSource`, and the query answers to it. No palette is written twice, and a class on
-the document that also wanted a say would be a second answer to the same question.
+there is a `:root` token written once as `light-dark(light, dark)`. `color-scheme` is the
+whole theme switch: Settings → Appearance writes `light`, `dark` or `system` to
+`settings.json`, the renderer rewrites the `<meta name="color-scheme">` tag the window was
+created with, and `:root:has(> head > meta[name='color-scheme'])` moves `color-scheme` with
+it — so one token list answers for both palettes and follows the desktop when the choice is
+`system`. No palette is written twice, and a class on the document that also wanted a say
+would be a second answer to the same question.
 The type comes from `apps/desktop/src/renderer/fonts.css`, which declares the bundled
 variable fonts in `apps/desktop/src/renderer/fonts/`. When this document and the CSS
 disagree, the CSS is what the person sees — correct this file in the same commit.
 
 ## Overview
 
-Moss Agent pairs the quiet calm of a forest-floor palette with the precision of a modern developer workstation. Built for an Electron desktop environment running local language models, the interface avoids sterile pure-black surfaces and harsh neon accents in favor of deep peat-charcoal tonal layers, muted sage and moss greens, and warm stone neutrals. The result feels tactile, focused, and restorative during long local inference runs.
+Moss Agent pairs the quiet calm of a forest-floor palette with the precision of a modern developer workstation. Built for a desktop environment running local language models, the interface avoids sterile pure-black surfaces and harsh neon accents in favor of deep peat-charcoal tonal layers, muted sage and moss greens, and warm stone neutrals. The result feels tactile, focused, and restorative during long local inference runs.
 
 - **Brand personality:** Grounded, organic, deliberate, and quietly capable.
 - **Audience:** Developers and builders orchestrating local AI bots across project spaces.
@@ -201,7 +203,7 @@ typography:
 
 ## Layout & Spacing
 
-The Electron desktop shell uses a **3-pane Fluid Grid** (`260px` left navigation rail for Bots & Spaces, flexible center conversation stage, and `300px` right inspector for Files, Moss, and Activity) bounded by a compact `44px` top title/header bar and a `28px` bottom status bar. Spacing follows a strict `4px` / `8px` rhythm so dense technical metadata stays aligned without crowding.
+The desktop shell uses a **3-pane Fluid Grid** (`260px` left navigation rail for Bots & Spaces, flexible center conversation stage, and `300px` right inspector for Files, Moss, and Activity) bounded by a compact `44px` top title/header bar and a `28px` bottom status bar. Spacing follows a strict `4px` / `8px` rhythm so dense technical metadata stays aligned without crowding.
 
 ```yaml
 spacing:

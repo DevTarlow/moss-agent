@@ -11,10 +11,18 @@ into this build.
 The app is built with the following third-party software, each under the licence
 named beside it. Their licence files travel with them in the package.
 
-Electron
-  MIT License.
-  The desktop shell: the window and the packaging.
-  https://github.com/electron/electron
+Tauri v2
+  MIT or Apache-2.0.
+  The desktop shell: the window, the menu and the packaging.
+  https://github.com/tauri-apps/tauri
+
+The Rust crates the backend is built from
+  MIT and/or Apache-2.0.
+  tokio, reqwest, serde, serde_json, uuid, chrono, regex, url, sha2, hex,
+  futures-util, tokio-util, base64, tokio-tungstenite, libc and the keyring crate
+  (OS-keychain secrets); tauri-plugin-dialog for the folder picker and
+  tauri-plugin-opener for opening a link in the browser. Each crate's licence
+  text travels with it in the package.
 
 React and React DOM
   MIT License.

@@ -7,22 +7,20 @@
 # regardless of what the project asks for:
 #
 #   - pnpm's package store and npm's cache  -> set in `pnpm-workspace.yaml`
-#   - Electron's binary download            -> `@electron/get` resolves
-#                                              `env-paths('electron').cache`,
-#                                              which on Linux is
-#                                              `$XDG_CACHE_HOME/electron`
-#   - Vite's dependency pre-bundle          -> `$XDG_CACHE_HOME`
-#   - electron-builder's icon and tool      -> `ELECTRON_BUILDER_CACHE`, which
-#     downloads                            it does *not* take from XDG
+#   - Vite's dependency pre-bundle          -> `node_modules/.vite`, already in
+#                                              the repository, so nothing to do
+#   - cargo's registry and git checkouts    -> `$CARGO_HOME`, which defaults to
+#                                              `~/.cargo` and is not covered here
+#   - anything that reaches for `$XDG_*`    -> the variables below
 #
-# The pnpm settings cover the first; the XDG variables here cover the rest, and
-# Electron is the reason this script exists at all: without `XDG_CACHE_HOME` set
-# its installer fails with `ENOENT: no such file or directory, mkdir
-# ~/.cache/electron/...`, which reads like a corrupt download rather than a
-# permission problem.
+# The app's own data directory is one of the last: the Tauri backend asks the
+# platform for it, so a run under this script keeps its conversations inside the
+# repository instead of in `~/.local/share`. That is the behaviour this wrapper
+# was written for, and `MOSS_USER_DATA_DIR` overrides it when a run wants a
+# throwaway folder somewhere else.
 #
 #   ./scripts/with-local-caches.sh pnpm install
-#   ./scripts/with-local-caches.sh ./apps/desktop/node_modules/.bin/electron --version
+#   ./scripts/with-local-caches.sh pnpm --filter @moss/desktop build
 #
 set -euo pipefail
 
@@ -35,22 +33,13 @@ export XDG_STATE_HOME="$repo_root/.xdg-state"
 export PNPM_HOME="$repo_root/.pnpm-home"
 export npm_config_cache="$repo_root/.npmcache"
 
-# electron-builder extracts a small CommonJS helper here to turn a PNG into the
-# `.ico` and `.icns` the Windows and macOS builds need. It does not honour XDG,
-# so without this it lands in `~/.cache/electron-builder` — which the environment
-# forbids — and with it pointed at the repository instead, it lands inside the
-# root `package.json`'s `"type": "module"` scope and Node refuses to load it as
-# the CommonJS it is:
-#
-#   ReferenceError: require is not defined in ES module scope
-#
-# The marker file is what makes that directory its own CommonJS package, so the
-# helper loads. Both symptoms are about the environment rather than the app, and
-# both look like a broken build.
-export ELECTRON_BUILDER_CACHE="$repo_root/.electron-builder-cache"
-mkdir -p "$ELECTRON_BUILDER_CACHE"
-if [ ! -f "$ELECTRON_BUILDER_CACHE/package.json" ]; then
-  printf '{"type":"commonjs"}\n' > "$ELECTRON_BUILDER_CACHE/package.json"
+# Cargo has no XDG story: `CARGO_HOME` is the only switch, and the build's own
+# `target/` tree is already inside the repository. Pointing the registry here is
+# opt-in because a fresh `CARGO_HOME` downloads the whole dependency graph again
+# — say `MOSS_LOCAL_CARGO_HOME=1` when the environment needs it.
+if [ "${MOSS_LOCAL_CARGO_HOME:-0}" = "1" ]; then
+  export CARGO_HOME="$repo_root/.cargo-home"
+  mkdir -p "$CARGO_HOME"
 fi
 
 mkdir -p "$XDG_CACHE_HOME" "$XDG_DATA_HOME" "$XDG_CONFIG_HOME" \

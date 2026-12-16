@@ -1,8 +1,8 @@
 # What has to be true before this can be released.
 #
-# The last step is the one worth the runner minutes. A unit test cannot see a
-# preload bridge that stopped matching the contract, a renderer that no longer
-# mounts, or an app that will not start from the build — and each of those has
+# The last steps are the ones worth the runner minutes. A unit test cannot see a
+# renderer that no longer mounts, an event named one thing in Rust and another in
+# the window, or an app that will not start from the build — and each of those has
 # been a real bug here rather than a hypothetical.
 name: CI
 
@@ -20,7 +20,7 @@ on:
   workflow_dispatch:
     inputs:
       package:
-        description: Build the AppImage too
+        description: Build the Tauri bundles too
         type: boolean
         default: false
 
@@ -32,7 +32,7 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  verify:
+  check:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
