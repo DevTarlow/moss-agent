@@ -1,0 +1,16 @@
+{
+  /*
+   * The renderer's tests, typed with Node's globals available.
+   *
+   * `tsconfig.renderer.json` sets `types: []` on purpose — a window that can see Node's
+   * types can be written as though it had Node, and that mistake ships silently because
+   * the bundler resolves nothing it cannot find. A test may read a file, though, and the
+   * contract test's whole job is to read the Rust sources, so the tests get their own
+   * project with `node` in it rather than the window getting one.
+   */
+  "extends": "./tsconfig.renderer.json",
+  "compilerOptions": {
+    "types": ["node"]
+  },
+  "include": ["src/renderer/**/*.ts", "src/renderer/**/*.tsx", "tests/**/*.ts", "tests/**/*.tsx"]
+}
