@@ -38,6 +38,19 @@ export interface Live {
 
 const NO_LIVE: Live = {text: '', reasoning: ''};
 
+/** Sync `<meta name="color-scheme">` so CSS `light-dark()` follows Settings immediately on WebKitGTK. */
+export function applyThemeMeta(theme?: Settings['theme']): void {
+  if (typeof document === 'undefined') {
+    return;
+  }
+  const meta = document.querySelector<HTMLMetaElement>('meta[name="color-scheme"]');
+  if (meta === null) {
+    return;
+  }
+  meta.content =
+    theme === 'light' || theme === 'dark' ? theme : 'dark light';
+}
+
 /**
  * The window's whole state, in one hook.
  *
@@ -218,6 +231,13 @@ export function useAgent() {
       } catch (error) {
         setProblem((error as Error).message);
       }
+      // Apply the saved theme as soon as the window mounts so WebKitGTK honors Light/Dark overrides.
+      void callTauri('settings.get', undefined).then(
+        (doc) => {
+          applyThemeMeta(doc.theme);
+        },
+        () => undefined,
+      );
       // The badge: one probe at launch, then only when the address changes.
       void callTauri('model.status', undefined).then((first) => {
         setModel(first);
@@ -648,8 +668,11 @@ export function useAgent() {
     [],
   );
   const saveSettings = useCallback(
-    async (patch: AgentCallParams<'settings.save'>): Promise<Settings> =>
-      callTauri('settings.save', patch),
+    async (patch: AgentCallParams<'settings.save'>): Promise<Settings> => {
+      const saved = await callTauri('settings.save', patch);
+      applyThemeMeta(saved.theme);
+      return saved;
+    },
     [],
   );
   const memory = useCallback(

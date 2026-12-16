@@ -12,12 +12,14 @@ import type {AgentUiEvent} from '@moss/core';
 const listeners = new Set<(event: AgentUiEvent) => void>();
 let latest: AgentUiEvent | undefined;
 
-void listen<AgentUiEvent>('moss://event', ({payload}) => {
-  latest = payload;
-  for (const listener of listeners) {
-    listener(payload);
-  }
-});
+if (typeof window !== 'undefined') {
+  void listen<AgentUiEvent>('moss://event', ({payload}) => {
+    latest = payload;
+    for (const listener of listeners) {
+      listener(payload);
+    }
+  });
+}
 
 export function onUiEvent(listener: (event: AgentUiEvent) => void): () => void {
   listeners.add(listener);

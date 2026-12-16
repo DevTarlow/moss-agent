@@ -6,63 +6,88 @@
  * 1px low-contrast outlines instead of drop shadows, moss-green primary actions and focus
  * rings, warm sandstone secondary metadata, and river-slate activity/tool-call indicators.
  *
- * All colours live on `:root` (dark default) and `@media (prefers-color-scheme: light)` so
- * every rule adapts cleanly across both themes.
+ * All colours live on `:root` via `light-dark(light, dark)` so every token stays in
+ * one place while following `<meta name="color-scheme">` and system preferences.
  */
 
 :root {
-  color-scheme: dark;
+  color-scheme: light dark;
+
+  &:has(> head > meta[name='color-scheme'][content='dark']) {
+    color-scheme: dark;
+  }
+  &:has(> head > meta[name='color-scheme'][content='light']) {
+    color-scheme: light;
+  }
 
   /* ── Surface hierarchy (no pure #000000) ─────────────────────────────────────────── */
-  --surface: #101510;
-  --surface-dim: #101510;
-  --surface-bright: #353a35;
-  --surface-container-lowest: #0b0f0b;
-  --surface-container-low: #181d18;
-  --surface-container: #1c211c;
-  --surface-container-high: #262b26;
-  --surface-container-highest: #313631;
-  --surface-variant: #424840;
-  --on-surface: #dfe4dc;
-  --on-surface-variant: #c2c8bd;
-  --outline: #8c9388;
-  --outline-variant: #424840;
-  --inverse-surface: #dfe4dc;
-  --inverse-on-surface: #2d322d;
-  --inverse-primary: #456742;
+  --surface: light-dark(#f6fbf3, #101510);
+  --surface-dim: light-dark(#d7dbd4, #101510);
+  --surface-bright: light-dark(#f6fbf3, #353a35);
+  --surface-container-lowest: light-dark(#ffffff, #0b0f0b);
+  --surface-container-low: light-dark(#f1f5ed, #181d18);
+  --surface-container: light-dark(#ebefe7, #1c211c);
+  --surface-container-high: light-dark(#e5e9e2, #262b26);
+  --surface-container-highest: light-dark(#dfe4dc, #313631);
+  --surface-variant: light-dark(#dfe4d9, #424840);
+  --on-surface: light-dark(#181d18, #dfe4dc);
+  --on-surface-variant: light-dark(#424840, #c2c8bd);
+  --outline: light-dark(#73796f, #8c9388);
+  --outline-variant: light-dark(#c2c8bd, #424840);
+  --inverse-surface: light-dark(#2d322d, #dfe4dc);
+  --inverse-on-surface: light-dark(#eef2ea, #2d322d);
+  --inverse-primary: light-dark(#aad1a3, #456742);
 
   /* ── Primary: Moss green (primary actions, active states, focus rings) ─────────── */
-  --primary: #aad1a3;
-  --on-primary: #173717;
+  --primary: light-dark(#42643f, #aad1a3);
+  --on-primary: light-dark(#ffffff, #173717);
   --primary-container: #5a7d56;
   --on-primary-container: #f6ffef;
-  --primary-soft: color-mix(in oklab, #5a7d56 22%, transparent);
+  --primary-soft: light-dark(
+    color-mix(in oklab, #42643f 11%, transparent),
+    color-mix(in oklab, #5a7d56 22%, transparent)
+  );
 
   /* ── Secondary: Warm Sandstone (space metadata, context chips, warm highlights) ── */
-  --secondary: #d0c5b2;
-  --on-secondary: #363022;
-  --secondary-container: #4d4637;
-  --on-secondary-container: #bfb4a1;
-  --secondary-soft: color-mix(in oklab, #d0c5b2 12%, transparent);
+  --secondary: light-dark(#665d4e, #d0c5b2);
+  --on-secondary: light-dark(#ffffff, #363022);
+  --secondary-container: light-dark(#eadeca, #4d4637);
+  --on-secondary-container: light-dark(#6a6252, #bfb4a1);
+  --secondary-soft: light-dark(
+    color-mix(in oklab, #665d4e 10%, transparent),
+    color-mix(in oklab, #d0c5b2 12%, transparent)
+  );
 
   /* ── Tertiary: River Slate (activity states, tool indicators, secondary badges) ── */
-  --tertiary: #b2cbcd;
-  --on-tertiary: #1d3436;
+  --tertiary: light-dark(#496062, #b2cbcd);
+  --on-tertiary: light-dark(#ffffff, #1d3436);
   --tertiary-container: #61797b;
   --on-tertiary-container: #f5ffff;
-  --tertiary-soft: color-mix(in oklab, #61797b 22%, transparent);
+  --tertiary-soft: light-dark(
+    color-mix(in oklab, #496062 11%, transparent),
+    color-mix(in oklab, #61797b 22%, transparent)
+  );
 
   /* ── Semantic status ───────────────────────────────────────────────────────────── */
   --success: #5a7d56;
-  --warning: #c99a49;
-  --warning-line: color-mix(in oklab, #c99a49 55%, var(--outline-variant));
-  --warning-soft: color-mix(in oklab, #c99a49 12%, transparent);
-  --error: #ffb4ab;
-  --on-error: #690005;
-  --error-container: #93000a;
-  --on-error-container: #ffdad6;
-  --error-line: color-mix(in oklab, #ffb4ab 52%, var(--outline-variant));
-  --scrim: rgba(11, 15, 11, 0.64);
+  --warning: light-dark(#806226, #c99a49);
+  --warning-line: light-dark(
+    color-mix(in oklab, #806226 50%, var(--outline-variant)),
+    color-mix(in oklab, #c99a49 55%, var(--outline-variant))
+  );
+  --warning-soft: light-dark(
+    color-mix(in oklab, #c99a49 14%, transparent),
+    color-mix(in oklab, #c99a49 12%, transparent)
+  );
+  --error: light-dark(#ba1a1a, #ffb4ab);
+  --on-error: light-dark(#ffffff, #690005);
+  --error-container: light-dark(#ffdad6, #93000a);
+  --on-error-container: light-dark(#93000a, #ffdad6);
+  --error-line: light-dark(
+    color-mix(in oklab, #ba1a1a 45%, var(--outline-variant)),
+    color-mix(in oklab, #ffb4ab 52%, var(--outline-variant))
+  );
+  --scrim: light-dark(rgba(24, 29, 24, 0.36), rgba(11, 15, 11, 0.64));
 
   /* ── Semantic aliases ──────────────────────────────────────────────────────────── */
   --bg: var(--surface);
@@ -75,7 +100,8 @@
   --line-soft: color-mix(in oklab, var(--outline-variant) 55%, transparent);
   --text: var(--on-surface);
   --text-dim: var(--on-surface-variant);
-  --text-faint: var(--outline);
+  /* Ensure >= 4.5:1 text contrast for faint metadata labels on light containers */
+  --text-faint: light-dark(#575e54, var(--outline));
   --accent: var(--primary);
   --accent-container: var(--primary-container);
   --on-accent: var(--on-primary);
@@ -88,12 +114,12 @@
   --warn-soft: var(--warning-soft);
 
   /* ── Bot avatar accents (measured >= 5.5:1 against --on-primary) ──────────────── */
-  --bot-moss: #aad1a3;
-  --bot-sky: #89bce6;
-  --bot-amber: #d4ab72;
-  --bot-rose: #df94a3;
-  --bot-violet: #b5a2eb;
-  --bot-teal: #8ac2c4;
+  --bot-moss: light-dark(#42643f, #aad1a3);
+  --bot-sky: light-dark(#1e62a8, #89bce6);
+  --bot-amber: light-dark(#8a5c18, #d4ab72);
+  --bot-rose: light-dark(#a83c56, #df94a3);
+  --bot-violet: light-dark(#6246b8, #b5a2eb);
+  --bot-teal: light-dark(#1d7366, #8ac2c4);
 
   /* ── Spacing (4px / 8px rhythm) ────────────────────────────────────────────────── */
   --space-xs: 4px;
@@ -146,67 +172,6 @@
   }
 }
 
-@media (prefers-color-scheme: light) {
-  :root {
-    color-scheme: light;
-
-    --surface: #f6fbf3;
-    --surface-dim: #d7dbd4;
-    --surface-bright: #f6fbf3;
-    --surface-container-lowest: #ffffff;
-    --surface-container-low: #f1f5ed;
-    --surface-container: #ebefe7;
-    --surface-container-high: #e5e9e2;
-    --surface-container-highest: #dfe4dc;
-    --surface-variant: #dfe4d9;
-    --on-surface: #181d18;
-    --on-surface-variant: #424840;
-    --outline: #73796f;
-    --outline-variant: #c2c8bd;
-    --inverse-surface: #2d322d;
-    --inverse-on-surface: #eef2ea;
-    --inverse-primary: #aad1a3;
-
-    --primary: #42643f;
-    --on-primary: #ffffff;
-    --primary-container: #5a7d56;
-    --on-primary-container: #f6ffef;
-    --primary-soft: color-mix(in oklab, #42643f 11%, transparent);
-
-    --secondary: #665d4e;
-    --on-secondary: #ffffff;
-    --secondary-container: #eadeca;
-    --on-secondary-container: #6a6252;
-    --secondary-soft: color-mix(in oklab, #665d4e 10%, transparent);
-
-    --tertiary: #496062;
-    --on-tertiary: #ffffff;
-    --tertiary-container: #61797b;
-    --on-tertiary-container: #f5ffff;
-    --tertiary-soft: color-mix(in oklab, #496062 11%, transparent);
-
-    --success: #5a7d56;
-    --warning: #806226;
-    --warning-line: color-mix(in oklab, #806226 50%, var(--outline-variant));
-    --warning-soft: color-mix(in oklab, #c99a49 14%, transparent);
-    --error: #ba1a1a;
-    --on-error: #ffffff;
-    --error-container: #ffdad6;
-    --on-error-container: #93000a;
-    --error-line: color-mix(in oklab, #ba1a1a 45%, var(--outline-variant));
-    --scrim: rgba(24, 29, 24, 0.36);
-
-    /* Ensure >= 4.5:1 text contrast for faint metadata labels on light containers */
-    --text-faint: #575e54;
-
-    --bot-moss: #42643f;
-    --bot-sky: #1e62a8;
-    --bot-amber: #8a5c18;
-    --bot-rose: #a83c56;
-    --bot-violet: #6246b8;
-    --bot-teal: #1d7366;
-  }
-}
 
 :where(*, *::before, *::after) {
   box-sizing: border-box;
