@@ -27,6 +27,7 @@ use std::path::{Path, PathBuf};
 use serde_json::Value;
 use tokio::fs;
 
+use crate::protocol::AdoptionReport;
 use crate::store::settings::SETTINGS_VERSION;
 
 /// What a takeover did, so the one caller can say something about it.
@@ -38,6 +39,20 @@ pub enum Adopted {
     Left(String),
     /// The names copied, and the folder they came from.
     Copied { from: PathBuf, entries: Vec<String> },
+}
+
+impl Adopted {
+    /// The report the window shows, or nothing when there was no legacy folder to act on.
+    pub fn into_report(self) -> Option<AdoptionReport> {
+        match self {
+            Adopted::Nothing => None,
+            Adopted::Left(reason) => Some(AdoptionReport::Left { reason }),
+            Adopted::Copied { from, entries } => Some(AdoptionReport::Copied {
+                from: from.to_string_lossy().to_string(),
+                entries,
+            }),
+        }
+    }
 }
 
 /// The entries worth moving, and the whole of what is looked at.
@@ -275,7 +290,50 @@ mod tests {
         let config = temp_dir("legacy-absent");
         let active = temp_dir("active-absent");
         let legacy = legacy_dir_in(&config, "Moss Agent");
-        assert_eq!(adopt_legacy_data(&active, &legacy).await, Adopted::Nothing);
+        let report = adopt_legacy_data(&active, &legacy).await;
+        assert_eq!(report, Adopted::Nothing);
+        assert!(report.into_report().is_none());
         assert!(fs::read_dir(&active).await.unwrap().next_entry().await.unwrap().is_none());
+    }
+
+    #[tokio::test]
+    async fn turns_a_takeover_into_the_notice_report() {
+        let config = temp_dir("legacy-report");
+        let active = temp_dir("active-report");
+        let legacy = legacy_dir_in(&config, "Moss Agent");
+        fs::create_dir_all(legacy.join("sessions")).await.unwrap();
+        fs::write(legacy.join("settings.json"), settings_at_version(4))
+            .await
+            .unwrap();
+        fs::write(legacy.join("memory.md"), "- notes\n").await.unwrap();
+        fs::write(legacy.join("sessions").join("abc.jsonl"), "{}\n")
+            .await
+            .unwrap();
+
+        let report = adopt_legacy_data(&active, &legacy).await.into_report();
+        let Some(AdoptionReport::Copied { from, entries }) = report else {
+            panic!("expected a copied report");
+        };
+        assert_eq!(from, legacy.to_string_lossy());
+        assert!(entries.contains(&"settings.json".to_string()));
+        assert!(entries.contains(&"sessions".to_string()));
+        assert!(entries.contains(&"memory.md".to_string()));
+    }
+
+    #[tokio::test]
+    async fn turns_a_skipped_takeover_into_a_reason_report() {
+        let config = temp_dir("legacy-report-left");
+        let active = temp_dir("active-report-left");
+        let legacy = legacy_dir_in(&config, "Moss Agent");
+        fs::create_dir_all(legacy.join("sessions")).await.unwrap();
+        fs::write(legacy.join("settings.json"), settings_at_version(99))
+            .await
+            .unwrap();
+
+        let report = adopt_legacy_data(&active, &legacy).await.into_report();
+        let Some(AdoptionReport::Left { reason }) = report else {
+            panic!("expected a left report");
+        };
+        assert!(reason.contains("version 99"), "unexpected reason: {reason}");
     }
 }

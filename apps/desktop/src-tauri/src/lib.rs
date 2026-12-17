@@ -37,7 +37,7 @@ use crate::commands::turns::{
     checkpoints_undo, turn_abort, turn_answer_question, turn_approve, turn_dismiss_interrupted,
     turn_start, turn_steer,
 };
-use crate::protocol::AgentUiEvent;
+use crate::protocol::{AdoptionReport, AgentUiEvent};
 use crate::state::AppState;
 
 const DEV_DATA_DIR: &str = "Moss Agent Dev";
@@ -67,15 +67,18 @@ fn resolve_data_dir(app: &tauri::App) -> PathBuf {
 /// the time anything has loaded, the folder is in use and the takeover has nothing to do. The
 /// override wins over all of it, since a `MOSS_USER_DATA_DIR` is somebody asking for exactly
 /// that folder and not for a copy of another one.
-fn adopt_previous_install(app: &tauri::App, data_dir: &Path) {
+fn adopt_previous_install(
+    app: &tauri::App,
+    data_dir: &Path,
+) -> Option<AdoptionReport> {
     if std::env::var("MOSS_USER_DATA_DIR")
         .map(|v| !v.trim().is_empty())
         .unwrap_or(false)
     {
-        return;
+        return None;
     }
     let Ok(config_dir) = app.path().config_dir() else {
-        return;
+        return None;
     };
     let name = if cfg!(debug_assertions) {
         DEV_DATA_DIR
@@ -84,9 +87,10 @@ fn adopt_previous_install(app: &tauri::App, data_dir: &Path) {
     };
     let legacy = store::adopt::legacy_dir_in(&config_dir, name);
     if legacy == data_dir {
-        return;
+        return None;
     }
-    match tauri::async_runtime::block_on(store::adopt::adopt_legacy_data(data_dir, &legacy)) {
+    let adopted = tauri::async_runtime::block_on(store::adopt::adopt_legacy_data(data_dir, &legacy));
+    match &adopted {
         store::adopt::Adopted::Copied { from, entries } => {
             eprintln!(
                 "moss-agent: took over {} from {} (settings, conversations and the rest)",
@@ -99,6 +103,7 @@ fn adopt_previous_install(app: &tauri::App, data_dir: &Path) {
         }
         store::adopt::Adopted::Nothing => {}
     }
+    adopted.into_report()
 }
 
 fn build_menu(app: &tauri::App) -> tauri::Result<tauri::menu::Menu<tauri::Wry>> {
@@ -147,9 +152,9 @@ pub fn run() {
         .plugin(tauri_plugin_opener::init())
         .setup(|app| {
             let data_dir = resolve_data_dir(app);
-            adopt_previous_install(app, &data_dir);
+            let adoption = adopt_previous_install(app, &data_dir);
             let version = app.package_info().version.to_string();
-            let state = AppState::build(app.handle().clone(), data_dir, version);
+            let state = AppState::build(app.handle().clone(), data_dir, version, adoption);
 
             if let Some(win) = app.get_webview_window("main") {
                 let settings_clone = state.settings.clone();

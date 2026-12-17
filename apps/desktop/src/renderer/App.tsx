@@ -1,5 +1,6 @@
 import {useEffect, useState} from 'react';
 
+import {AdoptionNotice} from './AdoptionNotice';
 import {BotDialog} from './BotDialog';
 import {CommandPalette} from './CommandPalette';
 import {Composer} from './Composer';
@@ -36,6 +37,7 @@ export function App() {
   });
   const [settingsSection, setSettingsSection] =
     useState<SettingsSection | null>(null);
+  const [adoptionDismissed, setAdoptionDismissed] = useState(false);
   const [showNewBot, setShowNewBot] = useState(false);
   const [showNewRoom, setShowNewRoom] = useState(false);
   const [showPalette, setShowPalette] = useState(false);
@@ -179,6 +181,14 @@ export function App() {
           </button>
         </div>
       </header>
+      {agent.info?.adoption !== undefined && !adoptionDismissed ? (
+        <AdoptionNotice
+          report={agent.info.adoption}
+          onDismiss={() => {
+            setAdoptionDismissed(true);
+          }}
+        />
+      ) : null}
       <main
         className="panes"
         ref={panes.containerRef}
@@ -309,6 +319,12 @@ export function App() {
         <SettingsCard
           agent={agent}
           initialSection={settingsSection}
+          adoption={
+            adoptionDismissed ? undefined : agent.info?.adoption
+          }
+          onDismissAdoption={() => {
+            setAdoptionDismissed(true);
+          }}
           onClose={() => {
             setSettingsSection(null);
           }}

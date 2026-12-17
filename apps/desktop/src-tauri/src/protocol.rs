@@ -480,6 +480,18 @@ pub struct AppInfo {
     pub model_url: String,
     pub data_dir: String,
     pub scripted: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub adoption: Option<AdoptionReport>,
+}
+
+/// What the one-time takeover of a previous install did, carried to the window.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind")]
+pub enum AdoptionReport {
+    #[serde(rename = "copied", rename_all = "camelCase")]
+    Copied { from: String, entries: Vec<String> },
+    #[serde(rename = "left")]
+    Left { reason: String },
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

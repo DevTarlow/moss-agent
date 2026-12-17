@@ -569,7 +569,14 @@ export interface AppInfo {
   dataDir: string;
   /** True while the driver behind a turn is the scripted one. */
   scripted: boolean;
+  /** The one-time takeover of a previous install, when this launch did anything. */
+  adoption?: AdoptionReport;
 }
+
+/** What the one-time takeover of a previous install did, for the window's notice. */
+export type AdoptionReport =
+  | {kind: 'copied'; from: string; entries: string[]}
+  | {kind: 'left'; reason: string};
 
 /** One conversation, as the rail lists it. */
 export interface SessionSummary {

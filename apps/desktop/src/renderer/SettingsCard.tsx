@@ -1,6 +1,7 @@
 import {type KeyboardEvent, useEffect, useRef, useState} from 'react';
 
 import type {
+  AdoptionReport,
   BotProfile,
   ChannelAdapterInfo,
   ChannelBinding,
@@ -10,6 +11,7 @@ import type {
   SetupReport,
 } from '@moss/core';
 
+import {AdoptionNotice} from './AdoptionNotice';
 import {CopyButton} from './CopyButton';
 import type {Agent} from './useAgent';
 
@@ -115,10 +117,14 @@ const THEMES = [
 export function SettingsCard({
   agent,
   initialSection = 'appearance',
+  adoption,
+  onDismissAdoption,
   onClose,
 }: {
   agent: Agent;
   initialSection?: SettingsSection;
+  adoption?: AdoptionReport;
+  onDismissAdoption?: () => void;
   onClose: () => void;
 }) {
   const [activeSection, setActiveSection] =
@@ -579,6 +585,9 @@ export function SettingsCard({
             </button>
           </div>
         </header>
+        {adoption !== undefined && onDismissAdoption !== undefined ? (
+          <AdoptionNotice report={adoption} onDismiss={onDismissAdoption} />
+        ) : null}
 
         {discardConfirm ? (
           <div

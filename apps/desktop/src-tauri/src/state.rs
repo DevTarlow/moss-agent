@@ -13,7 +13,8 @@ use crate::plugins::discord::{ChannelDispatchResult, ChannelInboundMessage};
 use crate::plugins::schedules::ScheduleRunInput;
 use crate::plugins::PluginHost;
 use crate::protocol::{
-    pending_gates_in, pending_questions_in, AgentUiEvent, ModelStatus, SessionEvent,
+    pending_gates_in, pending_questions_in, AdoptionReport, AgentUiEvent, ModelStatus,
+    SessionEvent,
 };
 use crate::store::bots::BotStore;
 use crate::store::checkpoints::CheckpointStore;
@@ -27,6 +28,7 @@ pub struct AppState {
     pub data_dir: PathBuf,
     pub scripted: bool,
     pub app_version: String,
+    pub adoption: Option<AdoptionReport>,
     pub settings: Arc<SettingsStore>,
     pub sessions: Arc<FileSessionStore>,
     pub memory: Arc<MemoryStore>,
@@ -43,7 +45,12 @@ pub struct AppState {
 }
 
 impl AppState {
-    pub fn build(app_handle: AppHandle, data_dir: PathBuf, app_version: String) -> Arc<Self> {
+    pub fn build(
+        app_handle: AppHandle,
+        data_dir: PathBuf,
+        app_version: String,
+        adoption: Option<AdoptionReport>,
+    ) -> Arc<Self> {
         let scripted = std::env::var("MOSS_SCRIPTED").as_deref() == Ok("1");
         let emit_handle = app_handle.clone();
         let emit: Arc<dyn Fn(AgentUiEvent) + Send + Sync> = Arc::new(move |ev| {
@@ -92,6 +99,7 @@ impl AppState {
             data_dir,
             scripted,
             app_version,
+            adoption,
             settings,
             sessions,
             memory,

@@ -25,7 +25,9 @@ file the app already has, take a `settings.json` from a newer version (that docu
 this build refuses to write, and adopting it would leave a fresh install unable to save), or
 carry the old encrypted secret store — Electron's key lived in its own profile, so a copied
 blob would never decrypt, and an API key is re-entered once. `MOSS_USER_DATA_DIR` wins over
-all of it, because an override is somebody asking for exactly that folder.
+all of it, because an override is somebody asking for exactly that folder. The first window
+after a takeover carries a dismissible notice naming the copied entries (settings, sessions,
+bots, memory, ...) or the reason the old folder was left alone; a fresh install shows none.
 
 ## Layout
 

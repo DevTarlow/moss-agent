@@ -2950,6 +2950,19 @@ dialog.settings-dialog[open] {
   flex: none;
 }
 
+.adoption-notice {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-md);
+  padding: 10px 20px;
+  border-bottom: 1px solid color-mix(in oklab, var(--primary) 45%, var(--line));
+  background: var(--primary-soft);
+  color: var(--text);
+  font-size: var(--text-sm);
+  flex: none;
+}
+
 .settings-banner-error {
   border-bottom-color: var(--danger-line);
   background: color-mix(in oklab, var(--danger) 10%, var(--bg-panel));

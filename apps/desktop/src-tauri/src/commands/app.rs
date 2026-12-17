@@ -26,6 +26,7 @@ pub async fn app_info(state: State<'_, Arc<AppState>>) -> Result<AppInfo, String
         model_url: normalise_endpoint(&current.model_url).unwrap_or(current.model_url),
         data_dir: state.data_dir.to_string_lossy().to_string(),
         scripted: state.scripted,
+        adoption: state.adoption.clone(),
     })
 }
 
