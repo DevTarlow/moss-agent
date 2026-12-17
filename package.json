@@ -19,6 +19,7 @@
     "smoke:packaged": "pnpm --filter @moss/desktop tauri build --no-bundle && scripts/tauri-smoke.sh apps/desktop/src-tauri/target/release/moss-agent",
     "typecheck": "pnpm -r typecheck",
     "test": "pnpm -r test",
+    "eval": "cargo run --manifest-path apps/desktop/src-tauri/Cargo.toml --bin eval --",
     "check:docs": "node scripts/check-docs.mjs",
     "format": "prettier --write .",
     "format:check": "prettier --check ."
