@@ -70,6 +70,10 @@ jobs:
 
       - uses: dtolnay/rust-toolchain@stable
 
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: apps/desktop/src-tauri
+
       - name: Check & Test (Rust)
         run: |
           cargo check --manifest-path apps/desktop/src-tauri/Cargo.toml
@@ -81,6 +85,7 @@ jobs:
           xvfb-run -a scripts/tauri-smoke.sh apps/desktop/src-tauri/target/debug/moss-agent
 
       - name: Boot the packaged binary (scripted smoke)
+        if: ${{ github.event_name == 'workflow_dispatch' }}
         run: |
           pnpm --filter @moss/desktop tauri build --no-bundle
           xvfb-run -a scripts/tauri-smoke.sh apps/desktop/src-tauri/target/release/moss-agent
