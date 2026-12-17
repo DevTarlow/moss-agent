@@ -34,7 +34,7 @@ concurrency:
 jobs:
   check:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 45
     steps:
       # These three run on the runner's own Node rather than the Node 20 shim. The
       # v4/v4/v4 this replaces still targeted Node 20, and GitHub has begun forcing
@@ -66,7 +66,7 @@ jobs:
       - name: Install Tauri Linux dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libxdo-dev libssl-dev patchelf
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libxdo-dev libssl-dev patchelf xvfb
 
       - uses: dtolnay/rust-toolchain@stable
 
@@ -74,6 +74,16 @@ jobs:
         run: |
           cargo check --manifest-path apps/desktop/src-tauri/Cargo.toml
           cargo test --manifest-path apps/desktop/src-tauri/Cargo.toml
+
+      - name: Boot the built window (scripted smoke)
+        run: |
+          pnpm --filter @moss/desktop tauri build --debug --no-bundle
+          xvfb-run -a scripts/tauri-smoke.sh apps/desktop/src-tauri/target/debug/moss-agent
+
+      - name: Boot the packaged binary (scripted smoke)
+        run: |
+          pnpm --filter @moss/desktop tauri build --no-bundle
+          xvfb-run -a scripts/tauri-smoke.sh apps/desktop/src-tauri/target/release/moss-agent
 
       - name: Build Tauri bundle
         if: ${{ inputs.package }}

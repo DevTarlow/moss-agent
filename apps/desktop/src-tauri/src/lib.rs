@@ -3,6 +3,7 @@ pub mod engine;
 pub mod model;
 pub mod plugins;
 pub mod protocol;
+pub mod smoke;
 pub mod state;
 pub mod store;
 pub mod tools;
@@ -186,7 +187,9 @@ pub fn run() {
                 }
             });
 
+            let scripted = state.scripted;
             app.manage(state);
+            crate::smoke::maybe_start(app, scripted);
             Ok(())
         })
         .on_page_load(|webview, payload| {

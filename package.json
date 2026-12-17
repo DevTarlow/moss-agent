@@ -15,6 +15,8 @@
     "tauri": "pnpm --filter @moss/desktop tauri",
     "tauri:dev": "pnpm --filter @moss/desktop tauri:dev",
     "tauri:build": "pnpm --filter @moss/desktop tauri:build",
+    "smoke:tauri": "pnpm --filter @moss/desktop tauri build --debug --no-bundle && scripts/tauri-smoke.sh apps/desktop/src-tauri/target/debug/moss-agent",
+    "smoke:packaged": "pnpm --filter @moss/desktop tauri build --no-bundle && scripts/tauri-smoke.sh apps/desktop/src-tauri/target/release/moss-agent",
     "typecheck": "pnpm -r typecheck",
     "test": "pnpm -r test",
     "check:docs": "node scripts/check-docs.mjs",

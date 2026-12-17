@@ -65,10 +65,11 @@ listed, and each one is here because a build got it wrong once.
 
 **Read them in the past tense where they mention `verify`.** That script booted the Electron
 window, attached over the DevTools protocol and interrogated it, and it was how most of these
-were proved. It went with Electron and has no Rust replacement, so a sentence saying what
-`verify` asserted is the evidence a rule was earned on rather than a check this tree runs
-today. The one cross-half check that still exists is
-`apps/desktop/tests/renderer/contract.test.ts`, and it covers names, not a window.
+were proved. It went with Electron and has no equivalent at that depth, so a sentence saying
+what `verify` asserted is the evidence a rule was earned on rather than a check this tree
+runs today. `apps/desktop/tests/renderer/contract.test.ts` covers the names, and
+`scripts/tauri-smoke.sh` boots the built binary under xvfb with `MOSS_SMOKE=1` to assert the
+window mounts, a scripted turn runs through the bridge, and a reload restores the transcript.
 
 1. **One turn at a time, and the conversation on disk is the state machine.** A
    paused turn's pending calls are derived from the stored log, never held in
@@ -882,6 +883,11 @@ model server behind it:
 MOSS_SCRIPTED=1 MOSS_USER_DATA_DIR=/tmp/moss-smoke pnpm tauri:dev
 ```
 
+The scripted smoke is the same run without a hand on the keyboard: `pnpm smoke:tauri` builds
+the debug binary and drives the composer, waits for the scripted answer, reloads, and checks
+the transcript came back; `pnpm smoke:packaged` does the same against the release binary.
+Both wrap themselves in `xvfb-run` when there is no display, and CI runs both steps.
+
 **The prompt, the tools, the budgets and compaction are measured against a real model, and
 nothing in this repository currently measures them.** The sixteen-job eval went with the
 Electron main process it drove and has not been ported to the Rust harness, so the numbers
@@ -922,13 +928,16 @@ pnpm check:docs       # backticked repo paths in README.md and AGENTS.md exist
 cd apps/desktop/src-tauri && cargo test   # the harness that ships: unit, e2e, scenarios
 pnpm tauri:dev        # Vite on :5273 under the Rust backend, in the Dev data folder
 pnpm tauri:build      # the release binary and bundles, into src-tauri/target/release/
+pnpm smoke:tauri      # build debug binary, boot it under xvfb, drive the scripted turn
+pnpm smoke:packaged   # the same smoke against the release binary
 ```
 
 The three that are gone and still described below in the past tense: `verify` (booted the
 Electron window over the DevTools protocol), `packaged` (booted the packaged AppImage) and
-`eval` (sixteen scored jobs against a real model). None of them has a Rust equivalent yet,
-so what a booted window does is checked by hand and a change to the prompt is measured by
-nobody.
+`eval` (sixteen scored jobs against a real model). The booted window and the packaged binary
+are back as `pnpm smoke:tauri` and `pnpm smoke:packaged`, which assert mount, turn and reload
+but not the cursor, scrolling and layout assertions `verify` read. A change to the prompt is
+still measured by nobody.
 
 **The eval was the measuring instrument, and it is why the tuning can still be argued
 about.** Every number in this app — the contract rules, the step budget, the loop
@@ -981,9 +990,10 @@ a prompt:
 **A packaged build is the one place a missing file is invisible until it is needed** —
 the renderer is inside the binary's resource tree, `frontendDist` points at
 `../dist/renderer`, and nothing above it was proved that way. `pnpm tauri:build` writes the
-binary and the bundles into `src-tauri/target/release/`; running that binary with a
-throwaway `MOSS_USER_DATA_DIR` and `MOSS_SCRIPTED=1` is the whole check, and it is done by
-hand. The Electron build had a script for it (`packaged`) and the script went with Electron.
+binary and the bundles into `src-tauri/target/release/`; `pnpm smoke:packaged` builds the
+release binary, runs it with a throwaway `MOSS_USER_DATA_DIR` and `MOSS_SCRIPTED=1`, and
+asserts it mounts, answers a scripted turn and restores the transcript after reload. CI
+runs that step every push rather than leaving it to a hand-run check.
 
 **The migration itself, for the record:** Electron, `electron-builder`, and the CDP launcher
 scripts (`launch.mjs`, `cdp.mjs`, `dev.mjs`, `verify.mjs`, `packaged.mjs`) were replaced by
@@ -998,17 +1008,19 @@ next run and which takes long enough to be worth batching. Quit the old instance
 starting another, or two windows race for the same Vite port — `5273`, named in
 `tauri.conf.json`.
 
-**What a booted window can be asked is a claim nobody currently checks.** The Electron
-`verify` booted the built window, attached over the DevTools protocol, and asserted that
-React mounted, that the bridge answered both calls, that an event arrived, what the
-first-run panel said, where the cursor was and how far the transcript sat from its newest
-row. A screenshot proves what a compositor drew; that proved what the app did. The nearest
-thing left is `apps/desktop/tests/renderer/contract.test.ts`, which reads the Rust sources
-as text and asserts that every command the window names is in `generate_handler!` (and the
-reverse), that the event channel is spelled the same in both halves, and that each
-`AgentUiEvent` field and each stored `SessionEvent` tag matches — the class of bug the
-Electron boot used to catch. It cannot see a window that fails to mount, so that one is
-still a manual check.
+**What a booted window can be asked is now checked at two depths.** The Electron `verify`
+booted the built window, attached over the DevTools protocol, and asserted that React
+mounted, that the bridge answered both calls, that an event arrived, what the first-run
+panel said, where the cursor was and how far the transcript sat from its newest row. A
+screenshot proves what a compositor drew; that proved what the app did.
+`apps/desktop/tests/renderer/contract.test.ts` reads the Rust sources as text and asserts
+that every command the window names is in `generate_handler!` (and the reverse), that the
+event channel is spelled the same in both halves, and that each `AgentUiEvent` field and
+each stored `SessionEvent` tag matches. `scripts/tauri-smoke.sh` boots the real binary under
+xvfb with `MOSS_SMOKE=1`, checks React mounted, types and sends a turn through the composer,
+waits for the scripted answer and reloads the webview to confirm the transcript came back;
+CI runs it against both the debug build and the release binary. Cursor, scrolling and layout
+still need a person or a deeper harness.
 
 **In a sandbox that fails to find a Node library** — `GLIBCXX_... not found`,
 from a bundled Node on `PATH` — run the command as
