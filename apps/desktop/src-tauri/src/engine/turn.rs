@@ -728,6 +728,7 @@ impl TurnEngine {
                 } else {
                     params.question_answers.clone()
                 };
+                let remaining_steps = state.budgets.max_steps.saturating_sub(state.steps);
                 self.spawn_openai_driver(
                     params.session_id.clone(),
                     hist,
@@ -738,6 +739,7 @@ impl TurnEngine {
                     decs,
                     qas,
                     nudge.clone(),
+                    remaining_steps,
                     steer_queue.clone(),
                     tx,
                     driver_cancel,
@@ -874,6 +876,7 @@ impl TurnEngine {
         decisions: Vec<(String, bool)>,
         question_answers: Vec<(String, String)>,
         nudge: Option<String>,
+        remaining_steps: u64,
         steer_queue: Arc<Mutex<Vec<String>>>,
         tx: mpsc::Sender<DriverEvent>,
         cancel: CancellationToken,
@@ -1175,6 +1178,9 @@ impl TurnEngine {
                 }
 
                 let _ = tx.send(DriverEvent::Step).await;
+                if round as u64 >= remaining_steps {
+                    return;
+                }
 
                 let wire_msgs = trim_tool_outputs_for_budget(
                     messages_from(&working, &system, bot_id.as_deref()),

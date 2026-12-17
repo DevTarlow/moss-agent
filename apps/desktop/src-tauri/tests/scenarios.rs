@@ -330,8 +330,8 @@ async fn a_turn_that_runs_out_of_steps_answers_with_what_it_has() {
         .await
         .expect("set a small step budget");
 
-    // Three requests: the third is one over budget, so its call never runs.
-    for i in 0..3 {
+    // Two requests within budget; the third round hits the step ceiling before calling the model.
+    for i in 0..2 {
         mock.enqueue(MockReply::ToolCalls {
             reasoning: Some("Look in the folder again.".to_string()),
             calls: vec![(
