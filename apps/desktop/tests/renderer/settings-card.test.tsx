@@ -1,0 +1,381 @@
+// @vitest-environment jsdom
+/**
+ * Component-level checks for the settings sheet's guarded interactions.
+ *
+ * The pure helpers in `settings.test.ts` cover validation copy. These render the real
+ * component because the failures being prevented are stateful: a control that looks
+ * like it already granted every bot, a JSON save that leaves the search field stale,
+ * and a close that silently discards a typed endpoint, server address, or Discord
+ * credential.
+ */
+import {act} from 'react';
+import {createRoot, type Root} from 'react-dom/client';
+import {afterEach, beforeAll, describe, expect, it, vi} from 'vitest';
+
+import type {
+  BotProfile,
+  PluginSummary,
+  Settings,
+  SetupReport,
+} from '@moss/core';
+
+import {SettingsCard} from '../../src/renderer/SettingsCard';
+import type {Agent} from '../../src/renderer/useAgent';
+
+(globalThis as {IS_REACT_ACT_ENVIRONMENT?: boolean}).IS_REACT_ACT_ENVIRONMENT =
+  true;
+
+const SETTINGS: Settings = {
+  version: 4,
+  modelUrl: 'http://127.0.0.1:8080/v1',
+  spaces: [],
+};
+
+const REPORT: SetupReport = {
+  checks: [],
+  readLimit: 32768,
+  start: {label: 'Test server', command: 'llama-server', notes: []},
+};
+
+const bot = (id: string, enabledPlugins: string[]): BotProfile => ({
+  id,
+  name: id === 'moss' ? 'Moss' : id,
+  role: '',
+  avatar: {glyph: id.slice(0, 1).toUpperCase(), color: 'moss'},
+  instructions: '',
+  isMain: id === 'moss',
+  permissionPreset: 'ask-writes',
+  enabledPlugins,
+});
+
+const plugin = (
+  overrides: Partial<PluginSummary> = {},
+): PluginSummary => ({
+  name: 'plugin-web',
+  key: 'plugin-web',
+  origin: 'builtin',
+  enabled: true,
+  approved: true,
+  modified: false,
+  requiresApproval: false,
+  state: 'active',
+  tools: [],
+  ...overrides,
+});
+
+function makeAgent(options: {
+  plugins?: PluginSummary[];
+  bots?: BotProfile[];
+  onClose?: () => void;
+} = {}): {
+  agent: Agent;
+  updateBot: ReturnType<typeof vi.fn>;
+  setPluginEnabled: ReturnType<typeof vi.fn>;
+} {
+  const plugins = options.plugins ?? [plugin()];
+  const bots = options.bots ?? [
+    bot('moss', ['plugin-team']),
+    bot('ada', []),
+  ];
+  const updateBot = vi.fn(async (botId: string, patch: {enabledPlugins?: string[]}) => {
+    const found = bots.find((b) => b.id === botId);
+    return {...(found ?? bot(botId, [])), ...patch};
+  });
+  const setPluginEnabled = vi.fn(
+    async (params: {
+      name: string;
+      key?: string;
+      enabled: boolean;
+      approve?: boolean;
+      config?: Record<string, unknown>;
+    }) => ({
+      plugins: plugins.map((p) =>
+        p.key === (params.key ?? p.name)
+          ? {...p, enabled: params.enabled, config: params.config}
+          : p,
+      ),
+      pluginsDir: '/tmp/plugins',
+    }),
+  );
+  const agent = {
+    info: {
+      name: 'Moss Agent',
+      version: '0.2.0',
+      coreVersion: '0.2.0',
+      modelUrl: SETTINGS.modelUrl,
+      dataDir: '/tmp/moss-test',
+      scripted: true,
+    },
+    model: {url: SETTINGS.modelUrl, ok: true, checkedAt: '2026-01-01T00:00:00Z'},
+    bots,
+    spaces: {spaces: []},
+    settings: vi.fn(async () => SETTINGS),
+    memory: vi.fn(async () => ({text: '', path: '/tmp/moss-test/memory.md'})),
+    setupReport: vi.fn(async () => REPORT),
+    listPlugins: vi.fn(async () => ({plugins, pluginsDir: '/tmp/plugins'})),
+    listChannels: vi.fn(async () => ({
+      bindings: [],
+      adapters: [],
+      discordTokenSaved: false,
+    })),
+    saveSettings: vi.fn(async () => SETTINGS),
+    updateBot,
+    setPluginEnabled,
+    saveMemory: vi.fn(async (text: string) => ({text})),
+    saveChannels: vi.fn(async () => ({
+      bindings: [],
+      adapters: [],
+      discordTokenSaved: false,
+    })),
+    reloadPlugins: vi.fn(async () => ({plugins, pluginsDir: '/tmp/plugins'})),
+    addSpace: vi.fn(async () => undefined),
+    removeSpace: vi.fn(async () => undefined),
+    testModel: vi.fn(async () => ({
+      url: SETTINGS.modelUrl,
+      ok: true,
+      checkedAt: '2026-01-01T00:00:00Z',
+    })),
+    setDefaultEndpoint: vi.fn(async () => ({
+      settings: SETTINGS,
+      status: {url: SETTINGS.modelUrl, ok: true, checkedAt: '2026-01-01T00:00:00Z'},
+    })),
+    removeEndpoint: vi.fn(async () => SETTINGS),
+    testEndpoint: vi.fn(async () => ({
+      url: SETTINGS.modelUrl,
+      ok: true,
+      checkedAt: '2026-01-01T00:00:00Z',
+    })),
+  } as unknown as Agent;
+  return {agent, updateBot, setPluginEnabled};
+}
+
+let roots: Root[] = [];
+let containers: HTMLElement[] = [];
+
+async function flush(): Promise<void> {
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  });
+}
+
+async function renderSettings(
+  agent: Agent,
+  onClose: () => void,
+  initialSection: 'appearance' | 'model' | 'turns' | 'memory' | 'spaces' | 'plugins' = 'appearance',
+): Promise<HTMLElement> {
+  const container = document.createElement('div');
+  document.body.appendChild(container);
+  containers.push(container);
+  const root = createRoot(container);
+  roots.push(root);
+  await act(async () => {
+    root.render(
+      <SettingsCard
+        agent={agent}
+        initialSection={initialSection}
+        onClose={onClose}
+      />,
+    );
+  });
+  await flush();
+  await flush();
+  return container;
+}
+
+async function typeInto(
+  element: HTMLInputElement | HTMLTextAreaElement,
+  value: string,
+): Promise<void> {
+  const proto =
+    element instanceof HTMLTextAreaElement
+      ? HTMLTextAreaElement.prototype
+      : HTMLInputElement.prototype;
+  const setter = Object.getOwnPropertyDescriptor(proto, 'value')?.set;
+  if (setter === undefined) {
+    throw new Error('missing value setter');
+  }
+  await act(async () => {
+    setter.call(element, value);
+    element.dispatchEvent(new Event('input', {bubbles: true}));
+  });
+}
+
+async function click(element: Element): Promise<void> {
+  await act(async () => {
+    (element as HTMLElement).click();
+  });
+  await flush();
+}
+
+function buttonNamed(container: HTMLElement, name: string): HTMLButtonElement {
+  const button = [...container.querySelectorAll('button')].find(
+    (candidate) =>
+      candidate.getAttribute('aria-label') === name ||
+      candidate.textContent?.trim() === name,
+  );
+  if (button === undefined) {
+    throw new Error(`no button named ${name}`);
+  }
+  return button as HTMLButtonElement;
+}
+
+beforeAll(() => {
+  if (typeof HTMLDialogElement !== 'undefined') {
+    if (typeof HTMLDialogElement.prototype.showModal !== 'function') {
+      HTMLDialogElement.prototype.showModal = function showModal(this: HTMLDialogElement) {
+        this.open = true;
+      };
+    }
+    if (typeof HTMLDialogElement.prototype.close !== 'function') {
+      HTMLDialogElement.prototype.close = function close(this: HTMLDialogElement) {
+        this.open = false;
+        this.dispatchEvent(new Event('close'));
+      };
+    }
+  }
+});
+
+afterEach(() => {
+  act(() => {
+    for (const root of roots) {
+      root.unmount();
+    }
+  });
+  for (const container of containers) {
+    container.remove();
+  }
+  roots = [];
+  containers = [];
+});
+
+describe('SettingsCard grant confirmation', () => {
+  it('asks before granting a plugin to all bots, then grants only the missing ones', async () => {
+    const {agent, updateBot} = makeAgent();
+    const onClose = vi.fn();
+    const container = await renderSettings(agent, onClose, 'plugins');
+
+    const allBots = buttonNamed(container, 'Enable for all bots: plugin-web');
+    await click(allBots);
+    expect(updateBot).not.toHaveBeenCalled();
+    expect(
+      container.querySelector(
+        '[role="group"][aria-label="Confirm enabling plugin-web"]',
+      ),
+    ).not.toBeNull();
+    expect(container.textContent).toContain('Enable plugin-web for all bots?');
+
+    await click(buttonNamed(container, 'Cancel'));
+    expect(updateBot).not.toHaveBeenCalled();
+    expect(
+      container.querySelector(
+        '[role="group"][aria-label="Confirm enabling plugin-web"]',
+      ),
+    ).toBeNull();
+
+    await click(buttonNamed(container, 'Enable for all bots: plugin-web'));
+    await click(buttonNamed(container, 'Confirm enable'));
+    expect(updateBot).toHaveBeenCalledTimes(2);
+    const updated = updateBot.mock.calls.map((call) => call[0] as string);
+    expect(updated.sort()).toEqual(['ada', 'moss']);
+    for (const [, patch] of updateBot.mock.calls) {
+      expect((patch as {enabledPlugins: string[]}).enabledPlugins).toContain(
+        'plugin-web',
+      );
+    }
+  });
+});
+
+describe('SettingsCard cross-field sync', () => {
+  it('copies searchEndpoint saved through the JSON config into the search field', async () => {
+    const {agent, setPluginEnabled} = makeAgent();
+    const onClose = vi.fn();
+    const container = await renderSettings(agent, onClose, 'plugins');
+    const json = container.querySelector<HTMLTextAreaElement>(
+      'textarea[aria-label="plugin-web JSON configuration"]',
+    );
+    const search = container.querySelector<HTMLInputElement>(
+      'input[aria-label="Search endpoint for plugin-web"]',
+    );
+    expect(json).not.toBeNull();
+    expect(search).not.toBeNull();
+
+    await typeInto(
+      json!,
+      JSON.stringify({searchEndpoint: 'https://search.example/q={query}'}),
+    );
+    await click(buttonNamed(container, 'Save config'));
+
+    expect(setPluginEnabled).toHaveBeenCalledWith({
+      name: 'plugin-web',
+      key: 'plugin-web',
+      enabled: true,
+      config: {searchEndpoint: 'https://search.example/q={query}'},
+    });
+    expect(search!.value).toBe('https://search.example/q={query}');
+
+    await click(buttonNamed(container, 'Close'));
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('SettingsCard close guard', () => {
+  it.each([
+    {
+      label: 'search endpoint',
+      section: 'plugins' as const,
+      find: (container: HTMLElement) =>
+        container.querySelector<HTMLInputElement>(
+          'input[aria-label="Search endpoint for plugin-web"]',
+        ),
+      value: 'https://search.example/q={query}',
+    },
+    {
+      label: 'server address',
+      section: 'model' as const,
+      find: (container: HTMLElement) =>
+        container.querySelector<HTMLInputElement>(
+          'input[placeholder="http://127.0.0.1:8080/v1"]',
+        ),
+      value: 'http://127.0.0.1:9090/v1',
+    },
+  ])(
+    'warns before closing with an unsaved $label edit',
+    async ({section, find, value}) => {
+      const {agent} = makeAgent();
+      const onClose = vi.fn();
+      const container = await renderSettings(agent, onClose, section);
+      const field = find(container);
+      expect(field).not.toBeNull();
+      await typeInto(field!, value);
+      await click(buttonNamed(container, 'Close'));
+      expect(onClose).not.toHaveBeenCalled();
+      expect(container.textContent).toContain('You have unsaved changes');
+      expect(container.textContent).toContain(`unsaved changes in`);
+      await click(buttonNamed(container, 'Discard & close'));
+      expect(onClose).toHaveBeenCalledTimes(1);
+    },
+  );
+
+  it('warns before closing with an unsaved Discord token', async () => {
+    const {agent} = makeAgent({
+      plugins: [
+        plugin(),
+        plugin({
+          name: 'plugin-discord',
+          key: 'plugin-discord',
+          description: 'Discord bridge',
+        }),
+      ],
+    });
+    const onClose = vi.fn();
+    const container = await renderSettings(agent, onClose, 'plugins');
+    const token = container.querySelector<HTMLInputElement>(
+      'input[placeholder="Paste Discord bot token"]',
+    );
+    expect(token).not.toBeNull();
+    await typeInto(token!, 'discord-secret-token');
+    await click(buttonNamed(container, 'Close'));
+    expect(onClose).not.toHaveBeenCalled();
+    expect(container.textContent).toContain('Discord settings');
+  });
+});

@@ -3,6 +3,7 @@ import type {KeyboardEvent as ReactKeyboardEvent} from 'react';
 
 import type {SessionSearchHit} from '@moss/core';
 
+import type {SettingsSection} from './SettingsCard';
 import type {Agent} from './useAgent';
 
 interface PaletteItem {
@@ -29,7 +30,7 @@ export function CommandPalette({
 }: {
   agent: Agent;
   onClose: () => void;
-  onOpenSettings: () => void;
+  onOpenSettings: (section?: SettingsSection) => void;
   onNewBot: () => void;
   onNewRoom: () => void;
 }) {
@@ -167,10 +168,60 @@ export function CommandPalette({
         id: 'act:settings',
         group: 'Actions',
         title: 'Open Settings',
-        subtitle: 'Models, budgets, memory, spaces, and plugins',
+        subtitle: 'Appearance, models, budgets, memory, spaces, and plugins',
         run: () => {
           dismiss();
-          onOpenSettings();
+          onOpenSettings('appearance');
+        },
+      },
+      {
+        id: 'act:settings-model',
+        group: 'Actions',
+        title: 'Settings: Models & endpoints',
+        subtitle: 'Server address, diagnostics, and additional model servers',
+        run: () => {
+          dismiss();
+          onOpenSettings('model');
+        },
+      },
+      {
+        id: 'act:settings-turns',
+        group: 'Actions',
+        title: 'Settings: Budgets & sampling',
+        subtitle: 'Sampling profile, model steps, tool calls, and timeout',
+        run: () => {
+          dismiss();
+          onOpenSettings('turns');
+        },
+      },
+      {
+        id: 'act:settings-memory',
+        group: 'Actions',
+        title: 'Settings: Memory',
+        subtitle: 'Edit persistent facts included in every prompt',
+        run: () => {
+          dismiss();
+          onOpenSettings('memory');
+        },
+      },
+      {
+        id: 'act:settings-spaces',
+        group: 'Actions',
+        title: 'Settings: Spaces',
+        subtitle: 'Add or forget workspace folders',
+        run: () => {
+          dismiss();
+          onOpenSettings('spaces');
+        },
+      },
+      {
+        id: 'act:settings-plugins',
+        group: 'Actions',
+        title: 'Settings: Plugins & Discord',
+        subtitle: 'Enable plugins, search endpoint, JSON config, and Discord',
+        run: () => {
+          dismiss();
+          onOpenSettings('plugins');
         },
       },
     ];

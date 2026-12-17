@@ -8,7 +8,7 @@ import {InspectorPane} from './InspectorPane';
 import {PaneSplitter} from './PaneSplitter';
 import {Rail} from './Rail';
 import {RoomDialog} from './RoomDialog';
-import {SettingsCard} from './SettingsCard';
+import {SettingsCard, type SettingsSection} from './SettingsCard';
 import {Transcript} from './Transcript';
 import {GearIcon, InspectorIcon, RailIcon} from './icons';
 import {useAgent} from './useAgent';
@@ -34,7 +34,8 @@ export function App() {
     load: agent.settings,
     save: async (next) => agent.saveSettings({panes: next}),
   });
-  const [showModel, setShowModel] = useState(false);
+  const [settingsSection, setSettingsSection] =
+    useState<SettingsSection | null>(null);
   const [showNewBot, setShowNewBot] = useState(false);
   const [showNewRoom, setShowNewRoom] = useState(false);
   const [showPalette, setShowPalette] = useState(false);
@@ -54,6 +55,9 @@ export function App() {
       if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') {
         event.preventDefault();
         setShowPalette(true);
+      } else if ((event.ctrlKey || event.metaKey) && event.key === ',') {
+        event.preventDefault();
+        setSettingsSection((prev) => prev ?? 'appearance');
       }
     };
     window.addEventListener('keydown', onKeyDown);
@@ -151,7 +155,7 @@ export function App() {
             }
             title={agent.info?.modelUrl ?? ''}
             onClick={() => {
-              setShowModel(true);
+              setSettingsSection('model');
             }}
           >
             {badge}
@@ -165,10 +169,10 @@ export function App() {
           <button
             type="button"
             className="icon-button"
-            title="Settings"
+            title="Settings (Ctrl/Cmd+,)"
             aria-label="Settings"
             onClick={() => {
-              setShowModel(true);
+              setSettingsSection('appearance');
             }}
           >
             <GearIcon />
@@ -239,7 +243,7 @@ export function App() {
                 void agent.retryModel();
               }}
               onOpenSettings={() => {
-                setShowModel(true);
+                setSettingsSection('model');
               }}
               onAnswer={(callId, confirmed) => {
                 void agent.answer(callId, confirmed);
@@ -301,11 +305,12 @@ export function App() {
         </ErrorBoundary>
       </main>
 
-      {showModel ? (
+      {settingsSection !== null ? (
         <SettingsCard
           agent={agent}
+          initialSection={settingsSection}
           onClose={() => {
-            setShowModel(false);
+            setSettingsSection(null);
           }}
         />
       ) : null}
@@ -334,8 +339,8 @@ export function App() {
           onClose={() => {
             setShowPalette(false);
           }}
-          onOpenSettings={() => {
-            setShowModel(true);
+          onOpenSettings={(section) => {
+            setSettingsSection(section ?? 'appearance');
           }}
           onNewBot={() => {
             setShowNewBot(true);
