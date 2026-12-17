@@ -636,6 +636,11 @@ today. The one cross-half check that still exists is
     enable** action, while a new plugin still says **Approve & enable**. Saving the current
     hash while toggling a plugin off would silently bless an edit nobody approved, so the
     fingerprint is written only when approval is granted.
+    A settings file from before entry-path keys is remapped on load only when a legacy
+    name matches one discovered plugin's entry path, keeping its approval and config;
+    a name that matches two same-name plugins or none is reset rather than applied to
+    several or kept alive forever. Two same-name plugins stay separate under their own
+    entry paths.
 
 39. **A public fetch is public in both address families.** The web plugin checks IPv4 and
     IPv6 addresses after DNS resolution, not just literals: loopback (`::1`), unspecified,

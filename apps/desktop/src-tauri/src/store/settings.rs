@@ -10,6 +10,8 @@ use crate::protocol::{
     BudgetSettings, ChannelBinding, EndpointConfig, PaneSettings, PluginPreference, Settings,
     SpaceSettings, ThemeMode,
 };
+use crate::plugins::loader::{discover_plugins_in, PluginOrigin};
+use crate::plugins::PluginHost;
 use crate::store::endpoint::{normalise_endpoint, DEFAULT_MODEL_URL};
 
 pub const SETTINGS_VERSION: u32 = 4;
@@ -298,6 +300,77 @@ fn plugins_from_value(value: Option<&Value>) -> Option<HashMap<String, PluginPre
     }
 }
 
+/// Legacy builds keyed discovered plugins by manifest name; current builds key them by the
+/// absolute entry path so two plugins with the same name in different Spaces stay separate.
+///
+/// A legacy name that matches exactly one discovered entry path is moved onto that key,
+/// keeping its enabled flag, approval, fingerprint and config. If the entry-path key is
+/// already present, the newer key wins and the legacy duplicate is dropped. A legacy name
+/// matching two or more discovered plugins is ambiguous: it is dropped rather than enabling
+/// or approving both, which resets those plugins to their defaults. An unmatched legacy
+/// slug is dropped for the same reason. Built-in plugin names and entry-path-shaped keys
+/// are preserved as they are.
+async fn remap_legacy_plugin_preferences(
+    root: &Path,
+    spaces: &[SpaceSettings],
+    raw: Option<HashMap<String, PluginPreference>>,
+) -> Option<HashMap<String, PluginPreference>> {
+    let mut prefs = raw?;
+    let mut discovered: Vec<(String, String)> = Vec::new();
+    let mut dirs = vec![root.join("plugins")];
+    for space in spaces {
+        dirs.push(
+            PathBuf::from(&space.path)
+                .join(".agents")
+                .join("plugins"),
+        );
+    }
+    for dir in dirs {
+        for item in discover_plugins_in(&dir, PluginOrigin::User).await {
+            if let Some(entry_path) = item.entry_path {
+                discovered.push((item.name, entry_path));
+            }
+        }
+    }
+    let known_paths: HashSet<String> = discovered
+        .iter()
+        .map(|(_, entry_path)| entry_path.clone())
+        .collect();
+    let mut out: HashMap<String, PluginPreference> = HashMap::new();
+    let mut legacy: Vec<(String, PluginPreference)> = Vec::new();
+    for (key, pref) in prefs.drain() {
+        if known_paths.contains(&key) || PluginHost::is_builtin_name(&key) {
+            out.insert(key, pref);
+        } else {
+            legacy.push((key, pref));
+        }
+    }
+    for (name, pref) in legacy {
+        let mut matches: Vec<String> = discovered
+            .iter()
+            .filter(|(plugin_name, _)| plugin_name == &name)
+            .map(|(_, entry_path)| entry_path.clone())
+            .collect();
+        matches.sort();
+        matches.dedup();
+        if matches.len() == 1 {
+            let target = matches.remove(0);
+            if !out.contains_key(&target) {
+                out.insert(target, pref);
+            }
+        } else if name.contains('/') || name.contains('\\') || Path::new(&name).is_absolute() {
+            // A preference for a plugin that is not currently on disk: keep it so installing
+            // the plugin again restores its approval and config.
+            out.insert(name, pref);
+        }
+    }
+    if out.is_empty() {
+        None
+    } else {
+        Some(out)
+    }
+}
+
 fn endpoints_from_value(value: Option<&Value>) -> Vec<EndpointConfig> {
     let Some(arr) = value.and_then(|v| v.as_array()) else {
         return Vec::new();
@@ -521,6 +594,12 @@ impl SettingsStore {
             .and_then(|id| endpoints.iter().find(|ep| ep.id == id))
             .map(|ep| ep.url.clone())
             .unwrap_or(model_url);
+        let plugins = remap_legacy_plugin_preferences(
+            &self.root,
+            &spaces,
+            plugins_from_value(obj.get("plugins")),
+        )
+        .await;
         let loaded = Settings {
             version: SETTINGS_VERSION,
             model_url: effective_model_url,
@@ -532,7 +611,7 @@ impl SettingsStore {
                 .filter(|s| !s.is_empty())
                 .map(str::to_string),
             budgets: budgets_from_value(obj.get("budgets")),
-            plugins: plugins_from_value(obj.get("plugins")),
+            plugins,
             endpoints: if endpoints.is_empty() { None } else { Some(endpoints) },
             default_endpoint_id,
             channels: channels_from_value(obj.get("channels")),
@@ -880,5 +959,196 @@ mod tests {
         assert!(bad.is_err());
 
         let _ = fs::remove_dir_all(&dir).await;
+    }
+
+    fn temp_dir(prefix: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("moss_settings_{prefix}_{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).expect("temp dir");
+        dir
+    }
+
+    async fn write_plugin(space: &Path, name: &str) -> String {
+        let dir = space.join(".agents").join("plugins").join(name);
+        fs::create_dir_all(&dir).await.unwrap();
+        fs::write(
+            dir.join("moss-plugin.json"),
+            format!(r#"{{"name":"{name}","main":"index.mjs"}}"#),
+        )
+        .await
+        .unwrap();
+        let entry = dir.join("index.mjs");
+        fs::write(&entry, "export default {};\n").await.unwrap();
+        entry.to_string_lossy().to_string()
+    }
+
+    async fn write_settings(root: &Path, spaces: &[&Path], plugins: Value) {
+        let space_entries: Vec<Value> = spaces
+            .iter()
+            .map(|path| serde_json::json!({"path": path.to_string_lossy()}))
+            .collect();
+        let doc = serde_json::json!({
+            "version": SETTINGS_VERSION,
+            "modelUrl": DEFAULT_MODEL_URL,
+            "spaces": space_entries,
+            "plugins": plugins,
+        });
+        fs::write(root.join("settings.json"), serde_json::to_string_pretty(&doc).unwrap())
+            .await
+            .unwrap();
+    }
+
+    #[tokio::test]
+    async fn remaps_a_legacy_plugin_name_to_the_unique_entry_path() {
+        let root = temp_dir("remap");
+        let space = temp_dir("remap_space");
+        let entry = write_plugin(&space, "notes").await;
+        write_settings(
+            &root,
+            &[&space],
+            serde_json::json!({
+                "notes": {
+                    "enabled": true,
+                    "approved": true,
+                    "fingerprint": "approved-hash",
+                    "config": {"searchEndpoint": "https://search.example/q={query}"}
+                },
+                "plugin-web": {"enabled": true}
+            }),
+        )
+        .await;
+
+        let loaded = SettingsStore::new(root.clone()).load().await;
+        let plugins = loaded.plugins.as_ref().expect("plugin preferences");
+        let pref = plugins.get(&entry).expect("preference moved to entry path");
+        assert!(pref.enabled);
+        assert_eq!(pref.approved, Some(true));
+        assert_eq!(pref.fingerprint.as_deref(), Some("approved-hash"));
+        assert_eq!(
+            pref.config
+                .as_ref()
+                .and_then(|c| c.get("searchEndpoint"))
+                .and_then(|v| v.as_str()),
+            Some("https://search.example/q={query}")
+        );
+        assert!(!plugins.contains_key("notes"));
+        assert_eq!(plugins.get("plugin-web").map(|p| p.enabled), Some(true));
+
+        use std::sync::Arc;
+        use crate::engine::team::TeamOrchestrator;
+        use crate::store::bots::BotStore;
+        use crate::store::secrets::SecretVault;
+        use crate::store::sessions::FileSessionStore;
+        let bots = Arc::new(BotStore::new(root.join("bots")));
+        let team = Arc::new(TeamOrchestrator::new(
+            Arc::new(FileSessionStore::new(root.join("sessions"))),
+            bots.clone(),
+            root.join("rooms"),
+            root.join("bots"),
+            Arc::new(|_| {}),
+        ));
+        let host = PluginHost::new(
+            root.join("plugins"),
+            Arc::new(SettingsStore::new(root.clone())),
+            bots,
+            team,
+            Arc::new(SecretVault::new()),
+        );
+        let (summaries, _) = host.reconcile(false).await;
+        let notes = summaries
+            .iter()
+            .find(|plugin| plugin.name == "notes")
+            .expect("space plugin listed");
+        assert!(notes.enabled, "the remapped preference enables the Space plugin");
+        assert_eq!(notes.key, entry);
+
+        let _ = fs::remove_dir_all(&root).await;
+        let _ = fs::remove_dir_all(&space).await;
+    }
+
+    #[tokio::test]
+    async fn keeps_two_same_name_plugins_separate() {
+        let root = temp_dir("same_name");
+        let space_a = temp_dir("same_name_a");
+        let space_b = temp_dir("same_name_b");
+        let entry_a = write_plugin(&space_a, "notes").await;
+        let entry_b = write_plugin(&space_b, "notes").await;
+        assert_ne!(entry_a, entry_b);
+        let mut plugin_prefs = serde_json::Map::new();
+        plugin_prefs.insert(
+            "notes".to_string(),
+            serde_json::json!({
+                "enabled": true,
+                "config": {"searchEndpoint": "https://legacy.example/q={query}"}
+            }),
+        );
+        plugin_prefs.insert(
+            entry_a.clone(),
+            serde_json::json!({
+                "enabled": true,
+                "approved": true,
+                "fingerprint": "hash-a",
+                "config": {"searchEndpoint": "https://a.example/q={query}"}
+            }),
+        );
+        plugin_prefs.insert(
+            entry_b.clone(),
+            serde_json::json!({
+                "enabled": false,
+                "config": {"searchEndpoint": "https://b.example/q={query}"}
+            }),
+        );
+        write_settings(
+            &root,
+            &[&space_a, &space_b],
+            Value::Object(plugin_prefs),
+        )
+        .await;
+
+        let loaded = SettingsStore::new(root.clone()).load().await;
+        let plugins = loaded.plugins.as_ref().expect("plugin preferences");
+        assert!(!plugins.contains_key("notes"));
+        let a = plugins.get(&entry_a).expect("first same-name plugin");
+        let b = plugins.get(&entry_b).expect("second same-name plugin");
+        assert!(a.enabled);
+        assert_eq!(a.fingerprint.as_deref(), Some("hash-a"));
+        assert_eq!(
+            a.config.as_ref().and_then(|c| c.get("searchEndpoint")).and_then(|v| v.as_str()),
+            Some("https://a.example/q={query}")
+        );
+        assert!(!b.enabled);
+        assert_eq!(
+            b.config.as_ref().and_then(|c| c.get("searchEndpoint")).and_then(|v| v.as_str()),
+            Some("https://b.example/q={query}")
+        );
+
+        let _ = fs::remove_dir_all(&root).await;
+        let _ = fs::remove_dir_all(&space_a).await;
+        let _ = fs::remove_dir_all(&space_b).await;
+    }
+
+    #[tokio::test]
+    async fn resets_an_ambiguous_legacy_plugin_name_instead_of_applying_it_to_both() {
+        let root = temp_dir("ambiguous");
+        let space_a = temp_dir("ambiguous_a");
+        let space_b = temp_dir("ambiguous_b");
+        let entry_a = write_plugin(&space_a, "notes").await;
+        let entry_b = write_plugin(&space_b, "notes").await;
+        write_settings(
+            &root,
+            &[&space_a, &space_b],
+            serde_json::json!({"notes": {"enabled": true}}),
+        )
+        .await;
+
+        let loaded = SettingsStore::new(root.clone()).load().await;
+        assert!(
+            loaded.plugins.is_none(),
+            "an ambiguous legacy name is reset rather than applied to both plugins"
+        );
+        assert_ne!(entry_a, entry_b);
+
+        let _ = fs::remove_dir_all(&root).await;
+        let _ = fs::remove_dir_all(&space_a).await;
+        let _ = fs::remove_dir_all(&space_b).await;
     }
 }
