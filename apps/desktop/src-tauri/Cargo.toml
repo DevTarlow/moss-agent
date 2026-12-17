@@ -5,6 +5,7 @@ description = "A desktop agent for a model you run on your own computer."
 authors = ["DevTarlow"]
 license = "Apache-2.0"
 edition = "2021"
+default-run = "moss-agent"
 
 [lib]
 name = "moss_agent_lib"
