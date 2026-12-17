@@ -1,32 +1,542 @@
 /**
  * The contract between the two halves of the app.
  *
- * The window imports these types and nothing else from the core; the Rust backend
+ * This package is the shared protocol and nothing else. The window imports these
+ * types at compile time, plus the few runtime numbers in `panes.ts`; the Rust backend
  * is what answers, and the pair of names on either side of that boundary is held
  * together by `apps/desktop/tests/renderer/contract.test.ts` rather than by the
- * compiler.
+ * compiler. The old TypeScript harness is gone from the shipping build: a rule that
+ * exists only here is a rule the app does not have.
  *
  * The window has exactly two ways in. `call` asks a question and gets an answer;
  * `onEvent` subscribes to the stream a turn produces. There is no third channel
  * and no direct filesystem access from the renderer, which is what lets the
  * window stay sandboxed with no Node in it.
  */
-import type {BotProfile, BotTemplate} from './bots/presets.js';
-import type {CreateBotInput, UpdateBotPatch} from './bots/store.js';
-import type {ChannelAdapterInfo, ChannelBinding} from './plugins/channels.js';
-import type {CreateRoomInput, RoomInfo} from './team/orchestrator.js';
-import type {QuestionRequested, SessionEvent, TurnMode} from './events.js';
-import type {ModelStatus} from './model/probe.js';
-import type {SetupReport} from './model/setup.js';
-import type {PluginOrigin} from './plugins/loader.js';
-import type {PluginState} from './plugins/kernel.js';
-import type {
-  BudgetSettings,
-  PaneSettings,
-  Settings,
-  ThemeMode,
-} from './settings.js';
-import type {RestoreResult} from './tools/checkpoints.js';
+import type {PaneSettings} from './panes.js';
+
+/** Built-in Bot avatar colors. */
+export type BotAccentColor =
+  | 'moss'
+  | 'sky'
+  | 'amber'
+  | 'rose'
+  | 'violet'
+  | 'teal';
+
+/** How much a Bot may do without asking. */
+export type PermissionPreset = 'read-only' | 'ask-writes' | 'workspace-auto';
+
+/** What one turn may spend; absent fields fall back to the engine's defaults. */
+export interface BudgetSettings {
+  maxSteps?: number;
+  maxToolCalls?: number;
+  timeoutMs?: number;
+}
+
+export interface BotProfile {
+  id: string;
+  name: string;
+  role: string;
+  avatar: {
+    glyph: string;
+    color: BotAccentColor;
+  };
+  /** Specialist instructions placed below core safety rules. */
+  instructions: string;
+  /** User-controlled coordinator flag. */
+  isMain: boolean;
+  defaultSpaceId?: string;
+  endpointId?: string;
+  samplingMode?: string;
+  permissionPreset: PermissionPreset;
+  enabledPlugins: string[];
+  budgets?: BudgetSettings;
+  archived?: boolean;
+}
+
+export interface BotTemplate {
+  id: string;
+  name: string;
+  role: string;
+  avatar: {glyph: string; color: BotAccentColor};
+  instructions: string;
+  samplingMode?: string;
+  permissionPreset: PermissionPreset;
+  enabledPlugins: string[];
+}
+
+export interface CreateBotInput {
+  id?: string;
+  name: string;
+  role?: string;
+  avatar?: {glyph?: string; color?: BotAccentColor};
+  instructions?: string;
+  isMain?: boolean;
+  defaultSpaceId?: string;
+  endpointId?: string;
+  samplingMode?: string;
+  permissionPreset?: PermissionPreset;
+  enabledPlugins?: string[];
+  budgets?: BudgetSettings;
+}
+
+export interface UpdateBotPatch {
+  name?: string;
+  role?: string;
+  avatar?: {glyph?: string; color?: BotAccentColor};
+  instructions?: string;
+  isMain?: boolean;
+  /** Empty string clears the default space. */
+  defaultSpaceId?: string;
+  /** Empty string clears the endpoint override. */
+  endpointId?: string;
+  /** Empty string clears the sampling mode override. */
+  samplingMode?: string;
+  permissionPreset?: PermissionPreset;
+  enabledPlugins?: string[];
+  budgets?: BudgetSettings;
+  archived?: boolean;
+}
+
+export interface ChannelBinding {
+  id: string;
+  /** Adapter type, e.g. 'discord'. */
+  channelType: string;
+  targetKind: 'bot' | 'room';
+  targetId: string;
+  spaceId?: string;
+  /** Explicit allowlist of external user IDs paired by the person. */
+  allowedSenderIds: string[];
+  /** Optional restriction to specific channel/DM/thread IDs. */
+  allowedChannelIds?: string[];
+}
+
+/** The live connection state a bridge adapter can report to the UI. */
+export interface ChannelAdapterStatus {
+  state:
+    | 'starting'
+    | 'connecting'
+    | 'connected'
+    | 'reconnecting'
+    | 'stopped'
+    | 'error';
+  /** Consecutive reconnect attempts while not connected. */
+  attempts?: number;
+  /** Why it last dropped or failed, for the Settings row. */
+  lastError?: string;
+}
+
+export interface ChannelAdapterInfo {
+  type: string;
+  label: string;
+  pluginName: string;
+  running: boolean;
+  status?: ChannelAdapterStatus;
+}
+
+export interface CreateRoomInput {
+  name: string;
+  spaceId?: string;
+  memberBotIds: string[];
+  leadBotId?: string;
+}
+
+export interface RoomInfo {
+  sessionId: string;
+  title: string;
+  spaceId?: string;
+  memberBotIds: string[];
+  leadBotId: string;
+}
+
+export interface Sampling {
+  temperature?: number;
+  topP?: number;
+  minP?: number;
+  topK?: number;
+  repeatPenalty?: number;
+}
+
+export interface SamplingDefaults {
+  temperature?: number;
+  topP?: number;
+  minP?: number;
+}
+
+export interface SamplingMode {
+  /** How the mode is named to a person. */
+  label: string;
+  /** One line on when to choose it. */
+  note: string;
+  sampling: Sampling;
+}
+
+export interface ModelProfile {
+  /** Stable id, so a setting can name a mode without naming a file. */
+  id: string;
+  /** How the model family is named to a person. */
+  label: string;
+  /** Lowercase fragments matched against the name the server reports. */
+  match: readonly string[];
+  /** When a turn runs this model, which mode it uses unless a setting says otherwise. */
+  defaultMode: string;
+  modes: Readonly<Record<string, SamplingMode>>;
+  server: {
+    /** The command, ready to paste, with the flags this model needs. */
+    command: string;
+    /** Why each unusual flag is there. */
+    notes: readonly string[];
+  };
+}
+
+export interface ModelStatus {
+  url: string;
+  ok: boolean;
+  /** The model the server reports, when it names one. */
+  model?: string;
+  /** The window the server reports, or the fallback this app was given. */
+  contextTokens?: number;
+  /** Which of the two answered, because they can disagree. */
+  contextSource?: 'server' | 'settings';
+  /** Whether the loaded template can render tool calls at all. */
+  tools?: boolean;
+  /** What the server would sample with if a request said nothing. */
+  sampling?: SamplingDefaults;
+  checkedAt: string;
+  error?: string;
+}
+
+/** Who can act on a setup check. */
+export type SetupOwner = 'app' | 'person';
+
+export type SetupState = 'problem' | 'warn' | 'unknown' | 'ok';
+
+export interface SetupCheck {
+  id: string;
+  owner: SetupOwner;
+  state: SetupState;
+  /** One line, in the person's words. */
+  title: string;
+  /** The reason, and what it costs if left alone. */
+  detail: string;
+  /** The thing to change, when it is a flag or a build. */
+  fix?: string;
+}
+
+export interface ReferenceServer {
+  label: string;
+  command: string;
+  notes: readonly string[];
+}
+
+export interface SetupReport {
+  checks: SetupCheck[];
+  /** The profile this model matched, when it matched one. */
+  profile?: ModelProfile;
+  /** The mode the profile will sample as. */
+  mode?: SamplingMode;
+  /** What one `read_file` may return under this window. */
+  readLimit: number;
+  /** What to start when there is nothing to talk to. */
+  start: ReferenceServer;
+}
+
+export type PluginOrigin = 'builtin' | 'user' | 'space';
+
+export type PluginState = 'active' | 'waiting' | 'failed';
+
+/** One OpenAI-compatible model endpoint a Bot or the default chat can use. */
+export interface EndpointConfig {
+  id: string;
+  name: string;
+  url: string;
+  /** Optional model id to request; blank lets the server use its loaded model. */
+  model?: string;
+  /** Secret reference (`env:VAR_NAME` or `keychain:<id>`). */
+  authRef?: string;
+  /** Max concurrent requests to this server (1–8, default 1 for local llama.cpp). */
+  maxConcurrent?: number;
+  samplingMode?: string;
+}
+
+export interface SpaceSettings {
+  id: string;
+  /** What the pane calls it: the folder's own name, made unique among the list. */
+  name: string;
+  path: string;
+}
+
+export interface PluginPreference {
+  enabled: boolean;
+  /** Required for space-local plugins before code is ever loaded. */
+  approved?: boolean;
+  /** Entry-file SHA-256 the approval was granted for; a changed file needs reapproval. */
+  fingerprint?: string;
+  config?: Record<string, unknown>;
+}
+
+export type ThemeMode = 'system' | 'light' | 'dark';
+
+export interface Settings {
+  version: number;
+  /** Where a turn is sent, normalised. */
+  modelUrl: string;
+  /** The folders a conversation may work in, in the order the pane draws them. */
+  spaces: SpaceSettings[];
+  /** Which space a new conversation lands in. */
+  activeSpaceId?: string;
+  /** Which of a model profile's modes a turn uses. */
+  samplingMode?: string;
+  /** What a turn may spend, where the person has changed it. */
+  budgets?: BudgetSettings;
+  /**
+   * Per-plugin enablement, approval, and config. Built-ins are keyed by plugin name;
+   * discovered plugins are keyed by absolute entry path so same-name plugins in
+   * different Spaces stay separate.
+   */
+  plugins?: Record<string, PluginPreference>;
+  /** Named model endpoints for multi-model / specialist-bot routing. */
+  endpoints?: EndpointConfig[];
+  /** Which endpoint new conversations and bots without an override use. */
+  defaultEndpointId?: string;
+  /** External channel pairings (e.g. Discord DMs/channels), deny-by-default. */
+  channels?: ChannelBinding[];
+  /** Which way the window is lit. */
+  theme?: ThemeMode;
+  /** The two side panes: how wide the person dragged them, and whether they are open. */
+  panes?: PaneSettings;
+}
+
+export interface RestoreResult {
+  ok: boolean;
+  drifted?: boolean;
+  message?: string;
+  restored?: string[];
+}
+
+export type TurnMode = 'normal' | 'plan';
+
+export interface TurnOutcome {
+  steps: number;
+  toolCalls: number;
+  toolErrors: number;
+  durationMs: number;
+}
+
+/** The canonical stored event log. */
+export type SessionEvent =
+  | {
+      id: string;
+      sessionId: string;
+      at: string;
+      type: 'session.created';
+      title: string;
+      spaceId?: string;
+      botId?: string;
+      kind?: 'direct' | 'room' | 'delegation';
+      memberBotIds?: string[];
+      leadBotId?: string;
+      parentSessionId?: string;
+      parentCallId?: string;
+    }
+  | {
+      id: string;
+      sessionId: string;
+      at: string;
+      type: 'summary';
+      text: string;
+      coversThrough: string;
+      replaced?: number;
+    }
+  | {
+      id: string;
+      sessionId: string;
+      at: string;
+      type: 'session.renamed';
+      title: string;
+    }
+  | {
+      id: string;
+      sessionId: string;
+      at: string;
+      type: 'session.archived';
+      archived: boolean;
+    }
+  | {
+      id: string;
+      sessionId: string;
+      at: string;
+      turnId: string;
+      type: 'user.message';
+      text: string;
+    }
+  | {
+      id: string;
+      sessionId: string;
+      at: string;
+      turnId: string;
+      type: 'user.steer';
+      text: string;
+    }
+  | {
+      id: string;
+      sessionId: string;
+      at: string;
+      turnId: string;
+      type: 'turn.started';
+      agentName: string;
+      botId?: string;
+      mode?: 'normal' | 'plan';
+    }
+  | {
+      id: string;
+      sessionId: string;
+      at: string;
+      turnId: string;
+      type: 'assistant.message';
+      author: string;
+      botId?: string;
+      text: string;
+      reasoning?: string;
+      reasoningMs?: number;
+    }
+  | {
+      id: string;
+      sessionId: string;
+      at: string;
+      turnId: string;
+      type: 'tool.call';
+      callId: string;
+      tool: string;
+      args: Record<string, unknown>;
+    }
+  | {
+      id: string;
+      sessionId: string;
+      at: string;
+      turnId: string;
+      type: 'tool.result';
+      callId: string;
+      tool: string;
+      ok: boolean;
+      result: unknown;
+      synthetic?: boolean;
+    }
+  | {
+      id: string;
+      sessionId: string;
+      at: string;
+      turnId: string;
+      type: 'approval.requested';
+      callId: string;
+      tool: string;
+      args: Record<string, unknown>;
+      hint?: string;
+      preview?: GatePreview;
+    }
+  | {
+      id: string;
+      sessionId: string;
+      at: string;
+      turnId: string;
+      type: 'approval.decided';
+      callId: string;
+      confirmed: boolean;
+      synthetic?: boolean;
+    }
+  | {
+      id: string;
+      sessionId: string;
+      at: string;
+      turnId: string;
+      type: 'checkpoint.created';
+      checkpointId: string;
+      callId: string;
+      tool: string;
+      paths: string[];
+    }
+  | {
+      id: string;
+      sessionId: string;
+      at: string;
+      type: 'checkpoint.reverted';
+      checkpointId: string;
+      paths: string[];
+    }
+  | {
+      id: string;
+      sessionId: string;
+      at: string;
+      turnId: string;
+      type: 'question.requested';
+      callId: string;
+      question: string;
+      options?: string[];
+      allowFreeform?: boolean;
+    }
+  | {
+      id: string;
+      sessionId: string;
+      at: string;
+      turnId: string;
+      type: 'question.answered';
+      callId: string;
+      answer: string;
+      synthetic?: boolean;
+    }
+  | {
+      id: string;
+      sessionId: string;
+      at: string;
+      turnId: string;
+      type: 'bot.handoff';
+      callId: string;
+      fromBotId: string;
+      toBotId: string;
+      toBotName: string;
+      childSessionId: string;
+      task: string;
+      status: 'completed' | 'waiting' | 'failed';
+      summary?: string;
+    }
+  | {
+      id: string;
+      sessionId: string;
+      at: string;
+      turnId: string;
+      type: 'turn.completed';
+      outcome?: TurnOutcome;
+    }
+  | {
+      id: string;
+      sessionId: string;
+      at: string;
+      turnId: string;
+      type: 'turn.failed';
+      code?: string;
+      message: string;
+      outcome?: TurnOutcome;
+    }
+  | {
+      id: string;
+      sessionId: string;
+      at: string;
+      turnId: string;
+      type: 'turn.aborted';
+      outcome?: TurnOutcome;
+    };
+
+export type SessionEventType = SessionEvent['type'];
+export type ApprovalRequested = Extract<
+  SessionEvent,
+  {type: 'approval.requested'}
+>;
+export type QuestionRequested = Extract<
+  SessionEvent,
+  {type: 'question.requested'}
+>;
+export type SummaryEvent = Extract<SessionEvent, {type: 'summary'}>;
 
 /** One plugin row as Settings lists it. */
 export interface PluginSummary {

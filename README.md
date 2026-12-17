@@ -98,8 +98,8 @@ pnpm tauri:dev                                                  # Run the Tauri 
 pnpm tauri:build                                                # Build the release Tauri binary and bundles
 pnpm dev                                                        # Run the Vite frontend dev server only
 pnpm build                                                      # Type-check and build the Vite frontend
-pnpm typecheck                                                  # Type-check core and desktop TypeScript
-pnpm test                                                       # Run Vitest unit tests across all JS workspaces
+pnpm typecheck                                                  # Type-check the shared protocol and desktop TypeScript
+pnpm test                                                       # Run the renderer's Vitest tests
 cargo test --manifest-path apps/desktop/src-tauri/Cargo.toml    # Run Rust backend unit tests
 pnpm check:docs                                                 # Fail when README.md or AGENTS.md names a missing repo path
 ```

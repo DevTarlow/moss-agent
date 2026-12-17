@@ -4,8 +4,7 @@
     "rootDir": "src",
     "outDir": "dist",
     "lib": ["ES2023"],
-    "types": ["node"]
+    "types": []
   },
-  "include": ["src/**/*.ts"],
-  "exclude": ["src/**/*.test.ts"]
+  "include": ["src/**/*.ts"]
 }

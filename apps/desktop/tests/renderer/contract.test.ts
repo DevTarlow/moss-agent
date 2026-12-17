@@ -11,7 +11,7 @@
  * So this reads the Rust sources as text and asserts what the two halves agree on. It is a
  * test about names rather than behaviour, which is exactly what a rename can break.
  */
-import {readFileSync} from 'node:fs';
+import {readdirSync, readFileSync} from 'node:fs';
 import {dirname, join} from 'node:path';
 import {fileURLToPath} from 'node:url';
 
@@ -28,7 +28,6 @@ const stateRs = read('apps/desktop/src-tauri/src/state.rs');
 const bridgeTs = read('apps/desktop/src/renderer/tauri.ts');
 const eventsTs = read('apps/desktop/src/renderer/events.ts');
 const protocolTs = read('packages/core/src/protocol.ts');
-const coreEventsTs = read('packages/core/src/events.ts');
 
 /** The snake_case form Rust uses, from the camelCase form the window writes. */
 function snake(name: string): string {
@@ -173,9 +172,16 @@ function windowUiEvents(): WindowVariant[] {
     .sort((a, b) => a.tag.localeCompare(b.tag));
 }
 
-/** The event type strings the stored-log schema accepts. */
+/** The stored-log event tags the shared protocol type declares. */
 function coreEventTags(): string[] {
-  return [...coreEventsTs.matchAll(/type:\s*z\.literal\('([^']+)'\)/g)]
+  const head = protocolTs.indexOf('export type SessionEvent =');
+  expect(head, 'SessionEvent is not in the shared protocol').toBeGreaterThan(
+    -1,
+  );
+  const rest = protocolTs.slice(head);
+  const end = rest.indexOf('export type SessionEventType');
+  const body = end === -1 ? rest : rest.slice(0, end);
+  return [...body.matchAll(/type:\s*'([^']+)'/g)]
     .map((m) => m[1] as string)
     .sort();
 }
@@ -227,5 +233,23 @@ describe('the window and the backend agree on what they call each other', () => 
   it('stores the same conversation events the Rust log parses', () => {
     const rust = rustEnum('SessionEvent', protocolRs).map((v) => v.tag);
     expect(rust).toEqual(coreEventTags());
+  });
+
+  it('keeps the window on shared types and pane math, never the old harness', () => {
+    const rendererDir = join(repo, 'apps', 'desktop', 'src', 'renderer');
+    const files = readdirSync(rendererDir, {recursive: true}).filter(
+      (name) => /\.(ts|tsx)$/.test(String(name)),
+    );
+    for (const name of files) {
+      const source = readFileSync(join(rendererDir, String(name)), 'utf8');
+      for (const [statement] of source.matchAll(
+        /import\s+[^;]*?\s+from\s+'@moss\/core';/g,
+      )) {
+        expect(
+          statement,
+          `${String(name)} value-imports the old core harness`,
+        ).toMatch(/^import\s+type\s/);
+      }
+    }
   });
 });

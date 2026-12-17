@@ -30,38 +30,31 @@ all of it, because an override is somebody asking for exactly that folder.
 ## Layout
 
 ```
-packages/core       The types the window is typed by, and the harness as it was
-                    written in TypeScript before the Tauri migration.
+packages/core       The shared protocol types the window is typed by, and panes.ts
+                    (the one runtime module the window imports).
 apps/desktop        The Tauri app: src-tauri (the harness, the model client and
                     the tools a turn actually runs) and src/renderer (React).
 ```
 
-**The harness is Rust now, and `packages/core` is not it.** The turn machine, the tools,
+**The harness is Rust, and `packages/core` is not it.** The turn machine, the tools,
 the plugins and the stores live in `apps/desktop/src-tauri/src`, and the renderer imports
 `@moss/core` only for types (plus `panes.ts`, which it imports at runtime by a subpath
-because it imports nothing itself). The consequence is worth stating plainly, because it
-already cost a real turn: a rule that exists only in the TypeScript core is a rule the app
-does not have. `web_search`'s blocked-versus-empty distinction was one — it was fixed in TS,
-dropped in the migration commit `1055eea`, and the 2026-12-16 session failed on the same
-behaviour the TS fix had already closed, while 271 TS tests kept passing a program that no
-longer ships. So a change to how a turn behaves belongs in `src-tauri/src` with a test
-beside it, and the TS core is documentation with a test suite rather than a second
-implementation to keep in step.
+because it imports nothing itself). The old TypeScript runtime and its tests were removed
+from the package and from CI, so the Rust harness is the only harness CI runs. The
+consequence is worth stating plainly, because it already cost a real turn: a rule that
+exists only in TypeScript is a rule the app does not have. `web_search`'s
+blocked-versus-empty distinction was one — it was fixed in TS, dropped in the migration
+commit `1055eea`, and the 2026-12-16 session failed on the same behaviour the TS fix had
+already closed, while 271 TS tests kept passing a program that no longer ships. So a
+change to how a turn behaves belongs in `src-tauri/src` with a test beside it.
 
-**The dependency rule that mattered, and still binds `packages/core`:** it imports nothing
-from Electron. That is what let the harness run under a test with no window, and it is why
-the turn machine could be written before the model was connected. A single
-`import {app} from 'electron'` in the core made every test above it need a display, quietly,
-at the first test rather than at build time. Keeping that package free of a window is also
-what keeps it readable as the record of a rule rather than as a program.
-
-**And the window imports the core for types, or from a module with no imports.** A
-type import disappears at compile time; a value import does not, and the package root
-carries the engine, the plugins and `node:crypto`. The one thing the window needs at
-runtime — the pane bounds and their clamp — therefore lives in `panes.ts` with nothing
+**And the window imports the core for types, or from the one module with no imports.** A
+type import disappears at compile time; a value import does not. The one thing the window
+needs at runtime — the pane bounds and their clamp — lives in `panes.ts` with nothing
 imported at all, reached as `@moss/core/panes`. Taking it from the root instead grew the
-renderer bundle by a third and pulled node built-ins into it, which is a bug that ships
-silently because the window still works on this machine.
+renderer bundle by a third when the root still carried the harness, which is a bug that
+ships silently because the window still works on this machine; the contract test now keeps
+the renderer on type imports and that subpath.
 
 ## The invariants
 
@@ -848,8 +841,7 @@ Every task runs the same way, and the order is what makes it quick.
 **Read before changing.** The file the task names, end to end, plus whatever calls it and
 the tests that exercise it. One module under `apps/desktop/src-tauri/src` and one renderer
 component at a time is usually the whole of it; `packages/core` is read for the types the
-window is written against and for the record of how a rule was first stated, not as the
-program that runs.
+window is written against and the pane math, not as the program that runs.
 
 **Typecheck and test after each change.** `pnpm typecheck` and `pnpm test` are seconds,
 and both answer questions the compiler and the suite already know. The renderer has a
@@ -917,8 +909,8 @@ you are editing.
 ```bash
 pnpm install          # the store lives in .pnpm-store
 pnpm build            # the renderer bundle: tsc -p tsconfig.renderer.json, then vite build
-pnpm typecheck        # the core's projects and the renderer
-pnpm test             # vitest, everywhere: the core's suite and apps/desktop/tests
+pnpm typecheck        # the shared protocol and the renderer
+pnpm test             # vitest: the renderer's suite in apps/desktop/tests
 pnpm check:docs       # backticked repo paths in README.md and AGENTS.md exist
 cd apps/desktop/src-tauri && cargo test   # the harness that ships: unit, e2e, scenarios
 pnpm tauri:dev        # Vite on :5273 under the Rust backend, in the Dev data folder
@@ -989,9 +981,9 @@ hand. The Electron build had a script for it (`packaged`) and the script went wi
 **The migration itself, for the record:** Electron, `electron-builder`, and the CDP launcher
 scripts (`launch.mjs`, `cdp.mjs`, `dev.mjs`, `verify.mjs`, `packaged.mjs`) were replaced by
 the native Rust backend in `src-tauri/`. The turn machine, the tools, the plugins and the
-stores moved with it; the TypeScript core stayed behind as documentation with a test suite,
-which is why invariant 1 of this file repeats that a rule living only there is a rule the
-app does not have.
+stores moved with it; the TypeScript runtime and its test suite were then removed too,
+leaving `packages/core` with the shared protocol types and `panes.ts`. The Rust harness is
+the only harness CI exercises.
 
 **Only the renderer is hot.** A save under `apps/desktop/src/renderer` is a browser
 reload; a save under `src-tauri` is a `cargo` rebuild, which `pnpm tauri:dev` does on the

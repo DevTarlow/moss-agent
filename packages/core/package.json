@@ -3,7 +3,7 @@
   "version": "0.2.0",
   "private": true,
   "type": "module",
-  "description": "The agent harness: the turn state machine, the model client and the tools. No Electron.",
+  "description": "The shared protocol types and pane math for the Moss Agent window.",
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
   "exports": {
@@ -21,15 +21,9 @@
   ],
   "scripts": {
     "build": "tsc -b",
-    "typecheck": "tsc -b && tsc -p tsconfig.test.json",
-    "test": "vitest run"
-  },
-  "dependencies": {
-    "zod": "4.6.4"
+    "typecheck": "tsc -b"
   },
   "devDependencies": {
-    "@types/node": "^22.20.2",
-    "typescript": "^6.0.3",
-    "vitest": "^5.0.0"
+    "typescript": "^6.0.3"
   }
 }
