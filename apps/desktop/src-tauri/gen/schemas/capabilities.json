@@ -1,1 +1,1 @@
-{"default":{"identifier":"default","description":"Least-privilege capabilities for the Moss Agent main window","local":true,"windows":["main"],"permissions":["core:default","dialog:allow-open","dialog:allow-message","opener:allow-open-url","opener:allow-reveal-item-in-dir"]}}
+{"default":{"identifier":"default","description":"Least-privilege capabilities for the Moss Agent main window","local":true,"windows":["main"],"permissions":["core:default","dialog:allow-open","opener:allow-open-url","opener:allow-reveal-item-in-dir"]}}

@@ -1,9 +1,7 @@
 use std::sync::Arc;
 
 use serde::Serialize;
-use tauri::{AppHandle, State};
-use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind};
-use tokio::sync::oneshot;
+use tauri::State;
 
 use crate::commands::settings::{MemoryGetResult, MemorySetResult};
 use crate::engine::team::CreateRoomInput;
@@ -78,29 +76,10 @@ pub async fn bots_update(
 
 #[tauri::command]
 pub async fn bots_remove(
-    app: AppHandle,
     state: State<'_, Arc<AppState>>,
     bot_id: String,
 ) -> Result<Vec<BotProfile>, String> {
-    let id = bot_id.trim();
-    let Some(target) = state.bots.get(id).await else {
-        return Ok(state.bots.list().await);
-    };
-    let (tx, rx) = oneshot::channel();
-    app.dialog()
-        .message("Its profile and private memory file will be removed. Past conversations stay readable in the rail.")
-        .title(format!("Delete bot \"{}\"?", target.name))
-        .kind(MessageDialogKind::Warning)
-        .buttons(MessageDialogButtons::OkCancelCustom(
-            format!("Delete {}", target.name),
-            "Keep it".to_string(),
-        ))
-        .show(move |confirmed| {
-            let _ = tx.send(confirmed);
-        });
-    if rx.await.unwrap_or(false) {
-        state.bots.remove(id).await?;
-    }
+    state.bots.remove(bot_id.trim()).await?;
     Ok(state.bots.list().await)
 }
 

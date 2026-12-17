@@ -2,7 +2,7 @@ use std::path::Path;
 use std::sync::Arc;
 
 use tauri::{AppHandle, State};
-use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind};
+use tauri_plugin_dialog::DialogExt;
 use tauri_plugin_opener::OpenerExt;
 use tokio::fs;
 use tokio::io::AsyncReadExt;
@@ -90,47 +90,10 @@ pub async fn spaces_add(
 
 #[tauri::command]
 pub async fn spaces_remove(
-    app: AppHandle,
     state: State<'_, Arc<AppState>>,
     space_id: String,
 ) -> Result<SpacesInfo, String> {
-    let current = state.settings.load().await;
-    let Some(space) = current.spaces.iter().find(|s| s.id == space_id) else {
-        return Ok(build_spaces_info(&state).await);
-    };
-    let filed_count = state
-        .sessions
-        .list()
-        .await
-        .into_iter()
-        .filter(|s| s.space_id.as_deref() == Some(space_id.as_str()))
-        .count();
-    let count_line = if filed_count == 0 {
-        "No conversation is filed under it.".to_string()
-    } else {
-        format!(
-            "{filed_count} conversation{} stay where they are under \"No folder\" and lose their file tools until this path is added again.",
-            if filed_count == 1 { "" } else { "s" }
-        )
-    };
-    let detail = format!("{}\n\n{count_line}\n\nNothing on disk is removed.", space.path);
-
-    let (tx, rx) = oneshot::channel();
-    app.dialog()
-        .message(detail)
-        .title(format!("Forget {}?", space.name))
-        .kind(MessageDialogKind::Warning)
-        .buttons(MessageDialogButtons::OkCancelCustom(
-            "Forget the folder".to_string(),
-            "Keep it".to_string(),
-        ))
-        .show(move |confirmed| {
-            let _ = tx.send(confirmed);
-        });
-
-    if rx.await.unwrap_or(false) {
-        state.settings.remove_space(&space_id).await?;
-    }
+    state.settings.remove_space(&space_id).await?;
     Ok(build_spaces_info(&state).await)
 }
 

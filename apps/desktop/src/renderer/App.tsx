@@ -4,6 +4,7 @@ import {AdoptionNotice} from './AdoptionNotice';
 import {BotDialog} from './BotDialog';
 import {CommandPalette} from './CommandPalette';
 import {Composer} from './Composer';
+import {ConfirmDialog} from './ConfirmDialog';
 import {ErrorBoundary} from './ErrorBoundary';
 import {InspectorPane} from './InspectorPane';
 import {PaneSplitter} from './PaneSplitter';
@@ -366,6 +367,14 @@ export function App() {
           }}
         />
       ) : null}
+
+      {agent.confirmRequest === undefined ? null : (
+        <ConfirmDialog
+          key={agent.confirmRequest.id}
+          request={agent.confirmRequest}
+          onDecide={agent.resolveConfirm}
+        />
+      )}
 
       <footer className="statusbar">
         {/*

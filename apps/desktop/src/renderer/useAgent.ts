@@ -18,6 +18,7 @@ import type {
   TurnMode,
 } from '@moss/core';
 
+import type {ConfirmRequest} from './ConfirmDialog';
 import {latestUiEvent, onUiEvent} from './events';
 import {callTauri} from './tauri';
 
@@ -82,6 +83,7 @@ export function useAgent() {
   const [botTemplates, setBotTemplates] = useState<readonly BotTemplate[]>([]);
   const [activeBotId, setActiveBotId] = useState<string>('moss');
   const [startServer, setStartServer] = useState<ReferenceServer>();
+  const [confirmRequest, setConfirmRequest] = useState<ConfirmRequest>();
   /*
    * The last thing the application menu was asked for.
    *
@@ -99,6 +101,51 @@ export function useAgent() {
   /** The listener is registered once, so it reads the selection from a ref. */
   const selected = useRef<string | undefined>(undefined);
   const seen = useRef<Set<string>>(new Set());
+  const infoRef = useRef(info);
+  const sessionsRef = useRef(sessions);
+  const spacesRef = useRef(spaces);
+  const botsRef = useRef(bots);
+  const activeBotIdRef = useRef(activeBotId);
+  infoRef.current = info;
+  sessionsRef.current = sessions;
+  spacesRef.current = spaces;
+  botsRef.current = bots;
+  activeBotIdRef.current = activeBotId;
+
+  const confirmResolver = useRef<((confirmed: boolean) => void) | undefined>(
+    undefined,
+  );
+  const confirmSeq = useRef(0);
+
+  const resolveConfirm = useCallback((confirmed: boolean) => {
+    const resolve = confirmResolver.current;
+    confirmResolver.current = undefined;
+    setConfirmRequest(undefined);
+    resolve?.(confirmed);
+  }, []);
+
+  const askConfirm = useCallback(
+    (request: Omit<ConfirmRequest, 'id'>): Promise<boolean> => {
+      if (confirmResolver.current !== undefined) {
+        confirmResolver.current(false);
+        confirmResolver.current = undefined;
+      }
+      confirmSeq.current += 1;
+      const id = confirmSeq.current;
+      return new Promise<boolean>((resolve) => {
+        confirmResolver.current = resolve;
+        setConfirmRequest({id, ...request});
+      });
+    },
+    [],
+  );
+
+  useEffect(() => {
+    return () => {
+      confirmResolver.current?.(false);
+      confirmResolver.current = undefined;
+    };
+  }, []);
 
   /*
    * Streamed text, collected and applied once per animation frame.
@@ -534,13 +581,38 @@ export function useAgent() {
     }
   }, []);
 
-  const removeSpace = useCallback(async (spaceId: string) => {
-    try {
-      setSpaces(await callTauri('spaces.remove', {spaceId}));
-    } catch (error) {
-      setProblem(String((error as Error).message));
-    }
-  }, []);
+  const removeSpace = useCallback(
+    async (spaceId: string) => {
+      const space = spacesRef.current.spaces.find((s) => s.id === spaceId);
+      if (space === undefined) {
+        return;
+      }
+      const filedCount = sessionsRef.current.filter(
+        (s) => s.spaceId === spaceId,
+      ).length;
+      const countLine =
+        filedCount === 0
+          ? 'No conversation is filed under it.'
+          : `${String(filedCount)} conversation${filedCount === 1 ? '' : 's'} stay where they are under "No folder" and lose their file tools until this path is added again.`;
+      const confirmed = await askConfirm({
+        title: `Forget ${space.name}?`,
+        path: space.path,
+        notes: [countLine, 'Nothing on disk is removed.'],
+        confirmLabel: 'Forget the folder',
+        cancelLabel: 'Keep it',
+        danger: true,
+      });
+      if (!confirmed) {
+        return;
+      }
+      try {
+        setSpaces(await callTauri('spaces.remove', {spaceId}));
+      } catch (error) {
+        setProblem(String((error as Error).message));
+      }
+    },
+    [askConfirm],
+  );
 
   /** Renames a folder in the rail. Nothing it points at moves. */
   const renameSpace = useCallback(async (spaceId: string, name: string) => {
@@ -756,14 +828,35 @@ export function useAgent() {
   );
   const removeBot = useCallback(
     async (botId: string) => {
-      const remaining = await callTauri('bots.remove', {botId});
-      setBots(remaining);
-      if (activeBotId === botId) {
-        setActiveBotId('moss');
+      const target = botsRef.current.find((b) => b.id === botId);
+      if (target === undefined) {
+        return botsRef.current;
       }
-      return remaining;
+      const confirmed = await askConfirm({
+        title: `Delete bot "${target.name}"?`,
+        notes: [
+          'Its profile and private memory file will be removed. Past conversations stay readable in the rail.',
+        ],
+        confirmLabel: `Delete ${target.name}`,
+        cancelLabel: 'Keep it',
+        danger: true,
+      });
+      if (!confirmed) {
+        return botsRef.current;
+      }
+      try {
+        const remaining = await callTauri('bots.remove', {botId});
+        setBots(remaining);
+        if (activeBotIdRef.current === botId) {
+          setActiveBotId('moss');
+        }
+        return remaining;
+      } catch (error) {
+        setProblem(String((error as Error).message));
+        return botsRef.current;
+      }
     },
-    [activeBotId],
+    [askConfirm],
   );
   const getBotMemory = useCallback(
     async (botId: string) => callTauri('bots.memoryGet', {botId}),
@@ -839,6 +932,35 @@ export function useAgent() {
 
   const removeSession = useCallback(
     async (sessionId: string) => {
+      const entry = sessionsRef.current.find((row) => row.id === sessionId);
+      if (entry === undefined) {
+        return;
+      }
+      if (entry.running) {
+        setProblem(
+          'A turn is running in this conversation. Stop it, then delete the conversation.',
+        );
+        return;
+      }
+      const dataDir = infoRef.current?.dataDir;
+      const sep = dataDir?.includes('\\') ? '\\' : '/';
+      const filePath =
+        dataDir !== undefined && dataDir.length > 0
+          ? `${dataDir}${sep}sessions${sep}${sessionId}.jsonl`
+          : `${sessionId}.jsonl`;
+      const confirmed = await askConfirm({
+        title: `Delete "${entry.title}"?`,
+        path: filePath,
+        notes: [
+          'The conversation and everything said in it are removed for good. There is no bin to get it back from — "Archive" hides it instead and keeps the file.',
+        ],
+        confirmLabel: 'Delete the conversation',
+        cancelLabel: 'Keep it',
+        danger: true,
+      });
+      if (!confirmed) {
+        return;
+      }
       try {
         const listed = await callTauri('sessions.remove', {sessionId});
         setSessions(listed);
@@ -860,7 +982,7 @@ export function useAgent() {
         setProblem(String((error as Error).message));
       }
     },
-    [open, startNew],
+    [askConfirm, open, startNew],
   );
 
   const stop = useCallback(async () => {
@@ -963,5 +1085,7 @@ export function useAgent() {
     readTree,
     readFilePreview,
     searchSessions,
+    confirmRequest,
+    resolveConfirm,
   };
 }

@@ -6,7 +6,6 @@
   "permissions": [
     "core:default",
     "dialog:allow-open",
-    "dialog:allow-message",
     "opener:allow-open-url",
     "opener:allow-reveal-item-in-dir"
   ]
