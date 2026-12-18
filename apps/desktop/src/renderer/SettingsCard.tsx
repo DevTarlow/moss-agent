@@ -107,6 +107,22 @@ export function searchEndpointError(value: string): string | undefined {
   return undefined;
 }
 
+/** Fill only keys that have no entry yet, keeping any existing draft intact. */
+function fillMissing(
+  prev: Record<string, string>,
+  defaults: Record<string, string>,
+): Record<string, string> {
+  let changed = false;
+  const next = {...prev};
+  for (const [key, value] of Object.entries(defaults)) {
+    if (!Object.prototype.hasOwnProperty.call(next, key)) {
+      next[key] = value;
+      changed = true;
+    }
+  }
+  return changed ? next : prev;
+}
+
 /** The three ways the window can be lit. */
 const THEMES = [
   {value: 'system', label: 'System'},
@@ -2022,18 +2038,42 @@ export function SettingsCard({
                     onClick={() => {
                       setReloadingPlugins(true);
                       setProblem(undefined);
-                      void agent
-                        .reloadPlugins()
-                        .then((nextList) => {
+                      void (async () => {
+                        try {
+                          const nextList = await agent.reloadPlugins();
                           setPluginList(nextList);
+                          const fresh = await agent.settings();
+                          const drafts: Record<string, string> = {};
+                          const endpoints: Record<string, string> = {};
+                          for (const plug of nextList.plugins) {
+                            const existing = fresh.plugins?.[plug.key]?.config;
+                            drafts[plug.key] =
+                              existing === undefined
+                                ? '{}'
+                                : JSON.stringify(existing, null, 2);
+                            const configured = existing?.searchEndpoint;
+                            endpoints[plug.key] =
+                              typeof configured === 'string' ? configured : '';
+                          }
+                          setPluginConfigDrafts((prev) =>
+                            fillMissing(prev, drafts),
+                          );
+                          setSavedPluginConfigs((prev) =>
+                            fillMissing(prev, drafts),
+                          );
+                          setSearchEndpoints((prev) =>
+                            fillMissing(prev, endpoints),
+                          );
+                          setSavedSearchEndpoints((prev) =>
+                            fillMissing(prev, endpoints),
+                          );
                           setSaved('Plugins reloaded.');
-                        })
-                        .catch((err: unknown) => {
+                        } catch (err: unknown) {
                           setProblem(String((err as Error).message));
-                        })
-                        .finally(() => {
+                        } finally {
                           setReloadingPlugins(false);
-                        });
+                        }
+                      })();
                     }}
                   >
                     {reloadingPlugins ? 'Reloading…' : 'Reload plugins'}

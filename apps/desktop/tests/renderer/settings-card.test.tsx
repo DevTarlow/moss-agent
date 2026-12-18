@@ -66,11 +66,14 @@ const plugin = (
 function makeAgent(options: {
   plugins?: PluginSummary[];
   bots?: BotProfile[];
+  settings?: () => Promise<Settings>;
+  reloadPlugins?: () => Promise<{plugins: PluginSummary[]; pluginsDir: string}>;
   onClose?: () => void;
 } = {}): {
   agent: Agent;
   updateBot: ReturnType<typeof vi.fn>;
   setPluginEnabled: ReturnType<typeof vi.fn>;
+  reloadPlugins: ReturnType<typeof vi.fn>;
 } {
   const plugins = options.plugins ?? [plugin()];
   const bots = options.bots ?? [
@@ -97,6 +100,10 @@ function makeAgent(options: {
       pluginsDir: '/tmp/plugins',
     }),
   );
+  const reloadPlugins = vi.fn(
+    options.reloadPlugins ??
+      (async () => ({plugins, pluginsDir: '/tmp/plugins'})),
+  );
   const agent = {
     info: {
       name: 'Moss Agent',
@@ -109,7 +116,7 @@ function makeAgent(options: {
     model: {url: SETTINGS.modelUrl, ok: true, checkedAt: '2026-01-01T00:00:00Z'},
     bots,
     spaces: {spaces: []},
-    settings: vi.fn(async () => SETTINGS),
+    settings: vi.fn(options.settings ?? (async () => SETTINGS)),
     memory: vi.fn(async () => ({text: '', path: '/tmp/moss-test/memory.md'})),
     setupReport: vi.fn(async () => REPORT),
     listPlugins: vi.fn(async () => ({plugins, pluginsDir: '/tmp/plugins'})),
@@ -127,7 +134,7 @@ function makeAgent(options: {
       adapters: [],
       discordTokenSaved: false,
     })),
-    reloadPlugins: vi.fn(async () => ({plugins, pluginsDir: '/tmp/plugins'})),
+    reloadPlugins,
     addSpace: vi.fn(async () => undefined),
     removeSpace: vi.fn(async () => undefined),
     testModel: vi.fn(async () => ({
@@ -146,7 +153,7 @@ function makeAgent(options: {
       checkedAt: '2026-01-01T00:00:00Z',
     })),
   } as unknown as Agent;
-  return {agent, updateBot, setPluginEnabled};
+  return {agent, updateBot, setPluginEnabled, reloadPlugins};
 }
 
 let roots: Root[] = [];
@@ -313,6 +320,98 @@ describe('SettingsCard cross-field sync', () => {
     });
     expect(search!.value).toBe('https://search.example/q={query}');
 
+    await click(buttonNamed(container, 'Close'));
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it('loads saved config and search endpoint for newly discovered plugins on reload while preserving dirty drafts', async () => {
+    const mcp = plugin({name: 'plugin-mcp', key: 'plugin-mcp'});
+    const webConfig = {
+      searchEndpoint: 'https://saved.example/search?q={query}',
+      timeoutMs: 5000,
+    };
+    const web = plugin({name: 'plugin-web', key: 'plugin-web'});
+    let settingsReads = 0;
+    const {agent, setPluginEnabled, reloadPlugins} = makeAgent({
+      plugins: [mcp],
+      settings: async () => {
+        settingsReads += 1;
+        return settingsReads === 1
+          ? SETTINGS
+          : {
+              ...SETTINGS,
+              plugins: {
+                'plugin-web': {enabled: true, config: webConfig},
+              },
+            };
+      },
+      reloadPlugins: async () => ({
+        plugins: [mcp, web],
+        pluginsDir: '/tmp/plugins',
+      }),
+    });
+    const onClose = vi.fn();
+    const container = await renderSettings(agent, onClose, 'plugins');
+
+    const mcpJson = container.querySelector<HTMLTextAreaElement>(
+      'textarea[aria-label="plugin-mcp JSON configuration"]',
+    );
+    expect(mcpJson).not.toBeNull();
+    const dirtyDraft = '{"servers":{"local":{"command":"demo"}}}';
+    await typeInto(mcpJson!, dirtyDraft);
+
+    await click(buttonNamed(container, 'Reload plugins'));
+    expect(reloadPlugins).toHaveBeenCalledTimes(1);
+    expect(settingsReads).toBe(2);
+
+    const webJson = container.querySelector<HTMLTextAreaElement>(
+      'textarea[aria-label="plugin-web JSON configuration"]',
+    );
+    const webSearch = container.querySelector<HTMLInputElement>(
+      'input[aria-label="Search endpoint for plugin-web"]',
+    );
+    expect(webJson).not.toBeNull();
+    expect(webSearch).not.toBeNull();
+    expect(webJson!.value).toBe(JSON.stringify(webConfig, null, 2));
+    expect(webSearch!.value).toBe(webConfig.searchEndpoint);
+    expect(mcpJson!.value).toBe(dirtyDraft);
+
+    const webSaveConfig = webJson!
+      .closest('.plugin-subpanel')!
+      .querySelector<HTMLButtonElement>('button');
+    expect(webSaveConfig).not.toBeNull();
+    await click(webSaveConfig!);
+    expect(setPluginEnabled).toHaveBeenCalledWith({
+      name: 'plugin-web',
+      key: 'plugin-web',
+      enabled: true,
+      config: webConfig,
+    });
+  });
+
+  it('does not treat a reloaded plugin with saved config as dirty on close', async () => {
+    const mcp = plugin({name: 'plugin-mcp', key: 'plugin-mcp'});
+    const webConfig = {
+      searchEndpoint: 'https://saved.example/search?q={query}',
+    };
+    const web = plugin({name: 'plugin-web', key: 'plugin-web'});
+    const {agent} = makeAgent({
+      plugins: [mcp],
+      settings: async () => ({
+        ...SETTINGS,
+        plugins: {
+          'plugin-web': {enabled: true, config: webConfig},
+        },
+      }),
+      reloadPlugins: async () => ({
+        plugins: [mcp, web],
+        pluginsDir: '/tmp/plugins',
+      }),
+    });
+    const onClose = vi.fn();
+    const container = await renderSettings(agent, onClose, 'plugins');
+
+    await click(buttonNamed(container, 'Reload plugins'));
     await click(buttonNamed(container, 'Close'));
     expect(onClose).toHaveBeenCalledTimes(1);
   });
