@@ -563,3 +563,101 @@ async fn a_plan_turn_does_not_change_files_through_a_specialist() {
     }
 }
 
+/// Regression test for the multi-turn-correction baseline finding:
+/// when a model emits two gated edit_file calls in sequential steps of the same turn,
+/// resuming the second approval must NOT re-execute the first already-answered call_id.
+#[tokio::test]
+async fn sequential_gated_edits_each_produce_one_tool_result() {
+    let (_data, space, mock, h, space_id) = ready("sequential-edits").await;
+    let config = space.path().join("config.toml");
+    fs::write(&config, "timeout = 30\nretries = 2\n")
+        .await
+        .expect("write config.toml");
+
+    mock.enqueue(MockReply::ToolCalls {
+        reasoning: Some("Update timeout first.".to_string()),
+        calls: vec![(
+            "call_timeout".to_string(),
+            "edit_file".to_string(),
+            json!({
+                "path": "config.toml",
+                "find": "timeout = 30",
+                "replace": "timeout = 60"
+            }),
+        )],
+    })
+    .await;
+    mock.enqueue(MockReply::ToolCalls {
+        reasoning: Some("Now update retries.".to_string()),
+        calls: vec![(
+            "call_retries".to_string(),
+            "edit_file".to_string(),
+            json!({
+                "path": "config.toml",
+                "find": "retries = 2",
+                "replace": "retries = 5"
+            }),
+        )],
+    })
+    .await;
+    mock.enqueue(MockReply::Message {
+        reasoning: None,
+        content: "Updated both timeout and retries.".to_string(),
+    })
+    .await;
+
+    let sid = h
+        .engine
+        .start(StartTurnInput {
+            session_id: None,
+            text: "Update config.toml so timeout = 60 and retries = 5.".to_string(),
+            space_id: Some(space_id),
+            bot_id: Some("moss".to_string()),
+            agent_name: Some("Moss".to_string()),
+            session_meta: None,
+            skip_user_message: false,
+            mode: Some(TurnMode::Normal),
+        })
+        .await
+        .expect("start turn");
+
+    loop {
+        while h.engine.is_running(&sid).await {
+            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+        }
+        let transcript = h.engine.transcript(&sid).await.expect("read transcript");
+        if let Some(gate) = transcript.pending_gates.first() {
+            h.engine
+                .approve(&sid, &gate.call_id, true)
+                .await
+                .expect("approve gate");
+            continue;
+        }
+        break;
+    }
+
+    let final_events = h
+        .engine
+        .transcript(&sid)
+        .await
+        .expect("final transcript")
+        .events;
+    for cid in ["call_timeout", "call_retries"] {
+        let matching: Vec<_> = final_events
+            .iter()
+            .filter_map(|e| match e {
+                SessionEvent::ToolResult { call_id, ok, .. } if call_id == cid => Some(*ok),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(
+            matching,
+            vec![true],
+            "expected exactly one successful tool.result for {cid}, got {matching:?}"
+        );
+    }
+
+    let after = fs::read_to_string(&config).await.expect("read config.toml");
+    assert_eq!(after, "timeout = 60\nretries = 5\n");
+}
+

@@ -1,8 +1,9 @@
 //! CLI runner for the Moss Agent live-model evaluation suite.
 
+use std::path::PathBuf;
 use std::time::Duration;
 
-use moss_agent_lib::eval::{eval_jobs, format_report, run_suite};
+use moss_agent_lib::eval::{eval_jobs, format_report, run_suite_with_options};
 
 fn print_help() {
     println!(
@@ -12,6 +13,7 @@ fn print_help() {
            --only <SUBSTR>   Run only jobs whose id contains SUBSTR\n  \
            --runs <N>        Run each matching job N times (default: 1)\n  \
            --timeout <SECS>  Per-turn timeout in seconds (default: 120)\n  \
+           --save-dir <DIR>  Save report.json and raw trajectories under DIR\n  \
            --list            List available eval jobs and exit\n  \
            --json            Print the full report as JSON\n  \
            -h, --help        Show this help"
@@ -27,6 +29,7 @@ async fn main() {
     let mut only: Option<String> = None;
     let mut runs: usize = 1;
     let mut timeout_secs: u64 = 120;
+    let mut save_dir: Option<PathBuf> = None;
     let mut list_only = false;
     let mut as_json = false;
 
@@ -71,6 +74,13 @@ async fn main() {
                     std::process::exit(2);
                 });
             }
+            "--save-dir" => {
+                let Some(val) = args.next() else {
+                    eprintln!("--save-dir requires a directory path");
+                    std::process::exit(2);
+                };
+                save_dir = Some(PathBuf::from(val));
+            }
             "--list" => list_only = true,
             "--json" => as_json = true,
             "-h" | "--help" => {
@@ -92,7 +102,15 @@ async fn main() {
         return;
     }
 
-    match run_suite(&url, only.as_deref(), runs, Duration::from_secs(timeout_secs)).await {
+    match run_suite_with_options(
+        &url,
+        only.as_deref(),
+        runs,
+        Duration::from_secs(timeout_secs),
+        save_dir.as_deref(),
+    )
+    .await
+    {
         Ok(report) => {
             if as_json {
                 println!(

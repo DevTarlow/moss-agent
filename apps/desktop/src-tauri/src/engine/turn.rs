@@ -96,13 +96,22 @@ pub fn looks_like_a_promise(text: &str) -> bool {
     static KNOW_RE: OnceLock<Regex> = OnceLock::new();
     static ANN_RE: OnceLock<Regex> = OnceLock::new();
     let know_re = KNOW_RE.get_or_init(|| Regex::new(r"(?iu)^let\s+me\s+know\b").unwrap());
-    if know_re.is_match(trimmed) {
-        return false;
-    }
     let ann_re = ANN_RE.get_or_init(|| {
         Regex::new(r"(?iu)^(?:let\s+me|let's|i'll|i\s+will|i'm\s+going\s+to|first,?\s+let\s+me|now,?\s+let\s+me)\b").unwrap()
     });
-    ann_re.is_match(trimmed)
+    let starts_with_promise = |s: &str| {
+        let s = s.trim();
+        !know_re.is_match(s) && ann_re.is_match(s)
+    };
+    if starts_with_promise(trimmed) {
+        return true;
+    }
+    // Also catch a short status line followed by a trailing promise sentence, e.g.
+    // "I already changed timeout to 60. Let me revert it back to 30."
+    if let Some(last) = trimmed.rsplit(['.', '!', '\n']).find(|s| !s.trim().is_empty()) {
+        return starts_with_promise(last);
+    }
+    false
 }
 
 pub fn continuation_for(promised: &str) -> String {
@@ -1068,6 +1077,14 @@ impl TurnEngine {
 
                 if let Some(decs) = pending_decisions.take() {
                     for (cid, confirmed) in decs {
+                        // A turn that resumed an earlier approval round already has a ToolResult
+                        // recorded for that call_id; never re-execute it or emit a second result.
+                        let already_answered = working.iter().any(|ev| {
+                            matches!(ev, SessionEvent::ToolResult { call_id, .. } if call_id == &cid)
+                        });
+                        if already_answered {
+                            continue;
+                        }
                         let gate = working.iter().find_map(|ev| match ev {
                             SessionEvent::ApprovalRequested {
                                 call_id,
@@ -2127,7 +2144,11 @@ mod tests {
     #[test]
     fn promise_detection_matches_invariants() {
         assert!(looks_like_a_promise("Let me check the song's context to give you an accurate answer."));
+        assert!(looks_like_a_promise(
+            "I already changed timeout to 60. Let me revert it back to 30 while keeping retries = 5."
+        ));
         assert!(!looks_like_a_promise("Let me know if you want more."));
+        assert!(!looks_like_a_promise("Done updating config.toml. Let me know if you want changes."));
         assert!(!looks_like_a_promise("Let me check that file?"));
         assert!(!looks_like_a_promise(&"Let me explain. ".repeat(30)));
     }
