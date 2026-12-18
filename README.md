@@ -103,12 +103,14 @@ pnpm test                                                       # Run the render
 cargo test --manifest-path apps/desktop/src-tauri/Cargo.toml    # Run Rust backend unit tests
 pnpm smoke:tauri                                                # Boot the debug app under xvfb and drive a scripted turn + reload
 pnpm smoke:packaged                                             # Run the same smoke against the release binary
+pnpm eval                                                       # Run the ten Rust live-model eval jobs (-- --list to list them)
 pnpm check:docs                                                 # Fail when README.md or AGENTS.md names a missing repo path
 ```
 
 - `pnpm tauri:dev` starts Vite on `http://localhost:5273` and launches the native Tauri window backed by the Rust backend (using a separate `Moss Agent Dev` user-data directory, or `MOSS_USER_DATA_DIR` if set).
 - Set `MOSS_SCRIPTED=1` to run deterministic scripted turns through the real Tauri backend without requiring a local model server.
-- `pnpm smoke:tauri` and `pnpm smoke:packaged` boot the built app with `MOSS_SMOKE=1` on a throwaway user-data folder and assert React mounts, a scripted turn runs through the bridge, and a reload restores the transcript; CI runs both.
+- `pnpm smoke:tauri` and `pnpm smoke:packaged` boot the built app with `MOSS_SMOKE=1` on a throwaway user-data folder and assert React mounts, a scripted turn runs through the bridge, and a reload restores the transcript; CI runs the debug smoke on push and pull request, and runs the release smoke only on `workflow_dispatch`.
+- `pnpm eval` runs the ten live-model eval jobs against the Rust harness (`pnpm eval -- --list` lists them).
 - `pnpm tauri:build` compiles the production renderer and release binary/bundles under `apps/desktop/src-tauri/target/release/`.
 - Upgrading from the Electron build needs nothing: the first launch finds the old folder (`~/.config/Moss Agent`, or `Moss Agent Dev` in a source run) and copies your settings, conversations, bots and memory into the new one, showing a dismissible notice naming what it copied (or why it left the folder alone). It never overwrites a file the app already has, and it will not take a settings file written by a newer version. An API key is the one thing that cannot cross, because the old app encrypted it with a key inside its own profile — add it again in Settings.
 

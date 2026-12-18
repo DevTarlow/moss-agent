@@ -886,14 +886,13 @@ MOSS_SCRIPTED=1 MOSS_USER_DATA_DIR=/tmp/moss-smoke pnpm tauri:dev
 The scripted smoke is the same run without a hand on the keyboard: `pnpm smoke:tauri` builds
 the debug binary and drives the composer, waits for the scripted answer, reloads, and checks
 the transcript came back; `pnpm smoke:packaged` does the same against the release binary.
-Both wrap themselves in `xvfb-run` when there is no display, and CI runs both steps.
+Both wrap themselves in `xvfb-run` when there is no display; CI runs `pnpm smoke:tauri` on push and pull request and runs the release smoke only on `workflow_dispatch` (`.github/workflows/ci.yml:87-91`).
 
-**The prompt, the tools, the budgets and compaction are measured against a real model, and
-nothing in this repository currently measures them.** The sixteen-job eval went with the
-Electron main process it drove and has not been ported to the Rust harness, so the numbers
-in this file are what it found before the migration rather than a suite anyone can run
-today. Treat a prompt change as unmeasured until somebody ports it, and read the paragraphs
-that survived it as findings rather than as a check.
+**The prompt, the tools, the budgets and compaction are measured against a real model by
+the Rust eval suite.** The sixteen-job Electron eval went with the old main process, and
+`apps/desktop/src-tauri/src/bin/eval.rs` replaces it with ten live-model jobs driven directly
+against the Rust harness (`pnpm eval -- --list` lists them; `pnpm eval` runs them). Numbers
+below that refer to the sixteen-job suite are what it found before the migration.
 
 **Commit when the task is done.** One commit per task, carrying the README and this file,
 because a change a person can see is not finished until they say so. A task that
@@ -930,14 +929,16 @@ pnpm tauri:dev        # Vite on :5273 under the Rust backend, in the Dev data fo
 pnpm tauri:build      # the release binary and bundles, into src-tauri/target/release/
 pnpm smoke:tauri      # build debug binary, boot it under xvfb, drive the scripted turn
 pnpm smoke:packaged   # the same smoke against the release binary
+pnpm eval             # run the ten live-model jobs against the Rust harness
+pnpm eval -- --list   # list those ten eval jobs and exit
 ```
 
-The three that are gone and still described below in the past tense: `verify` (booted the
-Electron window over the DevTools protocol), `packaged` (booted the packaged AppImage) and
-`eval` (sixteen scored jobs against a real model). The booted window and the packaged binary
-are back as `pnpm smoke:tauri` and `pnpm smoke:packaged`, which assert mount, turn and reload
-but not the cursor, scrolling and layout assertions `verify` read. A change to the prompt is
-still measured by nobody.
+The three Electron scripts that are gone and still described below in the past tense: `verify`
+(booted the Electron window over the DevTools protocol), `packaged` (booted the packaged
+AppImage) and the old sixteen-job `eval`. The booted window and the packaged binary are back
+as `pnpm smoke:tauri` and `pnpm smoke:packaged`, which assert mount, turn and reload but not
+the cursor, scrolling and layout assertions `verify` read. The eval is back as the ten-job
+Rust suite under `pnpm eval` (`pnpm eval -- --list` prints the jobs).
 
 **The eval was the measuring instrument, and it is why the tuning can still be argued
 about.** Every number in this app — the contract rules, the step budget, the loop
@@ -993,7 +994,8 @@ the renderer is inside the binary's resource tree, `frontendDist` points at
 binary and the bundles into `src-tauri/target/release/`; `pnpm smoke:packaged` builds the
 release binary, runs it with a throwaway `MOSS_USER_DATA_DIR` and `MOSS_SCRIPTED=1`, and
 asserts it mounts, answers a scripted turn and restores the transcript after reload. CI
-runs that step every push rather than leaving it to a hand-run check.
+runs that step only on `workflow_dispatch` (`.github/workflows/ci.yml:87-91`), not on push
+or pull request.
 
 **The migration itself, for the record:** Electron, `electron-builder`, and the CDP launcher
 scripts (`launch.mjs`, `cdp.mjs`, `dev.mjs`, `verify.mjs`, `packaged.mjs`) were replaced by
@@ -1019,7 +1021,8 @@ event channel is spelled the same in both halves, and that each `AgentUiEvent` f
 each stored `SessionEvent` tag matches. `scripts/tauri-smoke.sh` boots the real binary under
 xvfb with `MOSS_SMOKE=1`, checks React mounted, types and sends a turn through the composer,
 waits for the scripted answer and reloads the webview to confirm the transcript came back;
-CI runs it against both the debug build and the release binary. Cursor, scrolling and layout
+CI runs it against the debug build on push and pull request, and against the release binary
+only on `workflow_dispatch` (`.github/workflows/ci.yml:87-91`). Cursor, scrolling and layout
 still need a person or a deeper harness.
 
 **In a sandbox that fails to find a Node library** — `GLIBCXX_... not found`,
