@@ -1,16 +1,17 @@
-use std::collections::VecDeque;
+use std::collections::{HashSet, VecDeque};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use regex::Regex;
 use serde_json::{json, Value};
 use tokio::fs;
+use tokio::io::{AsyncBufReadExt, AsyncReadExt, BufReader};
 
 use crate::engine::clock::describe_local_time;
 use crate::store::memory::NOTES_SECTION;
 use crate::tools::contract::{ToolDefinition, ToolOutcome};
 use crate::tools::limits::read_limit_bytes;
-use crate::tools::paths::resolve_inside_workspace;
+use crate::tools::paths::{atomic_write, resolve_inside_workspace};
 
 const MAX_WRITE_CHARS: usize = 1024 * 1024;
 const MAX_EDIT_BYTES: u64 = 4 * 1024 * 1024;
@@ -46,45 +47,43 @@ fn count_newlines(bytes: &[u8]) -> usize {
     bytes.iter().filter(|&&b| b == b'\n').count()
 }
 
-fn count_lines(bytes: &[u8]) -> usize {
-    if bytes.is_empty() {
-        return 0;
-    }
-    let breaks = count_newlines(bytes);
-    if bytes.last() == Some(&b'\n') {
-        breaks
-    } else {
-        breaks + 1
-    }
-}
-
-fn byte_offset_of_line(bytes: &[u8], line: usize) -> usize {
-    let mut offset = 0;
-    for _ in 1..line {
-        if let Some(pos) = bytes[offset..].iter().position(|&b| b == b'\n') {
-            offset += pos + 1;
-        } else {
-            return bytes.len();
+fn floor_utf8_len(bytes: &[u8]) -> usize {
+    match std::str::from_utf8(bytes) {
+        Ok(_) => bytes.len(),
+        Err(e) => {
+            // If truncated mid-sequence at the end of the slice, back up cleanly to char boundary.
+            if e.error_len().is_none() {
+                e.valid_up_to()
+            } else {
+                // Invalid interior bytes: avoid slicing through a trailing partial UTF-8 sequence.
+                let mut len = bytes.len();
+                let mut cont = 0usize;
+                while len > 0 && cont < 3 && (bytes[len - 1] & 0xC0) == 0x80 {
+                    len -= 1;
+                    cont += 1;
+                }
+                if len > 0 && cont > 0 {
+                    let lead = bytes[len - 1];
+                    let expected = if (lead & 0xE0) == 0xC0 {
+                        2
+                    } else if (lead & 0xF0) == 0xE0 {
+                        3
+                    } else if (lead & 0xF8) == 0xF0 {
+                        4
+                    } else {
+                        0
+                    };
+                    if expected > cont + 1 {
+                        return len - 1;
+                    }
+                }
+                bytes.len()
+            }
         }
     }
-    offset
-}
-
-fn end_of_lines(bytes: &[u8], start: usize, count: usize) -> usize {
-    let mut offset = start;
-    for _ in 0..count {
-        if let Some(pos) = bytes[offset..].iter().position(|&b| b == b'\n') {
-            offset += pos + 1;
-        } else {
-            return bytes.len();
-        }
-    }
-    offset
 }
 
 fn shown_rel(workspace_root: &str, abs: &Path) -> String {
-    let root = fs::canonicalize(workspace_root);
-    let _ = root; // caller passes resolved path relative to canonical workspace_root
     if let Ok(rel) = abs.strip_prefix(workspace_root) {
         let s = rel.to_string_lossy().replace('\\', "/");
         return if s.is_empty() { ".".to_string() } else { s };
@@ -253,32 +252,107 @@ pub fn read_file_tool() -> ToolDefinition {
                 if !meta.is_file() {
                     return ToolOutcome::failed(format!("{candidate} is a folder, not a file."));
                 }
-                let Ok(body) = fs::read(&target).await else {
+                let Ok(file) = fs::File::open(&target).await else {
                     return ToolOutcome::failed(format!("There is no file \"{candidate}\" in this Space."));
                 };
 
                 let limit = read_limit_bytes(ctx.context_tokens);
                 let start_line = whole_number(args.get("from"), 1);
                 let want_lines = whole_number(args.get("lines"), 0);
-                let total_lines = count_lines(&body);
-                if start_line > 1 && start_line > total_lines {
-                    return ToolOutcome::ok(format!(
-                        "\"{candidate}\" is {total_lines} lines long, so there is nothing at line {start_line}."
-                    ));
+                let mut reader = BufReader::new(file);
+
+                // Skip forward to `start_line` without loading the entire file into RAM.
+                if start_line > 1 {
+                    let mut line_no = 1usize;
+                    let mut line_buf = Vec::new();
+                    while line_no < start_line {
+                        line_buf.clear();
+                        let read = match reader.read_until(b'\n', &mut line_buf).await {
+                            Ok(n) => n,
+                            Err(e) => {
+                                return ToolOutcome::failed(format!("Could not read \"{candidate}\": {e}"));
+                            }
+                        };
+                        if read == 0 {
+                            let total_lines = line_no.saturating_sub(1);
+                            return ToolOutcome::ok(format!(
+                                "\"{candidate}\" is {total_lines} lines long, so there is nothing at line {start_line}."
+                            ));
+                        }
+                        line_no += 1;
+                    }
                 }
-                let start = byte_offset_of_line(&body, start_line);
-                let asked = if want_lines > 0 {
-                    end_of_lines(&body, start, want_lines)
+
+                let mut body = Vec::new();
+                let mut cut_by_window = false;
+                let mut cut_by_lines = false;
+                let mut has_more = false;
+
+                if want_lines > 0 {
+                    let mut lines_read = 0usize;
+                    let mut line_buf = Vec::new();
+                    while lines_read < want_lines {
+                        let remain = limit.saturating_sub(body.len());
+                        if remain == 0 {
+                            cut_by_window = true;
+                            has_more = true;
+                            break;
+                        }
+                        line_buf.clear();
+                        let read = match (&mut reader)
+                            .take((remain + 1) as u64)
+                            .read_until(b'\n', &mut line_buf)
+                            .await
+                        {
+                            Ok(n) => n,
+                            Err(e) => {
+                                return ToolOutcome::failed(format!("Could not read \"{candidate}\": {e}"));
+                            }
+                        };
+                        if read == 0 {
+                            break;
+                        }
+                        if read > remain {
+                            body.extend_from_slice(&line_buf[..remain]);
+                            cut_by_window = true;
+                            has_more = true;
+                            break;
+                        }
+                        body.extend_from_slice(&line_buf);
+                        lines_read += 1;
+                    }
+                    if !cut_by_window && lines_read == want_lines {
+                        let mut probe = [0u8; 1];
+                        if matches!(reader.read(&mut probe).await, Ok(n) if n > 0) {
+                            cut_by_lines = true;
+                            has_more = true;
+                        }
+                    }
                 } else {
-                    body.len()
-                };
-                let cut_by_window = start + limit < asked;
-                let end = if cut_by_window { start + limit } else { asked };
-                let text = String::from_utf8_lossy(&body[start..end]).to_string();
-                if end == body.len() {
+                    let read = match (&mut reader).take((limit + 1) as u64).read_to_end(&mut body).await {
+                        Ok(n) => n,
+                        Err(e) => {
+                            return ToolOutcome::failed(format!("Could not read \"{candidate}\": {e}"));
+                        }
+                    };
+                    if read > limit {
+                        body.truncate(limit);
+                        cut_by_window = true;
+                        has_more = true;
+                    }
+                }
+
+                // Never slice through a multi-byte UTF-8 character when truncating.
+                if cut_by_window {
+                    let safe_len = floor_utf8_len(&body);
+                    body.truncate(safe_len);
+                }
+
+                let text = String::from_utf8_lossy(&body).to_string();
+                if !has_more {
                     return ToolOutcome::ok(text);
                 }
-                let carried = start_line + count_newlines(&body[start..end]);
+                let carried = start_line + count_newlines(&body);
                 let onward = if carried > start_line {
                     format!(
                         "Lines {start_line} to {} came back; call read_file again with from={carried} to carry on, or search_files to go straight to the part you need.",
@@ -293,10 +367,12 @@ pub fn read_file_tool() -> ToolDefinition {
                     .unwrap_or_else(|| "unknown".to_string());
                 if cut_by_window {
                     ToolOutcome::ok(format!(
-                        "{text}\n\n[truncated: {limit} of {} bytes were read — this model's window is {window_str} tokens, so a larger read would not fit in the turn. {onward}]",
+                        "{text}\n\n[truncated: {} of {} bytes were read — this model's window is {window_str} tokens, so a larger read would not fit in the turn. {onward}]",
+                        body.len(),
                         meta.len()
                     ))
                 } else {
+                    let _ = cut_by_lines;
                     ToolOutcome::ok(format!(
                         "{text}\n\n[stopped after {want_lines} lines. {onward}]"
                     ))
@@ -402,6 +478,10 @@ pub fn search_files_tool() -> ToolDefinition {
                 let mut hits = Vec::new();
                 let mut skipped = Vec::new();
                 let mut escaped = Vec::new();
+                let mut visited = HashSet::new();
+                if let Ok(canon_start) = fs::canonicalize(&target).await {
+                    visited.insert(canon_start);
+                }
                 let mut queue = VecDeque::new();
                 queue.push_back((target, 0usize));
                 let mut scanned = 0usize;
@@ -459,7 +539,12 @@ pub fn search_files_tool() -> ToolDefinition {
                         };
                         if is_dir {
                             if depth < MAX_SEARCH_DEPTH {
-                                queue.push_back((abs.clone(), depth + 1));
+                                let canon_dir = fs::canonicalize(&read_path)
+                                    .await
+                                    .unwrap_or_else(|_| read_path.clone());
+                                if visited.insert(canon_dir) {
+                                    queue.push_back((abs.clone(), depth + 1));
+                                }
                             }
                             if name.to_lowercase().contains(&needle) {
                                 hits.push(format!("{} (folder)", shown_from_root(&canonical_root, &abs)));
@@ -570,7 +655,7 @@ pub fn write_file_tool() -> ToolDefinition {
                         return ToolOutcome::failed(format!("Could not write \"{candidate}\": {e}"));
                     }
                 }
-                if let Err(e) = fs::write(&target, content).await {
+                if let Err(e) = atomic_write(&target, content.as_bytes()).await {
                     return ToolOutcome::failed(format!("Could not write \"{candidate}\": {e}"));
                 }
                 ToolOutcome::ok(format!(
@@ -651,7 +736,7 @@ pub fn edit_file_tool() -> ToolDefinition {
                     ));
                 }
                 let after = body.replacen(find, replace, 1);
-                if let Err(e) = fs::write(&target, &after).await {
+                if let Err(e) = atomic_write(&target, after.as_bytes()).await {
                     return ToolOutcome::failed(format!("Could not change \"{candidate}\": {e}"));
                 }
                 let changed = if replace.is_empty() {
@@ -756,8 +841,14 @@ pub fn delete_file_tool() -> ToolDefinition {
                 if meta.is_dir() {
                     return ToolOutcome::failed("delete_file removes one file, not a folder.");
                 }
-                if let Err(_) = fs::remove_file(&target).await {
-                    return ToolOutcome::failed(format!("There is no file \"{candidate}\" in this Space."));
+                match fs::remove_file(&target).await {
+                    Ok(()) => {}
+                    Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                        return ToolOutcome::failed(format!("There is no file \"{candidate}\" in this Space."));
+                    }
+                    Err(e) => {
+                        return ToolOutcome::failed(format!("Could not delete \"{candidate}\": {e}"));
+                    }
                 }
                 ToolOutcome::ok(format!("Deleted {candidate}."))
             })
@@ -785,12 +876,17 @@ pub fn update_memory_tool() -> ToolDefinition {
             Box::pin(async move {
                 let scope = args.get("scope").and_then(|v| v.as_str()).unwrap_or("user");
                 let store = if scope == "bot" {
-                    ctx.bot_memory.as_ref().or(ctx.memory.as_ref())
+                    let Some(bm) = ctx.bot_memory.as_ref() else {
+                        return ToolOutcome::failed(
+                            "Bot memory is not available in this turn, so scope=\"bot\" cannot write to shared user memory.",
+                        );
+                    };
+                    bm
                 } else {
-                    ctx.memory.as_ref()
-                };
-                let Some(store) = store else {
-                    return ToolOutcome::failed("Memory is not available in this turn.");
+                    let Some(um) = ctx.memory.as_ref() else {
+                        return ToolOutcome::failed("Memory is not available in this turn.");
+                    };
+                    um
                 };
                 let section = args
                     .get("section")
@@ -995,6 +1091,77 @@ mod tests {
         assert!(result.contains("spectre from a link"), "unexpected result: {result}");
         assert!(!result.contains("not searched"), "nothing escaped: {result}");
 
+        let _ = tokio::fs::remove_dir_all(&space).await;
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn search_handles_internal_symlink_cycle() {
+        let space = temp_dir("moss_search_cycle");
+        tokio::fs::create_dir_all(space.join("a")).await.unwrap();
+        tokio::fs::write(space.join("a").join("target.txt"), "unique-needle-xyz\n")
+            .await
+            .unwrap();
+        tokio::fs::symlink(space.join("a"), space.join("a").join("loop"))
+            .await
+            .unwrap();
+
+        let result = search(&space, "unique-needle-xyz").await;
+        assert!(result.contains("a/target.txt:1: unique-needle-xyz"), "{result}");
+        let _ = tokio::fs::remove_dir_all(&space).await;
+    }
+
+    #[tokio::test]
+    async fn read_file_never_splits_multibyte_utf8_and_caps_large_files() {
+        let space = temp_dir("moss_read_utf8");
+        // MIN_READ_BYTES is 8192 bytes; 8192 % 3 == 2, so 3000 x 3-byte '中' (9000 bytes)
+        // guarantees the cap lands inside a multi-byte UTF-8 character.
+        let line = "中".repeat(3000);
+        let file = space.join("utf8.txt");
+        tokio::fs::write(&file, format!("{line}\nsecond line\n")).await.unwrap();
+
+        let tool = read_file_tool();
+        let mut args = HashMap::new();
+        args.insert("path".to_string(), Value::String("utf8.txt".to_string()));
+        let ctx = Arc::new(ToolContext {
+            workspace_root: space.to_string_lossy().to_string(),
+            cancel: CancellationToken::new(),
+            session_id: "s".to_string(),
+            space_id: None,
+            bot_id: None,
+            memory: None,
+            bot_memory: None,
+            context_tokens: Some(4096),
+        });
+        let outcome = (tool.execute)(args, ctx).await;
+        assert!(outcome.ok);
+        let text = outcome.result.as_str().unwrap();
+        assert!(!text.contains('\u{FFFD}'), "must not contain replacement char");
+        assert!(text.contains("[truncated: 8190 of 9013 bytes"), "expected char-boundary truncation: {text}");
+        let _ = tokio::fs::remove_dir_all(&space).await;
+    }
+
+    #[tokio::test]
+    async fn update_memory_bot_scope_refuses_when_bot_memory_missing() {
+        let space = temp_dir("moss_mem_scope");
+        let user_mem = Arc::new(crate::store::memory::MemoryStore::new(space.clone()));
+        let tool = update_memory_tool();
+        let mut args = HashMap::new();
+        args.insert("scope".to_string(), Value::String("bot".to_string()));
+        args.insert("text".to_string(), Value::String("secret bot note".to_string()));
+        let ctx = Arc::new(ToolContext {
+            workspace_root: space.to_string_lossy().to_string(),
+            cancel: CancellationToken::new(),
+            session_id: "s".to_string(),
+            space_id: None,
+            bot_id: None,
+            memory: Some(user_mem.clone()),
+            bot_memory: None,
+            context_tokens: Some(32_768),
+        });
+        let outcome = (tool.execute)(args, ctx).await;
+        assert!(!outcome.ok, "must refuse scope=bot when bot_memory is None");
+        assert!(user_mem.read().await.is_empty(), "must not leak into user memory");
         let _ = tokio::fs::remove_dir_all(&space).await;
     }
 }

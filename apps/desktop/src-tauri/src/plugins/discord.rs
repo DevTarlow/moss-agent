@@ -16,6 +16,24 @@ pub const DISCORD_PLUGIN_NAME: &str = "plugin-discord";
 const DISCORD_API_BASE: &str = "https://discord.com/api/v10";
 const DISCORD_MAX_CHARS: usize = 2000;
 const DISCORD_INTENTS: u64 = (1 << 0) | (1 << 9) | (1 << 12) | (1 << 15);
+const DISCORD_HTTP_TIMEOUT_SECS: u64 = 15;
+const DISCORD_MAX_RETRY_AFTER_SECS: f64 = 30.0;
+
+pub fn classify_gateway_close(code: u16) -> Option<&'static str> {
+    match code {
+        4004 => Some(
+            "Discord authentication failed (code 4004): check that your bot token is valid and not revoked.",
+        ),
+        4010 => Some("Discord rejected the shard configuration (code 4010)."),
+        4011 => Some("Discord requires sharding for this bot (code 4011)."),
+        4012 => Some("Discord rejected the gateway API version (code 4012)."),
+        4013 => Some("Discord rejected the gateway intents configuration (code 4013)."),
+        4014 => Some(
+            "Discord disallowed required intents (code 4014): enable the Message Content Intent for your bot in the Discord Developer Portal.",
+        ),
+        _ => None,
+    }
+}
 
 #[derive(Debug, Clone)]
 pub struct ChannelInboundMessage {
@@ -159,10 +177,16 @@ struct DiscordMessageCreate {
 
 pub struct DiscordRuntime {
     status: Arc<Mutex<ChannelAdapterStatus>>,
-    cancel: Mutex<Option<CancellationToken>>,
+    cancel: Arc<Mutex<Option<CancellationToken>>>,
     bindings: Arc<Mutex<Vec<ChannelBinding>>>,
     handler: Arc<Mutex<Option<ChannelInboundHandler>>>,
     registered: Arc<Mutex<bool>>,
+}
+
+impl Default for DiscordRuntime {
+    fn default() -> Self {
+        Self::new()
+    }
 }
 
 impl DiscordRuntime {
@@ -173,7 +197,7 @@ impl DiscordRuntime {
                 attempts: None,
                 last_error: None,
             })),
-            cancel: Mutex::new(None),
+            cancel: Arc::new(Mutex::new(None)),
             bindings: Arc::new(Mutex::new(Vec::new())),
             handler: Arc::new(Mutex::new(None)),
             registered: Arc::new(Mutex::new(false)),
@@ -221,13 +245,28 @@ impl DiscordRuntime {
         if token.trim().is_empty() {
             return Err("Discord bot token is not configured.".to_string());
         }
-        let client = reqwest::Client::new();
+        let client = reqwest::Client::builder()
+            .timeout(Duration::from_secs(DISCORD_HTTP_TIMEOUT_SECS))
+            .build()
+            .map_err(|e| e.to_string())?;
         let gw_res = client
             .get(format!("{DISCORD_API_BASE}/gateway/bot"))
             .header("authorization", format!("Bot {token}"))
             .send()
             .await
             .map_err(|e| e.to_string())?;
+        let gw_res = if gw_res.status() == reqwest::StatusCode::TOO_MANY_REQUESTS {
+            let delay = retry_after_duration(gw_res.text().await.ok().as_deref());
+            tokio::time::sleep(delay.min(Duration::from_secs(10))).await;
+            client
+                .get(format!("{DISCORD_API_BASE}/gateway/bot"))
+                .header("authorization", format!("Bot {token}"))
+                .send()
+                .await
+                .map_err(|e| e.to_string())?
+        } else {
+            gw_res
+        };
         if !gw_res.status().is_success() {
             let msg = format!("Discord gateway lookup failed (HTTP {}).", gw_res.status().as_u16());
             *self.status.lock().await = ChannelAdapterStatus {
@@ -246,6 +285,7 @@ impl DiscordRuntime {
         *self.cancel.lock().await = Some(cancel.clone());
 
         let status_ref = self.status.clone();
+        let cancel_slot = self.cancel.clone();
         let bindings_ref = self.bindings.clone();
         let handler_ref = self.handler.clone();
 
@@ -288,6 +328,7 @@ impl DiscordRuntime {
                 let mut hb_started = false;
                 let mut awaiting_ack = false;
                 let mut disconnect_reason = "Discord gateway closed.".to_string();
+                let mut fatal_error: Option<String> = None;
 
                 loop {
                     tokio::select! {
@@ -312,7 +353,16 @@ impl DiscordRuntime {
                                 break;
                             };
                             let Message::Text(txt) = frame else {
-                                if matches!(frame, Message::Close(_)) {
+                                if let Message::Close(Some(cf)) = frame {
+                                    let code: u16 = cf.code.into();
+                                    if let Some(err_msg) = classify_gateway_close(code) {
+                                        fatal_error = Some(err_msg.to_string());
+                                    } else {
+                                        disconnect_reason = format!("Discord gateway closed (code {code}).");
+                                    }
+                                    break;
+                                }
+                                if matches!(frame, Message::Close(None)) {
                                     break;
                                 }
                                 continue;
@@ -467,6 +517,16 @@ impl DiscordRuntime {
                     }
                 }
 
+                if let Some(err_msg) = fatal_error {
+                    *cancel_slot.lock().await = None;
+                    *status_ref.lock().await = ChannelAdapterStatus {
+                        state: "error".to_string(),
+                        attempts: None,
+                        last_error: Some(err_msg),
+                    };
+                    return;
+                }
+
                 attempts += 1;
                 let delay = 1000u64.saturating_mul(2u64.saturating_pow((attempts - 1).min(5))).min(30_000);
                 *status_ref.lock().await = ChannelAdapterStatus {
@@ -501,6 +561,16 @@ impl DiscordRuntime {
     }
 }
 
+fn retry_after_duration(body: Option<&str>) -> Duration {
+    let secs = body
+        .and_then(|s| serde_json::from_str::<Value>(s).ok())
+        .and_then(|v| v.get("retry_after").and_then(|r| r.as_f64()))
+        .filter(|f| f.is_finite() && *f > 0.0)
+        .unwrap_or(1.0)
+        .min(DISCORD_MAX_RETRY_AFTER_SECS);
+    Duration::from_secs_f64(secs)
+}
+
 async fn send_discord_reply(
     client: &reqwest::Client,
     token: &str,
@@ -522,12 +592,25 @@ async fn send_discord_reply(
                 });
             }
         }
-        let _ = client
-            .post(format!("{DISCORD_API_BASE}/channels/{channel_id}/messages"))
+        let url = format!("{DISCORD_API_BASE}/channels/{channel_id}/messages");
+        if let Ok(resp) = client
+            .post(&url)
             .header("authorization", format!("Bot {token}"))
             .json(&body)
             .send()
-            .await;
+            .await
+        {
+            if resp.status() == reqwest::StatusCode::TOO_MANY_REQUESTS {
+                let delay = retry_after_duration(resp.text().await.ok().as_deref());
+                tokio::time::sleep(delay).await;
+                let _ = client
+                    .post(&url)
+                    .header("authorization", format!("Bot {token}"))
+                    .json(&body)
+                    .send()
+                    .await;
+            }
+        }
     }
 }
 
@@ -545,5 +628,30 @@ mod tests {
             assert!(c.starts_with("```rust"));
             assert!(c.ends_with("```"));
         }
+    }
+
+    #[test]
+    fn classifies_fatal_gateway_close_codes() {
+        assert!(classify_gateway_close(4004).unwrap().contains("token"));
+        assert!(classify_gateway_close(4014).unwrap().contains("Message Content Intent"));
+        for code in [4010, 4011, 4012, 4013] {
+            assert!(classify_gateway_close(code).is_some(), "expected {code} to be fatal");
+        }
+        for code in [1000, 1001, 4000, 4007, 4009] {
+            assert!(classify_gateway_close(code).is_none(), "expected {code} to be reconnectable");
+        }
+    }
+
+    #[test]
+    fn parses_retry_after_and_clamps() {
+        assert_eq!(
+            retry_after_duration(Some(r#"{"retry_after": 2.5}"#)),
+            Duration::from_secs_f64(2.5)
+        );
+        assert_eq!(
+            retry_after_duration(Some(r#"{"retry_after": 999}"#)),
+            Duration::from_secs_f64(DISCORD_MAX_RETRY_AFTER_SECS)
+        );
+        assert_eq!(retry_after_duration(None), Duration::from_secs(1));
     }
 }

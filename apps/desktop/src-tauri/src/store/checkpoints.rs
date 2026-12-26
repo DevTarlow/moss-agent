@@ -10,7 +10,7 @@ use tokio::fs;
 
 use crate::protocol::RestoreResult;
 use crate::store::sessions::is_session_id;
-use crate::tools::paths::resolve_inside_workspace;
+use crate::tools::paths::{atomic_write, resolve_inside_workspace};
 
 pub const MAX_CHECKPOINT_BYTES: u64 = 4 * 1024 * 1024;
 
@@ -164,11 +164,9 @@ impl CheckpointStore {
             files,
         };
         let dest = self.file_path(session_id, &checkpoint_id).ok()?;
-        if let Some(parent) = dest.parent() {
-            fs::create_dir_all(parent).await.ok()?;
-        }
         let json = serde_json::to_string(&record).ok()?;
-        fs::write(dest, format!("{json}\n")).await.ok()?;
+        let payload = format!("{json}\n");
+        atomic_write(&dest, payload.as_bytes()).await.ok()?;
         Some(CaptureResult {
             checkpoint_id,
             paths: captured_paths,
@@ -207,7 +205,8 @@ impl CheckpointStore {
         }
         if let Ok(dest) = self.file_path(session_id, checkpoint_id) {
             if let Ok(json) = serde_json::to_string(&record) {
-                let _ = fs::write(dest, format!("{json}\n")).await;
+                let payload = format!("{json}\n");
+                let _ = atomic_write(&dest, payload.as_bytes()).await;
             }
         }
     }
@@ -312,10 +311,7 @@ impl CheckpointStore {
                             };
                         }
                     };
-                    if let Some(parent) = abs.parent() {
-                        let _ = fs::create_dir_all(parent).await;
-                    }
-                    if let Err(e) = fs::write(&abs, bytes).await {
+                    if let Err(e) = atomic_write(&abs, &bytes).await {
                         return RestoreResult {
                             ok: false,
                             drifted: None,
@@ -348,5 +344,103 @@ impl CheckpointStore {
             message: None,
             restored: Some(restored),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    struct TempDir(PathBuf);
+    impl TempDir {
+        fn new(prefix: &str) -> Self {
+            let p = std::env::temp_dir().join(format!("{prefix}_{}", uuid::Uuid::new_v4()));
+            std::fs::create_dir_all(&p).unwrap();
+            Self(p)
+        }
+    }
+    impl Drop for TempDir {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
+    #[tokio::test]
+    async fn undo_matrix_write_move_delete_drift_and_missing_space() {
+        let cp_dir = TempDir::new("moss_cp_store");
+        let space = TempDir::new("moss_cp_space");
+        let store = CheckpointStore::new(cp_dir.0.clone());
+        let sid = uuid::Uuid::new_v4().to_string();
+        let root = space.0.to_string_lossy().to_string();
+
+        // 1. write_file new -> undo removes it
+        let cap_new = store
+            .capture(&sid, "c1", "write_file", &root, &["new.txt".to_string()])
+            .await
+            .unwrap();
+        fs::write(space.0.join("new.txt"), "hello").await.unwrap();
+        store.record_after(&sid, &cap_new.checkpoint_id, &root).await;
+        let res = store.restore(&sid, &cap_new.checkpoint_id, &root, false).await;
+        assert!(res.ok);
+        assert!(fs::metadata(space.0.join("new.txt")).await.is_err());
+
+        // 2. write_file overwrite -> undo restores old content
+        fs::write(space.0.join("ow.txt"), "before").await.unwrap();
+        let cap_ow = store
+            .capture(&sid, "c2", "write_file", &root, &["ow.txt".to_string()])
+            .await
+            .unwrap();
+        fs::write(space.0.join("ow.txt"), "after").await.unwrap();
+        store.record_after(&sid, &cap_ow.checkpoint_id, &root).await;
+        let res = store.restore(&sid, &cap_ow.checkpoint_id, &root, false).await;
+        assert!(res.ok);
+        assert_eq!(fs::read_to_string(space.0.join("ow.txt")).await.unwrap(), "before");
+
+        // 3. drift check -> blocks without force, succeeds with force
+        fs::write(space.0.join("ow.txt"), "after").await.unwrap();
+        store.record_after(&sid, &cap_ow.checkpoint_id, &root).await;
+        fs::write(space.0.join("ow.txt"), "user-edited").await.unwrap();
+        let drifted = store.restore(&sid, &cap_ow.checkpoint_id, &root, false).await;
+        assert!(!drifted.ok);
+        assert_eq!(drifted.drifted, Some(true));
+        let forced = store.restore(&sid, &cap_ow.checkpoint_id, &root, true).await;
+        assert!(forced.ok);
+        assert_eq!(fs::read_to_string(space.0.join("ow.txt")).await.unwrap(), "before");
+
+        // 4. move_file -> undo restores source and removes dest
+        fs::write(space.0.join("a.txt"), "move-me").await.unwrap();
+        let cap_mv = store
+            .capture(
+                &sid,
+                "c3",
+                "move_file",
+                &root,
+                &["a.txt".to_string(), "b.txt".to_string()],
+            )
+            .await
+            .unwrap();
+        fs::rename(space.0.join("a.txt"), space.0.join("b.txt")).await.unwrap();
+        store.record_after(&sid, &cap_mv.checkpoint_id, &root).await;
+        let res = store.restore(&sid, &cap_mv.checkpoint_id, &root, false).await;
+        assert!(res.ok);
+        assert_eq!(fs::read_to_string(space.0.join("a.txt")).await.unwrap(), "move-me");
+        assert!(fs::metadata(space.0.join("b.txt")).await.is_err());
+
+        // 5. delete_file -> undo recreates deleted file
+        let cap_del = store
+            .capture(&sid, "c4", "delete_file", &root, &["a.txt".to_string()])
+            .await
+            .unwrap();
+        fs::remove_file(space.0.join("a.txt")).await.unwrap();
+        store.record_after(&sid, &cap_del.checkpoint_id, &root).await;
+        let res = store.restore(&sid, &cap_del.checkpoint_id, &root, false).await;
+        assert!(res.ok);
+        assert_eq!(fs::read_to_string(space.0.join("a.txt")).await.unwrap(), "move-me");
+
+        // 6. missing Space root returns None on capture
+        let empty = store
+            .capture(&sid, "c5", "write_file", "", &["x.txt".to_string()])
+            .await;
+        assert!(empty.is_none());
     }
 }

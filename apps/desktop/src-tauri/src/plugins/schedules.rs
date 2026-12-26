@@ -45,7 +45,7 @@ fn match_cron_field(field: &str, value: u32) -> bool {
         }
         if let Some(rest) = part.strip_prefix("*/") {
             if let Ok(step) = rest.parse::<u32>() {
-                if step > 0 && value % step == 0 {
+                if step > 0 && value.is_multiple_of(step) {
                     return true;
                 }
             }
@@ -78,6 +78,44 @@ pub fn matches_cron(expression: &str, dt: &DateTime<Local>) -> bool {
         && match_cron_field(fields[2], dt.day())
         && match_cron_field(fields[3], dt.month())
         && match_cron_field(fields[4], dt.weekday().num_days_from_sunday())
+}
+
+pub fn parse_schedule_tasks(raw: Option<&serde_json::Value>) -> Vec<ScheduledTaskConfig> {
+    let Some(arr) = raw.and_then(|v| v.as_array()) else {
+        return Vec::new();
+    };
+    arr.iter()
+        .filter_map(|item| serde_json::from_value::<ScheduledTaskConfig>(item.clone()).ok())
+        .collect()
+}
+
+pub fn duration_until_next_minute(now: &DateTime<Local>) -> Duration {
+    let elapsed_ms = (now.second() as u64)
+        .saturating_mul(1_000)
+        .saturating_add((now.nanosecond() / 1_000_000) as u64);
+    let remaining_ms = 60_000u64.saturating_sub(elapsed_ms).max(100);
+    // Small cushion past :00 so timer wakeups don't land at :59.999
+    Duration::from_millis(remaining_ms.saturating_add(50))
+}
+
+fn should_fire_cron_task(
+    last_minute: &mut HashMap<String, String>,
+    task: &ScheduledTaskConfig,
+    now: &DateTime<Local>,
+) -> bool {
+    let key = now.format("%Y-%m-%d-%H-%M").to_string();
+    if last_minute.get(&task.id) == Some(&key) {
+        return false;
+    }
+    let Some(ref expr) = task.cron else {
+        return false;
+    };
+    if matches_cron(expr, now) {
+        last_minute.insert(task.id.clone(), key);
+        true
+    } else {
+        false
+    }
 }
 
 pub struct SchedulesRuntime {
@@ -128,25 +166,19 @@ impl SchedulesRuntime {
             tokio::spawn(async move {
                 let mut last_minute: HashMap<String, String> = HashMap::new();
                 loop {
+                    let wait = duration_until_next_minute(&Local::now());
                     tokio::select! {
                         _ = tok.cancelled() => break,
-                        _ = tokio::time::sleep(Duration::from_secs(60)) => {
+                        _ = tokio::time::sleep(wait) => {
                             let now = Local::now();
-                            let key = now.format("%Y-%m-%d-%H-%M").to_string();
                             for task in &cron_tasks {
-                                if last_minute.get(&task.id) == Some(&key) {
-                                    continue;
-                                }
-                                if let Some(ref expr) = task.cron {
-                                    if matches_cron(expr, &now) {
-                                        last_minute.insert(task.id.clone(), key.clone());
-                                        let tc = task.clone();
-                                        let rc = r.clone();
-                                        let rsc = run_set.clone();
-                                        tokio::spawn(async move {
-                                            trigger_task(&tc, &rc, &rsc).await;
-                                        });
-                                    }
+                                if should_fire_cron_task(&mut last_minute, task, &now) {
+                                    let tc = task.clone();
+                                    let rc = r.clone();
+                                    let rsc = run_set.clone();
+                                    tokio::spawn(async move {
+                                        trigger_task(&tc, &rc, &rsc).await;
+                                    });
                                 }
                             }
                         }
@@ -188,4 +220,51 @@ async fn trigger_task(
     };
     runner(input).await;
     running.lock().await.remove(&task.id);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use chrono::TimeZone;
+
+    #[test]
+    fn recovers_from_malformed_schedule_entries() {
+        let raw = serde_json::json!([
+            {"id": "ok1", "botId": "moss", "prompt": "check mail", "cron": "* * * * *"},
+            {"id": 123, "bad": true},
+            {"botId": "moss"},
+            {"id": "ok2", "botId": "moss", "prompt": "status", "intervalMinutes": 15}
+        ]);
+        let parsed = parse_schedule_tasks(Some(&raw));
+        assert_eq!(parsed.len(), 2);
+        assert_eq!(parsed[0].id, "ok1");
+        assert_eq!(parsed[1].id, "ok2");
+        assert!(parse_schedule_tasks(Some(&serde_json::json!("not-an-array"))).is_empty());
+    }
+
+    #[test]
+    fn minute_alignment_and_duplicate_fire_guard() {
+        let t1 = Local.with_ymd_and_hms(2026, 6, 15, 10, 5, 12).unwrap();
+        let wait = duration_until_next_minute(&t1);
+        assert!(wait >= Duration::from_secs(48) && wait <= Duration::from_secs(49));
+
+        let task = ScheduledTaskConfig {
+            id: "t1".to_string(),
+            label: "T1".to_string(),
+            bot_id: "moss".to_string(),
+            space_id: None,
+            prompt: "hi".to_string(),
+            interval_minutes: None,
+            cron: Some("5 10 * * *".to_string()),
+            enabled: Some(true),
+        };
+        let mut last = HashMap::new();
+        assert!(should_fire_cron_task(&mut last, &task, &t1));
+        let t1_later = Local.with_ymd_and_hms(2026, 6, 15, 10, 5, 55).unwrap();
+        assert!(!should_fire_cron_task(&mut last, &task, &t1_later));
+        let t_next_min = Local.with_ymd_and_hms(2026, 6, 15, 10, 6, 0).unwrap();
+        assert!(!should_fire_cron_task(&mut last, &task, &t_next_min));
+        let t_next_day = Local.with_ymd_and_hms(2026, 6, 16, 10, 5, 0).unwrap();
+        assert!(should_fire_cron_task(&mut last, &task, &t_next_day));
+    }
 }

@@ -112,6 +112,7 @@ impl FileSessionStore {
             .await
             .map_err(|e| e.to_string())?;
         file.flush().await.map_err(|e| e.to_string())?;
+        file.sync_all().await.map_err(|e| e.to_string())?;
         self.summaries.lock().await.remove(session_id);
         Ok(())
     }
@@ -138,14 +139,16 @@ impl FileSessionStore {
 
     pub async fn remove(&self, session_id: &str) -> Result<(), String> {
         let path = self.file_path(session_id)?;
-        match fs::remove_file(&path).await {
-            Ok(()) => {
-                self.summaries.lock().await.remove(session_id);
-                Ok(())
-            }
+        let res = match fs::remove_file(&path).await {
+            Ok(()) => Ok(()),
             Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(()),
             Err(err) => Err(format!("Could not delete this conversation: {err}")),
+        };
+        if res.is_ok() {
+            self.summaries.lock().await.remove(session_id);
+            self.queues.lock().await.remove(session_id);
         }
+        res
     }
 
     pub async fn list(&self) -> Vec<SessionSummary> {
@@ -379,4 +382,96 @@ fn ceil_char_boundary(s: &str, idx: usize) -> usize {
         i += 1;
     }
     i
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    struct TempDir(PathBuf);
+    impl TempDir {
+        fn new(prefix: &str) -> Self {
+            let p = std::env::temp_dir().join(format!("{prefix}_{}", uuid::Uuid::new_v4()));
+            std::fs::create_dir_all(&p).unwrap();
+            Self(p)
+        }
+    }
+    impl Drop for TempDir {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
+    #[tokio::test]
+    async fn rejects_uuid_path_traversal() {
+        let dir = TempDir::new("moss_sess_trav");
+        let store = FileSessionStore::new(dir.0.clone());
+        assert!(store.read("../../etc/passwd").await.is_err());
+        assert!(store.file_path("not-a-uuid").is_err());
+        let valid = uuid::Uuid::new_v4().to_string();
+        assert!(store.file_path(&valid).is_ok());
+    }
+
+    #[tokio::test]
+    async fn reports_truncated_final_line_and_lists_damaged_session() {
+        let dir = TempDir::new("moss_sess_trunc");
+        let store = FileSessionStore::new(dir.0.clone());
+        let sid = uuid::Uuid::new_v4().to_string();
+        let created = serde_json::to_string(&SessionEvent::SessionCreated {
+            id: uuid::Uuid::new_v4().to_string(),
+            session_id: sid.clone(),
+            at: "2026-12-25T00:00:00.000Z".to_string(),
+            title: "Broken".to_string(),
+            space_id: None,
+            bot_id: None,
+            kind: None,
+            member_bot_ids: None,
+            lead_bot_id: None,
+            parent_session_id: None,
+            parent_call_id: None,
+        })
+        .unwrap();
+        let body = format!("{created}\n{{\"type\":\"user.message\",\"text\":\"cut off");
+        fs::write(dir.0.join(format!("{sid}.jsonl")), body)
+            .await
+            .unwrap();
+
+        let err = store.read(&sid).await.unwrap_err();
+        assert!(err.contains("line 2"), "{err}");
+
+        let list = store.list().await;
+        assert_eq!(list.len(), 1);
+        assert_eq!(list[0].id, sid);
+        assert!(list[0].problem.is_some(), "damaged session must still be listed");
+    }
+
+    #[tokio::test]
+    async fn archive_and_unarchive_roundtrip() {
+        let dir = TempDir::new("moss_sess_arch");
+        let store = FileSessionStore::new(dir.0.clone());
+        let sid = uuid::Uuid::new_v4().to_string();
+        store
+            .append(
+                &sid,
+                &[SessionEvent::SessionCreated {
+                    id: uuid::Uuid::new_v4().to_string(),
+                    session_id: sid.clone(),
+                    at: "2026-12-25T00:00:00.000Z".to_string(),
+                    title: "Chat".to_string(),
+                    space_id: None,
+                    bot_id: None,
+                    kind: None,
+                    member_bot_ids: None,
+                    lead_bot_id: None,
+                    parent_session_id: None,
+                    parent_call_id: None,
+                }],
+            )
+            .await
+            .unwrap();
+        store.archive(&sid, true).await.unwrap();
+        assert!(store.list().await[0].archived);
+        store.archive(&sid, false).await.unwrap();
+        assert!(!store.list().await[0].archived);
+    }
 }

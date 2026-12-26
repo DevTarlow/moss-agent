@@ -111,19 +111,32 @@ pub async fn adopt_legacy_data(active: &Path, legacy: &Path) -> Adopted {
         }
     }
 
+    let canon_legacy = match fs::canonicalize(legacy).await {
+        Ok(p) => p,
+        Err(err) => return Adopted::Left(format!("its folder could not be resolved: {err}")),
+    };
+
     let mut entries = Vec::new();
+    let mut errors = Vec::new();
     for name in KEPT {
         let from = legacy.join(name);
-        if fs::metadata(&from).await.is_err() {
+        if fs::symlink_metadata(&from).await.is_err() {
             continue;
         }
         let to = active.join(name);
-        if copy_without_overwriting(&from, &to).await.is_ok() {
-            entries.push((*name).to_string());
+        match copy_without_overwriting(&canon_legacy, &from, &to).await {
+            Ok(true) => entries.push((*name).to_string()),
+            Ok(false) => {}
+            Err(err) => {
+                eprintln!("[adopt] Failed to copy {name}: {err}");
+                errors.push(format!("{name}: {err}"));
+            }
         }
     }
 
-    if entries.is_empty() {
+    if !errors.is_empty() && entries.is_empty() {
+        Adopted::Left(format!("copying legacy data failed ({})", errors.join("; ")))
+    } else if entries.is_empty() {
         Adopted::Nothing
     } else {
         Adopted::Copied {
@@ -139,17 +152,37 @@ async fn in_use(active: &Path) -> bool {
         || fs::metadata(active.join("sessions")).await.is_ok()
 }
 
-/// Copies a file or a tree, leaving every destination that already exists exactly as it is.
-async fn copy_without_overwriting(from: &Path, to: &Path) -> std::io::Result<()> {
+/// Copies a file or a tree, leaving every destination that already exists exactly as it is,
+/// and skipping symlinks that resolve outside `canon_legacy`.
+/// Returns `Ok(true)` if at least one file or directory was copied.
+async fn copy_without_overwriting(
+    canon_legacy: &Path,
+    from: &Path,
+    to: &Path,
+) -> std::io::Result<bool> {
     if fs::metadata(to).await.is_ok() {
-        return Ok(());
+        return Ok(false);
     }
+    let mut copied_any = false;
     let mut stack = vec![(from.to_path_buf(), to.to_path_buf())];
     while let Some((src, dst)) = stack.pop() {
-        let meta = fs::metadata(&src).await?;
+        let sym_meta = fs::symlink_metadata(&src).await?;
+        let effective_src = if sym_meta.file_type().is_symlink() {
+            match fs::canonicalize(&src).await {
+                Ok(target) if target.starts_with(canon_legacy) => target,
+                _ => {
+                    eprintln!("[adopt] Skipping symlink outside legacy folder: {}", src.display());
+                    continue;
+                }
+            }
+        } else {
+            src
+        };
+        let meta = fs::metadata(&effective_src).await?;
         if meta.is_dir() {
             fs::create_dir_all(&dst).await?;
-            let mut rd = fs::read_dir(&src).await?;
+            copied_any = true;
+            let mut rd = fs::read_dir(&effective_src).await?;
             while let Some(entry) = rd.next_entry().await? {
                 let name = entry.file_name();
                 /* The rail's own index from the old build: this store reads the files instead. */
@@ -166,19 +199,69 @@ async fn copy_without_overwriting(from: &Path, to: &Path) -> std::io::Result<()>
         if let Some(parent) = dst.parent() {
             fs::create_dir_all(parent).await?;
         }
-        fs::copy(&src, &dst).await?;
+        fs::copy(&effective_src, &dst).await?;
+        copied_any = true;
     }
-    Ok(())
+    Ok(copied_any)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    fn temp_dir(prefix: &str) -> PathBuf {
-        let dir = std::env::temp_dir().join(format!("moss_adopt_{prefix}_{}", uuid::Uuid::new_v4()));
-        std::fs::create_dir_all(&dir).expect("temp dir");
-        dir
+    struct TempDir(PathBuf);
+    impl TempDir {
+        fn new(prefix: &str) -> Self {
+            let dir = std::env::temp_dir().join(format!("moss_adopt_{prefix}_{}", uuid::Uuid::new_v4()));
+            std::fs::create_dir_all(&dir).expect("temp dir");
+            Self(dir)
+        }
+    }
+    impl std::ops::Deref for TempDir {
+        type Target = Path;
+        fn deref(&self) -> &Self::Target {
+            &self.0
+        }
+    }
+    impl AsRef<Path> for TempDir {
+        fn as_ref(&self) -> &Path {
+            &self.0
+        }
+    }
+    impl Drop for TempDir {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
+    fn temp_dir(prefix: &str) -> TempDir {
+        TempDir::new(prefix)
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn skips_symlinks_escaping_legacy_dir() {
+        let config = temp_dir("legacy-sym");
+        let active = temp_dir("active-sym");
+        let outside = temp_dir("outside-sym");
+        let secret = outside.join("secret.txt");
+        fs::write(&secret, "do not copy").await.unwrap();
+
+        let legacy = legacy_dir_in(&config, "Moss Agent");
+        fs::create_dir_all(legacy.join("sessions")).await.unwrap();
+        fs::write(legacy.join("settings.json"), settings_at_version(4))
+            .await
+            .unwrap();
+        tokio::fs::symlink(&secret, legacy.join("sessions").join("escape.jsonl"))
+            .await
+            .unwrap();
+
+        let report = adopt_legacy_data(&active, &legacy).await;
+        assert!(matches!(report, Adopted::Copied { .. }));
+        assert!(
+            fs::metadata(active.join("sessions").join("escape.jsonl")).await.is_err(),
+            "escaping symlink must not be copied"
+        );
     }
 
     fn settings_at_version(version: u32) -> String {

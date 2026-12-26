@@ -21,7 +21,7 @@ pub fn normalise_endpoint(input: &str) -> Result<String, String> {
     };
     let mut parsed =
         Url::parse(&with_scheme).map_err(|_| format!("\"{input}\" is not a web address."))?;
-    if parsed.host_str().map_or(true, |h| h.is_empty()) {
+    if parsed.host_str().is_none_or(str::is_empty) {
         return Err(format!("\"{input}\" is not a web address."));
     }
     let path = parsed.path().trim_end_matches('/');

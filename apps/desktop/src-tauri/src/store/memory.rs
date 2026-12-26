@@ -1,9 +1,11 @@
 use std::collections::HashSet;
 use std::path::PathBuf;
-use std::sync::OnceLock;
+use std::sync::{LazyLock, OnceLock};
 
 use regex::Regex;
 use tokio::fs;
+
+use crate::tools::paths::atomic_write;
 
 pub const PERSON_SECTION: &str = "About the user";
 pub const WORK_SECTION: &str = "About their work";
@@ -45,16 +47,13 @@ impl MemoryStore {
                 text.chars().count()
             ));
         }
-        fs::create_dir_all(&self.root)
-            .await
-            .map_err(|e| e.to_string())?;
         let body = text.trim();
         let out = if body.is_empty() {
             String::new()
         } else {
             format!("{body}\n")
         };
-        fs::write(self.root.join("memory.md"), out)
+        atomic_write(&self.root.join("memory.md"), out.as_bytes())
             .await
             .map_err(|e| e.to_string())
     }
@@ -125,11 +124,8 @@ impl MemoryStore {
     }
 
     async fn write_body(&self, body: &str) -> Result<(), String> {
-        fs::create_dir_all(&self.root)
-            .await
-            .map_err(|e| e.to_string())?;
         let out = format!("{}\n", body.trim_end());
-        fs::write(self.root.join("memory.md"), out)
+        atomic_write(&self.root.join("memory.md"), out.as_bytes())
             .await
             .map_err(|e| e.to_string())
     }
@@ -207,6 +203,19 @@ pub fn personal_facts_in(text: &str) -> Vec<PersonalFact> {
     static RELATION_RE: OnceLock<Regex> = OnceLock::new();
     static FAV_RE: OnceLock<Regex> = OnceLock::new();
 
+    static EXISTING_NAME_RE: LazyLock<Regex> =
+        LazyLock::new(|| Regex::new(r"(?iu)^The user(?:['’]s)? name is ").unwrap());
+    static EXISTING_AGE_RE: LazyLock<Regex> =
+        LazyLock::new(|| Regex::new(r"^The user is \d+ years old").unwrap());
+    static EXISTING_BIRTHDAY_RE: LazyLock<Regex> =
+        LazyLock::new(|| Regex::new(r"(?iu)^The user(?:['’]s)? birthday is ").unwrap());
+    static EXISTING_LOCATION_RE: LazyLock<Regex> =
+        LazyLock::new(|| Regex::new(r"(?iu)^The user lives in ").unwrap());
+    static EXISTING_ORIGIN_RE: LazyLock<Regex> =
+        LazyLock::new(|| Regex::new(r"(?iu)^The user is from ").unwrap());
+    static EXISTING_WORK_RE: LazyLock<Regex> =
+        LazyLock::new(|| Regex::new(r"(?iu)^The user works at ").unwrap());
+
     let name_re = NAME_RE.get_or_init(|| Regex::new(r"(?iu)\b(?:my|our)\s+name(?:['’]s|\s+is)\s+([^,.;!?\n]{1,60})").unwrap());
     let call_me_re = CALL_ME_RE.get_or_init(|| Regex::new(r"(?iu)\bcall me\s+([^,.;!?\n]{1,60})").unwrap());
     let age_re = AGE_RE.get_or_init(|| Regex::new(r"(?iu)\bi(?:['’]m|\s+am)\s+(\d{1,3})\s*(?:years?\s*old|yo)\b").unwrap());
@@ -246,7 +255,7 @@ pub fn personal_facts_in(text: &str) -> Vec<PersonalFact> {
                     key: "name".to_string(),
                     section: PERSON_SECTION.to_string(),
                     text: format!("The user's name is {name}."),
-                    existing: Regex::new(r"(?iu)^The user(?:['’]s)? name is ").unwrap(),
+                    existing: EXISTING_NAME_RE.clone(),
                 });
             }
         }
@@ -260,7 +269,7 @@ pub fn personal_facts_in(text: &str) -> Vec<PersonalFact> {
                 key: "age".to_string(),
                 section: PERSON_SECTION.to_string(),
                 text: format!("The user is {age} years old."),
-                existing: Regex::new(r"^The user is \d+ years old").unwrap(),
+                existing: EXISTING_AGE_RE.clone(),
             });
         }
 
@@ -272,7 +281,7 @@ pub fn personal_facts_in(text: &str) -> Vec<PersonalFact> {
                 key: "birthday".to_string(),
                 section: PERSON_SECTION.to_string(),
                 text: format!("The user's birthday is {birthday}."),
-                existing: Regex::new(r"(?iu)^The user(?:['’]s)? birthday is ").unwrap(),
+                existing: EXISTING_BIRTHDAY_RE.clone(),
             });
         }
 
@@ -285,7 +294,7 @@ pub fn personal_facts_in(text: &str) -> Vec<PersonalFact> {
                     key: "location".to_string(),
                     section: PERSON_SECTION.to_string(),
                     text: format!("The user lives in {place}."),
-                    existing: Regex::new(r"(?iu)^The user lives in ").unwrap(),
+                    existing: EXISTING_LOCATION_RE.clone(),
                 });
             }
         }
@@ -299,7 +308,7 @@ pub fn personal_facts_in(text: &str) -> Vec<PersonalFact> {
                     key: "origin".to_string(),
                     section: PERSON_SECTION.to_string(),
                     text: format!("The user is from {origin}."),
-                    existing: Regex::new(r"(?iu)^The user is from ").unwrap(),
+                    existing: EXISTING_ORIGIN_RE.clone(),
                 });
             }
         }
@@ -312,7 +321,7 @@ pub fn personal_facts_in(text: &str) -> Vec<PersonalFact> {
                 key: "work".to_string(),
                 section: WORK_SECTION.to_string(),
                 text: format!("The user works at {employer}."),
-                existing: Regex::new(r"(?iu)^The user works at ").unwrap(),
+                existing: EXISTING_WORK_RE.clone(),
             });
         }
 
@@ -373,5 +382,30 @@ pub async fn capture_personal(store: &MemoryStore, text: &str) {
         } else {
             let _ = store.add(&fact.section, &fact.text).await;
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn captures_and_replaces_personal_facts() {
+        let dir = std::env::temp_dir().join(format!("moss_mem_test_{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let store = MemoryStore::new(dir.clone());
+
+        capture_personal(&store, "Hi, my name is Alice; I'm 30 years old; I live in Oslo!").await;
+        let first = store.read().await;
+        assert!(first.contains("The user's name is Alice."), "{first}");
+        assert!(first.contains("The user is 30 years old."), "{first}");
+        assert!(first.contains("The user lives in Oslo."), "{first}");
+
+        capture_personal(&store, "Actually call me Bob").await;
+        let second = store.read().await;
+        assert!(second.contains("The user's name is Bob."), "{second}");
+        assert!(!second.contains("Alice"), "old name replaced: {second}");
+
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

@@ -13,6 +13,7 @@ use crate::protocol::{
 use crate::plugins::loader::{discover_plugins_in, PluginOrigin};
 use crate::plugins::PluginHost;
 use crate::store::endpoint::{normalise_endpoint, DEFAULT_MODEL_URL};
+use crate::tools::paths::atomic_write;
 
 pub const SETTINGS_VERSION: u32 = 4;
 
@@ -213,9 +214,42 @@ fn active_in(spaces: &[SpaceSettings], candidate: Option<&str>) -> Option<String
 
 fn budgets_from_value(value: Option<&Value>) -> Option<BudgetSettings> {
     let obj = value?.as_object()?;
-    let max_steps = obj.get("maxSteps").and_then(|v| v.as_f64()).filter(|n| n.is_finite()).map(|n| n.round() as u64);
-    let max_tool_calls = obj.get("maxToolCalls").and_then(|v| v.as_f64()).filter(|n| n.is_finite()).map(|n| n.round() as u64);
-    let timeout_ms = obj.get("timeoutMs").and_then(|v| v.as_f64()).filter(|n| n.is_finite()).map(|n| n.round() as u64);
+    let max_steps = obj
+        .get("maxSteps")
+        .and_then(|v| v.as_f64())
+        .filter(|n| n.is_finite())
+        .map(|n| n.round() as u64)
+        .filter(|v| {
+            let ok = (BUDGET_MIN_STEPS..=BUDGET_MAX_STEPS).contains(v);
+            if !ok {
+                eprintln!("[settings] Ignoring out-of-bounds maxSteps={v} in settings.json");
+            }
+            ok
+        });
+    let max_tool_calls = obj
+        .get("maxToolCalls")
+        .and_then(|v| v.as_f64())
+        .filter(|n| n.is_finite())
+        .map(|n| n.round() as u64)
+        .filter(|v| {
+            let ok = (BUDGET_MIN_TOOL_CALLS..=BUDGET_MAX_TOOL_CALLS).contains(v);
+            if !ok {
+                eprintln!("[settings] Ignoring out-of-bounds maxToolCalls={v} in settings.json");
+            }
+            ok
+        });
+    let timeout_ms = obj
+        .get("timeoutMs")
+        .and_then(|v| v.as_f64())
+        .filter(|n| n.is_finite())
+        .map(|n| n.round() as u64)
+        .filter(|v| {
+            let ok = (BUDGET_MIN_TIMEOUT_MS..=BUDGET_MAX_TIMEOUT_MS).contains(v);
+            if !ok {
+                eprintln!("[settings] Ignoring out-of-bounds timeoutMs={v} in settings.json");
+            }
+            ok
+        });
     if max_steps.is_none() && max_tool_calls.is_none() && timeout_ms.is_none() {
         None
     } else {
@@ -355,9 +389,7 @@ async fn remap_legacy_plugin_preferences(
         matches.dedup();
         if matches.len() == 1 {
             let target = matches.remove(0);
-            if !out.contains_key(&target) {
-                out.insert(target, pref);
-            }
+            out.entry(target).or_insert(pref);
         } else if name.contains('/') || name.contains('\\') || Path::new(&name).is_absolute() {
             // A preference for a plugin that is not currently on disk: keep it so installing
             // the plugin again restores its approval and config.
@@ -532,6 +564,7 @@ pub struct SettingsStore {
     root: PathBuf,
     lock: Mutex<()>,
     cached: Mutex<Option<Settings>>,
+    corrupt_reason: Mutex<Option<String>>,
 }
 
 impl SettingsStore {
@@ -540,6 +573,7 @@ impl SettingsStore {
             root,
             lock: Mutex::new(()),
             cached: Mutex::new(None),
+            corrupt_reason: Mutex::new(None),
         }
     }
 
@@ -557,11 +591,17 @@ impl SettingsStore {
             return def;
         };
         let Ok(parsed) = serde_json::from_str::<Value>(&raw) else {
+            let msg = "settings.json could not be parsed as JSON. Refusing to overwrite it — fix or move the file to save changes.".to_string();
+            eprintln!("[settings] {msg}");
+            *self.corrupt_reason.lock().await = Some(msg);
             let def = default_settings();
             *self.cached.lock().await = Some(def.clone());
             return def;
         };
         let Some(obj) = parsed.as_object() else {
+            let msg = "settings.json is not a JSON object. Refusing to overwrite it — fix or move the file to save changes.".to_string();
+            eprintln!("[settings] {msg}");
+            *self.corrupt_reason.lock().await = Some(msg);
             let def = default_settings();
             *self.cached.lock().await = Some(def.clone());
             return def;
@@ -902,15 +942,26 @@ impl SettingsStore {
     }
 
     async fn commit(&self, next: Settings) -> Result<Settings, String> {
+        if let Some(reason) = self.corrupt_reason.lock().await.as_ref() {
+            return Err(reason.clone());
+        }
         if let Ok(raw) = fs::read_to_string(self.path()).await {
-            if let Ok(val) = serde_json::from_str::<Value>(&raw) {
-                if let Some(ver) = val.get("version").and_then(|v| v.as_u64()) {
-                    if ver as u32 > SETTINGS_VERSION {
-                        return Err(
-                            "A newer version of Moss Agent wrote this settings file. This build will not overwrite it."
-                                .to_string(),
-                        );
+            match serde_json::from_str::<Value>(&raw) {
+                Ok(val) => {
+                    if let Some(ver) = val.get("version").and_then(|v| v.as_u64()) {
+                        if ver as u32 > SETTINGS_VERSION {
+                            return Err(
+                                "A newer version of Moss Agent wrote this settings file. This build will not overwrite it."
+                                    .to_string(),
+                            );
+                        }
                     }
+                }
+                Err(_) => {
+                    return Err(
+                        "settings.json could not be parsed as JSON. Refusing to overwrite it — fix or move the file to save changes."
+                            .to_string(),
+                    );
                 }
             }
         }
@@ -918,7 +969,8 @@ impl SettingsStore {
             .await
             .map_err(|e| e.to_string())?;
         let json = serde_json::to_string_pretty(&next).map_err(|e| e.to_string())?;
-        fs::write(self.path(), format!("{json}\n"))
+        let payload = format!("{json}\n");
+        atomic_write(&self.path(), payload.as_bytes())
             .await
             .map_err(|e| e.to_string())?;
         *self.cached.lock().await = Some(next.clone());
@@ -1150,5 +1202,44 @@ mod tests {
         let _ = fs::remove_dir_all(&root).await;
         let _ = fs::remove_dir_all(&space_a).await;
         let _ = fs::remove_dir_all(&space_b).await;
+    }
+
+    #[tokio::test]
+    async fn corrupt_settings_file_is_not_overwritten_by_save() {
+        let root = temp_dir("corrupt");
+        let raw = "{ this is not valid json";
+        fs::write(root.join("settings.json"), raw).await.unwrap();
+
+        let store = SettingsStore::new(root.clone());
+        let _loaded = store.load().await;
+        let res = store
+            .save(SettingsPatch {
+                theme: Some(ThemeMode::Dark),
+                ..Default::default()
+            })
+            .await;
+        assert!(res.is_err(), "save must refuse to overwrite corrupt settings.json");
+        let after = fs::read_to_string(root.join("settings.json")).await.unwrap();
+        assert_eq!(after, raw, "original corrupt file must stay untouched");
+
+        let _ = fs::remove_dir_all(&root).await;
+    }
+
+    #[tokio::test]
+    async fn load_rejects_out_of_bounds_budgets() {
+        let root = temp_dir("bad_budgets");
+        fs::write(
+            root.join("settings.json"),
+            r#"{"version":4,"modelUrl":"http://127.0.0.1:8080/v1","budgets":{"maxSteps":999,"maxToolCalls":8,"timeoutMs":100}}"#,
+        )
+        .await
+        .unwrap();
+        let store = SettingsStore::new(root.clone());
+        let loaded = store.load().await;
+        let b = loaded.budgets.expect("valid maxToolCalls kept");
+        assert_eq!(b.max_steps, None, "out-of-bounds maxSteps rejected");
+        assert_eq!(b.max_tool_calls, Some(8), "in-bounds maxToolCalls kept");
+        assert_eq!(b.timeout_ms, None, "out-of-bounds timeoutMs rejected");
+        let _ = fs::remove_dir_all(&root).await;
     }
 }

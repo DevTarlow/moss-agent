@@ -23,7 +23,7 @@ use crate::plugins::loader::{
 };
 use crate::plugins::mcp::{mount_mcp_servers, McpClient, McpServerConfig, MCP_PLUGIN_NAME};
 use crate::plugins::schedules::{
-    ScheduleRunnerFn, ScheduledTaskConfig, SchedulesRuntime, SCHEDULES_PLUGIN_NAME,
+    parse_schedule_tasks, ScheduleRunnerFn, SchedulesRuntime, SCHEDULES_PLUGIN_NAME,
 };
 use crate::plugins::shell::{shell_tool, SHELL_PLUGIN_NAME};
 use crate::plugins::web::{web_tools, WEB_PLUGIN_NAME};
@@ -94,6 +94,7 @@ pub struct PluginHost {
     enabled_builtins: Mutex<HashSet<String>>,
     mcp_clients: Mutex<Vec<Arc<McpClient>>>,
     schedules_rt: Mutex<Option<SchedulesRuntime>>,
+    reconcile_lock: Mutex<()>,
 }
 
 impl PluginHost {
@@ -116,6 +117,7 @@ impl PluginHost {
             enabled_builtins: Mutex::new(HashSet::new()),
             mcp_clients: Mutex::new(Vec::new()),
             schedules_rt: Mutex::new(None),
+            reconcile_lock: Mutex::new(()),
         }
     }
 
@@ -170,6 +172,23 @@ impl PluginHost {
             .collect()
     }
 
+    pub async fn registered_tools_for_bot(
+        &self,
+        bot_id: Option<&str>,
+        allowed_plugins: Option<&[String]>,
+    ) -> Vec<ToolDefinition> {
+        let caller = self
+            .bots
+            .get(bot_id.unwrap_or(DEFAULT_BOT_ID))
+            .await;
+        let is_main = caller.is_some_and(|b| b.is_main);
+        self.registered_tools(allowed_plugins)
+            .await
+            .into_iter()
+            .filter(|t| is_main || (t.name != "propose_bot" && t.name != "propose_room"))
+            .collect()
+    }
+
     pub async fn prompt_sections(
         &self,
         bot_id: Option<&str>,
@@ -188,7 +207,7 @@ impl PluginHost {
             .into_iter()
             .filter(|b| b.id != current_id && b.archived != Some(true))
             .collect();
-        let notes = self.team.inbox.drain(current_id).await;
+        let notes = self.team.inbox.peek(current_id).await;
         let mut blocks = Vec::new();
 
         if !teammates.is_empty() {
@@ -250,6 +269,7 @@ impl PluginHost {
     }
 
     pub async fn reconcile(&self, force_reload: bool) -> (Vec<PluginSummary>, String) {
+        let _reconcile_guard = self.reconcile_lock.lock().await;
         let current = self.settings.load().await;
         let prefs = current.plugins.clone().unwrap_or_default();
         let discovered = self.discover_all().await;
@@ -265,15 +285,14 @@ impl PluginHost {
             }
         }
 
-        // Tear down existing runtime plugins when reloading or disabled
-        let prev_enabled = self.enabled_builtins.lock().await.clone();
-        if force_reload || !next_enabled.contains(MCP_PLUGIN_NAME) || prev_enabled != next_enabled {
+        // Only tear down MCP / schedules when force-reloading or that specific plugin is disabled.
+        if force_reload || !next_enabled.contains(MCP_PLUGIN_NAME) {
             let mut clients = self.mcp_clients.lock().await;
             for c in clients.drain(..) {
                 c.close().await;
             }
         }
-        if force_reload || !next_enabled.contains(SCHEDULES_PLUGIN_NAME) || prev_enabled != next_enabled {
+        if force_reload || !next_enabled.contains(SCHEDULES_PLUGIN_NAME) {
             if let Some(rt) = self.schedules_rt.lock().await.take() {
                 rt.stop();
             }
@@ -355,12 +374,12 @@ impl PluginHost {
         if next_enabled.contains(SCHEDULES_PLUGIN_NAME)
             && (force_reload || self.schedules_rt.lock().await.is_none())
         {
-            let tasks: Vec<ScheduledTaskConfig> = prefs
-                .get(SCHEDULES_PLUGIN_NAME)
-                .and_then(|p| p.config.as_ref())
-                .and_then(|c| c.get("tasks"))
-                .and_then(|v| serde_json::from_value(v.clone()).ok())
-                .unwrap_or_default();
+            let tasks = parse_schedule_tasks(
+                prefs
+                    .get(SCHEDULES_PLUGIN_NAME)
+                    .and_then(|p| p.config.as_ref())
+                    .and_then(|c| c.get("tasks")),
+            );
             if let Some(runner) = self.schedule_runner.lock().await.clone() {
                 *self.schedules_rt.lock().await = Some(SchedulesRuntime::start(tasks, runner));
             }
@@ -534,7 +553,7 @@ impl PluginHost {
                     };
                     let sender = bots.get(&from_bot_id).await;
                     let from_name = sender.map(|b| b.name).unwrap_or_else(|| from_bot_id.clone());
-                    let _ = team
+                    if let Err(err) = team
                         .inbox
                         .leave_note(
                             &to_bot_id,
@@ -545,7 +564,10 @@ impl PluginHost {
                                 at: Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Millis, true),
                             },
                         )
-                        .await;
+                        .await
+                    {
+                        return ToolOutcome::failed(format!("Could not leave note for {}: {err}", recipient.name));
+                    }
                     ToolOutcome::ok(format!("Left a note for {}.", recipient.name))
                 })
             }),
@@ -668,5 +690,84 @@ impl PluginHost {
             propose_room,
             propose_skill_tool(),
         ]
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::store::sessions::FileSessionStore;
+
+    #[tokio::test]
+    async fn hides_propose_tools_from_non_main_bots_and_peeks_inbox() {
+        let root = std::env::temp_dir().join(format!("moss_plugins_mod_{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&root).unwrap();
+        let settings = Arc::new(SettingsStore::new(root.clone()));
+        let bots = Arc::new(BotStore::new(root.join("bots")));
+        let main_bot = bots.ensure_default().await;
+        assert!(main_bot.is_main);
+        let worker = bots
+            .create(CreateBotInput {
+                id: Some("worker".to_string()),
+                name: "Worker".to_string(),
+                role: Some("Helper".to_string()),
+                avatar: None,
+                instructions: Some("Help".to_string()),
+                is_main: Some(false),
+                default_space_id: None,
+                endpoint_id: None,
+                sampling_mode: None,
+                permission_preset: Some(PermissionPreset::AskWrites),
+                enabled_plugins: Some(vec![TEAM_PLUGIN_NAME.to_string()]),
+                budgets: None,
+            })
+            .await
+            .unwrap();
+        let team = Arc::new(TeamOrchestrator::new(
+            Arc::new(FileSessionStore::new(root.join("sessions"))),
+            bots.clone(),
+            root.join("rooms"),
+            root.join("bots"),
+            Arc::new(|_| {}),
+        ));
+        let host = PluginHost::new(
+            root.join("plugins"),
+            settings,
+            bots,
+            team.clone(),
+            Arc::new(SecretVault::new()),
+        );
+        host.reconcile(false).await;
+
+        let main_tools = host
+            .registered_tools_for_bot(Some(&main_bot.id), None)
+            .await;
+        assert!(main_tools.iter().any(|t| t.name == "propose_bot"));
+        assert!(main_tools.iter().any(|t| t.name == "propose_room"));
+
+        let worker_tools = host
+            .registered_tools_for_bot(Some(&worker.id), None)
+            .await;
+        assert!(!worker_tools.iter().any(|t| t.name == "propose_bot"));
+        assert!(!worker_tools.iter().any(|t| t.name == "propose_room"));
+
+        team.inbox
+            .leave_note(
+                &worker.id,
+                crate::engine::team::BotNote {
+                    from_bot_id: main_bot.id.clone(),
+                    from_name: main_bot.name.clone(),
+                    note: "check tests".to_string(),
+                    at: "2026-12-25T00:00:00.000Z".to_string(),
+                },
+            )
+            .await
+            .unwrap();
+        let sections = host.prompt_sections(Some(&worker.id), None).await;
+        assert!(sections.join("\n").contains("check tests"));
+        // Note must still exist in inbox until the turn succeeds and drains it.
+        assert_eq!(team.inbox.peek(&worker.id).await.len(), 1);
+
+        let _ = std::fs::remove_dir_all(&root);
     }
 }

@@ -101,7 +101,7 @@ struct ResolvedTarget {
     pinned: SocketAddr,
 }
 
-async fn resolve_public_target(raw_url: &str) -> Result<ResolvedTarget, String> {
+async fn resolve_target(raw_url: &str, allow_private: bool) -> Result<ResolvedTarget, String> {
     let parsed = Url::parse(raw_url).map_err(|_| format!("Invalid URL: \"{raw_url}\"."))?;
     let scheme = parsed.scheme();
     if scheme != "http" && scheme != "https" {
@@ -110,17 +110,22 @@ async fn resolve_public_target(raw_url: &str) -> Result<ResolvedTarget, String> 
     let raw_host = parsed
         .host_str()
         .ok_or_else(|| format!("Invalid URL: \"{raw_url}\"."))?;
-    let host = raw_host.trim_start_matches('[').trim_end_matches(']').to_lowercase();
-    if host == "localhost"
-        || host.ends_with(".localhost")
-        || host.ends_with(".local")
-        || host.ends_with(".internal")
+    let host = raw_host
+        .trim_start_matches('[')
+        .trim_end_matches(']')
+        .trim_end_matches('.')
+        .to_lowercase();
+    if !allow_private
+        && (host == "localhost"
+            || host.ends_with(".localhost")
+            || host.ends_with(".local")
+            || host.ends_with(".internal"))
     {
         return Err(format!("Refused private or local host \"{raw_host}\"."));
     }
     let port = parsed.port_or_known_default().unwrap_or(80);
     if let Ok(ip) = host.parse::<IpAddr>() {
-        if is_private_or_reserved_ip(ip) {
+        if !allow_private && is_private_or_reserved_ip(ip) {
             return Err(format!("Refused private or reserved IP address \"{host}\"."));
         }
         return Ok(ResolvedTarget {
@@ -137,12 +142,14 @@ async fn resolve_public_target(raw_url: &str) -> Result<ResolvedTarget, String> 
     if addrs.is_empty() {
         return Err(format!("Could not resolve hostname \"{host}\"."));
     }
-    for addr in &addrs {
-        if is_private_or_reserved_ip(addr.ip()) {
-            return Err(format!(
-                "Refused \"{host}\" because it resolves to a private or reserved IP ({}).",
-                addr.ip()
-            ));
+    if !allow_private {
+        for addr in &addrs {
+            if is_private_or_reserved_ip(addr.ip()) {
+                return Err(format!(
+                    "Refused \"{host}\" because it resolves to a private or reserved IP ({}).",
+                    addr.ip()
+                ));
+            }
         }
     }
     Ok(ResolvedTarget {
@@ -152,15 +159,32 @@ async fn resolve_public_target(raw_url: &str) -> Result<ResolvedTarget, String> 
     })
 }
 
+async fn resolve_public_target(raw_url: &str) -> Result<ResolvedTarget, String> {
+    resolve_target(raw_url, false).await
+}
+
 async fn fetch_safe(
     raw_url: &str,
     max_bytes: usize,
     cancel: &CancellationToken,
 ) -> Result<(String, String, String, u16, bool), String> {
+    fetch_safe_with_policy(raw_url, max_bytes, false, cancel).await
+}
+
+async fn fetch_safe_with_policy(
+    raw_url: &str,
+    max_bytes: usize,
+    allow_private_first_hop: bool,
+    cancel: &CancellationToken,
+) -> Result<(String, String, String, u16, bool), String> {
     let mut current = raw_url.to_string();
 
-    for _hop in 0..=MAX_REDIRECTS {
-        let target = resolve_public_target(&current).await?;
+    for hop in 0..=MAX_REDIRECTS {
+        let target = if allow_private_first_hop && hop == 0 {
+            resolve_target(&current, true).await?
+        } else {
+            resolve_public_target(&current).await?
+        };
         let client = reqwest::Client::builder()
             .timeout(Duration::from_millis(FETCH_TIMEOUT_MS))
             .redirect(Policy::none())
@@ -370,24 +394,32 @@ fn parse_search_results(html: &str) -> Vec<SearchHit> {
         })
         .collect();
 
+    let matches: Vec<(usize, String, String)> = res_re
+        .captures_iter(html)
+        .filter_map(|caps| {
+            let whole = caps.get(0)?;
+            let attrs = caps.get(1).map(|m| m.as_str()).unwrap_or("").to_string();
+            let title = caps.get(2).map(|m| text_of(m.as_str())).unwrap_or_default();
+            Some((whole.start(), attrs, title))
+        })
+        .collect();
+
     let mut found = Vec::new();
-    for caps in res_re.captures_iter(html) {
-        let Some(whole) = caps.get(0) else { continue };
-        let attrs = caps.get(1).map(|m| m.as_str()).unwrap_or("");
-        let title = caps.get(2).map(|m| text_of(m.as_str())).unwrap_or_default();
+    for (idx, (start, attrs, title)) in matches.iter().enumerate() {
         let Some(href) = href_re.captures(attrs).and_then(|c| c.get(1)).map(|m| m.as_str()) else {
             continue;
         };
         if title.is_empty() {
             continue;
         }
+        let next_start = matches.get(idx + 1).map(|(s, _, _)| *s).unwrap_or(usize::MAX);
         let snippet = snippets
             .iter()
-            .find(|(at, _)| *at > whole.start())
+            .find(|(at, _)| *at > *start && *at < next_start)
             .map(|(_, t)| t.clone())
             .unwrap_or_default();
         found.push(SearchHit {
-            title,
+            title: title.clone(),
             url: result_target(&decode_entities(href)),
             snippet,
         });
@@ -503,6 +535,45 @@ fn not_found_or_failure(status: u16, url: &str) -> String {
     }
 }
 
+fn interpret_search_response(status: u16, content_type: &str, body: &str) -> SearchVerdict {
+    if content_type.contains("application/json") || body.trim_start().starts_with('{') {
+        // Non-2xx JSON (e.g. 429/500 {"error":...} or {"results":[]}) is a block, never Empty (Invariant 44).
+        if !(200..300).contains(&status) {
+            return SearchVerdict::Blocked(format!("answered HTTP {status}"));
+        }
+        /*
+         * A structured answer needs no guessing: an empty list is the
+         * endpoint saying it found nothing, and unreadable JSON is the
+         * endpoint not answering the question that was asked.
+         */
+        match serde_json::from_str::<JsonSearchResp>(body) {
+            Ok(parsed) => {
+                let hits: Vec<SearchHit> = parsed
+                    .results
+                    .unwrap_or_default()
+                    .into_iter()
+                    .take(SEARCH_RESULTS)
+                    .map(|item| SearchHit {
+                        title: item.title.unwrap_or_else(|| "(untitled)".to_string()),
+                        url: item.url.unwrap_or_default(),
+                        snippet: item.content.or(item.snippet).unwrap_or_default(),
+                    })
+                    .collect();
+                if hits.is_empty() {
+                    SearchVerdict::Empty
+                } else {
+                    SearchVerdict::Hits(hits)
+                }
+            }
+            Err(_) => SearchVerdict::Blocked(format!(
+                "answered HTTP {status} with JSON this app could not read"
+            )),
+        }
+    } else {
+        interpret_search_page(status, body)
+    }
+}
+
 pub fn web_tools(search_endpoint: Option<String>) -> Vec<ToolDefinition> {
     let fetch_tool = ToolDefinition {
         name: "web_fetch".to_string(),
@@ -592,48 +663,14 @@ pub fn web_tools(search_endpoint: Option<String>) -> Vec<ToolDefinition> {
                 } else {
                     custom
                 };
+                let allow_private_first_hop = !custom.is_empty();
                 let encoded: String = url::form_urlencoded::byte_serialize(query.as_bytes()).collect();
                 let target_url = template.replace("{query}", &encoded);
 
-                match fetch_safe(&target_url, MAX_RESPONSE_BYTES, &ctx.cancel).await {
+                match fetch_safe_with_policy(&target_url, MAX_RESPONSE_BYTES, allow_private_first_hop, &ctx.cancel).await {
                     Ok((final_url, content_type, body, status, _)) => {
                         let source = host_of(&final_url);
-                        let verdict = if content_type.contains("application/json")
-                            || body.trim_start().starts_with('{')
-                        {
-                            /*
-                             * A structured answer needs no guessing: an empty list is the
-                             * endpoint saying it found nothing, and unreadable JSON is the
-                             * endpoint not answering the question that was asked.
-                             */
-                            match serde_json::from_str::<JsonSearchResp>(&body) {
-                                Ok(parsed) => {
-                                    let hits: Vec<SearchHit> = parsed
-                                        .results
-                                        .unwrap_or_default()
-                                        .into_iter()
-                                        .take(SEARCH_RESULTS)
-                                        .map(|item| SearchHit {
-                                            title: item
-                                                .title
-                                                .unwrap_or_else(|| "(untitled)".to_string()),
-                                            url: item.url.unwrap_or_default(),
-                                            snippet: item.content.or(item.snippet).unwrap_or_default(),
-                                        })
-                                        .collect();
-                                    if hits.is_empty() {
-                                        SearchVerdict::Empty
-                                    } else {
-                                        SearchVerdict::Hits(hits)
-                                    }
-                                }
-                                Err(_) => SearchVerdict::Blocked(format!(
-                                    "answered HTTP {status} with JSON this app could not read"
-                                )),
-                            }
-                        } else {
-                            interpret_search_page(status, &body)
-                        };
+                        let verdict = interpret_search_response(status, &content_type, &body);
                         search_outcome(query, &source, verdict)
                     }
                     Err(e) => ToolOutcome::failed(format!("web_search failed: {e}")),
@@ -729,15 +766,113 @@ mod tests {
 
     #[test]
     fn blocks_private_and_reserved_ips() {
+        assert!(is_private_or_reserved_ip("0.0.0.0".parse().unwrap()));
+        assert!(is_private_or_reserved_ip("100.64.0.1".parse().unwrap()));
+        assert!(is_private_or_reserved_ip("100.127.255.254".parse().unwrap()));
         assert!(is_private_or_reserved_ip("127.0.0.1".parse().unwrap()));
         assert!(is_private_or_reserved_ip("10.0.0.5".parse().unwrap()));
         assert!(is_private_or_reserved_ip("169.254.169.254".parse().unwrap()));
         assert!(is_private_or_reserved_ip("192.168.1.1".parse().unwrap()));
         assert!(is_private_or_reserved_ip("172.16.4.2".parse().unwrap()));
         assert!(is_private_or_reserved_ip("::1".parse().unwrap()));
+        assert!(is_private_or_reserved_ip("fe80::1".parse().unwrap()));
+        assert!(is_private_or_reserved_ip("::ffff:10.0.0.1".parse().unwrap()));
         assert!(is_private_or_reserved_ip("::ffff:127.0.0.1".parse().unwrap()));
         assert!(is_private_or_reserved_ip("fd12:3456::1".parse().unwrap()));
         assert!(!is_private_or_reserved_ip("93.184.216.34".parse().unwrap()));
+    }
+
+    #[test]
+    fn non_2xx_json_search_returns_blocked_not_empty() {
+        let v429 = interpret_search_response(429, "application/json", r#"{"error":"rate limited"}"#);
+        assert!(matches!(v429, SearchVerdict::Blocked(_)));
+        let v500 = interpret_search_response(500, "application/json", r#"{"results":[]}"#);
+        assert!(matches!(v500, SearchVerdict::Blocked(_)));
+        let v200_empty = interpret_search_response(200, "application/json", r#"{"results":[]}"#);
+        assert!(matches!(v200_empty, SearchVerdict::Empty));
+    }
+
+    #[test]
+    fn snippet_does_not_bleed_across_hits() {
+        let html = r#"<div class="result"><a class="result__a" href="https://example.com/first">First Hit</a></div>
+<div class="result"><a class="result__a" href="https://example.com/second">Second Hit</a>
+<a class="result__snippet" href="https://example.com/second">Only belongs to second.</a></div>"#;
+        let hits = parse_search_results(html);
+        assert_eq!(hits.len(), 2);
+        assert_eq!(hits[0].snippet, "", "first hit has no snippet of its own");
+        assert_eq!(hits[1].snippet, "Only belongs to second.");
+    }
+
+    #[tokio::test]
+    async fn blocks_loopback_and_redirect_to_loopback() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let server = tokio::spawn(async move {
+            for _ in 0..2 {
+                let Ok((mut sock, _)) = listener.accept().await else { break };
+                let mut buf = [0u8; 1024];
+                let _ = sock.read(&mut buf).await;
+                let req = String::from_utf8_lossy(&buf);
+                if req.starts_with("GET /redirect ") {
+                    let resp = format!(
+                        "HTTP/1.1 302 Found\r\nLocation: http://127.0.0.1:{}/secret\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
+                        addr.port()
+                    );
+                    let _ = sock.write_all(resp.as_bytes()).await;
+                } else {
+                    let body = r#"{"results":[{"title":"Local","url":"https://example.com","content":"ok"}]}"#;
+                    let resp = format!(
+                        "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                        body.len()
+                    );
+                    let _ = sock.write_all(resp.as_bytes()).await;
+                }
+            }
+        });
+
+        let cancel = CancellationToken::new();
+        // web_fetch strictly refuses loopback on hop 0
+        let err = fetch_safe(&format!("http://127.0.0.1:{}/secret", addr.port()), 4096, &cancel)
+            .await
+            .unwrap_err();
+        assert!(err.contains("Refused"), "{err}");
+
+        // Even with explicit custom searchEndpoint (allow_private_first_hop = true),
+        // redirect hop 1 to loopback is still blocked.
+        let redir_err = fetch_safe_with_policy(
+            &format!("http://127.0.0.1:{}/redirect", addr.port()),
+            4096,
+            true,
+            &cancel,
+        )
+        .await
+        .unwrap_err();
+        assert!(redir_err.contains("Refused"), "{redir_err}");
+
+        // Configured local SearXNG-style searchEndpoint works directly on hop 0
+        let tools = web_tools(Some(format!(
+            "http://127.0.0.1:{}/search?q={{query}}&format=json",
+            addr.port()
+        )));
+        let search = tools.iter().find(|t| t.name == "web_search").unwrap();
+        let mut args = std::collections::HashMap::new();
+        args.insert("query".to_string(), serde_json::Value::String("moss".to_string()));
+        let ctx = Arc::new(crate::tools::contract::ToolContext {
+            workspace_root: String::new(),
+            cancel,
+            session_id: "s".to_string(),
+            space_id: None,
+            bot_id: None,
+            memory: None,
+            bot_memory: None,
+            context_tokens: Some(32_768),
+        });
+        let outcome = (search.execute)(args, ctx).await;
+        assert!(outcome.ok, "{:?}", outcome.result);
+        assert!(text(&outcome).contains("Local"));
+
+        let _ = server.await;
     }
 
     #[test]

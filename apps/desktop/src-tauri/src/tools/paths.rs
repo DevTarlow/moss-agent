@@ -1,5 +1,32 @@
 use std::path::{Component, Path, PathBuf};
 use tokio::fs;
+use tokio::io::AsyncWriteExt;
+
+pub(crate) async fn atomic_write(path: &Path, data: &[u8]) -> std::io::Result<()> {
+    let parent = path.parent().unwrap_or_else(|| Path::new("."));
+    fs::create_dir_all(parent).await?;
+    let name = path
+        .file_name()
+        .and_then(|s| s.to_str())
+        .unwrap_or("file");
+    let tmp = parent.join(format!(".{name}.tmp.{}", uuid::Uuid::new_v4()));
+    let write_res: std::io::Result<()> = async {
+        let mut f = fs::File::create(&tmp).await?;
+        f.write_all(data).await?;
+        f.sync_all().await?;
+        Ok(())
+    }
+    .await;
+    if let Err(err) = write_res {
+        let _ = fs::remove_file(&tmp).await;
+        return Err(err);
+    }
+    if let Err(err) = fs::rename(&tmp, path).await {
+        let _ = fs::remove_file(&tmp).await;
+        return Err(err);
+    }
+    Ok(())
+}
 
 #[derive(Debug, Clone)]
 pub struct PathOutsideWorkspaceError(pub String);

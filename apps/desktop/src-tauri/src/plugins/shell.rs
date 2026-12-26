@@ -38,9 +38,15 @@ pub struct ShellRunResult {
     pub truncated_bytes: usize,
 }
 
+struct OutputBudget {
+    cap: usize,
+    used: usize,
+    dropped: usize,
+}
+
 async fn read_capped<R: tokio::io::AsyncRead + Unpin>(
     mut reader: R,
-    budget: Arc<tokio::sync::Mutex<(usize, usize)>>,
+    budget: Arc<tokio::sync::Mutex<OutputBudget>>,
 ) -> Vec<u8> {
     let mut out = Vec::new();
     let mut chunk = [0u8; 4096];
@@ -49,18 +55,16 @@ async fn read_capped<R: tokio::io::AsyncRead + Unpin>(
             Ok(0) | Err(_) => break,
             Ok(n) => {
                 let mut guard = budget.lock().await;
-                let remaining = guard.0.saturating_sub(guard.1);
+                let remaining = guard.cap.saturating_sub(guard.used);
                 if remaining == 0 {
-                    // Track omitted bytes
-                    out.shrink_to_fit();
-                    break;
+                    guard.dropped = guard.dropped.saturating_add(n);
+                    continue;
                 }
                 let take = n.min(remaining);
                 out.extend_from_slice(&chunk[..take]);
-                guard.1 += take;
+                guard.used += take;
                 if take < n {
-                    // Overflowed cap
-                    break;
+                    guard.dropped = guard.dropped.saturating_add(n - take);
                 }
             }
         }
@@ -119,7 +123,11 @@ pub async fn run_shell_command(
 
     let stdout_pipe = child.stdout.take();
     let stderr_pipe = child.stderr.take();
-    let budget = Arc::new(tokio::sync::Mutex::new((max_bytes, 0usize)));
+    let budget = Arc::new(tokio::sync::Mutex::new(OutputBudget {
+        cap: max_bytes,
+        used: 0,
+        dropped: 0,
+    }));
 
     let out_task = tokio::spawn({
         let b = budget.clone();
@@ -146,7 +154,16 @@ pub async fn run_shell_command(
             unsafe {
                 libc::killpg(p as libc::pid_t, libc::SIGKILL);
             }
-            #[cfg(not(unix))]
+            #[cfg(windows)]
+            {
+                let _ = std::process::Command::new("taskkill")
+                    .args(["/T", "/F", "/PID", &p.to_string()])
+                    .stdin(Stdio::null())
+                    .stdout(Stdio::null())
+                    .stderr(Stdio::null())
+                    .status();
+            }
+            #[cfg(not(any(unix, windows)))]
             let _ = p;
         }
     };
@@ -172,8 +189,7 @@ pub async fn run_shell_command(
 
     let stdout_bytes = out_task.await.unwrap_or_default();
     let stderr_bytes = err_task.await.unwrap_or_default();
-    let total_used = budget.lock().await.1;
-    let truncated_bytes = if total_used >= max_bytes { 1 } else { 0 };
+    let truncated_bytes = budget.lock().await.dropped;
 
     Ok(ShellRunResult {
         exit_code: status.and_then(|s| s.code()),
@@ -276,5 +292,69 @@ pub fn shell_tool() -> ToolDefinition {
                 }
             })
         }),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn reports_nonzero_exit_code() {
+        let dir = std::env::temp_dir().to_string_lossy().to_string();
+        let cancel = CancellationToken::new();
+        let res = run_shell_command("exit 7", &dir, 5_000, 4096, &cancel)
+            .await
+            .unwrap();
+        assert_eq!(res.exit_code, Some(7));
+        assert!(!res.timed_out);
+        assert!(!res.aborted);
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn timeout_kills_process_group() {
+        let dir = std::env::temp_dir().to_string_lossy().to_string();
+        let cancel = CancellationToken::new();
+        let start = std::time::Instant::now();
+        let res = run_shell_command("sleep 30 & wait", &dir, 250, 4096, &cancel)
+            .await
+            .unwrap();
+        assert!(res.timed_out);
+        assert!(
+            start.elapsed() < Duration::from_secs(5),
+            "process group should have been killed promptly, took {:?}",
+            start.elapsed()
+        );
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn reports_accurate_truncated_bytes() {
+        let dir = std::env::temp_dir().to_string_lossy().to_string();
+        let cancel = CancellationToken::new();
+        let res = run_shell_command(
+            "printf '%0.sA' $(seq 1 500); printf '%0.sB' $(seq 1 500) >&2",
+            &dir,
+            5_000,
+            200,
+            &cancel,
+        )
+        .await
+        .unwrap();
+        assert_eq!(res.exit_code, Some(0));
+        assert_eq!(res.stdout.len() + res.stderr.len(), 200);
+        assert_eq!(res.truncated_bytes, 800);
+    }
+
+    #[tokio::test]
+    async fn missing_cwd_returns_error() {
+        let missing = format!("/tmp/moss_missing_cwd_{}", uuid::Uuid::new_v4());
+        let cancel = CancellationToken::new();
+        let err = run_shell_command("echo hi", &missing, 5_000, 4096, &cancel)
+            .await
+            .err()
+            .expect("expected error for missing cwd");
+        assert!(!err.is_empty());
     }
 }

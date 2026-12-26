@@ -10,6 +10,7 @@ use crate::protocol::{
     BotAccentColor, BotAvatar, BotProfile, BotTemplate, BudgetSettings, PermissionPreset,
 };
 use crate::store::memory::MemoryStore;
+use crate::tools::paths::atomic_write;
 
 pub const DEFAULT_BOT_ID: &str = "moss";
 pub const MAX_BOT_INSTRUCTIONS_CHARS: usize = 4000;
@@ -391,12 +392,10 @@ impl BotStore {
     }
 
     async fn write_profile(&self, profile: &BotProfile) -> Result<(), String> {
-        fs::create_dir_all(&self.root)
-            .await
-            .map_err(|e| e.to_string())?;
         let path = self.profile_path(&profile.id)?;
         let json = serde_json::to_string_pretty(profile).map_err(|e| e.to_string())?;
-        fs::write(path, format!("{json}\n"))
+        let payload = format!("{json}\n");
+        atomic_write(&path, payload.as_bytes())
             .await
             .map_err(|e| e.to_string())
     }
