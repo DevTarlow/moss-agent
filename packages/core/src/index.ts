@@ -8,7 +8,7 @@
  */
 
 /** Changes when the contract between a turn and the model changes. */
-export const CORE_VERSION = '0.2.0';
+export const CORE_VERSION = '0.2.1-beta';
 
 export type * from './protocol.js';
 

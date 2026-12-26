@@ -1,0 +1,60 @@
+name: Bug report
+description: Report a bug or unexpected behavior in Moss Agent
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting a bug! Please do not paste API keys, Discord tokens, or private files.
+  - type: input
+    id: version
+    attributes:
+      label: Moss Agent version
+      placeholder: 0.2.1-beta
+    validations:
+      required: true
+  - type: input
+    id: os
+    attributes:
+      label: Operating system & install method
+      placeholder: 'Ubuntu 24.04 (.deb / AppImage / built from source)'
+    validations:
+      required: true
+  - type: input
+    id: model-server
+    attributes:
+      label: Model server & model
+      placeholder: 'llama.cpp (MiniCPM5 15B A2.5B), Ollama, LM Studio, or scripted mode'
+    validations:
+      required: false
+  - type: textarea
+    id: description
+    attributes:
+      label: What happened?
+      description: Describe the bug clearly, including any error message shown in the window.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Open Moss Agent
+        2. Select a Space
+        3. ...
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected behavior
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Relevant logs or context
+      description: Optional terminal output, tool error text, or screenshot.
+      render: text
+    validations:
+      required: false

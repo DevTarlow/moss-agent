@@ -1,7 +1,7 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "Moss Agent",
-  "version": "0.2.0",
+  "version": "0.2.1-beta",
   "identifier": "com.moss.agent",
   "build": {
     "beforeDevCommand": "pnpm dev",
@@ -26,7 +26,13 @@
   },
   "bundle": {
     "active": true,
-    "targets": "all",
+    "targets": ["appimage", "deb"],
+    "copyright": "Copyright (c) 2026 DevTarlow",
+    "license": "Apache-2.0",
+    "licenseFile": "../../../LICENCE",
+    "shortDescription": "Local-first desktop agent for open-weight models.",
+    "longDescription": "Moss Agent is a local-first desktop agent for open-weight models running on your own computer. It gives each conversation explicit access to a chosen project folder (Space), approval gates with diffs and undo checkpoints, specialist Bots, Team Rooms, and opt-in plugins.",
+    "category": "DeveloperTool",
     "icon": [
       "icons/32x32.png",
       "icons/128x128.png",

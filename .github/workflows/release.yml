@@ -1,0 +1,125 @@
+# Tag-triggered Linux release workflow for Moss Agent (AppImage + .deb).
+#
+# Binaries built here are unsigned beta artifacts. Each release attaches
+# SHA256SUMS.txt covering the .AppImage and .deb files and marks tags containing
+# a hyphen (e.g. v0.2.1-beta) as GitHub prereleases.
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  release-linux:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: pnpm/action-setup@v6
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '22.23.4'
+          cache: pnpm
+
+      - name: Install
+        run: pnpm install --frozen-lockfile
+
+      - name: Build
+        run: pnpm -r build
+
+      - name: Typecheck
+        run: pnpm -r typecheck
+
+      - name: Test (JS)
+        run: pnpm -r test
+
+      - name: Check docs
+        run: node scripts/check-docs.mjs
+
+      - name: Install Tauri Linux dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libxdo-dev libssl-dev patchelf xvfb
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: apps/desktop/src-tauri
+
+      - name: Test (Rust)
+        run: cargo test --manifest-path apps/desktop/src-tauri/Cargo.toml
+
+      - name: Boot the debug window (scripted smoke)
+        run: |
+          pnpm --filter @moss/desktop tauri build --debug --no-bundle
+          xvfb-run -a scripts/tauri-smoke.sh apps/desktop/src-tauri/target/debug/moss-agent
+
+      - name: Build Linux bundles (AppImage + deb)
+        run: pnpm --filter @moss/desktop tauri build --bundles appimage,deb
+
+      - name: Collect release artifacts & SHA256SUMS
+        run: |
+          rm -rf dist-release
+          mkdir -p dist-release
+          cp apps/desktop/src-tauri/target/release/bundle/appimage/*.AppImage dist-release/
+          cp apps/desktop/src-tauri/target/release/bundle/deb/*.deb dist-release/
+          (cd dist-release && sha256sum ./* > SHA256SUMS.txt)
+          ls -lh dist-release
+          cat dist-release/SHA256SUMS.txt
+
+      - name: Upload workflow artifacts
+        uses: actions/upload-artifact@v7
+        with:
+          name: moss-agent-linux-${{ github.ref_name }}
+          path: dist-release/*
+          if-no-files-found: error
+
+      - name: Create GitHub release
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          release_args=(
+            "$TAG"
+            dist-release/*
+            --title "Moss Agent $TAG"
+            --generate-notes
+          )
+          if [[ "$TAG" == *-* ]]; then
+            release_args+=(--prerelease)
+          fi
+
+          notes="$(cat <<'EOF'
+          ## Unsigned Linux Beta
+
+          This release provides **unsigned Linux binaries** (`.AppImage` and `.deb`) for local testing. macOS and Windows binaries are not published for this beta; build from source using the instructions in `README.md`.
+
+          ### Install (Linux)
+
+          Verify checksums first after downloading the bundle and `SHA256SUMS.txt` into the same folder:
+
+          ```bash
+          sha256sum -c SHA256SUMS.txt
+          ```
+
+          - **AppImage:** `chmod +x Moss*.AppImage && ./Moss*.AppImage`
+          - **Debian/Ubuntu (`.deb`):** `sudo apt install ./Moss*.deb` (or `sudo dpkg -i Moss*.deb`)
+
+          ### Experimental Plugins
+
+          `plugin-discord`, `plugin-schedules`, and `plugin-mcp` are **Experimental** in this beta. They remain disabled by default in **Settings → Plugins**.
+
+          ---
+          EOF
+          )"
+
+          gh release create "${release_args[@]}" --notes "$notes"

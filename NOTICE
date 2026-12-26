@@ -8,12 +8,13 @@ The app downloads no model and no third-party asset. The model a turn uses is an
 OpenAI-compatible model server the person runs themselves; nothing is fetched
 into this build.
 
-The app is built with the following third-party software, each under the licence
-named beside it. Their licence files travel with them in the package.
+The app is built with the following third-party software and bundled assets,
+each under the licence named beside it. Their licence files travel with them in
+this repository or package.
 
-Tauri v2
+Tauri v2 (tauri, tauri-build, @tauri-apps/api)
   MIT or Apache-2.0.
-  The desktop shell: the window, the menu and the packaging.
+  The desktop shell: the window, the menu, the IPC bridge and the packaging.
   https://github.com/tauri-apps/tauri
 
 The Rust crates the backend is built from
@@ -29,9 +30,11 @@ React and React DOM
   The window's interface.
   https://github.com/facebook/react
 
-zod
-  MIT License.
-  Schema validation for tool contracts and transcript events.
-  https://github.com/colinhacks/zod
+Bundled variable webfonts (apps/desktop/src/renderer/fonts/)
+  SIL Open Font License 1.1.
+  See apps/desktop/src/renderer/fonts/OFL.txt for the full licence text.
+  - Wix Madefor Display: https://github.com/wix-incubator/wixmadefor
+  - Instrument Sans: https://github.com/Instrument/instrument-sans
+  - Source Code Pro: https://github.com/adobe-fonts/source-code-pro
 
 The Apache-2.0 licence in LICENCE covers this repository's own source.

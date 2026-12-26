@@ -1,7 +1,8 @@
 /**
- * Checks that every backticked repo path in README.md and AGENTS.md names a
- * tracked file (or a tracked directory). A rename that leaves a stale reference in
- * the prose fails here, including on a docs-only change that the app CI skips.
+ * Checks that every backticked repo path in README.md, AGENTS.md, NOTICE, and
+ * docs/design-system.md names a tracked file (or a tracked directory). A rename
+ * that leaves a stale reference in the prose fails here, including on a
+ * docs-only change that the app CI skips.
  */
 import {execFileSync} from 'node:child_process';
 import {existsSync, readFileSync} from 'node:fs';
@@ -9,7 +10,7 @@ import {dirname, resolve} from 'node:path';
 import {fileURLToPath} from 'node:url';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
-const docs = ['README.md', 'AGENTS.md'];
+const docs = ['README.md', 'AGENTS.md', 'NOTICE', 'docs/design-system.md'];
 
 let tracked;
 try {
@@ -48,12 +49,19 @@ const ignoredSegments = new Set([
   'node_modules',
   'dist',
   'release',
+  'eval-runs',
   '.pnpm-store',
+  '.pnpm-home',
+  '.npmcache',
   '.moss-verify',
   '.moss-e2e',
   '.marimo-check',
   '.marimo-e2e-shots',
 ]);
+
+function isIgnoredSegment(segment) {
+  return ignoredSegments.has(segment) || segment.startsWith('.xdg-');
+}
 
 function candidate(raw) {
   let token = raw.trim();
@@ -78,7 +86,7 @@ function candidate(raw) {
     return undefined;
   }
   const segments = token.split('/');
-  if (segments.some((segment) => ignoredSegments.has(segment))) {
+  if (segments.some(isIgnoredSegment)) {
     return undefined;
   }
   if (!topLevel.has(segments[0])) {
@@ -115,4 +123,4 @@ if (failures > 0) {
   );
   process.exit(1);
 }
-console.log(`Checked ${docs.join(' and ')}: all backticked repo paths exist.`);
+console.log(`Checked ${docs.join(', ')}: all backticked repo paths exist.`);

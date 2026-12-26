@@ -3,19 +3,14 @@ use std::collections::HashMap;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-pub const CORE_VERSION: &str = "0.2.0";
+pub const CORE_VERSION: &str = "0.2.1-beta";
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum TurnMode {
+    #[default]
     Normal,
     Plan,
-}
-
-impl Default for TurnMode {
-    fn default() -> Self {
-        Self::Normal
-    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -813,20 +808,15 @@ pub enum BotAccentColor {
     Teal,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub enum PermissionPreset {
     #[serde(rename = "read-only")]
     ReadOnly,
+    #[default]
     #[serde(rename = "ask-writes")]
     AskWrites,
     #[serde(rename = "workspace-auto")]
     WorkspaceAuto,
-}
-
-impl Default for PermissionPreset {
-    fn default() -> Self {
-        Self::AskWrites
-    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -896,6 +886,7 @@ pub struct RestoreResult {
     pub restored: Option<Vec<String>>,
 }
 
+#[allow(clippy::large_enum_variant)]
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(tag = "type")]
 pub enum AgentUiEvent {

@@ -1,0 +1,25 @@
+name: Feature request
+description: Suggest an improvement or new capability for Moss Agent
+labels: [enhancement]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem or motivation
+      description: What workflow or pain point would this solve?
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed change
+      description: Keep in mind Moss Agent's small, local-first design (nine default tools, opt-in plugins).
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives considered
+      description: Any workarounds or existing plugins/settings you tried?
+    validations:
+      required: false

@@ -44,6 +44,9 @@ if grep -q '^MOSS_SMOKE_OK:' "$log_file"; then
   exit 0
 fi
 if [[ "$status" -ne 0 ]]; then
+  if grep -q 'React mount and app info' "$log_file"; then
+    echo "tauri-smoke: hint: timed out waiting for React mount. Verify the binary was built with embedded frontend assets via 'pnpm --filter @moss/desktop tauri build --debug --no-bundle' (or '--no-bundle' for release), not plain 'cargo build'." >&2
+  fi
   exit "$status"
 fi
 echo "tauri-smoke: process exited 0 without printing MOSS_SMOKE_OK" >&2

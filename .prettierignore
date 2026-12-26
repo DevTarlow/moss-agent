@@ -4,3 +4,6 @@ pnpm-lock.yaml
 *.log
 .pnpm-store/
 .npmcache/
+apps/desktop/src-tauri/gen/schemas/
+eval-runs/
+apps/desktop/src/renderer/fonts/OFL.txt
