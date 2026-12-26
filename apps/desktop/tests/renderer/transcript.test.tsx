@@ -90,7 +90,8 @@ describe('the transcript', () => {
     expect(html.replace(/dateTime=/g, 'datetime=')).toContain(
       `datetime="${AT}"`,
     );
-    const shown = /<time class="stamp"[^>]*>([^<]*)<\/time>/.exec(html)?.[1] ?? '';
+    const shown =
+      /<time class="stamp"[^>]*>([^<]*)<\/time>/.exec(html)?.[1] ?? '';
     expect(shown.length).toBeGreaterThan(0);
   });
 
@@ -153,7 +154,11 @@ describe('the transcript', () => {
    * starts closed, which is what every harness the person has used looks like.
    */
   it('folds a result into the call above it', () => {
-    const answered = (ok: boolean, result: string, id: string): SessionEvent[] => [
+    const answered = (
+      ok: boolean,
+      result: string,
+      id: string,
+    ): SessionEvent[] => [
       DELETE,
       {
         id,
@@ -472,7 +477,10 @@ describe('the transcript', () => {
  * buttons a screen reader cannot tell apart.
  */
 describe('what a message offers', () => {
-  const asked = (text: string, extra: Partial<SessionEvent> = {}): SessionEvent =>
+  const asked = (
+    text: string,
+    extra: Partial<SessionEvent> = {},
+  ): SessionEvent =>
     ({
       id: 'u1',
       sessionId: SESSION,

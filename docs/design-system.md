@@ -31,82 +31,82 @@ The color system is anchored in a natural moss-green primary (`#5A7D56` containe
 
 ```yaml
 colors:
-  success: "#5A7D56"
-  warning: "#C99A49"
+  success: '#5A7D56'
+  warning: '#C99A49'
   light:
-    primary: "#42643F"
-    on-primary: "#FFFFFF"
-    primary-container: "#5A7D56"
-    on-primary-container: "#F6FFEF"
-    secondary: "#665D4E"
-    on-secondary: "#FFFFFF"
-    secondary-container: "#EADECA"
-    on-secondary-container: "#6A6252"
-    tertiary: "#496062"
-    on-tertiary: "#FFFFFF"
-    tertiary-container: "#61797B"
-    on-tertiary-container: "#F5FFFF"
-    error: "#BA1A1A"
-    on-error: "#FFFFFF"
-    error-container: "#FFDAD6"
-    on-error-container: "#93000A"
-    background: "#F6FBF3"
-    on-background: "#181D18"
-    surface: "#F6FBF3"
-    surface-dim: "#D7DBD4"
-    surface-bright: "#F6FBF3"
-    surface-container-lowest: "#FFFFFF"
-    surface-container-low: "#F1F5ED"
-    surface-container: "#EBEFE7"
-    surface-container-high: "#E5E9E2"
-    surface-container-highest: "#DFE4DC"
-    on-surface: "#181D18"
-    surface-variant: "#DFE4D9"
-    on-surface-variant: "#424840"
-    outline: "#73796F"
-    outline-variant: "#C2C8BD"
-    inverse-surface: "#2D322D"
-    inverse-on-surface: "#EEF2EA"
-    inverse-primary: "#AAD1A3"
-    shadow: "#000000"
-    scrim: "#000000"
+    primary: '#42643F'
+    on-primary: '#FFFFFF'
+    primary-container: '#5A7D56'
+    on-primary-container: '#F6FFEF'
+    secondary: '#665D4E'
+    on-secondary: '#FFFFFF'
+    secondary-container: '#EADECA'
+    on-secondary-container: '#6A6252'
+    tertiary: '#496062'
+    on-tertiary: '#FFFFFF'
+    tertiary-container: '#61797B'
+    on-tertiary-container: '#F5FFFF'
+    error: '#BA1A1A'
+    on-error: '#FFFFFF'
+    error-container: '#FFDAD6'
+    on-error-container: '#93000A'
+    background: '#F6FBF3'
+    on-background: '#181D18'
+    surface: '#F6FBF3'
+    surface-dim: '#D7DBD4'
+    surface-bright: '#F6FBF3'
+    surface-container-lowest: '#FFFFFF'
+    surface-container-low: '#F1F5ED'
+    surface-container: '#EBEFE7'
+    surface-container-high: '#E5E9E2'
+    surface-container-highest: '#DFE4DC'
+    on-surface: '#181D18'
+    surface-variant: '#DFE4D9'
+    on-surface-variant: '#424840'
+    outline: '#73796F'
+    outline-variant: '#C2C8BD'
+    inverse-surface: '#2D322D'
+    inverse-on-surface: '#EEF2EA'
+    inverse-primary: '#AAD1A3'
+    shadow: '#000000'
+    scrim: '#000000'
   dark:
-    primary: "#AAD1A3"
-    on-primary: "#173717"
-    primary-container: "#5A7D56"
-    on-primary-container: "#F6FFEF"
-    secondary: "#D0C5B2"
-    on-secondary: "#363022"
-    secondary-container: "#4D4637"
-    on-secondary-container: "#BFB4A1"
-    tertiary: "#B2CBCD"
-    on-tertiary: "#1D3436"
-    tertiary-container: "#61797B"
-    on-tertiary-container: "#F5FFFF"
-    error: "#FFB4AB"
-    on-error: "#690005"
-    error-container: "#93000A"
-    on-error-container: "#FFDAD6"
-    background: "#101510"
-    on-background: "#DFE4DC"
-    surface: "#101510"
-    surface-dim: "#101510"
-    surface-bright: "#353A35"
-    surface-container-lowest: "#0B0F0B"
-    surface-container-low: "#181D18"
-    surface-container: "#1C211C"
-    surface-container-high: "#262B26"
-    surface-container-highest: "#313631"
-    on-surface: "#DFE4DC"
-    surface-variant: "#424840"
-    on-surface-variant: "#C2C8BD"
-    outline: "#8C9388"
-    outline-variant: "#424840"
-    inverse-surface: "#DFE4DC"
-    inverse-on-surface: "#2D322D"
-    inverse-primary: "#456742"
-    shadow: "#000000"
-    scrim: "#000000"
+    primary: '#AAD1A3'
+    on-primary: '#173717'
+    primary-container: '#5A7D56'
+    on-primary-container: '#F6FFEF'
+    secondary: '#D0C5B2'
+    on-secondary: '#363022'
+    secondary-container: '#4D4637'
+    on-secondary-container: '#BFB4A1'
+    tertiary: '#B2CBCD'
+    on-tertiary: '#1D3436'
+    tertiary-container: '#61797B'
+    on-tertiary-container: '#F5FFFF'
+    error: '#FFB4AB'
+    on-error: '#690005'
+    error-container: '#93000A'
+    on-error-container: '#FFDAD6'
+    background: '#101510'
+    on-background: '#DFE4DC'
+    surface: '#101510'
+    surface-dim: '#101510'
+    surface-bright: '#353A35'
+    surface-container-lowest: '#0B0F0B'
+    surface-container-low: '#181D18'
+    surface-container: '#1C211C'
+    surface-container-high: '#262B26'
+    surface-container-highest: '#313631'
+    on-surface: '#DFE4DC'
+    surface-variant: '#424840'
+    on-surface-variant: '#C2C8BD'
+    outline: '#8C9388'
+    outline-variant: '#424840'
+    inverse-surface: '#DFE4DC'
+    inverse-on-surface: '#2D322D'
+    inverse-primary: '#456742'
+    shadow: '#000000'
+    scrim: '#000000'
 ```
 
 ## Typography
@@ -116,85 +116,85 @@ Typography pairs **Wix Madefor Display** for workspace titles and empty-state he
 ```yaml
 typography:
   display-md:
-    fontFamily: "Wix Madefor Display"
+    fontFamily: 'Wix Madefor Display'
     fontSize: 36px
     fontWeight: 600
     lineHeight: 42px
     letterSpacing: -0.5px
   display-md-mobile:
-    fontFamily: "Wix Madefor Display"
+    fontFamily: 'Wix Madefor Display'
     fontSize: 28px
     fontWeight: 600
     lineHeight: 34px
     letterSpacing: -0.25px
   headline-lg:
-    fontFamily: "Wix Madefor Display"
+    fontFamily: 'Wix Madefor Display'
     fontSize: 24px
     fontWeight: 600
     lineHeight: 30px
     letterSpacing: -0.25px
   headline-md:
-    fontFamily: "Wix Madefor Display"
+    fontFamily: 'Wix Madefor Display'
     fontSize: 18px
     fontWeight: 600
     lineHeight: 24px
     letterSpacing: -0.15px
   title-md:
-    fontFamily: "Instrument Sans"
+    fontFamily: 'Instrument Sans'
     fontSize: 15px
     fontWeight: 600
     lineHeight: 22px
     letterSpacing: 0px
   title-sm:
-    fontFamily: "Instrument Sans"
+    fontFamily: 'Instrument Sans'
     fontSize: 13px
     fontWeight: 600
     lineHeight: 18px
     letterSpacing: 0.1px
   body-lg:
-    fontFamily: "Instrument Sans"
+    fontFamily: 'Instrument Sans'
     fontSize: 15px
     fontWeight: 400
     lineHeight: 24px
     letterSpacing: 0px
   body-md:
-    fontFamily: "Instrument Sans"
+    fontFamily: 'Instrument Sans'
     fontSize: 14px
     fontWeight: 400
     lineHeight: 21px
     letterSpacing: 0px
   body-sm:
-    fontFamily: "Instrument Sans"
+    fontFamily: 'Instrument Sans'
     fontSize: 12px
     fontWeight: 400
     lineHeight: 18px
     letterSpacing: 0.1px
   label-lg:
-    fontFamily: "Instrument Sans"
+    fontFamily: 'Instrument Sans'
     fontSize: 13px
     fontWeight: 500
     lineHeight: 18px
     letterSpacing: 0.1px
   label-md:
-    fontFamily: "Instrument Sans"
+    fontFamily: 'Instrument Sans'
     fontSize: 12px
     fontWeight: 500
     lineHeight: 16px
     letterSpacing: 0.2px
   label-sm:
-    fontFamily: "Instrument Sans"
+    fontFamily: 'Instrument Sans'
     fontSize: 11px
     fontWeight: 500
     lineHeight: 14px
     letterSpacing: 0.3px
   mono-sm:
-    fontFamily: "Source Code Pro"
+    fontFamily: 'Source Code Pro'
     fontSize: 12px
     fontWeight: 400
     lineHeight: 18px
     letterSpacing: 0px
   mono-xs:
-    fontFamily: "Source Code Pro"
+    fontFamily: 'Source Code Pro'
     fontSize: 11px
     fontWeight: 400
     lineHeight: 16px
@@ -256,10 +256,10 @@ motion:
 
 ## Voice & Content Strategy
 
-- **Tone of voice:** Calm, transparent, and local-first. Explain what the machine is doing without hype (e.g., *"Ask for something. The answer comes from the model server on your machine, so the first token arrives when that model has finished thinking."*).
+- **Tone of voice:** Calm, transparent, and local-first. Explain what the machine is doing without hype (e.g., _"Ask for something. The answer comes from the model server on your machine, so the first token arrives when that model has finished thinking."_).
 - **Capitalisation:** Sentence case for all headings, labels, buttons, and status messages.
-- **Terminology:** Use *Bots*, *Spaces*, *Conversations*, *Files*, *Moss*, and *Activity* consistently.
-- **Button and action labels:** Concise verb or action phrases (*Send*, *Plan mode*, *Search*).
+- **Terminology:** Use _Bots_, _Spaces_, _Conversations_, _Files_, _Moss_, and _Activity_ consistently.
+- **Button and action labels:** Concise verb or action phrases (_Send_, _Plan mode_, _Search_).
 - **Numbers & paths:** Monospace `tabular-nums` for context window sizes (`32K`), token counts, and file/config paths.
 
 ## Components

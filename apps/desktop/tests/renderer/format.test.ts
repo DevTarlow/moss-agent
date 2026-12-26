@@ -40,7 +40,7 @@ describe('clockTime', () => {
     expect(clockTime('2026-06-01T12:00:00.000Z', 'en-US')).toBe('12:00 PM');
   });
 
-  it('renders in the machine\'s own time zone, not in UTC', () => {
+  it("renders in the machine's own time zone, not in UTC", () => {
     /* Fixed to UTC by the vitest config; the same instant an hour later is 13:00. */
     expect(clockTime('2026-06-01T13:00:00.000Z', 'en-GB')).toBe('13:00');
   });
@@ -79,7 +79,9 @@ describe('dayLabel', () => {
      from a test with the clock pinned to UTC, so this asserts the boundary it can.) */
   it('still says Yesterday half an hour after midnight', () => {
     const justAfterMidnight = Date.parse('2026-06-01T00:30:00.000Z');
-    expect(label('2026-05-31T23:00:00.000Z', justAfterMidnight)).toBe('Yesterday');
+    expect(label('2026-05-31T23:00:00.000Z', justAfterMidnight)).toBe(
+      'Yesterday',
+    );
     expect(label('2026-06-01T00:10:00.000Z', justAfterMidnight)).toBe('Today');
   });
 
@@ -128,7 +130,9 @@ describe('summarise', () => {
   });
 
   it('separates arguments so a row can be read at a glance', () => {
-    expect(summarise({path: 'a.txt', lines: 20})).toBe('path: a.txt  lines: 20');
+    expect(summarise({path: 'a.txt', lines: 20})).toBe(
+      'path: a.txt  lines: 20',
+    );
   });
 
   it('serialises a value that is not text', () => {

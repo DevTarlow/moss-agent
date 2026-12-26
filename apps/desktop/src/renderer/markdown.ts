@@ -117,7 +117,9 @@ export function parse(source: string): Block[] {
       blocks.push({
         kind: 'code',
         text: body.join('\n'),
-        ...(opening[1] === undefined || opening[1] === '' ? {} : {lang: opening[1]}),
+        ...(opening[1] === undefined || opening[1] === ''
+          ? {}
+          : {lang: opening[1]}),
       });
       continue;
     }
@@ -240,7 +242,9 @@ function cellsOf(line: string): string[] {
   if (trimmed.endsWith('|')) {
     trimmed = trimmed.slice(0, -1);
   }
-  return trimmed.split(/(?<!\\)\|/u).map((cell) => cell.trim().replace(/\\\|/gu, '|'));
+  return trimmed
+    .split(/(?<!\\)\|/u)
+    .map((cell) => cell.trim().replace(/\\\|/gu, '|'));
 }
 
 function cellAlign(cell: string): Alignment | undefined {
@@ -452,7 +456,11 @@ export function parseInline(text: string): Inline[] {
       if (match === null) {
         continue;
       }
-      if (rule.wordBoundary === true && at > 0 && /\w/u.test(text[at - 1] ?? '')) {
+      if (
+        rule.wordBoundary === true &&
+        at > 0 &&
+        /\w/u.test(text[at - 1] ?? '')
+      ) {
         continue;
       }
       const built = rule.build(match);

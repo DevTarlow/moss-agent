@@ -1,6 +1,11 @@
 import {invoke} from '@tauri-apps/api/core';
 
-import type {AgentCallMap, AgentCallMethod, AgentCallParams, AgentCallResult} from '@moss/core';
+import type {
+  AgentCallMap,
+  AgentCallMethod,
+  AgentCallParams,
+  AgentCallResult,
+} from '@moss/core';
 
 const COMMAND_MAP: Record<AgentCallMethod, string> = {
   'app.info': 'app_info',

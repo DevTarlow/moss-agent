@@ -147,34 +147,34 @@ export function RowMenu({
               ref={menu}
               role="menu"
               aria-label={label}
-          style={{top: at.top, left: at.left}}
-          onKeyDown={walk}
-        >
-          {items.map((item) => (
-            <button
-              key={item.text}
-              type="button"
-              role="menuitem"
-              tabIndex={-1}
-              className={item.danger === true ? 'menu-danger' : undefined}
-              onClick={() => {
-                /*
-                 * Focus goes back to the trigger before the action runs, so a menu
-                 * item that does not open a field of its own leaves the person where
-                 * they were rather than on a detached body. A rename input that mounts
-                 * with `autoFocus` takes it back a moment later.
-                 */
-                trigger.current?.focus();
-                setAt(undefined);
-                item.onPick();
-              }}
+              style={{top: at.top, left: at.left}}
+              onKeyDown={walk}
             >
-              {item.text}
-            </button>
-          ))}
-        </div>,
-        document.body,
-      )}
+              {items.map((item) => (
+                <button
+                  key={item.text}
+                  type="button"
+                  role="menuitem"
+                  tabIndex={-1}
+                  className={item.danger === true ? 'menu-danger' : undefined}
+                  onClick={() => {
+                    /*
+                     * Focus goes back to the trigger before the action runs, so a menu
+                     * item that does not open a field of its own leaves the person where
+                     * they were rather than on a detached body. A rename input that mounts
+                     * with `autoFocus` takes it back a moment later.
+                     */
+                    trigger.current?.focus();
+                    setAt(undefined);
+                    item.onPick();
+                  }}
+                >
+                  {item.text}
+                </button>
+              ))}
+            </div>,
+            document.body,
+          )}
     </>
   );
 }

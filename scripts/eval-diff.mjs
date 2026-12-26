@@ -2,16 +2,18 @@
 // Compare two Moss Agent eval JSON reports (baseline vs candidate).
 // Usage: node scripts/eval-diff.mjs <baseline.json> <candidate.json>
 
-import fs from "node:fs";
+import fs from 'node:fs';
 
 const [basePath, candPath] = process.argv.slice(2);
 if (!basePath || !candPath) {
-  console.error("Usage: node scripts/eval-diff.mjs <baseline.json> <candidate.json>");
+  console.error(
+    'Usage: node scripts/eval-diff.mjs <baseline.json> <candidate.json>',
+  );
   process.exit(2);
 }
 
-const base = JSON.parse(fs.readFileSync(basePath, "utf8"));
-const cand = JSON.parse(fs.readFileSync(candPath, "utf8"));
+const base = JSON.parse(fs.readFileSync(basePath, 'utf8'));
+const cand = JSON.parse(fs.readFileSync(candPath, 'utf8'));
 
 function aggregate(report) {
   if (Array.isArray(report.aggregates) && report.aggregates.length > 0) {
@@ -19,7 +21,7 @@ function aggregate(report) {
   }
   const map = new Map();
   for (const job of report.jobs ?? []) {
-    const id = job.baseId ?? job.id.replace(/#\d+$/, "");
+    const id = job.baseId ?? job.id.replace(/#\d+$/, '');
     const list = map.get(id) ?? [];
     list.push(job);
     map.set(id, list);
@@ -47,10 +49,10 @@ const candMap = aggregate(cand);
 const ids = Array.from(new Set([...baseMap.keys(), ...candMap.keys()])).sort();
 
 const label = (r) => {
-  const m = r.model ?? "unknown model";
+  const m = r.model ?? 'unknown model';
   const sha = r.metadata?.gitCommit
-    ? `${r.metadata.gitCommit}${r.metadata.gitDirty ? "-dirty" : ""}`
-    : "unknown sha";
+    ? `${r.metadata.gitCommit}${r.metadata.gitDirty ? '-dirty' : ''}`
+    : 'unknown sha';
   return `${m} (${sha}) [${r.passed}/${r.total}]`;
 };
 
@@ -61,22 +63,22 @@ let regressions = 0;
 let fixes = 0;
 
 console.log(
-  `${"Job".padEnd(26)} ${"Base".padEnd(9)} ${"Cand".padEnd(9)} ${"Delta".padEnd(11)} ${"Steps Δ".padEnd(10)} ${"Time Δ".padEnd(10)} Status`,
+  `${'Job'.padEnd(26)} ${'Base'.padEnd(9)} ${'Cand'.padEnd(9)} ${'Delta'.padEnd(11)} ${'Steps Δ'.padEnd(10)} ${'Time Δ'.padEnd(10)} Status`,
 );
-console.log("-".repeat(88));
+console.log('-'.repeat(88));
 
 for (const id of ids) {
   const b = baseMap.get(id);
   const c = candMap.get(id);
   if (!b) {
     console.log(
-      `${id.padEnd(26)} ${"—".padEnd(9)} ${`${c.passed}/${c.runs}`.padEnd(9)} ${"new".padEnd(11)} ${"—".padEnd(10)} ${"—".padEnd(10)} NEW`,
+      `${id.padEnd(26)} ${'—'.padEnd(9)} ${`${c.passed}/${c.runs}`.padEnd(9)} ${'new'.padEnd(11)} ${'—'.padEnd(10)} ${'—'.padEnd(10)} NEW`,
     );
     continue;
   }
   if (!c) {
     console.log(
-      `${id.padEnd(26)} ${`${b.passed}/${b.runs}`.padEnd(9)} ${"—".padEnd(9)} ${"removed".padEnd(11)} ${"—".padEnd(10)} ${"—".padEnd(10)} REMOVED`,
+      `${id.padEnd(26)} ${`${b.passed}/${b.runs}`.padEnd(9)} ${'—'.padEnd(9)} ${'removed'.padEnd(11)} ${'—'.padEnd(10)} ${'—'.padEnd(10)} REMOVED`,
     );
     continue;
   }
@@ -85,19 +87,19 @@ for (const id of ids) {
   const delta = cRate - bRate;
   const stepsDelta = c.meanSteps - b.meanSteps;
   const msDelta = c.meanDurationMs - b.meanDurationMs;
-  let status = "same";
+  let status = 'same';
   if (delta < -1e-9) {
-    status = "REGRESSION";
+    status = 'REGRESSION';
     regressions++;
   } else if (delta > 1e-9) {
-    status = "FIX";
+    status = 'FIX';
     fixes++;
   }
-  const fmtSigned = (n, digits = 1, suffix = "") =>
-    `${n >= 0 ? "+" : ""}${n.toFixed(digits)}${suffix}`;
+  const fmtSigned = (n, digits = 1, suffix = '') =>
+    `${n >= 0 ? '+' : ''}${n.toFixed(digits)}${suffix}`;
 
   console.log(
-    `${id.padEnd(26)} ${`${b.passed}/${b.runs}`.padEnd(9)} ${`${c.passed}/${c.runs}`.padEnd(9)} ${fmtSigned(delta * 100, 0, "%").padEnd(11)} ${fmtSigned(stepsDelta, 1).padEnd(10)} ${fmtSigned(msDelta, 0, "ms").padEnd(10)} ${status}`,
+    `${id.padEnd(26)} ${`${b.passed}/${b.runs}`.padEnd(9)} ${`${c.passed}/${c.runs}`.padEnd(9)} ${fmtSigned(delta * 100, 0, '%').padEnd(11)} ${fmtSigned(stepsDelta, 1).padEnd(10)} ${fmtSigned(msDelta, 0, 'ms').padEnd(10)} ${status}`,
   );
 }
 

@@ -15,7 +15,10 @@
  * because a re-render per pointer move would redraw the answer that is streaming beside it.
  */
 import {useRef, useState} from 'react';
-import type {PointerEvent as ReactPointerEvent, KeyboardEvent as ReactKeyboardEvent} from 'react';
+import type {
+  PointerEvent as ReactPointerEvent,
+  KeyboardEvent as ReactKeyboardEvent,
+} from 'react';
 
 import type {PaneSide} from '@moss/core/panes';
 

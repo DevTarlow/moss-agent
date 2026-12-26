@@ -44,9 +44,7 @@ describe('Settings plugin approval prompts', () => {
     );
     expect(pluginActionLabel(modified)).toBe('Re-approve & enable');
 
-    expect(
-      pluginModifiedNotice({modified: false}),
-    ).toBeUndefined();
+    expect(pluginModifiedNotice({modified: false})).toBeUndefined();
     expect(
       pluginActionLabel({
         enabled: false,
@@ -74,13 +72,19 @@ describe('searchEndpointError', () => {
 
   it('accepts an http or https template with {query} in it', () => {
     expect(
-      searchEndpointError('https://search.example/search?q={query}&format=json'),
+      searchEndpointError(
+        'https://search.example/search?q={query}&format=json',
+      ),
     ).toBeUndefined();
-    expect(searchEndpointError('http://127.0.0.1:8888/search?q={query}')).toBeUndefined();
+    expect(
+      searchEndpointError('http://127.0.0.1:8888/search?q={query}'),
+    ).toBeUndefined();
   });
 
   it('refuses a template with nowhere to put the words', () => {
-    const problem = searchEndpointError('https://search.example/search?format=json');
+    const problem = searchEndpointError(
+      'https://search.example/search?format=json',
+    );
     expect(problem).toContain('{query}');
     expect(problem).toContain('where the words go');
   });

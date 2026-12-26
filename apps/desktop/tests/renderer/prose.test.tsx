@@ -3,7 +3,8 @@ import {describe, expect, it} from 'vitest';
 
 import {Prose} from '../../src/renderer/prose';
 
-const draw = (text: string): string => renderToStaticMarkup(<Prose text={text} />);
+const draw = (text: string): string =>
+  renderToStaticMarkup(<Prose text={text} />);
 
 /*
  * What is asserted here is the markup, and only the markup: the parsing has its own suite in
@@ -20,7 +21,9 @@ describe('an answer, drawn', () => {
 
   it('draws a list as a list, not as hyphens', () => {
     const html = draw('- one\n- two');
-    expect(html).toContain('<ul class="prose-list"><li>one</li><li>two</li></ul>');
+    expect(html).toContain(
+      '<ul class="prose-list"><li>one</li><li>two</li></ul>',
+    );
     expect(html).not.toContain('- one');
   });
 

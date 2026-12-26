@@ -82,7 +82,10 @@ export function clockTime(iso: string, locale?: string): string {
   if (!Number.isFinite(at)) {
     return '';
   }
-  return formatter('clock', locale, {hour: '2-digit', minute: '2-digit'}).format(at);
+  return formatter('clock', locale, {
+    hour: '2-digit',
+    minute: '2-digit',
+  }).format(at);
 }
 
 /**
@@ -110,7 +113,11 @@ function keyOf(day: Date): string {
  * rather than off `now - 86_400_000`, because the day the clocks go forward is 23 hours
  * long and subtraction crosses into the wrong day.
  */
-export function dayLabel(iso: string, now = Date.now(), locale?: string): string {
+export function dayLabel(
+  iso: string,
+  now = Date.now(),
+  locale?: string,
+): string {
   const at = Date.parse(iso);
   if (!Number.isFinite(at)) {
     return '';

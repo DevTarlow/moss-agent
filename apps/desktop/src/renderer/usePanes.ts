@@ -114,7 +114,9 @@ export function usePanes({
     }
     const widthOf = (selector: string): number => {
       const found = node.querySelector<HTMLElement>(selector);
-      return found === null ? 0 : Math.round(found.getBoundingClientRect().width);
+      return found === null
+        ? 0
+        : Math.round(found.getBoundingClientRect().width);
     };
     setMeasured({
       container: Math.round(node.getBoundingClientRect().width),
@@ -187,7 +189,10 @@ export function usePanes({
 
   /** A width, written where the grid reads it — no state, no render, no save. */
   const write = useCallback((side: PaneSide, width: number) => {
-    container.current?.style.setProperty(variable(side), `${Math.round(width)}px`);
+    container.current?.style.setProperty(
+      variable(side),
+      `${Math.round(width)}px`,
+    );
   }, []);
 
   /** A collapsed pane keeps its width in the document and none of it in the grid. */

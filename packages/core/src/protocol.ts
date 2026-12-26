@@ -17,12 +17,7 @@ import type {PaneSettings} from './panes.js';
 
 /** Built-in Bot avatar colors. */
 export type BotAccentColor =
-  | 'moss'
-  | 'sky'
-  | 'amber'
-  | 'rose'
-  | 'violet'
-  | 'teal';
+  'moss' | 'sky' | 'amber' | 'rose' | 'violet' | 'teal';
 
 /** How much a Bot may do without asking. */
 export type PermissionPreset = 'read-only' | 'ask-writes' | 'workspace-auto';
@@ -910,7 +905,10 @@ export interface AgentCallMap {
   /** Replaces it. Answers with what was stored. */
   'memory.set': {params: {text: string}; result: {text: string}};
   /** Lists built-in, user, and space-local plugins with live mount state. */
-  'plugins.list': {params: undefined; result: {plugins: PluginSummary[]; pluginsDir: string}};
+  'plugins.list': {
+    params: undefined;
+    result: {plugins: PluginSummary[]; pluginsDir: string};
+  };
   /** Enables or disables a plugin live (unwinding its effects cleanly). */
   'plugins.setEnabled': {
     params: {
@@ -924,7 +922,10 @@ export interface AgentCallMap {
     result: {plugins: PluginSummary[]; pluginsDir: string};
   };
   /** Re-scans plugin folders and reloads active plugins. */
-  'plugins.reload': {params: undefined; result: {plugins: PluginSummary[]; pluginsDir: string}};
+  'plugins.reload': {
+    params: undefined;
+    result: {plugins: PluginSummary[]; pluginsDir: string};
+  };
   /** Lists paired external channel bindings and registered channel adapter statuses. */
   'channels.list': {
     params: undefined;

@@ -27,7 +27,11 @@ describe('blocks', () => {
 
   it('finds a fenced block and the language it names', () => {
     const parsed = parse('Before\n```ts\nconst a = 1;\n```\nAfter');
-    expect(parsed.map((block) => block.kind)).toEqual(['paragraph', 'code', 'paragraph']);
+    expect(parsed.map((block) => block.kind)).toEqual([
+      'paragraph',
+      'code',
+      'paragraph',
+    ]);
     expect(parsed[1]).toEqual({kind: 'code', text: 'const a = 1;', lang: 'ts'});
   });
 
@@ -69,11 +73,9 @@ describe('blocks', () => {
     const parsed = parse('- one\n- two\n- three');
     const list = parsed[0];
     expect(list?.kind).toBe('list');
-    expect(list?.kind === 'list' ? list.items.map((item) => item.text) : []).toEqual([
-      'one',
-      'two',
-      'three',
-    ]);
+    expect(
+      list?.kind === 'list' ? list.items.map((item) => item.text) : [],
+    ).toEqual(['one', 'two', 'three']);
     expect(list?.kind === 'list' ? list.ordered : true).toBe(false);
   });
 
@@ -170,7 +172,9 @@ describe('inline runs', () => {
   });
 
   it('leaves arithmetic and snake_case alone', () => {
-    expect(parseInline('2 * 3 * 4')).toEqual([{kind: 'text', text: '2 * 3 * 4'}]);
+    expect(parseInline('2 * 3 * 4')).toEqual([
+      {kind: 'text', text: '2 * 3 * 4'},
+    ]);
     expect(parseInline('snake_case_name')).toEqual([
       {kind: 'text', text: 'snake_case_name'},
     ]);

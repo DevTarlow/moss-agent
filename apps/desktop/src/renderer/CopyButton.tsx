@@ -75,15 +75,7 @@ export function CopyButton({
           }, 1500);
         }}
       >
-        {icon ? (
-          copied ? (
-            <CheckIcon />
-          ) : (
-            <CopyIcon />
-          )
-        ) : (
-          label
-        )}
+        {icon ? copied ? <CheckIcon /> : <CopyIcon /> : label}
       </button>
       {/*
        * Announced either way, and drawn only where there is room for it: a glyph button

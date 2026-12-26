@@ -34,9 +34,9 @@ export class ErrorBoundary extends Component<
       <div className="note note-first" role="alert">
         <h3>This window ran into something it could not draw</h3>
         <p>
-          Nothing was lost. The conversation is a file on disk, and reloading reads it
-          back — a turn that was running when this happened is stopped rather than
-          resumed.
+          Nothing was lost. The conversation is a file on disk, and reloading
+          reads it back — a turn that was running when this happened is stopped
+          rather than resumed.
         </p>
         <p className="note-detail">
           <code>{error.message}</code>

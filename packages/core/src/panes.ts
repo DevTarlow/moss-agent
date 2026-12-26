@@ -54,7 +54,11 @@ export const CHAT_MIN_PX = 380;
  * ceiling: a window too narrow for one minimum-sized pane at least lays out the same way
  * every time, which a negative width would not.
  */
-export function paneWidth(side: PaneSide, wanted: number, room: number): number {
+export function paneWidth(
+  side: PaneSide,
+  wanted: number,
+  room: number,
+): number {
   const {min, max} = PANE_BOUNDS[side];
   const ceiling = Math.max(min, Math.min(max, Math.round(room)));
   return Math.max(min, Math.min(ceiling, Math.round(wanted)));

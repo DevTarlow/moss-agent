@@ -235,6 +235,7 @@ window mounts, a scripted turn runs through the bridge, and a reload restores th
     it had already saved, and the 6 replays of the original request that came before
     it promised none of the time — which is why the rule is a rescue rather than a
     rewrite of the turn.
+
 21. **A loop is broken in code.** The same call and arguments a third time is
     refused with a sentence that says what it already tried. The contract asks for
     this; a small model does not do it. **And the same tool failing three times is the
@@ -305,7 +306,7 @@ window mounts, a scripted turn runs through the bridge, and a reload restores th
     document through the `<meta name="color-scheme">` tag the renderer rewrites on mount and
     after every save. The second half is the one that decides colours: the stylesheet keeps
     every token once, written `light-dark(light, dark)`, and `:root:has(> head >
-    meta[name='color-scheme'])` moves `color-scheme` with the tag — so a class on the document
+meta[name='color-scheme'])` moves `color-scheme` with the tag — so a class on the document
     would be a second answer to the same question and a second copy of every colour, and
     `@media (prefers-color-scheme: light)` wrote the light palette out twice. The native half
     is what paints the frame and the scrollbars; WebKitGTK does not reliably turn that into a
@@ -328,6 +329,7 @@ window mounts, a scripted turn runs through the bridge, and a reload restores th
     that changes it — `Model steps`, `Tool calls`, `Turn timeout` — in exactly the words
     the Settings card puts beside the field. A failure that names a setting the card
     calls something else sends somebody looking for a control that is not there.
+
 26. **A suite job asserts the app's duty, and each job owns its fixture.** The eval's
     refusal job passed the second time only because it was rewritten: the first version
     asked whether the model even proposed a call outside the Space, which is a fact
@@ -370,15 +372,15 @@ window mounts, a scripted turn runs through the bridge, and a reload restores th
     from that one line.** `session.created` carries an optional `spaceId`, written once
     and never changed, so the rail files a conversation without guessing and a turn's
     tools stay in the folder it began in even after somebody clicks another space. Three
-    consequences are load bearing. The *driver* is handed that id rather than the path
+    consequences are load bearing. The _driver_ is handed that id rather than the path
     the window has selected — the engine reads it from the log, so a turn resumed after a
-    card was answered resumes in the folder the card was raised for. The *file pane's
-    subject is derived*, `the open conversation's space ?? the selected one`, so opening a
+    card was answered resumes in the folder the card was raised for. The _file pane's
+    subject is derived_, `the open conversation's space ?? the selected one`, so opening a
     conversation on the left changes the right by construction rather than by a second
     write; and a conversation that records no space is shown under its own **No folder**
     heading rather than filed under whichever space happens to be first, because the log
     does not say where it was and a rail that guessed would be answerable for the guess.
-    And *choosing a space starts a conversation in it*: a click that only moved a
+    And _choosing a space starts a conversation in it_: a click that only moved a
     highlight left the file pane showing the conversation you were reading, which is a
     click that appears to do nothing.
 
@@ -391,7 +393,7 @@ window mounts, a scripted turn runs through the bridge, and a reload restores th
     whichever project happened to be selected. Three answers to one question, and the
     one that touched files was the wrong one. The rule lives in the core rather than in
     the main process for the usual reason: a rule in the main process is a rule no test
-    can reach. Only a conversation that names *no* space inherits the selected one, which
+    can reach. Only a conversation that names _no_ space inherits the selected one, which
     is the pre-spaces rule and the one the eval's throwaway install relies on, since its
     fixture names a folder and no conversation.
 
@@ -429,7 +431,7 @@ window mounts, a scripted turn runs through the bridge, and a reload restores th
     watching. **A skill is a file the model reads with `read_file`, not a tenth tool**:
     the nine-tool rule is about schemas costing tokens in every request and giving a
     small model another thing to choose wrongly, and a listing costs a line per skill
-    instead. The notes sit *under* the rules in the instruction, never over them, or a
+    instead. The notes sit _under_ the rules in the instruction, never over them, or a
     project note saying "reply with the whole file" would undo the `edit_file` rule. A
     cap that shortened them silently is the failure to avoid: a cut note says it was cut
     and names the file to read, and a list of skills that was cut says how many it left
@@ -437,16 +439,16 @@ window mounts, a scripted turn runs through the bridge, and a reload restores th
 
 32. **The window keeps up with the turn: it follows, it folds, and it holds the
     cursor.** Three quiet failures in one place, and a booted window is the only thing
-    that can see any of them. *Following* is decided from the person's own scrolling, not
+    that can see any of them. _Following_ is decided from the person's own scrolling, not
     measured when content arrives — a streamed paragraph grows the pane by more than any
     slack between two renders, so the question "was it at the bottom" was asked after
     the growth and answered no, and the pane stopped following exactly while there was a
     stream to follow. A card still overrides the person's scroll, because a turn is
-    waiting on that answer and a card below the fold is a card nobody clicks. *Folding*:
+    waiting on that answer and a card below the fold is a card nobody clicks. _Folding_:
     this model thinks on every ordinary turn, so an open bubble is a wall of working in
     front of the answer it produced — the thought is folded and left to its own click,
     and the line is past tense with the number (`Thought for 12s`) because by the time
-    the message is stored the thinking is over. *The cursor*: the textarea used to be
+    the message is stored the thinking is over. _The cursor_: the textarea used to be
     disabled for the length of a turn, which blurs it, and Stop is a button, so pressing
     it dropped focus as well — one click back into the window per exchange, in a window
     built for going back and forth. The box stays typable while a turn runs and
@@ -493,7 +495,7 @@ window mounts, a scripted turn runs through the bridge, and a reload restores th
 
 34. **A row says what it is doing, and one of those facts is the engine's.** How many
     calls are waiting, how the newest turn ended, and when the file last moved all come
-    out of the log the rail already reads. Whether a turn is *running* cannot: `list()`
+    out of the log the rail already reads. Whether a turn is _running_ cannot: `list()`
     reads files and a running turn is not in a file, which is why `main.ts` merges
     `isRunning` into `sessions.list` and why the store says `running: false` rather than
     leaving the field to be remembered. A card in a conversation you are not looking at is
@@ -571,7 +573,7 @@ window mounts, a scripted turn runs through the bridge, and a reload restores th
     re-renders, and a conversation left open overnight would say "2h ago" about yesterday.
     The **day is said once**, by a heading over the first message of it — a date repeated
     down forty rows is one fact forty times, and a clock time with no day beside it is a
-    time from the wrong week. Only that heading's *wording* ("Today") depends on now, so the
+    time from the wrong week. Only that heading's _wording_ ("Today") depends on now, so the
     grouping is memoised on the log and the words are worked out at render; yesterday comes
     off the calendar rather than off `now - 86_400_000`, because the day the clocks go
     forward is 23 hours long. And the shape is the **locale's**: the app places a time,
@@ -659,7 +661,7 @@ window mounts, a scripted turn runs through the bridge, and a reload restores th
     were in four of them, and every result came back as `@font-face` rules or three lines
     of A–Z navigation, because the first sixty-four kilobytes of a page is scripts, styles
     and base64 fonts. So the read ceiling is 256 KB, the text is cleaned from all of it,
-    and `readLimitBytes` caps the *text* afterwards — context cost unchanged, page
+    and `readLimitBytes` caps the _text_ afterwards — context cost unchanged, page
     recovered. Two rules make truncation safe rather than merely bigger. A block cut
     mid-`<script>` has an opener and no closer, so the pair rule cannot match it and its
     own body would be read as page text: an unclosed chrome block is dropped to the end of
@@ -684,7 +686,7 @@ window mounts, a scripted turn runs through the bridge, and a reload restores th
     it, which is why the job below had to count a search result as evidence.
 
 40. **A new conversation's id is named before its turn runs, and the window adopts it
-    the moment it hears it.** `turn.start` answers when the turn is *over*, so the window
+    the moment it hears it.** `turn.start` answers when the turn is _over_, so the window
     used to learn which conversation its message had landed in at the end of the first
     turn — and until then the header said "New conversation" over a transcript saying
     nothing had been said, while every event of that turn arrived for an id the window
@@ -726,7 +728,7 @@ window mounts, a scripted turn runs through the bridge, and a reload restores th
     only opens at the start of a word — so `2 * 3 * 4` and `snake_case_name` survive, which
     are the two cases a model writing about code hits constantly.
 
-    **A link does not navigate this window.** The window *is* the app, and a page in its
+    **A link does not navigate this window.** The window _is_ the app, and a page in its
     place is the end of the conversation with no way back; `app.openExternal` in the main
     process is the only thing that opens an address, and it accepts `http` and `https` and
     nothing else, because a scheme is a program the operating system may run. The renderer
@@ -755,7 +757,7 @@ window mounts, a scripted turn runs through the bridge, and a reload restores th
     **A width is measured, never recomputed.** `usePanes` asks the drawn pane how wide it is.
     The first version derived the number from the document, which meant two answers to one
     question the first time a container query fired — and a stale one was a real bug: the
-    inspector's ceiling came from the rail's width *before* a reset, so a 40px drag produced
+    inspector's ceiling came from the rail's width _before_ a reset, so a 40px drag produced
     26px and looked like a sign error. The measurement is refreshed on the container's
     resize and on every change that moves a pane without moving the container — an open, a
     close, a commit, a reset — but never on a drag frame.
@@ -813,34 +815,34 @@ window mounts, a scripted turn runs through the bridge, and a reload restores th
 
 Each phase ends in something you can look at, and one commit.
 
-| #   | Phase                                             | State |
-| --- | ------------------------------------------------- | ----- |
-| 0   | Clear the ground: the tree, a window, the bridge  | done  |
-| 1   | The turn machine, against a scripted driver       | done  |
-| 2   | The real model: probe, streaming, reasoning       | done  |
-| 3   | Tools and the approval round trip                 | done  |
-| 4   | The prompt, tuned for this model                  | done  |
-| 5   | Context discipline: real token counts, compaction | done  |
-| 6   | A real app: journeys, packaging, this guide       | done  |
-| 7   | Read and context limits follow the window         | done  |
-| 8   | Sampling from a profile, or none at all           | done  |
-| 9   | The setup card: what only the person can fix      | done  |
-| 10  | One settings screen, memory included              | done  |
-| 11  | A scored eval suite                               | done  |
-| 12  | Spaces: a rail of folders, and files beside it    | done  |
-| 13  | A space's notes and skills, read and never written | done |
-| 14  | The cog, and a settings screen that is findable   | done  |
-| 15  | Focus, contrast, and a sheet that is a dialog     | done  |
-| 16  | What a token costs, and how an answer is drawn    | done  |
-| 17  | The platform's own controls, and the menu         | done  |
-| 18  | Hardening: checkpoints, steer, recovery, Plan mode | done |
-| 19  | Cordis-inspired plugin kernel, policy & channels   | done |
-| 20  | Multi-endpoint model pool & extensible profiles    | done |
-| 21  | Specialist bots, layered memory, ask_user & panel  | done |
-| 22  | Bot-to-bot collaboration & Team Rooms (plugin-team)| done |
-| 23  | First-party opt-in plugins (shell, web, MCP, schedules, Discord) | done |
-| 24  | UI polish: Command Palette (Ctrl+K), search, file preview, skill capture | done |
-| 25  | A search that says which failure it had, a stuck tool stopped, a spent budget answered | done |
+| #   | Phase                                                                                  | State |
+| --- | -------------------------------------------------------------------------------------- | ----- |
+| 0   | Clear the ground: the tree, a window, the bridge                                       | done  |
+| 1   | The turn machine, against a scripted driver                                            | done  |
+| 2   | The real model: probe, streaming, reasoning                                            | done  |
+| 3   | Tools and the approval round trip                                                      | done  |
+| 4   | The prompt, tuned for this model                                                       | done  |
+| 5   | Context discipline: real token counts, compaction                                      | done  |
+| 6   | A real app: journeys, packaging, this guide                                            | done  |
+| 7   | Read and context limits follow the window                                              | done  |
+| 8   | Sampling from a profile, or none at all                                                | done  |
+| 9   | The setup card: what only the person can fix                                           | done  |
+| 10  | One settings screen, memory included                                                   | done  |
+| 11  | A scored eval suite                                                                    | done  |
+| 12  | Spaces: a rail of folders, and files beside it                                         | done  |
+| 13  | A space's notes and skills, read and never written                                     | done  |
+| 14  | The cog, and a settings screen that is findable                                        | done  |
+| 15  | Focus, contrast, and a sheet that is a dialog                                          | done  |
+| 16  | What a token costs, and how an answer is drawn                                         | done  |
+| 17  | The platform's own controls, and the menu                                              | done  |
+| 18  | Hardening: checkpoints, steer, recovery, Plan mode                                     | done  |
+| 19  | Cordis-inspired plugin kernel, policy & channels                                       | done  |
+| 20  | Multi-endpoint model pool & extensible profiles                                        | done  |
+| 21  | Specialist bots, layered memory, ask_user & panel                                      | done  |
+| 22  | Bot-to-bot collaboration & Team Rooms (plugin-team)                                    | done  |
+| 23  | First-party opt-in plugins (shell, web, MCP, schedules, Discord)                       | done  |
+| 24  | UI polish: Command Palette (Ctrl+K), search, file preview, skill capture               | done  |
+| 25  | A search that says which failure it had, a stuck tool stopped, a spent budget answered | done  |
 
 ## The loop
 
@@ -897,7 +899,7 @@ that survived it as findings rather than as a check.
 
 **Commit when the task is done.** One commit per task, carrying the README and this file,
 because a change a person can see is not finished until they say so. A task that
-*replaces* a component rather than adding one cannot be split into two commits that both
+_replaces_ a component rather than adding one cannot be split into two commits that both
 build — the second deletes what the first added — so it is one commit. A large commit
 that builds beats a small one that does not.
 
