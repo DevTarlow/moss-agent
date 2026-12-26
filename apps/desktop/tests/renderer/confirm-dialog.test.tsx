@@ -3,7 +3,10 @@ import {act} from 'react';
 import {createRoot, type Root} from 'react-dom/client';
 import {afterEach, beforeAll, describe, expect, it, vi} from 'vitest';
 
-import {ConfirmDialog, type ConfirmRequest} from '../../src/renderer/ConfirmDialog';
+import {
+  ConfirmDialog,
+  type ConfirmRequest,
+} from '../../src/renderer/ConfirmDialog';
 
 (globalThis as {IS_REACT_ACT_ENVIRONMENT?: boolean}).IS_REACT_ACT_ENVIRONMENT =
   true;
@@ -69,7 +72,7 @@ describe('ConfirmDialog', () => {
   const baseRequest: ConfirmRequest = {
     id: 1,
     title: 'Delete "hello"?',
-    path: '/home/tarlow/.local/share/Moss Agent Dev/sessions/abc.jsonl',
+    path: '/tmp/moss-test/sessions/abc.jsonl',
     notes: [
       'The conversation and everything said in it are removed for good. There is no bin to get it back from — "Archive" hides it instead and keeps the file.',
     ],

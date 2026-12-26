@@ -1,10 +1,11 @@
-import {useEffect, useState} from 'react';
+import {useEffect, useRef, useState} from 'react';
 import type {KeyboardEvent as ReactKeyboardEvent} from 'react';
 
 import type {
   BotProfile,
   PermissionPreset,
   PluginSummary,
+  SamplingMode,
   Settings,
 } from '@moss/core';
 
@@ -19,12 +20,17 @@ type InspectorTab = 'files' | 'bot' | 'activity';
  */
 export function InspectorPane({
   agent,
+  refreshKey = 0,
   onMentionFile,
 }: {
   agent: Agent;
+  refreshKey?: number;
   onMentionFile?: (relativePath: string) => void;
 }) {
   const [tab, setTab] = useState<InspectorTab>('files');
+  const tabRefs = useRef<
+    Partial<Record<InspectorTab, HTMLButtonElement | null>>
+  >({});
   const activeSession = agent.sessions.find((s) => s.id === agent.selectedId);
   const isRoom = activeSession?.kind === 'room';
   const activeBot = agent.bots.find((bot) => bot.id === agent.shownBotId);
@@ -39,7 +45,9 @@ export function InspectorPane({
         event.key === 'ArrowRight'
           ? (idx + 1) % tabs.length
           : (idx - 1 + tabs.length) % tabs.length;
-      setTab(tabs[next] ?? 'files');
+      const nextTab = tabs[next] ?? 'files';
+      setTab(nextTab);
+      tabRefs.current[nextTab]?.focus();
     }
   };
 
@@ -52,6 +60,9 @@ export function InspectorPane({
         onKeyDown={onTabKeyDown}
       >
         <button
+          ref={(el) => {
+            tabRefs.current.files = el;
+          }}
           type="button"
           role="tab"
           id="tab-files"
@@ -68,6 +79,9 @@ export function InspectorPane({
           Files
         </button>
         <button
+          ref={(el) => {
+            tabRefs.current.bot = el;
+          }}
           type="button"
           role="tab"
           id="tab-bot"
@@ -84,6 +98,9 @@ export function InspectorPane({
           {isRoom ? 'Room' : (activeBot?.name ?? 'Bot')}
         </button>
         <button
+          ref={(el) => {
+            tabRefs.current.activity = el;
+          }}
           type="button"
           role="tab"
           id="tab-activity"
@@ -137,7 +154,12 @@ export function InspectorPane({
           ) : activeBot === undefined ? (
             <p className="empty">Loading bot profile…</p>
           ) : (
-            <BotPanel key={activeBot.id} agent={agent} bot={activeBot} />
+            <BotPanel
+              key={activeBot.id}
+              agent={agent}
+              bot={activeBot}
+              refreshKey={refreshKey}
+            />
           )}
         </div>
       )}
@@ -159,6 +181,7 @@ function RoomPanel({
   const [memDraft, setMemDraft] = useState('');
   const [memPath, setMemPath] = useState('');
   const [saved, setSaved] = useState<string>();
+  const [errorNote, setErrorNote] = useState<string>();
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
@@ -221,11 +244,17 @@ function RoomPanel({
             onClick={() => {
               setBusy(true);
               setSaved(undefined);
+              setErrorNote(undefined);
               void agent
                 .setRoomMemory(sessionId, memDraft)
                 .then((res) => {
                   setMemDraft(res.text);
                   setSaved('Room memory saved.');
+                })
+                .catch((error: unknown) => {
+                  setErrorNote(
+                    error instanceof Error ? error.message : String(error),
+                  );
                 })
                 .finally(() => {
                   setBusy(false);
@@ -245,12 +274,22 @@ function RoomPanel({
             {saved}
           </p>
         )}
+        {errorNote === undefined ? null : (
+          <p className="status-bad" role="alert">
+            {errorNote}
+          </p>
+        )}
       </div>
     </div>
   );
 }
 
-function ActivityPanel({agent}: {agent: Agent}) {
+export function ActivityPanel({agent}: {agent: Agent}) {
+  const [driftConfirm, setDriftConfirm] = useState<{
+    checkpointId: string;
+    message: string;
+  }>();
+  const [errorNote, setErrorNote] = useState<string>();
   const handoffs = agent.events.filter((e) => e.type === 'bot.handoff');
   const checkpoints = agent.events.filter(
     (e) => e.type === 'checkpoint.created',
@@ -290,12 +329,18 @@ function ActivityPanel({agent}: {agent: Agent}) {
 
       <div className="bot-memory-section">
         <h3 className="inspector-heading">File checkpoints</h3>
+        {errorNote === undefined ? null : (
+          <p className="status-bad" role="alert">
+            {errorNote}
+          </p>
+        )}
         {checkpoints.length === 0 ? (
           <p className="status-quiet">No file checkpoints recorded yet.</p>
         ) : (
           <ul className="space-plain">
             {[...checkpoints].reverse().map((c) => {
               const undone = reverted.has(c.checkpointId);
+              const confirming = driftConfirm?.checkpointId === c.checkpointId;
               return (
                 <li key={c.id}>
                   <span className="space-plain-name">{c.tool}</span>
@@ -307,12 +352,73 @@ function ActivityPanel({agent}: {agent: Agent}) {
                       type="button"
                       className="button-quiet"
                       onClick={() => {
-                        void agent.undoCheckpoint(c.checkpointId);
+                        setErrorNote(undefined);
+                        void agent
+                          .undoCheckpoint(c.checkpointId)
+                          .then((res) => {
+                            if (!res.ok && res.drifted === true) {
+                              setDriftConfirm({
+                                checkpointId: c.checkpointId,
+                                message:
+                                  res.message ??
+                                  'This file changed since the edit. Undo anyway?',
+                              });
+                            } else if (!res.ok && res.message !== undefined) {
+                              setErrorNote(res.message);
+                            }
+                          })
+                          .catch((error: unknown) => {
+                            setErrorNote(
+                              error instanceof Error
+                                ? error.message
+                                : String(error),
+                            );
+                          });
                       }}
                     >
                       Undo
                     </button>
                   )}
+                  {confirming && driftConfirm !== undefined ? (
+                    <div className="card" role="alert">
+                      <p className="card-question">{driftConfirm.message}</p>
+                      <div className="card-actions">
+                        <button
+                          type="button"
+                          className="button-primary"
+                          onClick={() => {
+                            const targetId = driftConfirm.checkpointId;
+                            setDriftConfirm(undefined);
+                            void agent
+                              .undoCheckpoint(targetId, true)
+                              .then((res) => {
+                                if (!res.ok && res.message !== undefined) {
+                                  setErrorNote(res.message);
+                                }
+                              })
+                              .catch((error: unknown) => {
+                                setErrorNote(
+                                  error instanceof Error
+                                    ? error.message
+                                    : String(error),
+                                );
+                              });
+                          }}
+                        >
+                          Undo anyway
+                        </button>
+                        <button
+                          type="button"
+                          className="button-quiet"
+                          onClick={() => {
+                            setDriftConfirm(undefined);
+                          }}
+                        >
+                          Keep current file
+                        </button>
+                      </div>
+                    </div>
+                  ) : null}
                 </li>
               );
             })}
@@ -323,13 +429,24 @@ function ActivityPanel({agent}: {agent: Agent}) {
   );
 }
 
-function BotPanel({agent, bot}: {agent: Agent; bot: BotProfile}) {
+function BotPanel({
+  agent,
+  bot,
+  refreshKey,
+}: {
+  agent: Agent;
+  bot: BotProfile;
+  refreshKey: number;
+}) {
   const [name, setName] = useState(bot.name);
   const [role, setRole] = useState(bot.role);
   const [instructions, setInstructions] = useState(bot.instructions);
   const [preset, setPreset] = useState<PermissionPreset>(bot.permissionPreset);
   const [endpointId, setEndpointId] = useState(bot.endpointId ?? '');
   const [samplingMode, setSamplingMode] = useState(bot.samplingMode ?? '');
+  const [profileModes, setProfileModes] = useState<
+    Readonly<Record<string, SamplingMode>>
+  >({});
   const [enabledPlugins, setEnabledPlugins] = useState<string[]>(
     bot.enabledPlugins ?? [],
   );
@@ -338,6 +455,7 @@ function BotPanel({agent, bot}: {agent: Agent; bot: BotProfile}) {
   const [memPath, setMemPath] = useState('');
   const [settingsDoc, setSettingsDoc] = useState<Settings>();
   const [savedNote, setSavedNote] = useState<string>();
+  const [errorNote, setErrorNote] = useState<string>();
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
@@ -346,14 +464,21 @@ function BotPanel({agent, bot}: {agent: Agent; bot: BotProfile}) {
       agent.getBotMemory(bot.id),
       agent.settings(),
       agent.listPlugins(),
+      agent.setupReport().catch(() => undefined),
     ]).then(
-      ([mem, doc, plugs]) => {
+      ([mem, doc, plugs, report]) => {
         if (cancelled) return;
         setMemDraft(mem.text);
         setMemPath(mem.path);
         setSettingsDoc(doc);
+        setProfileModes(report?.profile?.modes ?? {});
         setAvailablePlugins(
-          plugs.plugins.filter((p) => p.enabled && p.name !== 'plugin-discord' && p.name !== 'plugin-schedules'),
+          plugs.plugins.filter(
+            (p) =>
+              p.enabled &&
+              p.name !== 'plugin-discord' &&
+              p.name !== 'plugin-schedules',
+          ),
         );
       },
       () => undefined,
@@ -361,11 +486,19 @@ function BotPanel({agent, bot}: {agent: Agent; bot: BotProfile}) {
     return () => {
       cancelled = true;
     };
-  }, [agent.getBotMemory, agent.settings, agent.listPlugins, bot.id]);
+  }, [
+    agent.getBotMemory,
+    agent.settings,
+    agent.listPlugins,
+    agent.setupReport,
+    bot.id,
+    refreshKey,
+  ]);
 
   const saveProfile = async (): Promise<void> => {
     setBusy(true);
     setSavedNote(undefined);
+    setErrorNote(undefined);
     try {
       await agent.updateBot(bot.id, {
         name,
@@ -377,6 +510,8 @@ function BotPanel({agent, bot}: {agent: Agent; bot: BotProfile}) {
         enabledPlugins,
       });
       setSavedNote('Bot profile saved.');
+    } catch (error) {
+      setErrorNote(error instanceof Error ? error.message : String(error));
     } finally {
       setBusy(false);
     }
@@ -385,10 +520,13 @@ function BotPanel({agent, bot}: {agent: Agent; bot: BotProfile}) {
   const saveMemory = async (): Promise<void> => {
     setBusy(true);
     setSavedNote(undefined);
+    setErrorNote(undefined);
     try {
       const stored = await agent.setBotMemory(bot.id, memDraft);
       setMemDraft(stored.text);
       setSavedNote('Bot memory saved.');
+    } catch (error) {
+      setErrorNote(error instanceof Error ? error.message : String(error));
     } finally {
       setBusy(false);
     }
@@ -470,21 +608,32 @@ function BotPanel({agent, bot}: {agent: Agent; bot: BotProfile}) {
         </label>
       ) : null}
 
-      <label className="field">
-        <span>Sampling mode</span>
-        <select
-          className="field-input"
-          value={samplingMode}
-          onChange={(event) => {
-            setSamplingMode(event.target.value);
-          }}
-        >
-          <option value="">Inherit default</option>
-          <option value="thinking">Thinking</option>
-          <option value="creative">Creative</option>
-          <option value="direct">Direct</option>
-        </select>
-      </label>
+      {Object.keys(profileModes).length > 0 || samplingMode.length > 0 ? (
+        <label className="field">
+          <span>Sampling mode</span>
+          <select
+            className="field-input"
+            value={samplingMode}
+            onChange={(event) => {
+              setSamplingMode(event.target.value);
+            }}
+          >
+            <option value="">Inherit default</option>
+            {Object.entries(profileModes).map(([key, entry]) => (
+              <option key={key} value={key}>
+                {entry.label}
+              </option>
+            ))}
+            {samplingMode.length > 0 &&
+            !Object.prototype.hasOwnProperty.call(
+              profileModes,
+              samplingMode,
+            ) ? (
+              <option value={samplingMode}>{samplingMode}</option>
+            ) : null}
+          </select>
+        </label>
+      ) : null}
 
       <label className="field">
         <span>Instructions</span>
@@ -589,6 +738,11 @@ function BotPanel({agent, bot}: {agent: Agent; bot: BotProfile}) {
       {savedNote === undefined ? null : (
         <p className="status-quiet" role="status">
           {savedNote}
+        </p>
+      )}
+      {errorNote === undefined ? null : (
+        <p className="status-bad" role="alert">
+          {errorNote}
         </p>
       )}
     </div>

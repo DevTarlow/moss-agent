@@ -44,12 +44,13 @@ export function applyThemeMeta(theme?: Settings['theme']): void {
   if (typeof document === 'undefined') {
     return;
   }
-  const meta = document.querySelector<HTMLMetaElement>('meta[name="color-scheme"]');
+  const meta = document.querySelector<HTMLMetaElement>(
+    'meta[name="color-scheme"]',
+  );
   if (meta === null) {
     return;
   }
-  meta.content =
-    theme === 'light' || theme === 'dark' ? theme : 'dark light';
+  meta.content = theme === 'light' || theme === 'dark' ? theme : 'dark light';
 }
 
 /**
@@ -75,7 +76,10 @@ export function useAgent() {
   const [interrupted, setInterrupted] = useState(false);
   const [planMode, setPlanMode] = useState(false);
   const [live, setLive] = useState<Live>(NO_LIVE);
-  const [running, setRunning] = useState(false);
+  const [runningBySession, setRunningBySession] = useState<
+    Record<string, boolean>
+  >({});
+  const [draftRunning, setDraftRunning] = useState(false);
   const [problem, setProblem] = useState<string>();
   const [model, setModel] = useState<ModelStatus>();
   const [spaces, setSpaces] = useState<SpacesInfo>({spaces: []});
@@ -100,7 +104,20 @@ export function useAgent() {
 
   /** The listener is registered once, so it reads the selection from a ref. */
   const selected = useRef<string | undefined>(undefined);
+  const openSeq = useRef(0);
+  const draftRunningRef = useRef(false);
+  const adoptedDuringSendRef = useRef<string | undefined>(undefined);
   const seen = useRef<Set<string>>(new Set());
+
+  const setRunningFor = useCallback((sessionId: string, next: boolean) => {
+    setRunningBySession((prev) =>
+      (prev[sessionId] === true) === next ? prev : {...prev, [sessionId]: next},
+    );
+  }, []);
+
+  const clearProblem = useCallback(() => {
+    setProblem(undefined);
+  }, []);
   const infoRef = useRef(info);
   const sessionsRef = useRef(sessions);
   const spacesRef = useRef(spaces);
@@ -237,24 +254,35 @@ export function useAgent() {
     }
   }, []);
 
-  const open = useCallback(async (sessionId: string) => {
-    try {
-      const transcript = await callTauri('sessions.get', {sessionId});
-      seen.current = new Set(transcript.events.map((event) => event.id));
-      selected.current = sessionId;
-      setSelectedId(sessionId);
-      setEvents(transcript.events);
-      setGates(transcript.pendingGates);
-      setQuestions(transcript.pendingQuestions ?? []);
-      setInterrupted(transcript.interrupted === true);
-      resetLive();
-      setProblem(undefined);
-    } catch (error) {
-      setProblem(String((error as Error).message));
-    }
-  }, []);
+  const open = useCallback(
+    async (sessionId: string) => {
+      const reqId = ++openSeq.current;
+      try {
+        const transcript = await callTauri('sessions.get', {sessionId});
+        if (openSeq.current !== reqId) {
+          return;
+        }
+        seen.current = new Set(transcript.events.map((event) => event.id));
+        selected.current = sessionId;
+        setSelectedId(sessionId);
+        setEvents(transcript.events);
+        setGates(transcript.pendingGates);
+        setQuestions(transcript.pendingQuestions ?? []);
+        setInterrupted(transcript.interrupted === true);
+        setRunningFor(sessionId, transcript.running);
+        resetLive();
+        setProblem(undefined);
+      } catch (error) {
+        if (openSeq.current === reqId) {
+          setProblem(String((error as Error).message));
+        }
+      }
+    },
+    [setRunningFor],
+  );
 
   const startNew = useCallback(() => {
+    openSeq.current += 1;
     selected.current = undefined;
     seen.current = new Set();
     setSelectedId(undefined);
@@ -286,12 +314,15 @@ export function useAgent() {
         () => undefined,
       );
       // The badge: one probe at launch, then only when the address changes.
-      void callTauri('model.status', undefined).then((first) => {
-        setModel(first);
-        if (!first.ok) {
-          void loadStart();
-        }
-      }, () => undefined);
+      void callTauri('model.status', undefined).then(
+        (first) => {
+          setModel(first);
+          if (!first.ok) {
+            void loadStart();
+          }
+        },
+        () => undefined,
+      );
       void callTauri('spaces.list', undefined).then(setSpaces, () => undefined);
       void callTauri('bots.list', undefined).then(
         (res) => {
@@ -352,6 +383,7 @@ export function useAgent() {
         if (selected.current !== undefined) {
           return;
         }
+        openSeq.current += 1;
         selected.current = event.sessionId;
         seen.current = new Set();
         setSelectedId(event.sessionId);
@@ -359,7 +391,29 @@ export function useAgent() {
         setGates([]);
         setQuestions([]);
         setInterrupted(false);
+        if (draftRunningRef.current) {
+          adoptedDuringSendRef.current = event.sessionId;
+          draftRunningRef.current = false;
+          setDraftRunning(false);
+          setRunningFor(event.sessionId, true);
+        }
         return;
+      }
+      if (event.type === 'turn.delta') {
+        setRunningFor(event.sessionId, true);
+      } else {
+        const storedType = event.event.type;
+        if (storedType === 'turn.started') {
+          setRunningFor(event.sessionId, true);
+        } else if (
+          storedType === 'turn.completed' ||
+          storedType === 'turn.failed' ||
+          storedType === 'turn.aborted' ||
+          storedType === 'approval.requested' ||
+          storedType === 'question.requested'
+        ) {
+          setRunningFor(event.sessionId, false);
+        }
       }
       if (event.sessionId !== selected.current) {
         return;
@@ -410,19 +464,30 @@ export function useAgent() {
           stored,
         ]);
       }
-      if (stored.type === 'question.answered' || stored.type === 'tool.result') {
+      if (
+        stored.type === 'question.answered' ||
+        stored.type === 'tool.result'
+      ) {
         setQuestions((previous) =>
           previous.filter((q) => q.callId !== stored.callId),
         );
       }
     });
-  }, [refresh]);
+  }, [refresh, setRunningFor]);
 
   const send = useCallback(
     async (text: string, modeOverride?: TurnMode) => {
+      const targetSession = selected.current;
+      let startedSessionId: string | undefined;
+      adoptedDuringSendRef.current = undefined;
       setProblem(undefined);
       setInterrupted(false);
-      setRunning(true);
+      if (targetSession === undefined) {
+        draftRunningRef.current = true;
+        setDraftRunning(true);
+      } else {
+        setRunningFor(targetSession, true);
+      }
       const mode: TurnMode = modeOverride ?? (planMode ? 'plan' : 'normal');
       try {
         /*
@@ -432,16 +497,15 @@ export function useAgent() {
          * is why nothing is sent for it.
          */
         const started = await callTauri('turn.start', {
-          ...(selected.current === undefined
-            ? {}
-            : {sessionId: selected.current}),
-          ...(selected.current === undefined && spaces.activeId !== undefined
+          ...(targetSession === undefined ? {} : {sessionId: targetSession}),
+          ...(targetSession === undefined && spaces.activeId !== undefined
             ? {spaceId: spaces.activeId}
             : {}),
-          ...(selected.current === undefined ? {botId: activeBotId} : {}),
+          ...(targetSession === undefined ? {botId: activeBotId} : {}),
           mode,
           text,
         });
+        startedSessionId = started.sessionId;
         /*
          * The conversation was already adopted while it ran — `session.opened` arrives
          * before the turn's first event — so this is the fallback for a window that
@@ -456,10 +520,19 @@ export function useAgent() {
       } catch (error) {
         setProblem(String((error as Error).message));
       } finally {
-        setRunning(false);
+        const resolvedId =
+          targetSession ?? startedSessionId ?? adoptedDuringSendRef.current;
+        if (resolvedId !== undefined) {
+          setRunningFor(resolvedId, false);
+        }
+        if (targetSession === undefined) {
+          draftRunningRef.current = false;
+          setDraftRunning(false);
+        }
+        adoptedDuringSendRef.current = undefined;
       }
     },
-    [activeBotId, open, planMode, refresh, spaces.activeId],
+    [activeBotId, open, planMode, refresh, setRunningFor, spaces.activeId],
   );
 
   const answerQuestion = useCallback(
@@ -468,7 +541,7 @@ export function useAgent() {
       if (sessionId === undefined) {
         return;
       }
-      setRunning(true);
+      setRunningFor(sessionId, true);
       try {
         await callTauri('turn.answerQuestion', {
           sessionId,
@@ -478,11 +551,11 @@ export function useAgent() {
       } catch (error) {
         setProblem(String((error as Error).message));
       } finally {
-        setRunning(false);
+        setRunningFor(sessionId, false);
         await refresh();
       }
     },
-    [refresh],
+    [refresh, setRunningFor],
   );
 
   const steer = useCallback(async (text: string) => {
@@ -546,17 +619,17 @@ export function useAgent() {
       if (sessionId === undefined) {
         return;
       }
-      setRunning(true);
+      setRunningFor(sessionId, true);
       try {
         await callTauri('turn.approve', {sessionId, callId, confirmed});
       } catch (error) {
         setProblem(String((error as Error).message));
       } finally {
-        setRunning(false);
+        setRunningFor(sessionId, false);
         await refresh();
       }
     },
-    [refresh],
+    [refresh, setRunningFor],
   );
 
   /**
@@ -877,8 +950,7 @@ export function useAgent() {
     [open, refresh],
   );
   const getRoomMemory = useCallback(
-    async (sessionId: string) =>
-      callTauri('rooms.memoryGet', {sessionId}),
+    async (sessionId: string) => callTauri('rooms.memoryGet', {sessionId}),
     [],
   );
   const setRoomMemory = useCallback(
@@ -897,9 +969,7 @@ export function useAgent() {
   const renameSession = useCallback(
     async (sessionId: string, title: string) => {
       try {
-        setSessions(
-          await callTauri('sessions.rename', {sessionId, title}),
-        );
+        setSessions(await callTauri('sessions.rename', {sessionId, title}));
       } catch (error) {
         setProblem(String((error as Error).message));
       }
@@ -1013,6 +1083,10 @@ export function useAgent() {
     spaces.activeId;
   const shownBotId =
     sessions.find((session) => session.id === selectedId)?.botId ?? activeBotId;
+  const running =
+    selectedId !== undefined
+      ? runningBySession[selectedId] === true
+      : draftRunning;
 
   return {
     info,
@@ -1031,6 +1105,7 @@ export function useAgent() {
     live,
     running,
     problem,
+    clearProblem,
     model,
     startServer,
     retryModel,

@@ -5,6 +5,51 @@ import type {FilePreview, SpaceTree} from '@moss/core';
 import {RefreshIcon} from './icons';
 import type {Agent} from './useAgent';
 
+function normalizePathForRel(raw: string): string {
+  const slashed = raw.replace(/\\/g, '/');
+  // Strip Rust's Windows canonicalize() extended-length prefix (`\\?\`).
+  const unprefixed = slashed.startsWith('//?/') ? slashed.slice(4) : slashed;
+  return unprefixed.replace(/\/+$/g, '');
+}
+
+function joinChildPath(parent: string, name: string): string {
+  const sep = parent.includes('\\') && !parent.includes('/') ? '\\' : '/';
+  return parent.endsWith('/') || parent.endsWith('\\')
+    ? `${parent}${name}`
+    : `${parent}${sep}${name}`;
+}
+
+/**
+ * Compute a forward-slash relative path inside a Space, handling Windows backslashes,
+ * `\\?\` extended-length prefixes, and symlinked/canonicalized Space roots.
+ */
+export function relativeSpacePath(
+  childPath: string,
+  spaceRoot: string,
+  canonicalRoot?: string,
+): string {
+  const normChild = normalizePathForRel(childPath);
+  const roots = [canonicalRoot, spaceRoot].filter(
+    (r): r is string => r !== undefined && r.length > 0,
+  );
+  for (const root of roots) {
+    const normRoot = normalizePathForRel(root);
+    if (normRoot.length === 0) {
+      continue;
+    }
+    const prefix = `${normRoot}/`;
+    const isWinDrive = /^[a-zA-Z]:\//.test(normRoot);
+    if (isWinDrive) {
+      if (normChild.toLowerCase().startsWith(prefix.toLowerCase())) {
+        return normChild.slice(prefix.length);
+      }
+    } else if (normChild.startsWith(prefix)) {
+      return normChild.slice(prefix.length);
+    }
+  }
+  return normChild;
+}
+
 /** One row's left edge, by depth: a tree reads by its indentation and nothing else. */
 const indent = (depth: number) => ({
   paddingLeft: `${String(8 + depth * 12)}px`,
@@ -210,6 +255,7 @@ export function FilesPane({
             <Branch
               spaceId={active.id}
               spaceRoot={active.path}
+              canonicalRoot={nodes[`${active.id}:`]?.path}
               request=""
               depth={0}
               nodes={nodes}
@@ -221,7 +267,11 @@ export function FilesPane({
             />
           </div>
           {preview !== undefined || previewLoading ? (
-            <div className="file-preview" role="region" aria-label="File preview">
+            <div
+              className="file-preview"
+              role="region"
+              aria-label="File preview"
+            >
               <div className="file-preview-head">
                 <span className="file-preview-path" title={preview?.path ?? ''}>
                   {preview?.path ?? 'Loading…'}
@@ -260,7 +310,9 @@ export function FilesPane({
                 </p>
               ) : preview !== undefined ? (
                 <>
-                  <pre className="file-preview-body">{preview.text || '(empty file)'}</pre>
+                  <pre className="file-preview-body">
+                    {preview.text || '(empty file)'}
+                  </pre>
                   {preview.truncated ? (
                     <p className="space-quiet">
                       Showing first 16 KB of {String(preview.bytes)} bytes.
@@ -292,6 +344,7 @@ export function FilesPane({
 function Branch({
   spaceId,
   spaceRoot,
+  canonicalRoot,
   request,
   depth,
   nodes,
@@ -301,6 +354,7 @@ function Branch({
 }: {
   spaceId: string;
   spaceRoot: string;
+  canonicalRoot?: string;
   request: string;
   depth: number;
   nodes: Record<string, SpaceTree>;
@@ -335,10 +389,8 @@ function Branch({
   return (
     <ul className="space-branch">
       {tree.entries.map((entry) => {
-        const child =
-          request.length === 0
-            ? `${tree.path}/${entry.name}`
-            : `${request}/${entry.name}`;
+        const base = request.length === 0 ? tree.path : request;
+        const child = joinChildPath(base, entry.name);
         const expanded = entry.dir && open[`${spaceId}:${child}`] === true;
         return (
           <li key={entry.name}>
@@ -353,7 +405,9 @@ function Branch({
                     type="button"
                     className="space-twisty"
                     aria-expanded={expanded}
-                    aria-label={expanded ? 'Fold this folder' : 'Open this folder'}
+                    aria-label={
+                      expanded ? 'Fold this folder' : 'Open this folder'
+                    }
                     onClick={() => {
                       void onToggle(spaceId, child);
                     }}
@@ -371,13 +425,9 @@ function Branch({
                     type="button"
                     className="space-leaf-name space-leaf-button"
                     onClick={() => {
-                      const prefix = spaceRoot.endsWith('/')
-                        ? spaceRoot
-                        : `${spaceRoot}/`;
-                      const rel = child.startsWith(prefix)
-                        ? child.slice(prefix.length)
-                        : child;
-                      onSelectFile(rel);
+                      onSelectFile(
+                        relativeSpacePath(child, spaceRoot, canonicalRoot),
+                      );
                     }}
                   >
                     {entry.name}
@@ -389,6 +439,7 @@ function Branch({
               <Branch
                 spaceId={spaceId}
                 spaceRoot={spaceRoot}
+                canonicalRoot={canonicalRoot}
                 request={child}
                 depth={depth + 1}
                 nodes={nodes}

@@ -305,10 +305,14 @@ export function CommandPalette({
     setActiveIndex(0);
   }, [query, searchHits.length]);
 
-  const onInputKeyDown = (event: ReactKeyboardEvent<HTMLInputElement>): void => {
+  const onInputKeyDown = (
+    event: ReactKeyboardEvent<HTMLInputElement>,
+  ): void => {
     if (event.key === 'ArrowDown') {
       event.preventDefault();
-      setActiveIndex((idx) => (items.length === 0 ? 0 : (idx + 1) % items.length));
+      setActiveIndex((idx) =>
+        items.length === 0 ? 0 : (idx + 1) % items.length,
+      );
       return;
     }
     if (event.key === 'ArrowUp') {
@@ -336,62 +340,73 @@ export function CommandPalette({
       {...({closedby: 'any'} as Record<string, string>)}
     >
       <div className="sheet palette-sheet">
-      <div className="palette-head">
-        <label className="sr-only" htmlFor="palette-input">
-          Search commands, bots, spaces, and conversations
-        </label>
-        <input
-          ref={inputRef}
-          id="palette-input"
-          className="palette-input"
-          type="search"
-          value={query}
-          placeholder="Search conversations, switch bots or spaces, run actions…"
-          onChange={(event) => {
-            setQuery(event.target.value);
-          }}
-          onKeyDown={onInputKeyDown}
-        />
-        <button
-          type="button"
-          className="button-quiet"
-          onClick={dismiss}
-        >
-          Close
-        </button>
-      </div>
+        <div className="palette-head">
+          <label className="sr-only" htmlFor="palette-input">
+            Search commands, bots, spaces, and conversations
+          </label>
+          <input
+            ref={inputRef}
+            id="palette-input"
+            className="palette-input"
+            type="search"
+            role="combobox"
+            aria-expanded="true"
+            aria-controls="palette-listbox"
+            aria-autocomplete="list"
+            aria-activedescendant={
+              items[activeIndex] !== undefined
+                ? `palette-opt-${String(activeIndex)}`
+                : undefined
+            }
+            value={query}
+            placeholder="Search conversations, switch bots or spaces, run actions…"
+            onChange={(event) => {
+              setQuery(event.target.value);
+            }}
+            onKeyDown={onInputKeyDown}
+          />
+          <button type="button" className="button-quiet" onClick={dismiss}>
+            Close
+          </button>
+        </div>
 
-      <div className="palette-list" role="listbox" aria-label="Matching items">
-        {items.length === 0 ? (
-          <p className="palette-empty">Nothing matched “{query}”.</p>
-        ) : (
-          items.map((item, idx) => (
-            <button
-              key={item.id}
-              type="button"
-              role="option"
-              aria-selected={idx === activeIndex}
-              className={
-                idx === activeIndex
-                  ? 'palette-item is-active'
-                  : 'palette-item'
-              }
-              onMouseEnter={() => {
-                setActiveIndex(idx);
-              }}
-              onClick={() => {
-                item.run();
-              }}
-            >
-              <span className="palette-item-group">{item.group}</span>
-              <span className="palette-item-title">{item.title}</span>
-              {item.subtitle === undefined ? null : (
-                <span className="palette-item-sub">{item.subtitle}</span>
-              )}
-            </button>
-          ))
-        )}
-      </div>
+        <div
+          id="palette-listbox"
+          className="palette-list"
+          role="listbox"
+          aria-label="Matching items"
+        >
+          {items.length === 0 ? (
+            <p className="palette-empty">Nothing matched “{query}”.</p>
+          ) : (
+            items.map((item, idx) => (
+              <button
+                key={item.id}
+                id={`palette-opt-${String(idx)}`}
+                type="button"
+                role="option"
+                aria-selected={idx === activeIndex}
+                className={
+                  idx === activeIndex
+                    ? 'palette-item is-active'
+                    : 'palette-item'
+                }
+                onMouseEnter={() => {
+                  setActiveIndex(idx);
+                }}
+                onClick={() => {
+                  item.run();
+                }}
+              >
+                <span className="palette-item-group">{item.group}</span>
+                <span className="palette-item-title">{item.title}</span>
+                {item.subtitle === undefined ? null : (
+                  <span className="palette-item-sub">{item.subtitle}</span>
+                )}
+              </button>
+            ))
+          )}
+        </div>
       </div>
     </dialog>
   );

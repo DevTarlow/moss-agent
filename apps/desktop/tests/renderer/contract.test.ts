@@ -36,7 +36,9 @@ function snake(name: string): string {
 
 /** The camelCase form the window writes, from the snake_case form Rust uses. */
 function camel(name: string): string {
-  return name.replace(/_([a-z0-9])/g, (_, letter: string) => letter.toUpperCase());
+  return name.replace(/_([a-z0-9])/g, (_, letter: string) =>
+    letter.toUpperCase(),
+  );
 }
 
 /** The command names `generate_handler!` registers. */
@@ -51,8 +53,11 @@ function rustCommands(): string[] {
 
 /** The command names the window can ask for. */
 function windowCommands(): string[] {
-  const block = /const COMMAND_MAP[^{]*{([\s\S]*?)\n};/.exec(bridgeTs)?.[1] ?? '';
-  return [...block.matchAll(/:\s*'([a-z0-9_]+)'/g)].map((m) => m[1] as string).sort();
+  const block =
+    /const COMMAND_MAP[^{]*{([\s\S]*?)\n};/.exec(bridgeTs)?.[1] ?? '';
+  return [...block.matchAll(/:\s*'([a-z0-9_]+)'/g)]
+    .map((m) => m[1] as string)
+    .sort();
 }
 
 interface RustVariant {
@@ -63,7 +68,9 @@ interface RustVariant {
 /** One enum's variants: their `#[serde(rename)]` tag and their field names, camelCased. */
 function rustEnum(name: string, source: string): RustVariant[] {
   const head = source.indexOf(`pub enum ${name} {`);
-  expect(head, `pub enum ${name} is not in the Rust source`).toBeGreaterThan(-1);
+  expect(head, `pub enum ${name} is not in the Rust source`).toBeGreaterThan(
+    -1,
+  );
   const body = source.slice(head + `pub enum ${name} {`.length);
   const end = body.search(/\n}/);
   const variants: RustVariant[] = [];
@@ -129,7 +136,9 @@ interface WindowVariant {
 /** `AgentUiEvent`, as the window declares it: a union of `{type, ...}` members. */
 function windowUiEvents(): WindowVariant[] {
   const head = protocolTs.indexOf('export type AgentUiEvent =');
-  expect(head, 'AgentUiEvent is not in the window protocol').toBeGreaterThan(-1);
+  expect(head, 'AgentUiEvent is not in the window protocol').toBeGreaterThan(
+    -1,
+  );
   const rest = protocolTs.slice(head);
   /* The union ends at the first `;` that closes it, outside any braces. */
   let depth = 0;
@@ -198,19 +207,25 @@ describe('the window and the backend agree on what they call each other', () => 
     /* The map is hand-written, so this is the rule it has to follow: `turn.start` is
      * `turn_start`, and a method that does not follow it cannot be found by name. */
     const pairs = /\s*'([a-zA-Z.]+)':\s*'([a-z0-9_]+)'/g;
-    const block = /const COMMAND_MAP[^{]*{([\s\S]*?)\n};/.exec(bridgeTs)?.[1] ?? '';
+    const block =
+      /const COMMAND_MAP[^{]*{([\s\S]*?)\n};/.exec(bridgeTs)?.[1] ?? '';
     for (const [, method, command] of block.matchAll(pairs)) {
-      expect(command, `the command for ${method} does not follow the naming rule`).toBe(
-        snake((method as string).replaceAll('.', '_')),
-      );
+      expect(
+        command,
+        `the command for ${method} does not follow the naming rule`,
+      ).toBe(snake((method as string).replaceAll('.', '_')));
     }
   });
 
   it('listens for the same event channel the backend emits on', () => {
-    const listened = [...eventsTs.matchAll(/listen<[^>]*>\('([^']+)'/g)].map((m) => m[1]);
+    const listened = [...eventsTs.matchAll(/listen<[^>]*>\('([^']+)'/g)].map(
+      (m) => m[1],
+    );
     expect(listened).toEqual(['moss://event']);
     const emitted = new Set(
-      [...`${libRs}\n${stateRs}`.matchAll(/emit\(\s*"([^"]+)"/g)].map((m) => m[1]),
+      [...`${libRs}\n${stateRs}`.matchAll(/emit\(\s*"([^"]+)"/g)].map(
+        (m) => m[1],
+      ),
     );
     expect([...emitted]).toEqual(['moss://event']);
   });
@@ -237,19 +252,45 @@ describe('the window and the backend agree on what they call each other', () => 
 
   it('keeps the window on shared types and pane math, never the old harness', () => {
     const rendererDir = join(repo, 'apps', 'desktop', 'src', 'renderer');
-    const files = readdirSync(rendererDir, {recursive: true}).filter(
-      (name) => /\.(ts|tsx)$/.test(String(name)),
+    const files = readdirSync(rendererDir, {recursive: true}).filter((name) =>
+      /\.(ts|tsx)$/.test(String(name)),
     );
     for (const name of files) {
       const source = readFileSync(join(rendererDir, String(name)), 'utf8');
       for (const [statement] of source.matchAll(
-        /import\s+[^;]*?\s+from\s+'@moss\/core';/g,
+        /import\s+[^;]*?\s+from\s+['"]@moss\/core['"];/g,
       )) {
         expect(
           statement,
           `${String(name)} value-imports the old core harness`,
         ).toMatch(/^import\s+type\s/);
       }
+      expect(
+        source,
+        `${String(name)} dynamically imports @moss/core`,
+      ).not.toMatch(/import\(\s*['"]@moss\/core['"]\s*\)/);
+    }
+  });
+
+  it('routes every Tauri invoke call through src/renderer/tauri.ts (Invariant 11)', () => {
+    const rendererDir = join(repo, 'apps', 'desktop', 'src', 'renderer');
+    const files = readdirSync(rendererDir, {recursive: true}).filter((name) =>
+      /\.(ts|tsx)$/.test(String(name)),
+    );
+    for (const name of files) {
+      const rel = String(name).replace(/\\/g, '/');
+      if (rel === 'tauri.ts') {
+        continue;
+      }
+      const source = readFileSync(join(rendererDir, String(name)), 'utf8');
+      expect(
+        source,
+        `${rel} calls invoke() directly instead of going through tauri.ts`,
+      ).not.toMatch(/\binvoke\s*(?:<[^>]*>)?\s*\(/);
+      expect(
+        source,
+        `${rel} imports from @tauri-apps/api/core directly`,
+      ).not.toMatch(/@tauri-apps\/api\/core/);
     }
   });
 });

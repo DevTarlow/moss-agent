@@ -38,6 +38,7 @@ export function App() {
   });
   const [settingsSection, setSettingsSection] =
     useState<SettingsSection | null>(null);
+  const [settingsRefreshKey, setSettingsRefreshKey] = useState(0);
   const [adoptionDismissed, setAdoptionDismissed] = useState(false);
   const [showNewBot, setShowNewBot] = useState(false);
   const [showNewRoom, setShowNewRoom] = useState(false);
@@ -53,6 +54,13 @@ export function App() {
     }
   }, [agent.command]);
 
+  const isMac =
+    typeof navigator !== 'undefined' &&
+    /mac/i.test(navigator.platform || navigator.userAgent);
+  const modKey = isMac ? '⌘' : 'Ctrl+';
+  const defaultSettingsSection: SettingsSection =
+    agent.model?.ok === false ? 'model' : 'appearance';
+
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent): void => {
       if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') {
@@ -60,14 +68,14 @@ export function App() {
         setShowPalette(true);
       } else if ((event.ctrlKey || event.metaKey) && event.key === ',') {
         event.preventDefault();
-        setSettingsSection((prev) => prev ?? 'appearance');
+        setSettingsSection((prev) => prev ?? defaultSettingsSection);
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => {
       window.removeEventListener('keydown', onKeyDown);
     };
-  }, []);
+  }, [defaultSettingsSection]);
   const activeBot = agent.bots.find((bot) => bot.id === agent.shownBotId);
   const model = agent.model;
   const window2048 =
@@ -104,13 +112,13 @@ export function App() {
         </div>
         <div className="header-meta">
           {/*
-            * The two doors to a pane nobody can see. Collapsing is a click on the pane's
-            * own edge away — the drag line's double-click resets a width — but nothing on
-            * screen can bring a hidden pane back, so the way back is here, always in the
-            * same place. `aria-expanded` rather than a name that changes: a button called
-            * "Hide the rail" is called "Show the rail" a moment later, and a screen reader
-            * reads a list of controls that rename themselves as it lists them.
-            */}
+           * The two doors to a pane nobody can see. Collapsing is a click on the pane's
+           * own edge away — the drag line's double-click resets a width — but nothing on
+           * screen can bring a hidden pane back, so the way back is here, always in the
+           * same place. `aria-expanded` rather than a name that changes: a button called
+           * "Hide the rail" is called "Show the rail" a moment later, and a screen reader
+           * reads a list of controls that rename themselves as it lists them.
+           */}
           <button
             type="button"
             className={panes.railOpen ? 'icon-button' : 'icon-button is-off'}
@@ -125,7 +133,9 @@ export function App() {
           </button>
           <button
             type="button"
-            className={panes.inspectorOpen ? 'icon-button' : 'icon-button is-off'}
+            className={
+              panes.inspectorOpen ? 'icon-button' : 'icon-button is-off'
+            }
             aria-label="Files, bots and activity"
             aria-expanded={panes.inspectorOpen}
             title={panes.inspectorOpen ? 'Hide the panel' : 'Show the panel'}
@@ -138,13 +148,13 @@ export function App() {
           <button
             type="button"
             className="chip palette-trigger"
-            title="Command palette (Ctrl/Cmd+K)"
+            title={`Command palette (${modKey}K)`}
             aria-label="Open command palette"
             onClick={() => {
               setShowPalette(true);
             }}
           >
-            Search · ⌘K
+            Search · {modKey}K
           </button>
           {agent.info?.scripted === true ? (
             <span className="chip chip-warn">scripted turn</span>
@@ -156,7 +166,7 @@ export function App() {
                 ? 'chip chip-button chip-good'
                 : 'chip chip-button chip-bad'
             }
-            title={agent.info?.modelUrl ?? ''}
+            title={model?.url ?? agent.info?.modelUrl ?? ''}
             onClick={() => {
               setSettingsSection('model');
             }}
@@ -164,18 +174,18 @@ export function App() {
             {badge}
           </button>
           {/*
-            * The explicit way in. The badge above opens the same screen, because a
-            * status a person wants to change should answer to being clicked, but a
-            * dot that also happens to be a door is not a thing anybody can find —
-            * so the door is drawn as one, in the corner where doors are.
-            */}
+           * The explicit way in. The badge above opens the same screen, because a
+           * status a person wants to change should answer to being clicked, but a
+           * dot that also happens to be a door is not a thing anybody can find —
+           * so the door is drawn as one, in the corner where doors are.
+           */}
           <button
             type="button"
             className="icon-button"
-            title="Settings (Ctrl/Cmd+,)"
+            title={`Settings (${modKey},)`}
             aria-label="Settings"
             onClick={() => {
-              setSettingsSection('appearance');
+              setSettingsSection(defaultSettingsSection);
             }}
           >
             <GearIcon />
@@ -220,23 +230,42 @@ export function App() {
           <section className="pane pane-chat">
             <div className="pane-head">
               <div className="chat-head-title">
-                {activeBot === undefined ? null : (
-                  <span
-                    className={`bot-dot bot-dot-sm bot-color-${activeBot.avatar.color}`}
-                    aria-hidden="true"
-                  >
-                    {activeBot.avatar.glyph}
-                  </span>
+                {selected?.kind === 'room' ? (
+                  <>
+                    <h2 className="chat-title">{title}</h2>
+                    <span className="chip">
+                      Room · {String(roomMembers.length)} bots
+                    </span>
+                  </>
+                ) : (
+                  <>
+                    {activeBot === undefined ? null : (
+                      <span
+                        className={`bot-dot bot-dot-sm bot-color-${activeBot.avatar.color}`}
+                        aria-hidden="true"
+                      >
+                        {activeBot.avatar.glyph}
+                      </span>
+                    )}
+                    <h2 className="chat-title">{title}</h2>
+                    {activeBot !== undefined && activeBot.id !== 'moss' ? (
+                      <span className="chip">{activeBot.name}</span>
+                    ) : null}
+                  </>
                 )}
-                <h2 className="chat-title">{title}</h2>
-                {activeBot !== undefined && activeBot.id !== 'moss' ? (
-                  <span className="chip">{activeBot.name}</span>
-                ) : null}
               </div>
               {agent.problem === undefined ? null : (
-                <span className="status-bad" role="alert">
-                  {agent.problem}
-                </span>
+                <div className="problem-banner" role="alert">
+                  <span className="status-bad">{agent.problem}</span>
+                  <button
+                    type="button"
+                    className="button-quiet problem-dismiss"
+                    aria-label="Dismiss error"
+                    onClick={agent.clearProblem}
+                  >
+                    Dismiss
+                  </button>
+                </div>
               )}
             </div>
             <Transcript
@@ -305,6 +334,7 @@ export function App() {
           <aside className="pane pane-files">
             <InspectorPane
               agent={agent}
+              refreshKey={settingsRefreshKey}
               onMentionFile={(relativePath) => {
                 setPendingInsert((prev) => ({
                   text: `\`${relativePath}\``,
@@ -320,14 +350,13 @@ export function App() {
         <SettingsCard
           agent={agent}
           initialSection={settingsSection}
-          adoption={
-            adoptionDismissed ? undefined : agent.info?.adoption
-          }
+          adoption={adoptionDismissed ? undefined : agent.info?.adoption}
           onDismissAdoption={() => {
             setAdoptionDismissed(true);
           }}
           onClose={() => {
             setSettingsSection(null);
+            setSettingsRefreshKey((k) => k + 1);
           }}
         />
       ) : null}
@@ -357,7 +386,7 @@ export function App() {
             setShowPalette(false);
           }}
           onOpenSettings={(section) => {
-            setSettingsSection(section ?? 'appearance');
+            setSettingsSection(section ?? defaultSettingsSection);
           }}
           onNewBot={() => {
             setShowNewBot(true);

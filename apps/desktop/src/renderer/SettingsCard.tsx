@@ -24,12 +24,7 @@ import type {Agent} from './useAgent';
  * half-typed drafts while switching sections and keeps feedback pinned in view.
  */
 export type SettingsSection =
-  | 'appearance'
-  | 'model'
-  | 'turns'
-  | 'memory'
-  | 'spaces'
-  | 'plugins';
+  'appearance' | 'model' | 'turns' | 'memory' | 'spaces' | 'plugins';
 
 const SETTINGS_SECTIONS: ReadonlyArray<{
   id: SettingsSection;
@@ -130,6 +125,21 @@ const THEMES = [
   {value: 'dark', label: 'Dark'},
 ] as const;
 
+const EXPERIMENTAL_PLUGINS = new Set([
+  'plugin-discord',
+  'plugin-schedules',
+  'plugin-mcp',
+]);
+
+const NON_TOOL_PLUGINS = new Set(['plugin-discord', 'plugin-schedules']);
+
+const PLUGIN_SCHEMA_HINTS: Readonly<Record<string, string>> = {
+  'plugin-mcp':
+    '{"servers": {"local": {"command": "npx", "args": ["-y", "your-mcp-server"]}}}',
+  'plugin-schedules':
+    '{"tasks": [{"id": "daily", "cron": "0 9 * * *", "prompt": "Summarize today", "botId": "moss"}]}',
+};
+
 export function SettingsCard({
   agent,
   initialSection = 'appearance',
@@ -198,6 +208,9 @@ export function SettingsCard({
   const [savingPluginKey, setSavingPluginKey] = useState<string>();
   const [reloadingPlugins, setReloadingPlugins] = useState(false);
   const [savingDiscord, setSavingDiscord] = useState(false);
+  const [invalidBudgets, setInvalidBudgets] = useState<Record<string, boolean>>(
+    {},
+  );
   const [problem, setProblem] = useState<string>();
   const [saved, setSaved] = useState<string>();
   const [discardConfirm, setDiscardConfirm] = useState(false);
@@ -209,33 +222,44 @@ export function SettingsCard({
   );
   const urlChanged =
     document !== undefined && url.trim() !== document.modelUrl.trim();
+  const epDraftDirty =
+    epName.trim().length > 0 ||
+    epUrl.trim().length > 0 ||
+    epModel.trim().length > 0 ||
+    epAuth.trim().length > 0 ||
+    epSlots.trim() !== '1';
+  const budgetInvalidDirty = Object.values(invalidBudgets).some(Boolean);
   const searchEndpointDirty = Object.keys(searchEndpoints).some(
     (key) => (searchEndpoints[key] ?? '') !== (savedSearchEndpoints[key] ?? ''),
   );
   const discordDirty =
     discordToken.trim().length > 0 ||
     discordSenderIds.trim().length > 0 ||
-    discordChannelIds.trim().length > 0 ||
-    discordTargetBot !== 'moss';
+    discordChannelIds.trim().length > 0;
+  const pluginsDirty = pluginConfigDirty || searchEndpointDirty || discordDirty;
   const hasDirtyDraft =
     memoryDirty ||
     pluginConfigDirty ||
     urlChanged ||
+    epDraftDirty ||
+    budgetInvalidDirty ||
     searchEndpointDirty ||
     discordDirty;
   const dirtySourceLabels = [
     memoryDirty ? 'Memory' : undefined,
     pluginConfigDirty ? 'plugin JSON' : undefined,
     urlChanged ? 'server address' : undefined,
+    epDraftDirty ? 'additional endpoint' : undefined,
+    budgetInvalidDirty ? 'turn budgets' : undefined,
     searchEndpointDirty ? 'search endpoint' : undefined,
     discordDirty ? 'Discord settings' : undefined,
   ].filter((label): label is string => label !== undefined);
 
   const sheet = useRef<HTMLDialogElement>(null);
   const bodyRef = useRef<HTMLDivElement>(null);
-  const tabRefs = useRef<Partial<Record<SettingsSection, HTMLButtonElement | null>>>(
-    {},
-  );
+  const tabRefs = useRef<
+    Partial<Record<SettingsSection, HTMLButtonElement | null>>
+  >({});
   const keepEditingRef = useRef<HTMLButtonElement>(null);
   const close = useRef(onClose);
   const dirtyRef = useRef(hasDirtyDraft);
@@ -378,7 +402,8 @@ export function SettingsCard({
         const endpoints: Record<string, string> = {};
         for (const plug of pluginsRes.plugins) {
           const configured = loaded.plugins?.[plug.key]?.config?.searchEndpoint;
-          endpoints[plug.key] = typeof configured === 'string' ? configured : '';
+          endpoints[plug.key] =
+            typeof configured === 'string' ? configured : '';
         }
         setSearchEndpoints(endpoints);
         setSavedSearchEndpoints(endpoints);
@@ -521,9 +546,7 @@ export function SettingsCard({
       setPluginConfigDrafts((prev) => ({...prev, [plugin.key]: formatted}));
       setSavedPluginConfigs((prev) => ({...prev, [plugin.key]: formatted}));
       const storedEndpoint =
-        typeof next.searchEndpoint === 'string'
-          ? next.searchEndpoint
-          : '';
+        typeof next.searchEndpoint === 'string' ? next.searchEndpoint : '';
       setSearchEndpoints((prev) => ({
         ...prev,
         [plugin.key]: storedEndpoint,
@@ -572,16 +595,18 @@ export function SettingsCard({
     (b) => b.channelType === 'discord',
   );
   const discordEnabled =
-    pluginList?.plugins.some(
-      (p) => p.name === 'plugin-discord' && p.enabled,
-    ) ?? false;
+    pluginList?.plugins.some((p) => p.name === 'plugin-discord' && p.enabled) ??
+    false;
 
   return (
     <dialog
       className="sheet-dialog settings-dialog"
       ref={sheet}
       aria-labelledby="settings-title"
-      {...({closedby: hasDirtyDraft ? 'none' : 'any'} as Record<string, string>)}
+      {...({closedby: hasDirtyDraft ? 'none' : 'any'} as Record<
+        string,
+        string
+      >)}
     >
       <div className="settings-shell">
         <header className="settings-head">
@@ -680,6 +705,7 @@ export function SettingsCard({
                     id={tabId}
                     className="settings-tab"
                     aria-selected={selected}
+                    aria-controls={`settings-panel-${section.id}`}
                     tabIndex={selected ? 0 : -1}
                     onClick={() => {
                       setActiveSection(section.id);
@@ -696,6 +722,20 @@ export function SettingsCard({
                           aria-label="Server needs attention"
                         />
                       ) : null}
+                      {section.id === 'model' &&
+                      !modelHasIssue &&
+                      (urlChanged || epDraftDirty) ? (
+                        <span
+                          className="settings-tab-dot"
+                          aria-label="Unsaved model changes"
+                        />
+                      ) : null}
+                      {section.id === 'turns' && budgetInvalidDirty ? (
+                        <span
+                          className="settings-tab-dot is-bad"
+                          aria-label="Invalid budget value"
+                        />
+                      ) : null}
                       {section.id === 'memory' && memoryDirty ? (
                         <span
                           className="settings-tab-dot"
@@ -706,6 +746,12 @@ export function SettingsCard({
                         <span className="settings-tab-count">
                           {agent.spaces.spaces.length}
                         </span>
+                      ) : null}
+                      {section.id === 'plugins' && pluginsDirty ? (
+                        <span
+                          className="settings-tab-dot"
+                          aria-label="Unsaved plugin changes"
+                        />
                       ) : null}
                       {section.id === 'plugins' && pluginList !== undefined ? (
                         <span className="settings-tab-count">
@@ -718,7 +764,7 @@ export function SettingsCard({
               })}
             </div>
             <div className="settings-sidebar-foot">
-              Moss Agent
+              Moss Agent v{agent.info?.version ?? 'unknown'}
               <br />
               core {agent.info?.coreVersion ?? 'unknown'}
             </div>
@@ -726,6 +772,7 @@ export function SettingsCard({
 
           <div className="settings-body" ref={bodyRef}>
             <section
+              id="settings-panel-appearance"
               className="settings-panel"
               role="tabpanel"
               aria-labelledby="settings-tab-appearance"
@@ -769,6 +816,7 @@ export function SettingsCard({
             </section>
 
             <section
+              id="settings-panel-model"
               className="settings-panel"
               role="tabpanel"
               aria-labelledby="settings-tab-model"
@@ -919,9 +967,7 @@ export function SettingsCard({
                                     .catch((err: unknown) => {
                                       setEpStatus((prev) => ({
                                         ...prev,
-                                        [ep.id]: String(
-                                          (err as Error).message,
-                                        ),
+                                        [ep.id]: String((err as Error).message),
                                       }));
                                     })
                                     .finally(() => {
@@ -942,11 +988,20 @@ export function SettingsCard({
                                     onClick={() => {
                                       void agent
                                         .setDefaultEndpoint(ep.id)
-                                        .then((res) => {
+                                        .then(async (res) => {
                                           setDocument(res.settings);
                                           setUrl(res.settings.modelUrl);
                                           setStatus(res.status);
-                                          setSaved(`${ep.name} set as default.`);
+                                          try {
+                                            setReport(
+                                              await agent.setupReport(),
+                                            );
+                                          } catch {
+                                            // Keep existing report if refresh fails.
+                                          }
+                                          setSaved(
+                                            `${ep.name} set as default.`,
+                                          );
                                         })
                                         .catch((err: unknown) => {
                                           setProblem(
@@ -1115,6 +1170,7 @@ export function SettingsCard({
             </section>
 
             <section
+              id="settings-panel-turns"
               className="settings-panel"
               role="tabpanel"
               aria-labelledby="settings-tab-turns"
@@ -1143,7 +1199,9 @@ export function SettingsCard({
                     <select
                       className="field-input"
                       value={mode}
-                      disabled={Object.keys(modes).length === 0 || savingSettings}
+                      disabled={
+                        Object.keys(modes).length === 0 || savingSettings
+                      }
                       onChange={(event) => {
                         void save(
                           {samplingMode: event.target.value},
@@ -1181,6 +1239,13 @@ export function SettingsCard({
                       fallback={12}
                       min={1}
                       max={40}
+                      onValidityChange={(isValid) => {
+                        setInvalidBudgets((prev) =>
+                          prev.maxSteps === !isValid
+                            ? prev
+                            : {...prev, maxSteps: !isValid},
+                        );
+                      }}
                       onSave={(maxSteps) => {
                         void save(
                           {budgets: {maxSteps}},
@@ -1196,6 +1261,13 @@ export function SettingsCard({
                       fallback={16}
                       min={0}
                       max={64}
+                      onValidityChange={(isValid) => {
+                        setInvalidBudgets((prev) =>
+                          prev.maxToolCalls === !isValid
+                            ? prev
+                            : {...prev, maxToolCalls: !isValid},
+                        );
+                      }}
                       onSave={(maxToolCalls) => {
                         void save(
                           {budgets: {maxToolCalls}},
@@ -1220,6 +1292,13 @@ export function SettingsCard({
                           ? `≈ ${String(Math.round((secs / 60) * 10) / 10)} min`
                           : undefined
                       }
+                      onValidityChange={(isValid) => {
+                        setInvalidBudgets((prev) =>
+                          prev.timeoutMs === !isValid
+                            ? prev
+                            : {...prev, timeoutMs: !isValid},
+                        );
+                      }}
                       onSave={(seconds) => {
                         void save(
                           {budgets: {timeoutMs: seconds * 1000}},
@@ -1233,6 +1312,7 @@ export function SettingsCard({
             </section>
 
             <section
+              id="settings-panel-memory"
               className="settings-panel"
               role="tabpanel"
               aria-labelledby="settings-tab-memory"
@@ -1300,6 +1380,7 @@ export function SettingsCard({
             </section>
 
             <section
+              id="settings-panel-spaces"
               className="settings-panel"
               role="tabpanel"
               aria-labelledby="settings-tab-spaces"
@@ -1328,10 +1409,7 @@ export function SettingsCard({
                           <span className="space-plain-name">
                             {space.name}
                             {space.id === agent.spaces.activeId ? (
-                              <span className="status-quiet">
-                                {' '}
-                                · in use
-                              </span>
+                              <span className="status-quiet"> · in use</span>
                             ) : null}
                           </span>
                           <span className="space-plain-path" title={space.path}>
@@ -1367,6 +1445,7 @@ export function SettingsCard({
             </section>
 
             <section
+              id="settings-panel-plugins"
               className="settings-panel"
               role="tabpanel"
               aria-labelledby="settings-tab-plugins"
@@ -1405,6 +1484,11 @@ export function SettingsCard({
                         plugin.path === undefined
                           ? plugin.name
                           : `${plugin.name} (${plugin.path})`;
+                      const isExperimental = EXPERIMENTAL_PLUGINS.has(
+                        plugin.name,
+                      );
+                      const isNonTool = NON_TOOL_PLUGINS.has(plugin.name);
+                      const schemaHint = PLUGIN_SCHEMA_HINTS[plugin.name];
                       const isConfigurable =
                         plugin.name === 'plugin-web' ||
                         plugin.name === 'plugin-mcp' ||
@@ -1414,13 +1498,17 @@ export function SettingsCard({
                       const showingEnabled = plugin.enabled && !enabling;
                       const actionLabel = pluginActionLabel(plugin);
                       const modifiedNotice = pluginModifiedNotice(plugin);
-                      const pluginBusy = savingPluginKey === plugin.key || savingPluginKey === plugin.name;
+                      const pluginBusy =
+                        savingPluginKey === plugin.key ||
+                        savingPluginKey === plugin.name;
                       const confirmTarget =
                         grantConfirm?.key === plugin.key
                           ? grantConfirm.target
                           : undefined;
                       const typedEndpoint = searchEndpoints[plugin.key] ?? '';
-                      const endpointValidation = searchEndpointTouched[plugin.key]
+                      const endpointValidation = searchEndpointTouched[
+                        plugin.key
+                      ]
                         ? searchEndpointError(typedEndpoint)
                         : undefined;
 
@@ -1435,6 +1523,11 @@ export function SettingsCard({
                                 <span className="chip">v{plugin.version}</span>
                               )}
                               <span className="chip">{plugin.origin}</span>
+                              {isExperimental ? (
+                                <span className="chip chip-warn">
+                                  Experimental
+                                </span>
+                              ) : null}
                               <span
                                 className={`chip ${
                                   plugin.error !== undefined
@@ -1507,88 +1600,93 @@ export function SettingsCard({
                             </p>
                           )}
 
-                          <div className="plugin-card-footer">
-                            <span className="status-quiet">
-                              {botCount === 0
-                                ? 'Enabled for 0 bots'
-                                : `Enabled for ${String(botCount)} bot${botCount === 1 ? '' : 's'}`}
-                              {showingEnabled && botCount === 0
-                                ? ' — grant a bot to use its tools'
-                                : ''}
-                            </span>
-                            {showingEnabled ? (
-                              confirmTarget !== undefined ? (
-                                <div
-                                  className="plugin-bot-confirm"
-                                  role="group"
-                                  aria-label={`Confirm enabling ${plugin.name}`}
-                                >
-                                  <span className="status-quiet">
-                                    Enable {plugin.name} for{' '}
-                                    {confirmTarget === 'main'
-                                      ? (mainBot?.name ?? 'Moss')
-                                      : 'all bots'}
-                                    ? Its tools become available on their next
-                                    turn.
-                                  </span>
-                                  <button
-                                    type="button"
-                                    className="button-primary"
-                                    disabled={pluginBusy}
-                                    onClick={() => {
-                                      void grantPlugin(plugin.name, confirmTarget);
-                                    }}
+                          {isNonTool ? null : (
+                            <div className="plugin-card-footer">
+                              <span className="status-quiet">
+                                {botCount === 0
+                                  ? 'Enabled for 0 bots'
+                                  : `Enabled for ${String(botCount)} bot${botCount === 1 ? '' : 's'}`}
+                                {showingEnabled && botCount === 0
+                                  ? ' — grant a bot to use its tools'
+                                  : ''}
+                              </span>
+                              {showingEnabled ? (
+                                confirmTarget !== undefined ? (
+                                  <div
+                                    className="plugin-bot-confirm"
+                                    role="group"
+                                    aria-label={`Confirm enabling ${plugin.name}`}
                                   >
-                                    Confirm enable
-                                  </button>
-                                  <button
-                                    type="button"
-                                    className="button-quiet"
-                                    onClick={() => {
-                                      setGrantConfirm(undefined);
-                                    }}
-                                  >
-                                    Cancel
-                                  </button>
-                                </div>
-                              ) : (
-                                <div className="plugin-card-bots-actions">
-                                  {mainBot !== undefined && !mainHas ? (
+                                    <span className="status-quiet">
+                                      Enable {plugin.name} for{' '}
+                                      {confirmTarget === 'main'
+                                        ? (mainBot?.name ?? 'Moss')
+                                        : 'all bots'}
+                                      ? Its tools become available on their next
+                                      turn.
+                                    </span>
+                                    <button
+                                      type="button"
+                                      className="button-primary"
+                                      disabled={pluginBusy}
+                                      onClick={() => {
+                                        void grantPlugin(
+                                          plugin.name,
+                                          confirmTarget,
+                                        );
+                                      }}
+                                    >
+                                      Confirm enable
+                                    </button>
                                     <button
                                       type="button"
                                       className="button-quiet"
-                                      disabled={pluginBusy}
-                                      aria-label={`Enable for ${mainBot.name}: ${pluginRef}`}
                                       onClick={() => {
-                                        setGrantConfirm({
-                                          key: plugin.key,
-                                          target: 'main',
-                                        });
+                                        setGrantConfirm(undefined);
                                       }}
                                     >
-                                      Enable for {mainBot.name}
+                                      Cancel
                                     </button>
-                                  ) : null}
-                                  {missingAny ? (
-                                    <button
-                                      type="button"
-                                      className="button-quiet"
-                                      disabled={pluginBusy}
-                                      aria-label={`Enable for all bots: ${pluginRef}`}
-                                      onClick={() => {
-                                        setGrantConfirm({
-                                          key: plugin.key,
-                                          target: 'all',
-                                        });
-                                      }}
-                                    >
-                                      Enable for all bots
-                                    </button>
-                                  ) : null}
-                                </div>
-                              )
-                            ) : null}
-                          </div>
+                                  </div>
+                                ) : (
+                                  <div className="plugin-card-bots-actions">
+                                    {mainBot !== undefined && !mainHas ? (
+                                      <button
+                                        type="button"
+                                        className="button-quiet"
+                                        disabled={pluginBusy}
+                                        aria-label={`Enable for ${mainBot.name}: ${pluginRef}`}
+                                        onClick={() => {
+                                          setGrantConfirm({
+                                            key: plugin.key,
+                                            target: 'main',
+                                          });
+                                        }}
+                                      >
+                                        Enable for {mainBot.name}
+                                      </button>
+                                    ) : null}
+                                    {missingAny ? (
+                                      <button
+                                        type="button"
+                                        className="button-quiet"
+                                        disabled={pluginBusy}
+                                        aria-label={`Enable for all bots: ${pluginRef}`}
+                                        onClick={() => {
+                                          setGrantConfirm({
+                                            key: plugin.key,
+                                            target: 'all',
+                                          });
+                                        }}
+                                      >
+                                        Enable for all bots
+                                      </button>
+                                    ) : null}
+                                  </div>
+                                )
+                              ) : null}
+                            </div>
+                          )}
 
                           {plugin.name === 'plugin-web' ? (
                             <div className="plugin-subpanel">
@@ -1600,7 +1698,9 @@ export function SettingsCard({
                                   spellCheck={false}
                                   placeholder="https://your-searxng/search?q={query}&format=json"
                                   aria-label={`Search endpoint for ${pluginRef}`}
-                                  aria-invalid={endpointValidation !== undefined}
+                                  aria-invalid={
+                                    endpointValidation !== undefined
+                                  }
                                   aria-describedby={
                                     endpointValidation === undefined
                                       ? `search-help-${plugin.key}`
@@ -1666,6 +1766,11 @@ export function SettingsCard({
                             <details className="plugin-config-disclosure">
                               <summary>Configure {plugin.name} JSON</summary>
                               <div className="plugin-subpanel">
+                                {schemaHint === undefined ? null : (
+                                  <p className="group-note plugin-schema-hint">
+                                    Example: <code>{schemaHint}</code>
+                                  </p>
+                                )}
                                 <textarea
                                   className="field-area"
                                   rows={4}
@@ -1967,8 +2072,7 @@ export function SettingsCard({
                         type="button"
                         className="button-primary"
                         disabled={
-                          savingDiscord ||
-                          discordSenderIds.trim().length === 0
+                          savingDiscord || discordSenderIds.trim().length === 0
                         }
                         onClick={() => {
                           setProblem(undefined);
@@ -2079,14 +2183,17 @@ export function SettingsCard({
                     {reloadingPlugins ? 'Reloading…' : 'Reload plugins'}
                   </button>
                   {pluginList === undefined ? null : (
-                    <span className="status-quiet">{pluginList.pluginsDir}</span>
+                    <span className="status-quiet">
+                      {pluginList.pluginsDir}
+                    </span>
                   )}
                 </div>
               </div>
             </section>
 
             <p className="settings-narrow-version">
-              Moss Agent, core {agent.info?.coreVersion ?? 'unknown'}
+              Moss Agent v{agent.info?.version ?? 'unknown'} · core{' '}
+              {agent.info?.coreVersion ?? 'unknown'}
             </p>
           </div>
         </div>
@@ -2110,6 +2217,7 @@ function NumberField({
   min,
   max,
   formatPreview,
+  onValidityChange,
   onSave,
 }: {
   id: string;
@@ -2120,6 +2228,7 @@ function NumberField({
   min: number;
   max: number;
   formatPreview?: (value: number) => string | undefined;
+  onValidityChange?: (valid: boolean) => void;
   onSave: (value: number) => void;
 }) {
   const [draft, setDraft] = useState(String(value ?? fallback));
@@ -2128,6 +2237,7 @@ function NumberField({
   useEffect(() => {
     setDraft(String(value ?? fallback));
     setTouched(false);
+    onValidityChange?.(true);
   }, [value, fallback]);
 
   const trimmed = draft.trim();
@@ -2141,6 +2251,10 @@ function NumberField({
   const preview = valid ? formatPreview?.(parsed) : undefined;
   const hintId = `${id}-hint`;
   const errorId = `${id}-error`;
+
+  useEffect(() => {
+    onValidityChange?.(valid);
+  }, [valid]);
 
   const commit = (): void => {
     setTouched(true);

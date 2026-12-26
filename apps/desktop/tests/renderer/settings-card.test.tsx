@@ -48,9 +48,7 @@ const bot = (id: string, enabledPlugins: string[]): BotProfile => ({
   enabledPlugins,
 });
 
-const plugin = (
-  overrides: Partial<PluginSummary> = {},
-): PluginSummary => ({
+const plugin = (overrides: Partial<PluginSummary> = {}): PluginSummary => ({
   name: 'plugin-web',
   key: 'plugin-web',
   origin: 'builtin',
@@ -63,27 +61,33 @@ const plugin = (
   ...overrides,
 });
 
-function makeAgent(options: {
-  plugins?: PluginSummary[];
-  bots?: BotProfile[];
-  settings?: () => Promise<Settings>;
-  reloadPlugins?: () => Promise<{plugins: PluginSummary[]; pluginsDir: string}>;
-  onClose?: () => void;
-} = {}): {
+function makeAgent(
+  options: {
+    plugins?: PluginSummary[];
+    bots?: BotProfile[];
+    settings?: () => Promise<Settings>;
+    setupReport?: () => Promise<SetupReport>;
+    reloadPlugins?: () => Promise<{
+      plugins: PluginSummary[];
+      pluginsDir: string;
+    }>;
+    onClose?: () => void;
+  } = {},
+): {
   agent: Agent;
   updateBot: ReturnType<typeof vi.fn>;
   setPluginEnabled: ReturnType<typeof vi.fn>;
   reloadPlugins: ReturnType<typeof vi.fn>;
+  setupReport: ReturnType<typeof vi.fn>;
 } {
   const plugins = options.plugins ?? [plugin()];
-  const bots = options.bots ?? [
-    bot('moss', ['plugin-team']),
-    bot('ada', []),
-  ];
-  const updateBot = vi.fn(async (botId: string, patch: {enabledPlugins?: string[]}) => {
-    const found = bots.find((b) => b.id === botId);
-    return {...(found ?? bot(botId, [])), ...patch};
-  });
+  const bots = options.bots ?? [bot('moss', ['plugin-team']), bot('ada', [])];
+  const updateBot = vi.fn(
+    async (botId: string, patch: {enabledPlugins?: string[]}) => {
+      const found = bots.find((b) => b.id === botId);
+      return {...(found ?? bot(botId, [])), ...patch};
+    },
+  );
   const setPluginEnabled = vi.fn(
     async (params: {
       name: string;
@@ -104,21 +108,26 @@ function makeAgent(options: {
     options.reloadPlugins ??
       (async () => ({plugins, pluginsDir: '/tmp/plugins'})),
   );
+  const setupReport = vi.fn(options.setupReport ?? (async () => REPORT));
   const agent = {
     info: {
       name: 'Moss Agent',
-      version: '0.2.0',
-      coreVersion: '0.2.0',
+      version: '0.2.1-beta',
+      coreVersion: '0.2.1-beta',
       modelUrl: SETTINGS.modelUrl,
       dataDir: '/tmp/moss-test',
       scripted: true,
     },
-    model: {url: SETTINGS.modelUrl, ok: true, checkedAt: '2026-01-01T00:00:00Z'},
+    model: {
+      url: SETTINGS.modelUrl,
+      ok: true,
+      checkedAt: '2026-01-01T00:00:00Z',
+    },
     bots,
     spaces: {spaces: []},
     settings: vi.fn(options.settings ?? (async () => SETTINGS)),
     memory: vi.fn(async () => ({text: '', path: '/tmp/moss-test/memory.md'})),
-    setupReport: vi.fn(async () => REPORT),
+    setupReport,
     listPlugins: vi.fn(async () => ({plugins, pluginsDir: '/tmp/plugins'})),
     listChannels: vi.fn(async () => ({
       bindings: [],
@@ -144,7 +153,11 @@ function makeAgent(options: {
     })),
     setDefaultEndpoint: vi.fn(async () => ({
       settings: SETTINGS,
-      status: {url: SETTINGS.modelUrl, ok: true, checkedAt: '2026-01-01T00:00:00Z'},
+      status: {
+        url: SETTINGS.modelUrl,
+        ok: true,
+        checkedAt: '2026-01-01T00:00:00Z',
+      },
     })),
     removeEndpoint: vi.fn(async () => SETTINGS),
     testEndpoint: vi.fn(async () => ({
@@ -153,7 +166,7 @@ function makeAgent(options: {
       checkedAt: '2026-01-01T00:00:00Z',
     })),
   } as unknown as Agent;
-  return {agent, updateBot, setPluginEnabled, reloadPlugins};
+  return {agent, updateBot, setPluginEnabled, reloadPlugins, setupReport};
 }
 
 let roots: Root[] = [];
@@ -168,7 +181,13 @@ async function flush(): Promise<void> {
 async function renderSettings(
   agent: Agent,
   onClose: () => void,
-  initialSection: 'appearance' | 'model' | 'turns' | 'memory' | 'spaces' | 'plugins' = 'appearance',
+  initialSection:
+    | 'appearance'
+    | 'model'
+    | 'turns'
+    | 'memory'
+    | 'spaces'
+    | 'plugins' = 'appearance',
 ): Promise<HTMLElement> {
   const container = document.createElement('div');
   document.body.appendChild(container);
@@ -229,12 +248,16 @@ function buttonNamed(container: HTMLElement, name: string): HTMLButtonElement {
 beforeAll(() => {
   if (typeof HTMLDialogElement !== 'undefined') {
     if (typeof HTMLDialogElement.prototype.showModal !== 'function') {
-      HTMLDialogElement.prototype.showModal = function showModal(this: HTMLDialogElement) {
+      HTMLDialogElement.prototype.showModal = function showModal(
+        this: HTMLDialogElement,
+      ) {
         this.open = true;
       };
     }
     if (typeof HTMLDialogElement.prototype.close !== 'function') {
-      HTMLDialogElement.prototype.close = function close(this: HTMLDialogElement) {
+      HTMLDialogElement.prototype.close = function close(
+        this: HTMLDialogElement,
+      ) {
         this.open = false;
         this.dispatchEvent(new Event('close'));
       };
@@ -476,5 +499,134 @@ describe('SettingsCard close guard', () => {
     await click(buttonNamed(container, 'Close'));
     expect(onClose).not.toHaveBeenCalled();
     expect(container.textContent).toContain('Discord settings');
+  });
+
+  it('warns before closing with an uncommitted additional endpoint draft or invalid budget', async () => {
+    const {agent} = makeAgent();
+    const onClose = vi.fn();
+    const container = await renderSettings(agent, onClose, 'model');
+    const epName = container.querySelector<HTMLInputElement>(
+      'input[placeholder="Fast helper"]',
+    );
+    expect(epName).not.toBeNull();
+    await typeInto(epName!, 'Secondary');
+    await click(buttonNamed(container, 'Close'));
+    expect(onClose).not.toHaveBeenCalled();
+    expect(container.textContent).toContain('additional endpoint');
+
+    await click(buttonNamed(container, 'Keep editing'));
+    await typeInto(epName!, '');
+
+    // Switch to Budgets and type an out-of-range value
+    await click(container.querySelector('#settings-tab-turns')!);
+    const maxSteps =
+      container.querySelector<HTMLInputElement>('#budget-max-steps');
+    expect(maxSteps).not.toBeNull();
+    await typeInto(maxSteps!, '999');
+    await click(buttonNamed(container, 'Close'));
+    expect(onClose).not.toHaveBeenCalled();
+    expect(container.textContent).toContain('turn budgets');
+  });
+
+  it('does not falsely flag Discord target bot selection alone as dirty', async () => {
+    const {agent} = makeAgent({
+      plugins: [
+        plugin({
+          name: 'plugin-discord',
+          key: 'plugin-discord',
+          description: 'Discord bridge',
+        }),
+      ],
+    });
+    const onClose = vi.fn();
+    const container = await renderSettings(agent, onClose, 'plugins');
+    const select = container.querySelector<HTMLSelectElement>('select');
+    if (select !== null) {
+      await act(async () => {
+        select.value = 'ada';
+        select.dispatchEvent(new Event('change', {bubbles: true}));
+      });
+    }
+    await click(buttonNamed(container, 'Close'));
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('SettingsCard experimental plugins, version, and endpoint switching', () => {
+  it('displays app version alongside coreVersion and links tabs via aria-controls', async () => {
+    const {agent} = makeAgent();
+    const container = await renderSettings(agent, vi.fn(), 'appearance');
+    expect(container.textContent).toContain('v0.2.1-beta');
+    expect(container.textContent).toContain('core 0.2.1-beta');
+    const tab = container.querySelector('#settings-tab-plugins');
+    expect(tab?.getAttribute('aria-controls')).toBe('settings-panel-plugins');
+    expect(container.querySelector('#settings-panel-plugins')).not.toBeNull();
+  });
+
+  it('marks experimental plugins and hides bot-grant buttons for non-tool plugins', async () => {
+    const {agent} = makeAgent({
+      plugins: [
+        plugin({name: 'plugin-web', key: 'plugin-web'}),
+        plugin({
+          name: 'plugin-discord',
+          key: 'plugin-discord',
+          description: 'Discord bridge',
+        }),
+        plugin({
+          name: 'plugin-schedules',
+          key: 'plugin-schedules',
+          description: 'Scheduled tasks',
+        }),
+        plugin({
+          name: 'plugin-mcp',
+          key: 'plugin-mcp',
+          description: 'MCP servers',
+        }),
+      ],
+    });
+    const container = await renderSettings(agent, vi.fn(), 'plugins');
+    const cards = [...container.querySelectorAll('.plugin-card')];
+    const cardFor = (name: string) =>
+      cards.find(
+        (c) => c.querySelector('.plugin-card-name')?.textContent === name,
+      )!;
+
+    const web = cardFor('plugin-web');
+    expect(web.textContent).not.toContain('Experimental');
+    expect(web.textContent).toContain('Enabled for 0 bots');
+
+    const discord = cardFor('plugin-discord');
+    expect(discord.textContent).toContain('Experimental');
+    expect(discord.textContent).not.toContain('Enabled for 0 bots');
+    expect(discord.textContent).not.toContain('Enable for Moss');
+    expect(discord.textContent).not.toContain('Enable for all bots');
+
+    const schedules = cardFor('plugin-schedules');
+    expect(schedules.textContent).toContain('Experimental');
+    expect(schedules.textContent).not.toContain('Enabled for 0 bots');
+    expect(schedules.textContent).toContain('"tasks"');
+
+    const mcp = cardFor('plugin-mcp');
+    expect(mcp.textContent).toContain('Experimental');
+    expect(mcp.textContent).toContain('Enabled for 0 bots');
+    expect(mcp.textContent).toContain('"servers"');
+  });
+
+  it('refreshes setup report when clicking Use on an additional endpoint', async () => {
+    const docWithTwo: Settings = {
+      ...SETTINGS,
+      endpoints: [
+        {id: 'ep1', name: 'Primary', url: 'http://127.0.0.1:8080/v1'},
+        {id: 'ep2', name: 'Fast', url: 'http://127.0.0.1:8081/v1'},
+      ],
+      defaultEndpointId: 'ep1',
+    };
+    const {agent, setupReport} = makeAgent({
+      settings: async () => docWithTwo,
+    });
+    const container = await renderSettings(agent, vi.fn(), 'model');
+    expect(setupReport).toHaveBeenCalledTimes(1);
+    await click(buttonNamed(container, 'Make Fast default'));
+    expect(setupReport).toHaveBeenCalledTimes(2);
   });
 });

@@ -235,7 +235,8 @@ export function Rail({
      * the bug a roving tabindex invites while it fixes the one before it.
      */
     if (event.key === 'ArrowRight' && at !== -1) {
-      const more = rows[at]?.parentElement?.querySelector<HTMLElement>('.row-more');
+      const more =
+        rows[at]?.parentElement?.querySelector<HTMLElement>('.row-more');
       if (more !== undefined && more !== null) {
         event.preventDefault();
         more.focus();
@@ -334,9 +335,9 @@ export function Rail({
           <button
             type="button"
             className="space-twisty"
-            aria-expanded={archivedOpen}
+            aria-expanded={archivedOpen || searching}
             aria-label={
-              archivedOpen
+              archivedOpen || searching
                 ? 'Fold the archived conversations'
                 : 'Open the archived conversations'
             }
@@ -383,7 +384,9 @@ export function Rail({
       setFiltering(true);
       return;
     }
-    void startIn(agent.shownSpaceId);
+    if (agent.command.name === 'new-conversation') {
+      void startIn(agent.shownSpaceId);
+    }
   }, [agent.command]);
 
   return (
@@ -415,11 +418,11 @@ export function Rail({
               <li key={bot.id}>
                 <button
                   type="button"
-                  className={
-                    selectedBot ? 'bot-chip is-selected' : 'bot-chip'
-                  }
+                  className={selectedBot ? 'bot-chip is-selected' : 'bot-chip'}
                   aria-current={selectedBot ? 'true' : undefined}
-                  title={bot.role.length > 0 ? `${bot.name} — ${bot.role}` : bot.name}
+                  title={
+                    bot.role.length > 0 ? `${bot.name} — ${bot.role}` : bot.name
+                  }
                   onClick={() => {
                     agent.selectBot(bot.id);
                   }}
@@ -534,20 +537,21 @@ export function Rail({
           </button>
           {groups.length === 0 ? (
             <p className="empty">
-              Nothing here yet. Add a folder and a conversation is created inside
-              it; a turn appears here once it writes its first line to disk.
+              Nothing here yet. Add a folder and a conversation is created
+              inside it; a turn appears here once it writes its first line to
+              disk.
             </p>
           ) : (
             <ul className="session-list">
               {groups.map((group) =>
                 group.sessions.map((session) => (
                   <SessionRow
-                key={session.id}
-                session={session}
-                chosen={session.id === agent.selectedId}
-                tabbable={session.id === tabStop}
-                actions={rowActions}
-              />
+                    key={session.id}
+                    session={session}
+                    chosen={session.id === agent.selectedId}
+                    tabbable={session.id === tabStop}
+                    actions={rowActions}
+                  />
                 )),
               )}
               {archivedGroup}
@@ -565,7 +569,8 @@ export function Rail({
              * disagreeing with the file pane is the sort of thing nobody can debug.
              */
             const active =
-              group.spaceId !== undefined && group.spaceId === agent.shownSpaceId;
+              group.spaceId !== undefined &&
+              group.spaceId === agent.shownSpaceId;
             /* Where this folder sits in the document's list, which is what a drop means. */
             const at =
               group.spaceId === undefined
@@ -624,7 +629,9 @@ export function Rail({
                     setDropAt(at);
                   }}
                   onDragLeave={() => {
-                    setDropAt((current) => (current === at ? undefined : current));
+                    setDropAt((current) =>
+                      current === at ? undefined : current,
+                    );
                   }}
                   onDrop={(event) => {
                     event.preventDefault();
@@ -664,6 +671,12 @@ export function Rail({
                       }}
                       onKeyDown={(event) => {
                         if (event.key === 'Enter') {
+                          if (
+                            event.nativeEvent.isComposing ||
+                            event.nativeEvent.keyCode === 229
+                          ) {
+                            return;
+                          }
                           event.preventDefault();
                           commitName();
                         }
@@ -687,7 +700,10 @@ export function Rail({
                          * showing the conversation you were reading, which reads as a
                          * click that did nothing.
                          */
-                        setFolded((previous) => ({...previous, [group.key]: false}));
+                        setFolded((previous) => ({
+                          ...previous,
+                          [group.key]: false,
+                        }));
                         void startIn(group.spaceId);
                       }}
                       /* The keyboard's half of the drag: Alt with an arrow moves the row. */
@@ -793,4 +809,3 @@ export function Rail({
     </aside>
   );
 }
-

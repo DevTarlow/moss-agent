@@ -91,19 +91,30 @@ export function Composer({
     onSend(value);
   };
 
+  const activeMentionIdx =
+    mentionMatch !== undefined
+      ? mentionIdx % mentionMatch.candidates.length
+      : 0;
+
   return (
     <div className="composer">
       <div className="composer-field">
         {mentionMatch !== undefined ? (
-          <div className="mention-popup" role="listbox" aria-label="Mention a bot">
+          <div
+            className="mention-popup"
+            id="mention-listbox"
+            role="listbox"
+            aria-label="Mention a bot"
+          >
             {mentionMatch.candidates.map((bot, idx) => (
               <button
                 key={bot.id}
+                id={`mention-opt-${String(idx)}`}
                 type="button"
                 role="option"
-                aria-selected={idx === mentionIdx % mentionMatch.candidates.length}
+                aria-selected={idx === activeMentionIdx}
                 className={
-                  idx === mentionIdx % mentionMatch.candidates.length
+                  idx === activeMentionIdx
                     ? 'mention-option is-active'
                     : 'mention-option'
                 }
@@ -145,6 +156,19 @@ export function Composer({
             ref={box}
             rows={2}
             value={text}
+            role={mentionBots.length > 0 ? 'combobox' : undefined}
+            aria-expanded={
+              mentionBots.length > 0 ? mentionMatch !== undefined : undefined
+            }
+            aria-controls={
+              mentionMatch !== undefined ? 'mention-listbox' : undefined
+            }
+            aria-activedescendant={
+              mentionMatch !== undefined
+                ? `mention-opt-${String(activeMentionIdx)}`
+                : undefined
+            }
+            aria-autocomplete={mentionBots.length > 0 ? 'list' : undefined}
             placeholder={
               running
                 ? 'Send a follow-up to steer this turn, or press Stop.'
@@ -160,10 +184,15 @@ export function Composer({
               setMentionIdx(0);
             }}
             onKeyDown={(event) => {
+              const composing =
+                event.nativeEvent.isComposing ||
+                event.nativeEvent.keyCode === 229;
               if (mentionMatch !== undefined) {
                 if (event.key === 'ArrowDown') {
                   event.preventDefault();
-                  setMentionIdx((i) => (i + 1) % mentionMatch.candidates.length);
+                  setMentionIdx(
+                    (i) => (i + 1) % mentionMatch.candidates.length,
+                  );
                   return;
                 }
                 if (event.key === 'ArrowUp') {
@@ -176,6 +205,9 @@ export function Composer({
                   return;
                 }
                 if (event.key === 'Enter' || event.key === 'Tab') {
+                  if (composing) {
+                    return;
+                  }
                   const chosen =
                     mentionMatch.candidates[
                       mentionIdx % mentionMatch.candidates.length
@@ -193,6 +225,9 @@ export function Composer({
                 }
               }
               if (event.key === 'Enter' && !event.shiftKey) {
+                if (composing) {
+                  return;
+                }
                 if (
                   !running ||
                   (onSteer !== undefined && text.trim().length > 0)

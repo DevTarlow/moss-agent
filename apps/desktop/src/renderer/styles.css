@@ -100,8 +100,8 @@
   --line-soft: color-mix(in oklab, var(--outline-variant) 55%, transparent);
   --text: var(--on-surface);
   --text-dim: var(--on-surface-variant);
-  /* Ensure >= 4.5:1 text contrast for faint metadata labels on light containers */
-  --text-faint: light-dark(#575e54, var(--outline));
+  /* Ensure >= 4.5:1 text contrast for faint metadata labels on light and dark containers */
+  --text-faint: light-dark(#575e54, #9aa195);
   --accent: var(--primary);
   --accent-container: var(--primary-container);
   --on-accent: var(--on-primary);
@@ -147,13 +147,13 @@
   --mono:
     'Source Code Pro', ui-monospace, SFMono-Regular, 'SF Mono', Menlo, monospace;
 
-  --text-xs: 0.6875rem;         /* 11px: mono-xs / label-sm */
-  --text-sm: 0.75rem;           /* 12px: body-sm / label-md / mono-sm */
-  --text-md: 0.8125rem;         /* 13px: title-sm / label-lg */
-  --text-body: 0.875rem;        /* 14px: body-md */
-  --text-lg: 0.9375rem;         /* 15px: title-md / body-lg */
+  --text-xs: 0.6875rem; /* 11px: mono-xs / label-sm */
+  --text-sm: 0.75rem; /* 12px: body-sm / label-md / mono-sm */
+  --text-md: 0.8125rem; /* 13px: title-sm / label-lg */
+  --text-body: 0.875rem; /* 14px: body-md */
+  --text-lg: 0.9375rem; /* 15px: title-md / body-lg */
   --text-headline-md: 1.125rem; /* 18px: headline-md */
-  --text-headline-lg: 1.5rem;   /* 24px: headline-lg */
+  --text-headline-lg: 1.5rem; /* 24px: headline-lg */
 
   /* ── Motion ────────────────────────────────────────────────────────────────────── */
   --ease-state: 120ms ease-out;
@@ -171,7 +171,6 @@
     scrollbar-color: var(--on-surface) var(--surface-container-low);
   }
 }
-
 
 :where(*, *::before, *::after) {
   box-sizing: border-box;
@@ -425,7 +424,9 @@ a {
   width: 1px;
   translate: -50%;
   background: var(--line-soft);
-  transition: background-color var(--ease-state), width var(--ease-state);
+  transition:
+    background-color var(--ease-state),
+    width var(--ease-state);
 }
 
 .splitter:hover::before,
@@ -620,12 +621,84 @@ a {
  * pane's scroll clip, sat 132px below the window, and grew the document to 875px in a
  * 743px window, so the whole app scrolled up under the title bar.
  */
+.transcript-wrap {
+  position: relative;
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
+
 .transcript {
   position: relative;
   flex: 1;
   min-height: 0;
   overflow-y: auto;
   padding: var(--space-sm) 22px var(--space-lg);
+}
+
+.scroll-to-bottom {
+  position: absolute;
+  right: 20px;
+  bottom: 12px;
+  z-index: 4;
+  min-block-size: 30px;
+  padding: 4px 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-full);
+  background: var(--bg-raised);
+  color: var(--text);
+  font-size: var(--text-sm);
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.scroll-to-bottom:hover {
+  border-color: var(--primary);
+  background: var(--bg-highest);
+}
+
+.delegation-back-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-sm);
+  margin: var(--space-xs) 0 var(--space-md);
+  padding: 6px 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  background: var(--bg-card);
+}
+
+.note-hints {
+  margin: var(--space-md) 0 0;
+  padding-inline-start: 18px;
+  color: var(--text-dim);
+  font-size: var(--text-sm);
+  line-height: 1.55;
+}
+
+.note-hints li + li {
+  margin-top: 4px;
+}
+
+.problem-banner {
+  display: flex;
+  align-items: center;
+  gap: var(--space-sm);
+  min-width: 0;
+}
+
+.problem-dismiss {
+  flex: none;
+  min-block-size: 24px;
+  padding: 2px 10px;
+  font-size: var(--text-xs);
+}
+
+.plugin-schema-hint {
+  margin-bottom: var(--space-xs);
+  overflow-wrap: anywhere;
 }
 
 .note {
@@ -849,8 +922,8 @@ a {
 }
 
 .composer .button-primary:hover:not(:disabled) {
-  border-color: var(--primary);
-  background: color-mix(in oklab, var(--primary-container) 88%, var(--primary));
+  border-color: #4d6e49;
+  background: #4d6e49;
 }
 
 .pane-foot {
@@ -1447,8 +1520,8 @@ a {
 }
 
 .button-primary:hover:not(:disabled) {
-  border-color: var(--primary);
-  background: color-mix(in oklab, var(--primary-container) 88%, var(--primary));
+  border-color: #4d6e49;
+  background: #4d6e49;
 }
 
 .button-primary:disabled {

@@ -34,6 +34,9 @@ export function BotDialog({
     useState<PermissionPreset>('ask-writes');
   const [defaultSpaceId, setDefaultSpaceId] = useState('');
   const [samplingMode, setSamplingMode] = useState('');
+  const [enabledPlugins, setEnabledPlugins] = useState<string[]>([
+    'plugin-team',
+  ]);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string>();
 
@@ -52,8 +55,32 @@ export function BotDialog({
       closeRef.current();
     };
     node.addEventListener('close', closed);
+
+    // Fallback for engines without declarative `closedby="any"` support (e.g. WebKitGTK).
+    const onBackdropClick = (event: MouseEvent): void => {
+      if (event.target !== node) {
+        return;
+      }
+      const rect = node.getBoundingClientRect();
+      const inside =
+        rect.top <= event.clientY &&
+        event.clientY <= rect.top + rect.height &&
+        rect.left <= event.clientX &&
+        event.clientX <= rect.left + rect.width;
+      if (!inside) {
+        node.close();
+      }
+    };
+    const needsFallback = !('closedBy' in HTMLDialogElement.prototype);
+    if (needsFallback) {
+      node.addEventListener('click', onBackdropClick);
+    }
+
     return () => {
       node.removeEventListener('close', closed);
+      if (needsFallback) {
+        node.removeEventListener('click', onBackdropClick);
+      }
     };
   }, []);
 
@@ -64,6 +91,7 @@ export function BotDialog({
     setInstructions(tpl.instructions);
     setPermissionPreset(tpl.permissionPreset);
     setSamplingMode(tpl.samplingMode ?? '');
+    setEnabledPlugins(tpl.enabledPlugins);
   };
 
   const submit = async (): Promise<void> => {
@@ -85,7 +113,7 @@ export function BotDialog({
         permissionPreset,
         ...(defaultSpaceId.length === 0 ? {} : {defaultSpaceId}),
         ...(samplingMode.length === 0 ? {} : {samplingMode}),
-        enabledPlugins: ['plugin-team'],
+        enabledPlugins,
       });
       onClose();
     } catch (error) {

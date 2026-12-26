@@ -99,7 +99,9 @@ const SessionRow = memo(function SessionRow({
             void actions.open(session.id);
           }}
         >
-          {session.running ? <span className="run-dot" aria-hidden="true" /> : null}
+          {session.running ? (
+            <span className="run-dot" aria-hidden="true" />
+          ) : null}
           <span className="session-text">
             {/* The name line carries the chip, so the second line keeps its width. */}
             <span className="session-line">
@@ -137,6 +139,12 @@ const SessionRow = memo(function SessionRow({
           }}
           onKeyDown={(event) => {
             if (event.key === 'Enter') {
+              if (
+                event.nativeEvent.isComposing ||
+                event.nativeEvent.keyCode === 229
+              ) {
+                return;
+              }
               event.preventDefault();
               commit();
             }
@@ -166,9 +174,13 @@ const SessionRow = memo(function SessionRow({
             },
           },
           {
-            text: session.archived === true ? 'Put back in the rail' : 'Archive',
+            text:
+              session.archived === true ? 'Put back in the rail' : 'Archive',
             onPick: () => {
-              void actions.archiveSession(session.id, session.archived !== true);
+              void actions.archiveSession(
+                session.id,
+                session.archived !== true,
+              );
             },
           },
           {

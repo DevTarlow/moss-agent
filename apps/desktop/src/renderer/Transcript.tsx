@@ -106,6 +106,7 @@ export function Transcript({
   onDismissInterrupted?: () => void;
 }) {
   const pane = useRef<HTMLDivElement>(null);
+  const [showScrollBottom, setShowScrollBottom] = useState(false);
   const [driftConfirm, setDriftConfirm] = useState<{
     checkpointId: string;
     message: string;
@@ -133,7 +134,12 @@ export function Transcript({
   const stick = useRef(true);
   const shownSession = useRef<string | undefined>(undefined);
   const frame = useRef<number | undefined>(undefined);
-  const seen = useRef({events: events.length, gates: gates.length});
+  const seen = useRef({
+    events: events.length,
+    gates: gates.length,
+    questions: questions.length,
+    interrupted,
+  });
 
   /*
    * One layout read per frame while the answer streams; immediately when the log moves.
@@ -143,10 +149,9 @@ export function Transcript({
    * streamed token, so an answer of a thousand tokens asked for a thousand layouts on top
    * of the thousand React had already done.
    *
-   * But a card arriving is not a token: it is a discrete thing that must be on screen the
-   * moment it exists, because the turn is stopped until somebody answers it. So the log
-   * moving — a message stored, a card raised — scrolls now, and only growth inside a
-   * message waits for the next frame, which is the fastest a person can see it anyway.
+   * A newly arrived message, approval card, question, or interrupted notice scrolls once
+   * immediately so it is visible when it appears, without locking the scroll position:
+   * once present, users can freely scroll up to read earlier context before approving.
    */
   useLayoutEffect(() => {
     const node = pane.current;
@@ -155,25 +160,45 @@ export function Transcript({
     }
     // Another conversation is not the same scroll position: it opens at its end.
     const sessionId = events[0]?.sessionId;
-    if (sessionId !== shownSession.current) {
+    const sessionChanged = sessionId !== shownSession.current;
+    if (sessionChanged) {
       shownSession.current = sessionId;
       stick.current = true;
+      setShowScrollBottom(false);
     }
+    const newGate = gates.length > seen.current.gates;
+    const newQuestion = questions.length > seen.current.questions;
+    const newInterrupted = interrupted && !seen.current.interrupted;
     const moved =
-      seen.current.events !== events.length || seen.current.gates !== gates.length;
-    seen.current = {events: events.length, gates: gates.length};
+      seen.current.events !== events.length ||
+      newGate ||
+      newQuestion ||
+      newInterrupted;
+    seen.current = {
+      events: events.length,
+      gates: gates.length,
+      questions: questions.length,
+      interrupted,
+    };
 
-    const follow = stick.current || gates.length > 0;
+    const follow =
+      sessionChanged ||
+      newGate ||
+      newQuestion ||
+      newInterrupted ||
+      stick.current;
     if (!follow) {
       return;
     }
-    if (moved) {
+    if (moved || sessionChanged) {
       /* Now, and whatever was queued for this frame is superseded by it. */
       if (frame.current !== undefined) {
         cancelAnimationFrame(frame.current);
         frame.current = undefined;
       }
       node.scrollTop = node.scrollHeight;
+      stick.current = true;
+      setShowScrollBottom(false);
       return;
     }
     if (frame.current !== undefined) {
@@ -315,6 +340,13 @@ export function Transcript({
     questions.length === 0 &&
     !interrupted;
 
+  const parentSessionId = useMemo(() => {
+    const created = events.find((e) => e.type === 'session.created');
+    return created?.type === 'session.created'
+      ? created.parentSessionId
+      : undefined;
+  }, [events]);
+
   if (events.length === 0) {
     /*
      * The first window, when nothing is listening.
@@ -330,9 +362,10 @@ export function Transcript({
           <div className="note note-first">
             <h3>No model server is answering</h3>
             <p>
-              Moss Agent starts nothing and downloads no model: it sends each turn to
-              a server you run, at <code>{model.url}</code>. Start one there — or
-              point Settings at the one you already run — and press Test again.
+              Moss Agent starts nothing and downloads no model: it sends each
+              turn to a server you run, at <code>{model.url}</code>. Start one
+              there — or point Settings at the one you already run — and press
+              Test again.
             </p>
             {model.error === undefined ? null : (
               <p className="note-detail">
@@ -342,17 +375,31 @@ export function Transcript({
             {start === undefined ? null : (
               <>
                 <p>
-                  This is the setup the app is built around ({start.label}). Paste it
-                  wherever your model files live:
+                  This is the setup the app is built around ({start.label}).
+                  Paste it wherever your model files live:
                 </p>
                 <pre className="note-command">{start.command}</pre>
               </>
             )}
+            <ul className="note-hints">
+              <li>
+                <strong>Ollama:</strong> set the server address to{' '}
+                <code>http://127.0.0.1:11434/v1</code>
+              </li>
+              <li>
+                <strong>LM Studio:</strong> start the local server and use{' '}
+                <code>http://127.0.0.1:1234/v1</code>
+              </li>
+            </ul>
             <div className="note-actions">
               {start === undefined ? null : (
                 <CopyButton text={start.command} label="Copy the command" />
               )}
-              <button type="button" className="button-primary" onClick={onRetry}>
+              <button
+                type="button"
+                className="button-primary"
+                onClick={onRetry}
+              >
                 Test again
               </button>
               <button
@@ -383,550 +430,628 @@ export function Transcript({
   }
 
   return (
-    <div
-      className="transcript"
-      ref={pane}
-      /*
-       * The one place that decides whether the pane follows: the person's own hand. A
-       * programmatic scroll fires this too, and lands within the slack, so following
-       * stays on until somebody deliberately scrolls away.
-       */
-      onScroll={(event) => {
-        const node = event.currentTarget;
-        stick.current =
-          node.scrollHeight - node.scrollTop - node.clientHeight < 80;
-      }}
-    >
-      {/*
-       * The one thing in this pane worth interrupting for. It changes when a card
-       * appears and when it is answered, and never with the stream — the answer itself
-       * is not a live region, because per-token updates would read it out a word at a
-       * time.
-       */}
-      <p className="sr-only" role="status">
-        {gates.length === 0
-          ? ''
-          : `${String(gates.length)} ${gates.length === 1 ? 'approval is' : 'approvals are'} waiting`}
-      </p>
-      {events.map((event) => {
-        switch (event.type) {
-          case 'user.message':
-            return (
-              <Fragment key={event.id}>
-                {dayOpens.has(event.id) ? <DayBreak at={event.at} /> : null}
-                <div className="row row-user">
-                  <div className="bubble bubble-user">{event.text}</div>
-                  {/*
-                   * Copying your own words is the ordinary reason to want them back:
-                   * the message that took three minutes to phrase is the one you paste
-                   * into a bug report. Running it again is the other — a turn that
-                   * failed, or answered badly, is one button from another attempt
-                   * rather than a re-typed paragraph.
-                   *
-                   * The arrow is a glyph named in `aria-label`, and both buttons share the
-                   * line the time is on. The word "Run again" was a pill twice the width
-                   * of the copy beside it, and the clock had a line to itself under both —
-                   * three lines of chrome under every message for what is one line of it.
-                   */}
-                  <div className="message-meta">
-                    <div className="message-actions">
-                      <CopyButton
-                        icon
-                        text={event.text}
-                        label="Copy your message"
-                      />
-                      {canRunAgain && event.id === newestUserMessageId ? (
-                        <button
-                          type="button"
-                          className="message-action"
-                          aria-label="Run this message again"
-                          title="Run again"
-                          onClick={() => {
-                            onRunAgain(event.text);
-                          }}
-                        >
-                          <RefreshIcon />
-                        </button>
-                      ) : null}
-                    </div>
-                    <Stamp at={event.at} />
-                  </div>
-                </div>
-              </Fragment>
-            );
-
-          case 'user.steer':
-            return (
-              <div className="row row-user" key={event.id}>
-                <div className="bubble bubble-user bubble-steer">
-                  <span className="steer-tag">Follow-up</span>
-                  {event.text}
-                </div>
-                <Stamp at={event.at} />
-              </div>
-            );
-
-          case 'assistant.message': {
-            const authorBot =
-              event.botId === undefined ? undefined : botsById.get(event.botId);
-            const showAuthor =
-              authorBot !== undefined &&
-              (authorBot.id !== 'moss' || event.author !== 'Moss');
-            return (
-              <Fragment key={event.id}>
-                {dayOpens.has(event.id) ? <DayBreak at={event.at} /> : null}
-                <div className="row row-agent">
-                  {showAuthor ? (
-                    <div className="message-author">
-                      <span
-                        className={`bot-dot bot-dot-xs bot-color-${authorBot.avatar.color}`}
-                        aria-hidden="true"
-                      >
-                        {authorBot.avatar.glyph}
-                      </span>
-                      <span>{event.author}</span>
-                    </div>
-                  ) : null}
-                  <div className="bubble bubble-agent">
-                    {event.reasoning === undefined ? null : (
-                      /*
-                       * Folded, and left to the person's own click: this model thinks on
-                       * every ordinary turn, so an open bubble would be a wall of working
-                       * in front of the answer it produced. The line says what it cost
-                       * instead of what it is doing, because by the time it is stored the
-                       * thinking is over.
-                       */
-                      <details className="thinking">
-                        <summary>{thoughtFor(event.reasoningMs)}</summary>
-                        <p>{event.reasoning}</p>
-                      </details>
-                    )}
-                    <Prose text={event.text} />
-                  </div>
-                  {/*
-                   * The answer is Markdown, so what a person selects is the rendered text
-                   * and what they want is often the source: copying the stored message is
-                   * the one that pastes as a table, a list or a code block rather than as
-                   * a column of broken lines.
-                   */}
-                  <div className="message-meta">
-                    <div className="message-actions">
-                      <CopyButton icon text={event.text} label="Copy the answer" />
-                    </div>
-                    <Stamp at={event.at} />
-                  </div>
-                </div>
-              </Fragment>
-            );
-          }
-          case 'tool.call': {
-            const result = results.get(event.callId);
-            const gate = waiting.get(event.callId);
-            const checkpoint = checkpointsByCall.get(event.callId);
-            const reverted =
-              checkpoint !== undefined &&
-              revertedCheckpoints.has(checkpoint.checkpointId);
-            /*
-             * A call that finished fine is the ordinary case, and saying "ok" on every
-             * one of them is a column of the same word with a clock beside it. It stays
-             * quiet until the row is looked at. What the quietness buys is the
-             * exception: a refused call, a call still running and a card waiting all
-             * keep their word and their colour, so the eye finds them in one pass.
-             */
-            const quiet = gate === undefined && result?.ok === true;
-            return (
-              <Fragment key={event.id}>
-                {dayOpens.has(event.id) ? <DayBreak at={event.at} /> : null}
-                <div className="row row-tool">
-                  <div className={quiet ? 'tool tool-quiet' : 'tool'}>
-                    <span className="tool-name">{event.tool}</span>
-                    <span className="tool-args">{summarise(event.args)}</span>
-                    {checkpoint !== undefined && onUndo !== undefined ? (
-                      reverted ? (
-                        <span className="tool-undone">undone</span>
-                      ) : (
-                        <button
-                          type="button"
-                          className="tool-undo"
-                          aria-label={`Undo ${event.tool} on ${checkpoint.paths.join(', ')}`}
-                          onClick={() => {
-                            void onUndo(checkpoint.checkpointId).then((res) => {
-                              if (!res.ok && res.drifted === true) {
-                                setDriftConfirm({
-                                  checkpointId: checkpoint.checkpointId,
-                                  message:
-                                    res.message ??
-                                    'This file changed since the edit. Undo anyway?',
-                                });
-                              }
-                            });
-                          }}
-                        >
-                          Undo
-                        </button>
-                      )
-                    ) : null}
-                    {gate !== undefined ? (
-                      <span className="tool-state tool-state-waiting">
-                        waiting
-                      </span>
-                    ) : result === undefined ? (
-                      <span className="tool-state">running</span>
-                    ) : (
-                      <span
-                        className={
-                          result.ok ? 'tool-state' : 'tool-state tool-state-no'
-                        }
-                      >
-                        {result.ok ? 'ok' : 'refused'}
-                      </span>
-                    )}
-                    <Stamp at={event.at} />
-                  </div>
-                  {driftConfirm !== undefined &&
-                  checkpoint !== undefined &&
-                  driftConfirm.checkpointId === checkpoint.checkpointId &&
-                  onUndo !== undefined ? (
-                    <div className="card" role="alert">
-                      <p className="card-question">{driftConfirm.message}</p>
-                      <div className="card-actions">
-                        <button
-                          type="button"
-                          className="button-primary"
-                          onClick={() => {
-                            const targetId = driftConfirm.checkpointId;
-                            setDriftConfirm(undefined);
-                            void onUndo(targetId, true);
-                          }}
-                        >
-                          Undo anyway
-                        </button>
-                        <button
-                          type="button"
-                          className="button-quiet"
-                          onClick={() => {
-                            setDriftConfirm(undefined);
-                          }}
-                        >
-                          Keep current file
-                        </button>
+    <div className="transcript-wrap">
+      <div
+        className="transcript"
+        ref={pane}
+        /*
+         * The one place that decides whether the pane follows: the person's own hand. A
+         * programmatic scroll fires this too, and lands within the slack, so following
+         * stays on until somebody deliberately scrolls away.
+         */
+        onScroll={(event) => {
+          const node = event.currentTarget;
+          const atBottom =
+            node.scrollHeight - node.scrollTop - node.clientHeight < 80;
+          stick.current = atBottom;
+          setShowScrollBottom(!atBottom);
+        }}
+      >
+        {parentSessionId !== undefined && onOpenSession !== undefined ? (
+          <div className="delegation-back-bar">
+            <span className="status-quiet">Viewing delegated task trace</span>
+            <button
+              type="button"
+              className="button-quiet"
+              onClick={() => {
+                onOpenSession(parentSessionId);
+              }}
+            >
+              Back to parent
+            </button>
+          </div>
+        ) : null}
+        {/*
+         * The one thing in this pane worth interrupting for. It changes when a card
+         * appears and when it is answered, and never with the stream — the answer itself
+         * is not a live region, because per-token updates would read it out a word at a
+         * time.
+         */}
+        <p className="sr-only" role="status">
+          {gates.length === 0
+            ? ''
+            : `${String(gates.length)} ${gates.length === 1 ? 'approval is' : 'approvals are'} waiting`}
+        </p>
+        {events.map((event) => {
+          switch (event.type) {
+            case 'user.message':
+              return (
+                <Fragment key={event.id}>
+                  {dayOpens.has(event.id) ? <DayBreak at={event.at} /> : null}
+                  <div className="row row-user">
+                    <div className="bubble bubble-user">{event.text}</div>
+                    {/*
+                     * Copying your own words is the ordinary reason to want them back:
+                     * the message that took three minutes to phrase is the one you paste
+                     * into a bug report. Running it again is the other — a turn that
+                     * failed, or answered badly, is one button from another attempt
+                     * rather than a re-typed paragraph.
+                     *
+                     * The arrow is a glyph named in `aria-label`, and both buttons share the
+                     * line the time is on. The word "Run again" was a pill twice the width
+                     * of the copy beside it, and the clock had a line to itself under both —
+                     * three lines of chrome under every message for what is one line of it.
+                     */}
+                    <div className="message-meta">
+                      <div className="message-actions">
+                        <CopyButton
+                          icon
+                          text={event.text}
+                          label="Copy your message"
+                        />
+                        {canRunAgain && event.id === newestUserMessageId ? (
+                          <button
+                            type="button"
+                            className="message-action"
+                            aria-label="Run this message again"
+                            title="Run again"
+                            onClick={() => {
+                              onRunAgain(event.text);
+                            }}
+                          >
+                            <RefreshIcon />
+                          </button>
+                        ) : null}
                       </div>
+                      <Stamp at={event.at} />
                     </div>
-                  ) : null}
-                  {gate !== undefined ? (
-                    <div className="card">
-                      <p className="card-question">
-                        {gate.hint ??
-                          `${gate.tool} would change something in the Space.`}
-                      </p>
-                      {/*
-                       * The change itself. A card that names a file and a verb asks
-                       * somebody to approve something they cannot see, and this is the
-                       * only undo there is. Both sides and the cost come from the call,
-                       * labelled by whoever built it: the window only draws them.
-                       */}
-                      {gate.preview !== undefined ? (
-                        <div className="card-preview">
-                          {gate.preview.before === undefined ? null : (
-                            <div className="card-side">
-                              <span className="card-label">
-                                {gate.preview.beforeLabel ?? 'now'}
-                              </span>
-                              <pre className="card-text">
-                                {gate.preview.before}
-                              </pre>
-                            </div>
-                          )}
-                          {gate.preview.after === undefined ? null : (
-                            <div className="card-side">
-                              <span className="card-label">
-                                {gate.preview.afterLabel ?? 'after'}
-                              </span>
-                              <pre className="card-text">{gate.preview.after}</pre>
-                            </div>
-                          )}
-                          {gate.preview.note === undefined ? null : (
-                            <p className="card-note">{gate.preview.note}</p>
-                          )}
-                        </div>
-                      ) : null}
-                      <div className="card-actions">
-                        <button
-                          type="button"
-                          className="button-primary"
-                          onClick={() => onAnswer(gate.callId, true)}
+                  </div>
+                </Fragment>
+              );
+
+            case 'user.steer':
+              return (
+                <div className="row row-user" key={event.id}>
+                  <div className="bubble bubble-user bubble-steer">
+                    <span className="steer-tag">Follow-up</span>
+                    {event.text}
+                  </div>
+                  <Stamp at={event.at} />
+                </div>
+              );
+
+            case 'assistant.message': {
+              const hasText = event.text.trim().length > 0;
+              const hasReasoning =
+                event.reasoning !== undefined && event.reasoning.length > 0;
+              if (!hasText && !hasReasoning) {
+                return null;
+              }
+              const authorBot =
+                event.botId === undefined
+                  ? undefined
+                  : botsById.get(event.botId);
+              const showAuthor =
+                authorBot !== undefined &&
+                (authorBot.id !== 'moss' || event.author !== 'Moss');
+              return (
+                <Fragment key={event.id}>
+                  {dayOpens.has(event.id) ? <DayBreak at={event.at} /> : null}
+                  <div className="row row-agent">
+                    {showAuthor ? (
+                      <div className="message-author">
+                        <span
+                          className={`bot-dot bot-dot-xs bot-color-${authorBot.avatar.color}`}
+                          aria-hidden="true"
                         >
-                          Approve
-                        </button>
-                        <button
-                          type="button"
-                          className="button-quiet"
-                          onClick={() => onAnswer(gate.callId, false)}
-                        >
-                          Decline
-                        </button>
-                      </div>
-                    </div>
-                  ) : null}
-                  {/*
-                   * The output belongs to the call that produced it, and it is closed
-                   * until somebody asks. A harness shows what it did in one line per
-                   * call; the transcript was showing two rows and a 220-character slice
-                   * for each one, which for a web turn is a screen of text between the
-                   * question and the answer. A refusal stays open: that is the line that
-                   * explains why the next call changed.
-                   */}
-                  {result === undefined ? null : result.ok === false ? (
-                    <ResultRow event={result} />
-                  ) : (
-                    <details className="result-more">
-                      <summary className="result-open">
-                        {'output'}
-                        <span className="result-size">
-                          {` ${String(resultText(result.result).length)} characters`}
+                          {authorBot.avatar.glyph}
                         </span>
-                      </summary>
-                      <pre className="result-full">
-                        {resultText(result.result) || '(empty)'}
-                      </pre>
-                    </details>
-                  )}
-                </div>
-              </Fragment>
-            );
-          }
-
-          case 'tool.result':
-            /*
-             * Only when nothing above it owns it. A call that never reached the log — a
-             * resumed turn whose confirmation arrived from a file this build did not
-             * write — is still a fact, and half a pair is better than a fact dropped.
-             */
-            return calls.has(event.callId) ? null : (
-              <ResultRow key={event.id} event={event} />
-            );
-
-          case 'turn.failed':
-            return (
-              <Fragment key={event.id}>
-                {dayOpens.has(event.id) ? <DayBreak at={event.at} /> : null}
-                <div className="row row-status">
-                  <span className="status-bad" role="alert">
-                    {event.message}
-                  </span>
-                  <Stamp at={event.at} />
-                </div>
-              </Fragment>
-            );
-
-          case 'turn.aborted':
-            return (
-              <Fragment key={event.id}>
-                {dayOpens.has(event.id) ? <DayBreak at={event.at} /> : null}
-                <div className="row row-status">
-                  <span className="status-quiet">Stopped.</span>
-                  <Stamp at={event.at} />
-                </div>
-              </Fragment>
-            );
-
-          case 'summary':
-            return (
-              <div className="row row-status" key={event.id}>
-                <details className="summary">
-                  <summary>
-                    {event.replaced === undefined
-                      ? 'Earlier messages were summarised to fit the window'
-                      : `${String(event.replaced)} earlier messages were summarised to fit the window`}
-                  </summary>
-                  <p>{event.text}</p>
-                </details>
-              </div>
-            );
-
-          case 'approval.decided':
-            return (
-              <div className="row row-status" key={event.id}>
-                <span className="status-quiet">
-                  {event.confirmed ? 'Approved.' : 'Declined.'}
-                </span>
-              </div>
-            );
-
-          case 'bot.handoff': {
-            const targetBot = botsById.get(event.toBotId);
-            return (
-              <div className="row row-tool" key={event.id}>
-                <details className="handoff-card">
-                  <summary className="handoff-summary">
-                    {targetBot === undefined ? null : (
-                      <span
-                        className={`bot-dot bot-dot-xs bot-color-${targetBot.avatar.color}`}
-                        aria-hidden="true"
-                      >
-                        {targetBot.avatar.glyph}
-                      </span>
-                    )}
-                    <strong>Delegated to {event.toBotName}</strong>
-                    <span className="handoff-task">{event.task}</span>
-                    <span
+                        <span>{event.author}</span>
+                      </div>
+                    ) : null}
+                    <div
                       className={
-                        event.status === 'failed'
-                          ? 'tool-state tool-state-no'
-                          : event.status === 'waiting'
-                            ? 'tool-state tool-state-waiting'
-                            : 'tool-state'
+                        hasText
+                          ? 'bubble bubble-agent'
+                          : 'bubble bubble-agent bubble-thinking'
                       }
                     >
-                      {event.status}
-                    </span>
-                  </summary>
-                  <div className="handoff-body">
-                    {event.summary === undefined ? null : (
-                      <p className="handoff-text">{event.summary}</p>
+                      {!hasReasoning ? null : (
+                        /*
+                         * Folded, and left to the person's own click: this model thinks on
+                         * every ordinary turn, so an open bubble would be a wall of working
+                         * in front of the answer it produced. The line says what it cost
+                         * instead of what it is doing, because by the time it is stored the
+                         * thinking is over.
+                         */
+                        <details className="thinking">
+                          <summary>{thoughtFor(event.reasoningMs)}</summary>
+                          <p>{event.reasoning}</p>
+                        </details>
+                      )}
+                      {hasText ? <Prose text={event.text} /> : null}
+                    </div>
+                    {/*
+                     * The answer is Markdown, so what a person selects is the rendered text
+                     * and what they want is often the source: copying the stored message is
+                     * the one that pastes as a table, a list or a code block rather than as
+                     * a column of broken lines.
+                     */}
+                    <div className="message-meta">
+                      {hasText ? (
+                        <div className="message-actions">
+                          <CopyButton
+                            icon
+                            text={event.text}
+                            label="Copy the answer"
+                          />
+                        </div>
+                      ) : null}
+                      <Stamp at={event.at} />
+                    </div>
+                  </div>
+                </Fragment>
+              );
+            }
+            case 'tool.call': {
+              const result = results.get(event.callId);
+              const gate = waiting.get(event.callId);
+              const checkpoint = checkpointsByCall.get(event.callId);
+              const reverted =
+                checkpoint !== undefined &&
+                revertedCheckpoints.has(checkpoint.checkpointId);
+              /*
+               * A call that finished fine is the ordinary case, and saying "ok" on every
+               * one of them is a column of the same word with a clock beside it. It stays
+               * quiet until the row is looked at. What the quietness buys is the
+               * exception: a refused call, a call still running and a card waiting all
+               * keep their word and their colour, so the eye finds them in one pass.
+               */
+              const quiet = gate === undefined && result?.ok === true;
+              return (
+                <Fragment key={event.id}>
+                  {dayOpens.has(event.id) ? <DayBreak at={event.at} /> : null}
+                  <div className="row row-tool">
+                    <div className={quiet ? 'tool tool-quiet' : 'tool'}>
+                      <span className="tool-name">{event.tool}</span>
+                      <span className="tool-args">{summarise(event.args)}</span>
+                      {checkpoint !== undefined && onUndo !== undefined ? (
+                        reverted ? (
+                          <span className="tool-undone">undone</span>
+                        ) : (
+                          <button
+                            type="button"
+                            className="tool-undo"
+                            aria-label={`Undo ${event.tool} on ${checkpoint.paths.join(', ')}`}
+                            onClick={() => {
+                              void onUndo(checkpoint.checkpointId).then(
+                                (res) => {
+                                  if (!res.ok && res.drifted === true) {
+                                    setDriftConfirm({
+                                      checkpointId: checkpoint.checkpointId,
+                                      message:
+                                        res.message ??
+                                        'This file changed since the edit. Undo anyway?',
+                                    });
+                                  }
+                                },
+                              );
+                            }}
+                          >
+                            Undo
+                          </button>
+                        )
+                      ) : null}
+                      {gate !== undefined ? (
+                        <span className="tool-state tool-state-waiting">
+                          waiting
+                        </span>
+                      ) : result === undefined ? (
+                        <span className="tool-state">running</span>
+                      ) : (
+                        <span
+                          className={
+                            result.ok
+                              ? 'tool-state'
+                              : 'tool-state tool-state-no'
+                          }
+                        >
+                          {result.ok ? 'ok' : 'refused'}
+                        </span>
+                      )}
+                      <Stamp at={event.at} />
+                    </div>
+                    {driftConfirm !== undefined &&
+                    checkpoint !== undefined &&
+                    driftConfirm.checkpointId === checkpoint.checkpointId &&
+                    onUndo !== undefined ? (
+                      <div className="card" role="alert">
+                        <p className="card-question">{driftConfirm.message}</p>
+                        <div className="card-actions">
+                          <button
+                            type="button"
+                            className="button-primary"
+                            onClick={() => {
+                              const targetId = driftConfirm.checkpointId;
+                              setDriftConfirm(undefined);
+                              void onUndo(targetId, true);
+                            }}
+                          >
+                            Undo anyway
+                          </button>
+                          <button
+                            type="button"
+                            className="button-quiet"
+                            onClick={() => {
+                              setDriftConfirm(undefined);
+                            }}
+                          >
+                            Keep current file
+                          </button>
+                        </div>
+                      </div>
+                    ) : null}
+                    {gate !== undefined ? (
+                      <div className="card">
+                        <p className="card-question">
+                          {gate.hint ??
+                            `${gate.tool} would change something in the Space.`}
+                        </p>
+                        {/*
+                         * The change itself. A card that names a file and a verb asks
+                         * somebody to approve something they cannot see, and this is the
+                         * only undo there is. Both sides and the cost come from the call,
+                         * labelled by whoever built it: the window only draws them.
+                         */}
+                        {gate.preview !== undefined ? (
+                          <div className="card-preview">
+                            {gate.preview.before === undefined ? null : (
+                              <div className="card-side">
+                                <span className="card-label">
+                                  {gate.preview.beforeLabel ?? 'now'}
+                                </span>
+                                <pre className="card-text">
+                                  {gate.preview.before}
+                                </pre>
+                              </div>
+                            )}
+                            {gate.preview.after === undefined ? null : (
+                              <div className="card-side">
+                                <span className="card-label">
+                                  {gate.preview.afterLabel ?? 'after'}
+                                </span>
+                                <pre className="card-text">
+                                  {gate.preview.after}
+                                </pre>
+                              </div>
+                            )}
+                            {gate.preview.note === undefined ? null : (
+                              <p className="card-note">{gate.preview.note}</p>
+                            )}
+                          </div>
+                        ) : null}
+                        <div className="card-actions">
+                          <button
+                            type="button"
+                            className="button-primary"
+                            onClick={() => onAnswer(gate.callId, true)}
+                          >
+                            Approve
+                          </button>
+                          <button
+                            type="button"
+                            className="button-quiet"
+                            onClick={() => onAnswer(gate.callId, false)}
+                          >
+                            Decline
+                          </button>
+                        </div>
+                      </div>
+                    ) : null}
+                    {/*
+                     * The output belongs to the call that produced it, and it is closed
+                     * until somebody asks. A harness shows what it did in one line per
+                     * call; the transcript was showing two rows and a 220-character slice
+                     * for each one, which for a web turn is a screen of text between the
+                     * question and the answer. A refusal stays open: that is the line that
+                     * explains why the next call changed.
+                     */}
+                    {result === undefined ? null : result.ok === false ? (
+                      <ResultRow event={result} />
+                    ) : (
+                      <details className="result-more">
+                        <summary className="result-open">
+                          {'output'}
+                          <span className="result-size">
+                            {` ${String(resultText(result.result).length)} characters`}
+                          </span>
+                        </summary>
+                        <pre className="result-full">
+                          {resultText(result.result) || '(empty)'}
+                        </pre>
+                      </details>
                     )}
-                    {onOpenSession === undefined ? null : (
+                  </div>
+                </Fragment>
+              );
+            }
+
+            case 'tool.result':
+              /*
+               * Only when nothing above it owns it. A call that never reached the log — a
+               * resumed turn whose confirmation arrived from a file this build did not
+               * write — is still a fact, and half a pair is better than a fact dropped.
+               */
+              return calls.has(event.callId) ? null : (
+                <ResultRow key={event.id} event={event} />
+              );
+
+            case 'turn.failed':
+              return (
+                <Fragment key={event.id}>
+                  {dayOpens.has(event.id) ? <DayBreak at={event.at} /> : null}
+                  <div className="row row-status">
+                    <span className="status-bad" role="alert">
+                      {event.message}
+                    </span>
+                    <Stamp at={event.at} />
+                  </div>
+                </Fragment>
+              );
+
+            case 'turn.aborted':
+              return (
+                <Fragment key={event.id}>
+                  {dayOpens.has(event.id) ? <DayBreak at={event.at} /> : null}
+                  <div className="row row-status">
+                    <span className="status-quiet">Stopped.</span>
+                    <Stamp at={event.at} />
+                  </div>
+                </Fragment>
+              );
+
+            case 'summary':
+              return (
+                <div className="row row-status" key={event.id}>
+                  <details className="summary">
+                    <summary>
+                      {event.replaced === undefined
+                        ? 'Earlier messages were summarised to fit the window'
+                        : `${String(event.replaced)} earlier messages were summarised to fit the window`}
+                    </summary>
+                    <p>{event.text}</p>
+                  </details>
+                </div>
+              );
+
+            case 'approval.decided':
+              return (
+                <div className="row row-status" key={event.id}>
+                  <span className="status-quiet">
+                    {event.confirmed ? 'Approved.' : 'Declined.'}
+                  </span>
+                </div>
+              );
+
+            case 'bot.handoff': {
+              const targetBot = botsById.get(event.toBotId);
+              return (
+                <div className="row row-tool" key={event.id}>
+                  <details className="handoff-card">
+                    <summary className="handoff-summary">
+                      {targetBot === undefined ? null : (
+                        <span
+                          className={`bot-dot bot-dot-xs bot-color-${targetBot.avatar.color}`}
+                          aria-hidden="true"
+                        >
+                          {targetBot.avatar.glyph}
+                        </span>
+                      )}
+                      <strong>Delegated to {event.toBotName}</strong>
+                      <span className="handoff-task">{event.task}</span>
+                      <span
+                        className={
+                          event.status === 'failed'
+                            ? 'tool-state tool-state-no'
+                            : event.status === 'waiting'
+                              ? 'tool-state tool-state-waiting'
+                              : 'tool-state'
+                        }
+                      >
+                        {event.status}
+                      </span>
+                    </summary>
+                    <div className="handoff-body">
+                      {event.summary === undefined ? null : (
+                        <p className="handoff-text">{event.summary}</p>
+                      )}
+                      {onOpenSession === undefined ? null : (
+                        <button
+                          type="button"
+                          className="button-quiet"
+                          onClick={() => {
+                            onOpenSession(event.childSessionId);
+                          }}
+                        >
+                          {event.status === 'waiting'
+                            ? 'Open delegated approval'
+                            : 'View delegated trace'}
+                        </button>
+                      )}
+                    </div>
+                  </details>
+                </div>
+              );
+            }
+
+            default:
+              // session.created, turn.started and turn.completed are bookkeeping
+              // the header and the card already say.
+              return null;
+          }
+        })}
+
+        {questions.map((q) => {
+          const draft = questionDrafts[q.callId] ?? '';
+          return (
+            <div className="row row-tool" key={q.id}>
+              <div className="card">
+                <p className="card-question">{q.question}</p>
+                {q.options !== undefined && q.options.length > 0 ? (
+                  <div className="card-actions question-options">
+                    {q.options.map((option) => (
                       <button
+                        key={option}
                         type="button"
                         className="button-quiet"
                         onClick={() => {
-                          onOpenSession(event.childSessionId);
+                          onAnswerQuestion?.(q.callId, option);
                         }}
                       >
-                        {event.status === 'waiting'
-                          ? 'Open delegated approval'
-                          : 'View delegated trace'}
+                        {option}
                       </button>
-                    )}
+                    ))}
                   </div>
-                </details>
-              </div>
-            );
-          }
-
-          default:
-            // session.created, turn.started and turn.completed are bookkeeping
-            // the header and the card already say.
-            return null;
-        }
-      })}
-
-      {questions.map((q) => {
-        const draft = questionDrafts[q.callId] ?? '';
-        return (
-          <div className="row row-tool" key={q.id}>
-            <div className="card">
-              <p className="card-question">{q.question}</p>
-              {q.options !== undefined && q.options.length > 0 ? (
-                <div className="card-actions question-options">
-                  {q.options.map((option) => (
+                ) : null}
+                {q.allowFreeform !== false ? (
+                  <div className="question-freeform">
+                    <input
+                      className="field-input"
+                      value={draft}
+                      aria-label="Your reply"
+                      placeholder="Or type your answer…"
+                      onChange={(event) => {
+                        const val = event.target.value;
+                        setQuestionDrafts((prev) => ({
+                          ...prev,
+                          [q.callId]: val,
+                        }));
+                      }}
+                      onKeyDown={(event) => {
+                        if (event.key === 'Enter' && draft.trim().length > 0) {
+                          if (
+                            event.nativeEvent.isComposing ||
+                            event.nativeEvent.keyCode === 229
+                          ) {
+                            return;
+                          }
+                          event.preventDefault();
+                          const val = draft.trim();
+                          setQuestionDrafts((prev) => ({
+                            ...prev,
+                            [q.callId]: '',
+                          }));
+                          onAnswerQuestion?.(q.callId, val);
+                        }
+                      }}
+                    />
                     <button
-                      key={option}
                       type="button"
-                      className="button-quiet"
+                      className="button-primary"
+                      disabled={draft.trim().length === 0}
                       onClick={() => {
-                        onAnswerQuestion?.(q.callId, option);
+                        const val = draft.trim();
+                        setQuestionDrafts((prev) => ({
+                          ...prev,
+                          [q.callId]: '',
+                        }));
+                        onAnswerQuestion?.(q.callId, val);
                       }}
                     >
-                      {option}
+                      Reply
                     </button>
-                  ))}
-                </div>
-              ) : null}
-              {q.allowFreeform !== false ? (
-                <div className="question-freeform">
-                  <input
-                    className="field-input"
-                    value={draft}
-                    aria-label="Your reply"
-                    placeholder="Or type your answer…"
-                    onChange={(event) => {
-                      const val = event.target.value;
-                      setQuestionDrafts((prev) => ({...prev, [q.callId]: val}));
-                    }}
-                    onKeyDown={(event) => {
-                      if (event.key === 'Enter' && draft.trim().length > 0) {
-                        event.preventDefault();
-                        const val = draft.trim();
-                        setQuestionDrafts((prev) => ({...prev, [q.callId]: ''}));
-                        onAnswerQuestion?.(q.callId, val);
-                      }
-                    }}
-                  />
+                  </div>
+                ) : null}
+              </div>
+            </div>
+          );
+        })}
+
+        {interrupted ? (
+          <div className="row row-status">
+            <div className="card" role="status">
+              <p className="card-question">
+                The previous turn stopped unexpectedly when the app closed.
+              </p>
+              <div className="card-actions">
+                {onResumeInterrupted === undefined ? null : (
                   <button
                     type="button"
                     className="button-primary"
-                    disabled={draft.trim().length === 0}
-                    onClick={() => {
-                      const val = draft.trim();
-                      setQuestionDrafts((prev) => ({...prev, [q.callId]: ''}));
-                      onAnswerQuestion?.(q.callId, val);
-                    }}
+                    onClick={onResumeInterrupted}
                   >
-                    Reply
+                    Resume
                   </button>
-                </div>
-              ) : null}
+                )}
+                {onDismissInterrupted === undefined ? null : (
+                  <button
+                    type="button"
+                    className="button-quiet"
+                    onClick={onDismissInterrupted}
+                  >
+                    Dismiss
+                  </button>
+                )}
+              </div>
             </div>
           </div>
-        );
-      })}
+        ) : null}
 
-      {interrupted ? (
-        <div className="row row-status">
-          <div className="card" role="status">
-            <p className="card-question">
-              The previous turn stopped unexpectedly when the app closed.
-            </p>
-            <div className="card-actions">
-              {onResumeInterrupted === undefined ? null : (
-                <button
-                  type="button"
-                  className="button-primary"
-                  onClick={onResumeInterrupted}
-                >
-                  Resume
-                </button>
-              )}
-              {onDismissInterrupted === undefined ? null : (
-                <button
-                  type="button"
-                  className="button-quiet"
-                  onClick={onDismissInterrupted}
-                >
-                  Dismiss
-                </button>
-              )}
+        {live.reasoning.length > 0 ? (
+          <div className="row row-agent">
+            <div className="bubble bubble-agent bubble-thinking">
+              {/*
+               * Folded while it happens too — the label is the whole thing on screen
+               * until the answer starts. "Thinking" is present tense and only true until
+               * the first word of the reply, when the bubble becomes the record of a
+               * thought that is over.
+               */}
+              <details className="thinking">
+                <summary>
+                  {live.text.length > 0
+                    ? thoughtFor(live.thoughtMs)
+                    : 'Thinking'}
+                </summary>
+                <p>{live.reasoning}</p>
+              </details>
             </div>
           </div>
-        </div>
-      ) : null}
+        ) : null}
 
-      {live.reasoning.length > 0 ? (
-        <div className="row row-agent">
-          <div className="bubble bubble-agent bubble-thinking">
-            {/*
-             * Folded while it happens too — the label is the whole thing on screen
-             * until the answer starts. "Thinking" is present tense and only true until
-             * the first word of the reply, when the bubble becomes the record of a
-             * thought that is over.
-             */}
-            <details className="thinking">
-              <summary>
-                {live.text.length > 0 ? thoughtFor(live.thoughtMs) : 'Thinking'}
-              </summary>
-              <p>{live.reasoning}</p>
-            </details>
+        {live.text.length > 0 ? (
+          <div className="row row-agent">
+            <div className="bubble bubble-agent streaming">
+              <Prose text={live.text} />
+            </div>
           </div>
-        </div>
-      ) : null}
-
-      {live.text.length > 0 ? (
-        <div className="row row-agent">
-          <div className="bubble bubble-agent streaming">
-            <Prose text={live.text} />
-          </div>
-        </div>
+        ) : null}
+      </div>
+      {showScrollBottom ? (
+        <button
+          type="button"
+          className="scroll-to-bottom"
+          aria-label="Scroll to bottom"
+          onClick={() => {
+            const node = pane.current;
+            if (node !== null) {
+              node.scrollTop = node.scrollHeight;
+            }
+            stick.current = true;
+            setShowScrollBottom(false);
+          }}
+        >
+          Scroll to bottom
+        </button>
       ) : null}
     </div>
   );

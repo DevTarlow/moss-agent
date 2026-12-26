@@ -38,8 +38,32 @@ export function RoomDialog({
       closeRef.current();
     };
     node.addEventListener('close', closed);
+
+    // Fallback for engines without declarative `closedby="any"` support (e.g. WebKitGTK).
+    const onBackdropClick = (event: MouseEvent): void => {
+      if (event.target !== node) {
+        return;
+      }
+      const rect = node.getBoundingClientRect();
+      const inside =
+        rect.top <= event.clientY &&
+        event.clientY <= rect.top + rect.height &&
+        rect.left <= event.clientX &&
+        event.clientX <= rect.left + rect.width;
+      if (!inside) {
+        node.close();
+      }
+    };
+    const needsFallback = !('closedBy' in HTMLDialogElement.prototype);
+    if (needsFallback) {
+      node.addEventListener('click', onBackdropClick);
+    }
+
     return () => {
       node.removeEventListener('close', closed);
+      if (needsFallback) {
+        node.removeEventListener('click', onBackdropClick);
+      }
     };
   }, []);
 

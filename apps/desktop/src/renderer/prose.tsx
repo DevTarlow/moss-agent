@@ -13,12 +13,12 @@
  * address goes to the main process, which holds the one copy of the rule about which
  * schemes a desktop should hand to the operating system.
  */
-import {Fragment, createElement} from 'react';
-import {invoke} from '@tauri-apps/api/core';
+import {Fragment, createElement, memo} from 'react';
 
 import {CopyButton} from './CopyButton';
 import {parse, parseInline} from './markdown';
 import type {Alignment, Block, Inline, ListItem} from './markdown';
+import {callTauri} from './tauri';
 
 function CodeBlock({text, lang}: {text: string; lang?: string}) {
   return (
@@ -51,7 +51,19 @@ function LinkRun({href, parts}: {href: string; parts: readonly Inline[]}) {
       rel="noreferrer"
       onClick={(event) => {
         event.preventDefault();
-        void invoke('app_open_external', {url: href});
+        void callTauri('app.openExternal', {url: href}).then(
+          (res) => {
+            if (!res.ok) {
+              console.warn(
+                'Could not open external link:',
+                res.message ?? href,
+              );
+            }
+          },
+          (error: unknown) => {
+            console.warn('Could not open external link:', error);
+          },
+        );
       }}
     >
       <Runs parts={parts} />
@@ -115,11 +127,7 @@ function Item({item}: {item: ListItem}) {
  * an item was the bug, and a `<ul>` is what a screen reader announces as "list of three
  * items" instead of reading three lines that happen to start with a hyphen.
  */
-function ListBlock({
-  block,
-}: {
-  block: Extract<Block, {kind: 'list'}>;
-}) {
+function ListBlock({block}: {block: Extract<Block, {kind: 'list'}>}) {
   const item = (entry: ListItem, at: number) => <Item key={at} item={entry} />;
   if (block.ordered) {
     return (
@@ -139,11 +147,7 @@ function alignOf(align: Alignment | undefined): {textAlign?: Alignment} {
   return align === undefined ? {} : {textAlign: align};
 }
 
-function TableBlock({
-  block,
-}: {
-  block: Extract<Block, {kind: 'table'}>;
-}) {
+function TableBlock({block}: {block: Extract<Block, {kind: 'table'}>}) {
   return (
     /*
      * Scrolls sideways rather than squeezing: a four-column comparison in a 66ch bubble
@@ -239,10 +243,10 @@ function Blocks({blocks}: {blocks: readonly Block[]}) {
   );
 }
 
-export function Prose({text}: {text: string}) {
+export const Prose = memo(function Prose({text}: {text: string}) {
   return (
     <div className="prose">
       <Blocks blocks={parse(text)} />
     </div>
   );
-}
+});
