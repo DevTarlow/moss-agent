@@ -13,6 +13,7 @@ use crate::state::AppState;
 use crate::store::bots::{
     bot_templates, CreateBotAvatar, CreateBotInput, UpdateBotPatch, DEFAULT_BOT_ID,
 };
+use crate::store::sessions::is_session_id;
 
 #[derive(Serialize)]
 pub struct BotsListResult {
@@ -149,7 +150,10 @@ pub async fn rooms_memory_get(
     if session_id.is_empty() {
         return Err("That call needs a conversation id.".to_string());
     }
-    let mem = state.team.room_memory_for(&session_id);
+    if !is_session_id(&session_id) {
+        return Err(format!("\"{session_id}\" is not a conversation id."));
+    }
+    let mem = state.team.room_memory_for(&session_id)?;
     Ok(MemoryGetResult {
         text: mem.read().await,
         path: mem.file_path(),
@@ -165,7 +169,10 @@ pub async fn rooms_memory_set(
     if session_id.is_empty() {
         return Err("That call needs a conversation id.".to_string());
     }
-    let mem = state.team.room_memory_for(&session_id);
+    if !is_session_id(&session_id) {
+        return Err(format!("\"{session_id}\" is not a conversation id."));
+    }
+    let mem = state.team.room_memory_for(&session_id)?;
     mem.save(&text).await?;
     Ok(MemorySetResult {
         text: mem.read().await,

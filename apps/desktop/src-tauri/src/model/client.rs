@@ -1,7 +1,9 @@
 use std::collections::BTreeMap;
+use std::sync::OnceLock;
 use std::time::Duration;
 
 use futures_util::StreamExt;
+use reqwest::redirect::Policy;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use tokio::sync::mpsc;
@@ -10,6 +12,20 @@ use tokio_util::sync::CancellationToken;
 use crate::protocol::Sampling;
 
 const DEFAULT_IDLE_MS: u64 = 90_000;
+
+fn shared_http_client() -> Result<&'static reqwest::Client, String> {
+    static CLIENT: OnceLock<Result<reqwest::Client, String>> = OnceLock::new();
+    CLIENT
+        .get_or_init(|| {
+            reqwest::Client::builder()
+                .connect_timeout(Duration::from_secs(15))
+                .redirect(Policy::none())
+                .build()
+                .map_err(|e| e.to_string())
+        })
+        .as_ref()
+        .map_err(Clone::clone)
+}
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct OpenAiToolCallFn {
@@ -116,6 +132,7 @@ struct StreamUsage {
 struct StreamChunk {
     choices: Option<Vec<StreamChoice>>,
     usage: Option<StreamUsage>,
+    error: Option<Value>,
 }
 
 pub fn chat_stream(req: ChatRequest) -> mpsc::Receiver<Result<ChatChunk, String>> {
@@ -133,10 +150,7 @@ async fn run_stream(
     tx: &mpsc::Sender<Result<ChatChunk, String>>,
 ) -> Result<(), String> {
     let idle_dur = Duration::from_millis(req.idle_timeout_ms.unwrap_or(DEFAULT_IDLE_MS));
-    let client = reqwest::Client::builder()
-        .connect_timeout(Duration::from_secs(15))
-        .build()
-        .map_err(|e| e.to_string())?;
+    let client = shared_http_client()?;
 
     let mut body = Map::new();
     if let Some(m) = req.model.filter(|s| !s.is_empty()) {
@@ -180,32 +194,65 @@ async fn run_stream(
     }
 
     let endpoint = format!("{}/chat/completions", req.url);
-    let mut http_req = client.post(&endpoint).json(&Value::Object(body));
-    if let Some(k) = req.api_key.filter(|s| !s.is_empty()) {
-        http_req = http_req.bearer_auth(k);
-    }
+    let api_key = req.api_key.filter(|s| !s.is_empty());
 
-    let resp = tokio::select! {
-        _ = req.cancel.cancelled() => return Ok(()),
-        res = tokio::time::timeout(idle_dur, http_req.send()) => match res {
-            Ok(Ok(r)) => r,
-            Ok(Err(err)) => {
-                if req.cancel.is_cancelled() {
-                    return Ok(());
+    let send_once = |payload: &Map<String, Value>| {
+        let mut http_req = client.post(&endpoint).json(&Value::Object(payload.clone()));
+        if let Some(ref k) = api_key {
+            http_req = http_req.bearer_auth(k);
+        }
+        let cancel = req.cancel.clone();
+        let url_label = req.url.clone();
+        async move {
+            tokio::select! {
+                _ = cancel.cancelled() => Ok(None),
+                res = tokio::time::timeout(idle_dur, http_req.send()) => match res {
+                    Ok(Ok(r)) => Ok(Some(r)),
+                    Ok(Err(err)) => {
+                        if cancel.is_cancelled() {
+                            return Ok(None);
+                        }
+                        Err(format!(
+                            "Nothing answered at {}. Start the model server, or point Settings at the one you are already running. ({err})",
+                            url_label
+                        ))
+                    }
+                    Err(_) => Err(format!(
+                        "Nothing answered at {}. Start the model server, or point Settings at the one you are already running. (timed out)",
+                        url_label
+                    )),
                 }
-                return Err(format!(
-                    "Nothing answered at {}. Start the model server, or point Settings at the one you are already running. ({err})",
-                    req.url
-                ));
-            }
-            Err(_) => {
-                return Err(format!(
-                    "Nothing answered at {}. Start the model server, or point Settings at the one you are already running. (timed out)",
-                    req.url
-                ));
             }
         }
     };
+
+    let Some(mut resp) = send_once(&body).await? else {
+        return Ok(());
+    };
+
+    if !resp.status().is_success() {
+        let status = resp.status().as_u16();
+        let text = resp.text().await.unwrap_or_default();
+        let lower = text.to_lowercase();
+        let rejects_optional = status == 400
+            && (body.contains_key("stream_options") || body.contains_key("parallel_tool_calls"))
+            && (lower.contains("stream_options")
+                || lower.contains("parallel_tool_calls")
+                || lower.contains("extra_forbidden")
+                || lower.contains("unknown field")
+                || lower.contains("unrecognized"));
+        if rejects_optional {
+            body.remove("stream_options");
+            body.remove("parallel_tool_calls");
+            let Some(retry_resp) = send_once(&body).await? else {
+                return Ok(());
+            };
+            resp = retry_resp;
+        } else {
+            let snippet: String = text.chars().take(300).collect();
+            return Err(format!("The model server answered {status}: {snippet}"));
+        }
+    }
 
     if !resp.status().is_success() {
         let status = resp.status().as_u16();
@@ -215,7 +262,7 @@ async fn run_stream(
     }
 
     let mut stream = resp.bytes_stream();
-    let mut buf = String::new();
+    let mut raw_buf: Vec<u8> = Vec::new();
     let mut calls: BTreeMap<usize, OpenAiToolCall> = BTreeMap::new();
     let mut finished = false;
 
@@ -232,18 +279,24 @@ async fn run_stream(
             break;
         };
         let bytes = chunk_res.map_err(|e| e.to_string())?;
-        let text = String::from_utf8_lossy(&bytes);
-        buf.push_str(&text.replace("\r\n", "\n"));
+        raw_buf.extend_from_slice(&bytes);
 
-        while let Some(boundary) = buf.find("\n\n") {
-            let raw = buf[..boundary].to_string();
-            buf = buf[boundary + 2..].to_string();
+        while let Some(frame_bytes) = take_sse_frame(&mut raw_buf) {
+            let raw = String::from_utf8_lossy(&frame_bytes).replace("\r\n", "\n");
             if let Some(payload) = data_of(&raw) {
                 if payload == "[DONE]" {
                     finished = true;
                     break;
                 }
                 if let Ok(chunk) = serde_json::from_str::<StreamChunk>(&payload) {
+                    if let Some(err_val) = chunk.error {
+                        let msg = err_val
+                            .get("message")
+                            .and_then(|v| v.as_str())
+                            .map(str::to_string)
+                            .unwrap_or_else(|| err_val.to_string());
+                        return Err(format!("The model server reported an error: {msg}"));
+                    }
                     if let Some(delta) = chunk.choices.as_ref().and_then(|c| c.first()).and_then(|c| c.delta.as_ref()) {
                         if let Some(ref r) = delta.reasoning_content {
                             if !r.is_empty() {
@@ -305,6 +358,31 @@ async fn run_stream(
     Ok(())
 }
 
+/// Extracts the next complete SSE event frame delimited by `\n\n` or `\r\n\r\n` directly from
+/// raw bytes so multi-byte UTF-8 characters split across TCP chunks are never decoded mid-sequence.
+fn take_sse_frame(raw: &mut Vec<u8>) -> Option<Vec<u8>> {
+    let mut i = 0;
+    while i + 1 < raw.len() {
+        if raw[i] == b'\n' && raw[i + 1] == b'\n' {
+            let frame = raw[..i].to_vec();
+            raw.drain(..i + 2);
+            return Some(frame);
+        }
+        if i + 3 < raw.len()
+            && raw[i] == b'\r'
+            && raw[i + 1] == b'\n'
+            && raw[i + 2] == b'\r'
+            && raw[i + 3] == b'\n'
+        {
+            let frame = raw[..i].to_vec();
+            raw.drain(..i + 4);
+            return Some(frame);
+        }
+        i += 1;
+    }
+    None
+}
+
 fn data_of(raw: &str) -> Option<String> {
     let mut parts = Vec::new();
     for line in raw.lines() {
@@ -316,5 +394,160 @@ fn data_of(raw: &str) -> Option<String> {
         None
     } else {
         Some(parts.join("\n").trim().to_string())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    use tokio::net::TcpListener;
+
+    #[tokio::test]
+    async fn sse_preserves_utf8_split_across_chunks_and_surfaces_midstream_error() {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+
+        let server = tokio::spawn(async move {
+            // Connection 1: split multi-byte UTF-8 char (🦀 = F0 9F A6 80) across two writes.
+            let (mut sock, _) = listener.accept().await.unwrap();
+            let mut tmp = [0u8; 4096];
+            let _ = sock.read(&mut tmp).await;
+            let header = "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nTransfer-Encoding: chunked\r\nConnection: close\r\n\r\n";
+            sock.write_all(header.as_bytes()).await.unwrap();
+            let payload = b"data: {\"choices\":[{\"delta\":{\"content\":\"hi \xf0\x9f\xa6\x80!\"}}]}\n\ndata: [DONE]\n\n";
+            let split = payload.iter().position(|&b| b == 0x9f).unwrap() + 1;
+            for part in [&payload[..split], &payload[split..]] {
+                let chunk_hdr = format!("{:x}\r\n", part.len());
+                sock.write_all(chunk_hdr.as_bytes()).await.unwrap();
+                sock.write_all(part).await.unwrap();
+                sock.write_all(b"\r\n").await.unwrap();
+                sock.flush().await.unwrap();
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+            sock.write_all(b"0\r\n\r\n").await.unwrap();
+            drop(sock);
+
+            // Connection 2: mid-stream error payload.
+            let (mut sock2, _) = listener.accept().await.unwrap();
+            let _ = sock2.read(&mut tmp).await;
+            let err_body = "data: {\"error\":{\"message\":\"context exploded\"}}\n\n";
+            let resp = format!(
+                "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{err_body}",
+                err_body.len()
+            );
+            sock2.write_all(resp.as_bytes()).await.unwrap();
+        });
+
+        let url = format!("http://127.0.0.1:{}/v1", addr.port());
+        let mut rx = chat_stream(ChatRequest {
+            url: url.clone(),
+            model: None,
+            api_key: None,
+            messages: vec![ChatMessage::User {
+                content: "hi".to_string(),
+            }],
+            tools: Vec::new(),
+            sampling: None,
+            idle_timeout_ms: Some(5000),
+            stream_usage: false,
+            cancel: CancellationToken::new(),
+        });
+        let mut out = String::new();
+        while let Some(item) = rx.recv().await {
+            if let ChatChunk::Text(t) = item.unwrap() {
+                out.push_str(&t);
+            }
+        }
+        assert_eq!(out, "hi 🦀!");
+
+        let mut rx2 = chat_stream(ChatRequest {
+            url,
+            model: None,
+            api_key: None,
+            messages: vec![ChatMessage::User {
+                content: "err".to_string(),
+            }],
+            tools: Vec::new(),
+            sampling: None,
+            idle_timeout_ms: Some(5000),
+            stream_usage: false,
+            cancel: CancellationToken::new(),
+        });
+        let mut saw_err = None;
+        while let Some(item) = rx2.recv().await {
+            if let Err(e) = item {
+                saw_err = Some(e);
+            }
+        }
+        assert!(
+            saw_err
+                .as_deref()
+                .unwrap_or("")
+                .contains("context exploded"),
+            "expected mid-stream error, got {saw_err:?}"
+        );
+        let _ = server.await;
+    }
+
+    #[tokio::test]
+    async fn client_retries_without_optional_fields_on_400() {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let server = tokio::spawn(async move {
+            let mut tmp = [0u8; 8192];
+            let (mut s1, _) = listener.accept().await.unwrap();
+            let n1 = s1.read(&mut tmp).await.unwrap();
+            let req1 = String::from_utf8_lossy(&tmp[..n1]);
+            assert!(req1.contains("stream_options"));
+            let body1 = "{\"error\":\"unknown field stream_options\"}";
+            let r1 = format!(
+                "HTTP/1.1 400 Bad Request\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body1}",
+                body1.len()
+            );
+            s1.write_all(r1.as_bytes()).await.unwrap();
+            drop(s1);
+
+            let (mut s2, _) = listener.accept().await.unwrap();
+            let n2 = s2.read(&mut tmp).await.unwrap();
+            let req2 = String::from_utf8_lossy(&tmp[..n2]);
+            assert!(!req2.contains("stream_options"));
+            assert!(!req2.contains("parallel_tool_calls"));
+            let sse = "data: {\"choices\":[{\"delta\":{\"content\":\"ok\"}}]}\n\ndata: [DONE]\n\n";
+            let r2 = format!(
+                "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{sse}",
+                sse.len()
+            );
+            s2.write_all(r2.as_bytes()).await.unwrap();
+        });
+
+        let mut rx = chat_stream(ChatRequest {
+            url: format!("http://127.0.0.1:{}/v1", addr.port()),
+            model: None,
+            api_key: None,
+            messages: vec![ChatMessage::User {
+                content: "hi".to_string(),
+            }],
+            tools: vec![OpenAiTool {
+                kind: "function".to_string(),
+                function: OpenAiToolFn {
+                    name: "ping".to_string(),
+                    description: "ping".to_string(),
+                    parameters: serde_json::json!({"type":"object"}),
+                },
+            }],
+            sampling: None,
+            idle_timeout_ms: Some(5000),
+            stream_usage: true,
+            cancel: CancellationToken::new(),
+        });
+        let mut out = String::new();
+        while let Some(item) = rx.recv().await {
+            if let ChatChunk::Text(t) = item.unwrap() {
+                out.push_str(&t);
+            }
+        }
+        assert_eq!(out, "ok");
+        let _ = server.await;
     }
 }

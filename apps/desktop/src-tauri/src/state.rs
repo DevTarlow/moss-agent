@@ -7,7 +7,7 @@ use tokio::sync::Mutex;
 
 use crate::engine::team::TeamOrchestrator;
 use crate::engine::turn::{StartTurnInput, TurnEngine};
-use crate::model::probe::{probe_model, ProbeCache};
+use crate::model::probe::{probe_model_for, ProbeCache};
 use crate::model::scheduler::EndpointScheduler;
 use crate::plugins::discord::{ChannelDispatchResult, ChannelInboundMessage};
 use crate::plugins::schedules::ScheduleRunInput;
@@ -18,7 +18,7 @@ use crate::protocol::{
 };
 use crate::store::bots::BotStore;
 use crate::store::checkpoints::CheckpointStore;
-use crate::store::memory::{capture_personal, MemoryStore};
+use crate::store::memory::MemoryStore;
 use crate::store::secrets::SecretVault;
 use crate::store::sessions::FileSessionStore;
 use crate::store::settings::{endpoint_in, SettingsStore};
@@ -173,7 +173,7 @@ impl AppState {
                             _ => format!("[{}] ", binding.channel_type),
                         };
                         let prompt = format!("{sender_prefix}{}", message.text);
-                        capture_personal(&st.memory, &prompt).await;
+                        // External channel messages must never auto-write to shared user memory (Invariant 18).
 
                         if binding.target_kind == "room" {
                             let _ = st
@@ -268,8 +268,16 @@ impl AppState {
         let current = self.settings.load().await;
         let ep = endpoint_in(&current, endpoint_id);
         let api_key = self.secrets.resolve(ep.auth_ref.as_deref());
-        let status = probe_model(&ep.url, DEFAULT_CONTEXT_TOKENS, api_key.as_deref()).await;
-        self.probe_cache.remember(status.clone(), ep.url).await;
+        let status = probe_model_for(
+            &ep.url,
+            ep.model.as_deref(),
+            DEFAULT_CONTEXT_TOKENS,
+            api_key.as_deref(),
+        )
+        .await;
+        self.probe_cache
+            .remember_for(status.clone(), ep.url, ep.model.as_deref())
+            .await;
         status
     }
 }

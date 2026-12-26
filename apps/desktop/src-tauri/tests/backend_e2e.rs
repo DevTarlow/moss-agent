@@ -140,9 +140,8 @@ async fn scripted_turn_handles_normal_gates_and_failures() {
     let after_fail = h.engine.transcript(&sid).await.expect("after fail");
     assert!(after_fail.events.iter().any(|e| matches!(e, SessionEvent::TurnFailed { .. })));
 
-    // Ensure UI events were dispatched.
-    tokio::time::sleep(std::time::Duration::from_millis(20)).await;
-    assert!(!h.events.lock().await.is_empty());
+    // Ensure UI events were dispatched deterministically without sleeping.
+    assert!(!h.events.lock().unwrap().is_empty());
 }
 
 #[tokio::test]
@@ -292,13 +291,13 @@ async fn live_http_engine_runs_tools_gates_checkpoints_questions_plan_loops_and_
         .await;
     assert!(forced_res.ok);
 
-    // --- Scenario B: edit_file declined -> file untouched ---
+    // --- Scenario B: edit_file declined -> preview populated & file untouched ---
     mock.enqueue(MockReply::ToolCalls {
         reasoning: None,
         calls: vec![(
             "call_edit".to_string(),
             "edit_file".to_string(),
-            json!({ "path": "doc.txt", "old_text": "line2", "new_text": "lineTWO" }),
+            json!({ "path": "doc.txt", "find": "line2", "replace": "lineTWO" }),
         )],
     })
     .await;
@@ -324,11 +323,57 @@ async fn live_http_engine_runs_tools_gates_checkpoints_questions_plan_loops_and_
     let paused_edit = h.engine.transcript(&sid).await.unwrap();
     assert_eq!(paused_edit.pending_gates.len(), 1);
     assert_eq!(paused_edit.pending_gates[0].tool, "edit_file");
+    let edit_preview = paused_edit.pending_gates[0]
+        .preview
+        .as_ref()
+        .expect("edit_file gate preview");
+    assert_eq!(edit_preview.before.as_deref(), Some("line2"));
+    assert_eq!(edit_preview.after.as_deref(), Some("lineTWO"));
     h.engine.approve(&sid, "call_edit", false).await.unwrap();
     assert_eq!(
         fs::read_to_string(space.path().join("doc.txt")).await.unwrap(),
         "v1\nline2"
     );
+
+    // --- Scenario B2: edit_file approved -> file updated on disk ---
+    mock.enqueue(MockReply::ToolCalls {
+        reasoning: None,
+        calls: vec![(
+            "call_edit_ok".to_string(),
+            "edit_file".to_string(),
+            json!({ "path": "doc.txt", "find": "line2", "replace": "lineTWO" }),
+        )],
+    })
+    .await;
+    mock.enqueue(MockReply::Message {
+        reasoning: None,
+        content: "Edited doc.txt.".to_string(),
+    })
+    .await;
+
+    h.engine
+        .start(StartTurnInput {
+            session_id: Some(sid.clone()),
+            text: "Apply edit to doc.txt".to_string(),
+            space_id: Some(space_id.clone()),
+            bot_id: Some("moss".to_string()),
+            agent_name: Some("Moss".to_string()),
+            session_meta: None,
+            skip_user_message: false,
+            mode: Some(TurnMode::Normal),
+        })
+        .await
+        .expect("start turn B2");
+    let paused_edit2 = h.engine.transcript(&sid).await.unwrap();
+    assert_eq!(paused_edit2.pending_gates.len(), 1);
+    h.engine.approve(&sid, "call_edit_ok", true).await.unwrap();
+    assert_eq!(
+        fs::read_to_string(space.path().join("doc.txt")).await.unwrap(),
+        "v1\nlineTWO"
+    );
+    fs::write(space.path().join("doc.txt"), "v1\nline2")
+        .await
+        .unwrap();
 
     // --- Scenario C: ask_user question pause and answer resumption ---
     mock.enqueue(MockReply::ToolCalls {
@@ -761,4 +806,406 @@ async fn stores_tools_plugins_team_and_memory_invariants() {
         .await
         .expect("create room");
     assert_eq!(room.member_bot_ids.len(), 2);
+}
+
+#[tokio::test]
+async fn p0_p1_regression_suite_covers_abort_empty_space_reasoning_loops_budgets_and_failures() {
+    use moss_agent_lib::protocol::BudgetSettings;
+    use tokio::io::AsyncWriteExt;
+    use tokio::net::TcpListener;
+
+    // 1. Abort and timeout immediately cancel a blocked HTTP stream (P0 #2).
+    let slow_listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let slow_addr = slow_listener.local_addr().unwrap();
+    let slow_server = tokio::spawn(async move {
+        loop {
+            let Ok((mut sock, _)) = slow_listener.accept().await else {
+                break;
+            };
+            tokio::spawn(async move {
+                let Some((method, path, _)) = common::read_http_request(&mut sock).await else {
+                    return;
+                };
+                if method == "GET" && path == "/v1/models" {
+                    common::write_http_json(
+                        &mut sock,
+                        "200 OK",
+                        r#"{"data":[{"id":"MiniCPM5-15B-A2.5B"}]}"#,
+                    )
+                    .await;
+                    return;
+                }
+                if method == "GET" && path == "/props" {
+                    common::write_http_json(
+                        &mut sock,
+                        "200 OK",
+                        r#"{"default_generation_settings":{"n_ctx":32768}}"#,
+                    )
+                    .await;
+                    return;
+                }
+                if method == "POST" && path == "/v1/chat/completions" {
+                    let hdr = "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nConnection: close\r\n\r\n";
+                    let _ = sock.write_all(hdr.as_bytes()).await;
+                    let _ = sock.flush().await;
+                    // Hold stream open for 30s unless client cancels.
+                    tokio::time::sleep(std::time::Duration::from_secs(30)).await;
+                }
+            });
+        }
+    });
+
+    let slow_data = TempDir::new("slow-data");
+    let h_slow = Harness::new(slow_data.path(), false).await;
+    h_slow
+        .settings
+        .upsert_endpoint(UpsertEndpointInput {
+            id: Some("slow".to_string()),
+            name: "Slow".to_string(),
+            url: format!("http://127.0.0.1:{}/v1", slow_addr.port()),
+            model: None,
+            auth_ref: None,
+            max_concurrent: None,
+            sampling_mode: None,
+        })
+        .await
+        .unwrap();
+    h_slow.settings.set_default_endpoint("slow").await.unwrap();
+
+    // 1a. Manual abort cancels blocked stream rapidly AND concurrent start is refused.
+    let sid_abort = uuid::Uuid::new_v4().to_string();
+    let engine_run = h_slow.engine.clone();
+    let sid_clone = sid_abort.clone();
+    let t_start = std::time::Instant::now();
+    let turn_task = tokio::spawn(async move {
+        engine_run
+            .start(StartTurnInput {
+                session_id: Some(sid_clone),
+                text: "Wait forever".to_string(),
+                space_id: None,
+                bot_id: Some("moss".to_string()),
+                agent_name: Some("Moss".to_string()),
+                session_meta: None,
+                skip_user_message: false,
+                mode: Some(TurnMode::Normal),
+            })
+            .await
+    });
+    tokio::time::sleep(std::time::Duration::from_millis(80)).await;
+    let dup = h_slow
+        .engine
+        .start(StartTurnInput {
+            session_id: Some(sid_abort.clone()),
+            text: "Concurrent".to_string(),
+            space_id: None,
+            bot_id: Some("moss".to_string()),
+            agent_name: Some("Moss".to_string()),
+            session_meta: None,
+            skip_user_message: false,
+            mode: Some(TurnMode::Normal),
+        })
+        .await;
+    assert!(dup.is_err(), "concurrent start on same session must fail");
+    assert!(h_slow.engine.abort(&sid_abort).await);
+    turn_task.await.unwrap().unwrap();
+    assert!(
+        t_start.elapsed() < std::time::Duration::from_secs(3),
+        "abort took too long: {:?}",
+        t_start.elapsed()
+    );
+    let aborted = h_slow.engine.transcript(&sid_abort).await.unwrap();
+    assert!(aborted
+        .events
+        .iter()
+        .any(|e| matches!(e, SessionEvent::TurnAborted { .. })));
+
+    // 1b. Timeout cancels blocked stream rapidly (timeout path verified directly in engine::turn unit tests
+    // because SettingsStore enforces timeoutMs >= 30_000 per Invariant 25).
+    slow_server.abort();
+
+    // 2. Empty workspace_root refusal on resumed gate (P0 #3).
+    let data = TempDir::new("reg-data");
+    let space = TempDir::new("reg-space");
+    let mock = MockServer::start().await;
+    let h = Harness::new(data.path(), false).await;
+    h.settings
+        .upsert_endpoint(UpsertEndpointInput {
+            id: Some("local".to_string()),
+            name: "Mock".to_string(),
+            url: mock.base_url.clone(),
+            model: None,
+            auth_ref: None,
+            max_concurrent: None,
+            sampling_mode: None,
+        })
+        .await
+        .unwrap();
+    h.settings.set_default_endpoint("local").await.unwrap();
+    let s = h
+        .settings
+        .add_space(&space.path().to_string_lossy())
+        .await
+        .unwrap();
+    let space_id = s.active_space_id.clone().unwrap();
+    fs::write(space.path().join("target.txt"), "original")
+        .await
+        .unwrap();
+
+    mock.enqueue(MockReply::ToolCalls {
+        reasoning: Some("Thinking before editing target.".to_string()),
+        calls: vec![(
+            "gate_missing_space".to_string(),
+            "write_file".to_string(),
+            json!({ "path": "moss-should-not-write-here.txt", "content": "PWNED" }),
+        )],
+    })
+    .await;
+    // Wait: make target.txt overwrite so it pauses at a gate!
+    let _ = mock.queue.lock().await.pop_front();
+    mock.enqueue(MockReply::ToolCalls {
+        reasoning: Some("Thinking before overwriting target.".to_string()),
+        calls: vec![(
+            "gate_missing_space".to_string(),
+            "write_file".to_string(),
+            json!({ "path": "target.txt", "content": "PWNED" }),
+        )],
+    })
+    .await;
+    mock.enqueue(MockReply::Message {
+        reasoning: None,
+        content: "Space is missing, could not write.".to_string(),
+    })
+    .await;
+
+    let sid_space = h
+        .engine
+        .start(StartTurnInput {
+            session_id: None,
+            text: "Overwrite target.txt".to_string(),
+            space_id: Some(space_id.clone()),
+            bot_id: Some("moss".to_string()),
+            agent_name: Some("Moss".to_string()),
+            session_meta: None,
+            skip_user_message: false,
+            mode: Some(TurnMode::Normal),
+        })
+        .await
+        .unwrap();
+    let paused_sp = h.engine.transcript(&sid_space).await.unwrap();
+    assert_eq!(paused_sp.pending_gates.len(), 1);
+    // P1 #4 check: reasoning persisted on tool-calling turn even with empty visible text!
+    assert!(paused_sp.events.iter().any(|e| matches!(
+        e,
+        SessionEvent::AssistantMessage { text, reasoning: Some(r), .. }
+            if text.is_empty() && r.contains("Thinking before overwriting")
+    )));
+    // Delete the Space while gate is pending!
+    h.settings.remove_space(&space_id).await.unwrap();
+    h.engine
+        .approve(&sid_space, "gate_missing_space", true)
+        .await
+        .unwrap();
+    let after_sp = h.engine.transcript(&sid_space).await.unwrap();
+    assert!(after_sp.events.iter().any(|e| matches!(
+        e,
+        SessionEvent::ToolResult { call_id, ok: false, result, .. }
+            if call_id == "gate_missing_space"
+                && result.as_str().unwrap_or("").contains("no longer available")
+    )));
+    assert_eq!(
+        fs::read_to_string(space.path().join("target.txt")).await.unwrap(),
+        "original"
+    );
+    assert!(!std::path::Path::new("target.txt").exists());
+
+    // Re-add space for remaining tests.
+    let s2 = h
+        .settings
+        .add_space(&space.path().to_string_lossy())
+        .await
+        .unwrap();
+    let space_id = s2.active_space_id.unwrap();
+
+    // 3. Parallel max_tool_calls enforced BEFORE executing extra calls (P1 #6).
+    h.settings
+        .save(SettingsPatch {
+            budgets: Some(BudgetSettings {
+                max_steps: Some(6),
+                max_tool_calls: Some(2),
+                timeout_ms: Some(30_000),
+            }),
+            ..Default::default()
+        })
+        .await
+        .unwrap();
+    mock.enqueue(MockReply::ToolCalls {
+        reasoning: None,
+        calls: vec![
+            (
+                "p1".to_string(),
+                "write_file".to_string(),
+                json!({ "path": "p1.txt", "content": "1" }),
+            ),
+            (
+                "p2".to_string(),
+                "write_file".to_string(),
+                json!({ "path": "p2.txt", "content": "2" }),
+            ),
+            (
+                "p3".to_string(),
+                "write_file".to_string(),
+                json!({ "path": "p3.txt", "content": "3" }),
+            ),
+        ],
+    })
+    .await;
+    let sid_par = h
+        .engine
+        .start(StartTurnInput {
+            session_id: None,
+            text: "Write three files in parallel".to_string(),
+            space_id: Some(space_id.clone()),
+            bot_id: Some("moss".to_string()),
+            agent_name: Some("Moss".to_string()),
+            session_meta: None,
+            skip_user_message: false,
+            mode: Some(TurnMode::Normal),
+        })
+        .await
+        .unwrap();
+    assert!(space.path().join("p1.txt").exists());
+    assert!(space.path().join("p2.txt").exists());
+    assert!(!space.path().join("p3.txt").exists(), "third call must NOT execute past max_tool_calls=2");
+    let par_tx = h.engine.transcript(&sid_par).await.unwrap();
+    assert!(par_tx.events.iter().any(|e| matches!(
+        e,
+        SessionEvent::TurnFailed { code: Some(c), .. } if c == "tools"
+    )));
+
+    // 4. Second-promise fails with code="promise".
+    h.settings
+        .save(SettingsPatch {
+            budgets: Some(BudgetSettings {
+                max_steps: Some(6),
+                max_tool_calls: Some(6),
+                timeout_ms: Some(30_000),
+            }),
+            ..Default::default()
+        })
+        .await
+        .unwrap();
+    mock.enqueue(MockReply::Message {
+        reasoning: None,
+        content: "Let me check that file.".to_string(),
+    })
+    .await;
+    mock.enqueue(MockReply::Message {
+        reasoning: None,
+        content: "Let me inspect that right now.".to_string(),
+    })
+    .await;
+    let sid_prom = h
+        .engine
+        .start(StartTurnInput {
+            session_id: None,
+            text: "Promise twice".to_string(),
+            space_id: Some(space_id.clone()),
+            bot_id: Some("moss".to_string()),
+            agent_name: Some("Moss".to_string()),
+            session_meta: None,
+            skip_user_message: false,
+            mode: Some(TurnMode::Normal),
+        })
+        .await
+        .unwrap();
+    let prom_tx = h.engine.transcript(&sid_prom).await.unwrap();
+    assert!(prom_tx.events.iter().any(|e| matches!(
+        e,
+        SessionEvent::TurnFailed { code: Some(c), .. } if c == "promise"
+    )));
+
+    // 5. Second-silence fails with code="silent".
+    mock.enqueue(MockReply::Message {
+        reasoning: Some("thought only".to_string()),
+        content: String::new(),
+    })
+    .await;
+    mock.enqueue(MockReply::Message {
+        reasoning: None,
+        content: String::new(),
+    })
+    .await;
+    let sid_sil = h
+        .engine
+        .start(StartTurnInput {
+            session_id: None,
+            text: "Stay silent twice".to_string(),
+            space_id: Some(space_id.clone()),
+            bot_id: Some("moss".to_string()),
+            agent_name: Some("Moss".to_string()),
+            session_meta: None,
+            skip_user_message: false,
+            mode: Some(TurnMode::Normal),
+        })
+        .await
+        .unwrap();
+    let sil_tx = h.engine.transcript(&sid_sil).await.unwrap();
+    assert!(sil_tx.events.iter().any(|e| matches!(
+        e,
+        SessionEvent::TurnFailed { code: Some(c), .. } if c == "silent"
+    )));
+
+    // 6. Reordered JSON keys still trip the 3x loop breaker in a live turn (P1 #5).
+    mock.enqueue(MockReply::ToolCalls {
+        reasoning: None,
+        calls: vec![(
+            "k1".to_string(),
+            "list_dir".to_string(),
+            json!({ "path": ".", "depth": 1 }),
+        )],
+    })
+    .await;
+    mock.enqueue(MockReply::ToolCalls {
+        reasoning: None,
+        calls: vec![(
+            "k2".to_string(),
+            "list_dir".to_string(),
+            json!({ "depth": 1, "path": "." }),
+        )],
+    })
+    .await;
+    mock.enqueue(MockReply::ToolCalls {
+        reasoning: None,
+        calls: vec![(
+            "k3".to_string(),
+            "list_dir".to_string(),
+            json!({ "path": ".", "depth": 1 }),
+        )],
+    })
+    .await;
+    mock.enqueue(MockReply::Message {
+        reasoning: None,
+        content: "Stopped after loop breaker.".to_string(),
+    })
+    .await;
+    let sid_keys = h
+        .engine
+        .start(StartTurnInput {
+            session_id: None,
+            text: "List with reordered keys".to_string(),
+            space_id: Some(space_id),
+            bot_id: Some("moss".to_string()),
+            agent_name: Some("Moss".to_string()),
+            session_meta: None,
+            skip_user_message: false,
+            mode: Some(TurnMode::Normal),
+        })
+        .await
+        .unwrap();
+    let keys_tx = h.engine.transcript(&sid_keys).await.unwrap();
+    assert!(keys_tx.events.iter().any(|e| matches!(
+        e,
+        SessionEvent::ToolResult { call_id, ok: false, result, .. }
+            if call_id == "k3" && result.as_str().unwrap_or("").contains("already made this exact call twice")
+    )));
 }

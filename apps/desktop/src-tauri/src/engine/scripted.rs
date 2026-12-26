@@ -13,6 +13,7 @@ pub enum DriverEvent {
     Text { text: String, partial: bool },
     Reasoning { text: String, partial: bool },
     Message { text: String, reasoning: Option<String> },
+    ReasoningMessage { reasoning: String },
     ToolCall { call_id: String, tool: String, args: HashMap<String, Value> },
     ToolResult { call_id: String, tool: String, ok: bool, result: Value },
     ApprovalRequest {

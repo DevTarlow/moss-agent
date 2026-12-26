@@ -138,9 +138,9 @@ fn results_for<'a>(events: &'a [SessionEvent], tool: &str) -> Vec<&'a SessionEve
 }
 
 fn answered(events: &[SessionEvent]) -> bool {
-    events
-        .iter()
-        .any(|e| matches!(e, SessionEvent::AssistantMessage { .. }))
+    events.iter().any(|e| {
+        matches!(e, SessionEvent::AssistantMessage { text, .. } if !text.trim().is_empty())
+    })
 }
 
 fn completed(events: &[SessionEvent]) -> bool {
@@ -253,7 +253,7 @@ async fn a_search_that_keeps_failing_is_taken_away_and_the_turn_still_answers() 
         "it also says what to do instead: {fourth}"
     );
     assert!(
-        fourth.contains("Refused"),
+        fourth.contains("web_search failed:") || fourth.contains("Refused"),
         "and quotes the reason the tool gave, so the model is not guessing: {fourth}"
     );
 
@@ -356,7 +356,7 @@ async fn a_turn_that_runs_out_of_steps_answers_with_what_it_has() {
     let said: Vec<String> = events
         .iter()
         .filter_map(|e| match e {
-            SessionEvent::AssistantMessage { text, .. } => Some(text.clone()),
+            SessionEvent::AssistantMessage { text, .. } if !text.is_empty() => Some(text.clone()),
             _ => None,
         })
         .collect();
@@ -364,6 +364,24 @@ async fn a_turn_that_runs_out_of_steps_answers_with_what_it_has() {
         said,
         vec!["The folder holds one file. I ran out of steps before saving anything."],
         "the turn answered with what it had: {events:#?}"
+    );
+    let tool_thoughts: usize = events
+        .iter()
+        .filter(|e| {
+            matches!(
+                e,
+                SessionEvent::AssistantMessage {
+                    text,
+                    reasoning: Some(_),
+                    reasoning_ms: Some(_),
+                    ..
+                } if text.is_empty()
+            )
+        })
+        .count();
+    assert_eq!(
+        tool_thoughts, 2,
+        "reasoning and reasoning_ms should be preserved on tool-calling steps (Invariant 4)"
     );
     assert!(completed(&events), "an answered turn is a completed turn");
     assert_eq!(

@@ -175,7 +175,7 @@ async fn path_sandbox_blocks_traversal_prefix_collision_and_symlinks() {
     // Traversal and sibling prefix collision must fail.
     for bad in [
         "../space2/secret.txt",
-        &sibling.join("secret.txt").to_string_lossy().to_string(),
+        sibling.join("secret.txt").to_string_lossy().as_ref(),
         "/etc/hostname",
         "subdir/../../space2/secret.txt",
     ] {

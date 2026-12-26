@@ -32,14 +32,9 @@ pub async fn turn_start(
         return Err("A turn needs a message.".to_string());
     }
 
-    capture_personal(&state.memory, &text).await;
-    if let Some(ref sid) = session_id {
-        state.engine.compact_if_needed(sid).await;
-    }
-
     let current = state.settings.load().await;
     let existing_events = match session_id.as_deref() {
-        Some(sid) => state.sessions.read(sid).await.unwrap_or_default(),
+        Some(sid) => state.sessions.read(sid).await?,
         None => Vec::new(),
     };
     let is_room = existing_events.iter().any(|e| {
@@ -54,6 +49,19 @@ pub async fn turn_start(
     let turn_mode = mode.unwrap_or(TurnMode::Normal);
 
     if let (Some(sid), true) = (session_id.as_deref(), is_room) {
+        let lead_bot_id = existing_events.iter().find_map(|e| match e {
+            SessionEvent::SessionCreated { lead_bot_id, .. } => lead_bot_id.clone(),
+            _ => None,
+        });
+        let lead_bot = state.bots.resolve_bot(lead_bot_id.as_deref()).await;
+        if state
+            .engine
+            .can_capture_personal(Some(&lead_bot.id), turn_mode, None)
+            .await
+        {
+            capture_personal(&state.memory, &text).await;
+        }
+        state.engine.compact_if_needed(sid).await;
         state.team.send_room_message(sid, &text, turn_mode).await?;
         state.emit_event(AgentUiEvent::SessionChanged {
             session_id: sid.to_string(),
@@ -72,6 +80,17 @@ pub async fn turn_start(
         .or(bot.default_space_id)
         .or(current.active_space_id)
         .or_else(|| current.spaces.first().map(|s| s.id.clone()));
+
+    if state
+        .engine
+        .can_capture_personal(Some(&bot.id), turn_mode, resolved_space_id.as_deref())
+        .await
+    {
+        capture_personal(&state.memory, &text).await;
+    }
+    if let Some(ref sid) = session_id {
+        state.engine.compact_if_needed(sid).await;
+    }
 
     let opened_id = session_id
         .clone()
@@ -197,7 +216,10 @@ pub async fn checkpoints_undo(
             checkpoint_id,
             paths: res.restored.clone().unwrap_or_default(),
         };
-        state.sessions.append(&session_id, &[ev.clone()]).await?;
+        state
+            .sessions
+            .append(&session_id, std::slice::from_ref(&ev))
+            .await?;
         state.emit_event(AgentUiEvent::TurnEvent {
             session_id: session_id.clone(),
             event: ev,

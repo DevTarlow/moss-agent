@@ -88,3 +88,19 @@ pub fn sampling_for(model: Option<&str>, mode: Option<&str>) -> Option<Sampling>
         .get(&profile.default_mode)
         .map(|m| m.sampling.clone())
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn min_p_zero_survives_serialization_and_unknown_omits_sampling() {
+        let s = sampling_for(Some("MiniCPM5-15B-A2.5B"), Some("thinking"))
+            .expect("known profile");
+        assert_eq!(s.min_p, Some(0.0));
+        let json = serde_json::to_value(&s).expect("serialize sampling");
+        assert_eq!(json.get("minP").and_then(|v| v.as_f64()), Some(0.0));
+        assert!(sampling_for(Some("some-unknown-model-7b"), Some("thinking")).is_none());
+        assert!(sampling_for(None, None).is_none());
+    }
+}

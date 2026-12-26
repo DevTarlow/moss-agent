@@ -1,9 +1,12 @@
+use std::collections::HashSet;
 use std::time::Duration;
 
 use reqwest::redirect::Policy;
 use serde::Deserialize;
+use tokio_util::sync::CancellationToken;
 
 use crate::model::client::{chat_stream, ChatChunk, ChatMessage, ChatRequest};
+use crate::model::scheduler::EndpointScheduler;
 use crate::protocol::{Sampling, SessionEvent};
 use crate::store::endpoint::endpoint_origin;
 
@@ -94,14 +97,46 @@ pub struct CompactionPlan {
 fn cut_index(events: &[SessionEvent], keep: usize) -> usize {
     let mut index = events.len().saturating_sub(keep);
     while index > 0 {
-        let retained = &events[index];
-        let previous = &events[index - 1];
-        let orphan_result = matches!(retained, SessionEvent::ToolResult { .. })
-            && matches!(previous, SessionEvent::ToolCall { .. });
-        let orphan_decision = matches!(retained, SessionEvent::ApprovalDecided { .. })
-            && matches!(previous, SessionEvent::ApprovalRequested { .. });
-        if orphan_result || orphan_decision {
-            index -= 1;
+        let mut tool_results_after: HashSet<&str> = HashSet::new();
+        let mut approval_decisions_after: HashSet<&str> = HashSet::new();
+        let mut question_answers_after: HashSet<&str> = HashSet::new();
+        for ev in &events[index..] {
+            match ev {
+                SessionEvent::ToolResult { call_id, .. } => {
+                    tool_results_after.insert(call_id.as_str());
+                }
+                SessionEvent::ApprovalDecided { call_id, .. } => {
+                    approval_decisions_after.insert(call_id.as_str());
+                }
+                SessionEvent::QuestionAnswered { call_id, .. } => {
+                    question_answers_after.insert(call_id.as_str());
+                }
+                _ => {}
+            }
+        }
+
+        let mut earliest_orphan = index;
+        for (i, ev) in events[..index].iter().enumerate() {
+            let orphaned = match ev {
+                SessionEvent::ToolCall { call_id, .. } => {
+                    tool_results_after.contains(call_id.as_str())
+                }
+                SessionEvent::ApprovalRequested { call_id, .. } => {
+                    approval_decisions_after.contains(call_id.as_str())
+                }
+                SessionEvent::QuestionRequested { call_id, .. } => {
+                    question_answers_after.contains(call_id.as_str())
+                }
+                _ => false,
+            };
+            if orphaned {
+                earliest_orphan = i;
+                break;
+            }
+        }
+
+        if earliest_orphan < index {
+            index = earliest_orphan;
             continue;
         }
         break;
@@ -249,11 +284,22 @@ pub async fn summarise(
     model: Option<String>,
     api_key: Option<String>,
     sampling: Option<Sampling>,
+    cancel: CancellationToken,
+    scheduler: Option<(&EndpointScheduler, Option<usize>)>,
 ) -> Option<SummaryOutcome> {
+    if cancel.is_cancelled() {
+        return None;
+    }
     let plan = plan_compaction(history, COMPACT_KEEP_EVENTS)?;
     let rendered = render_for_summary(&plan.summarise);
     let prompt = summary_prompt(&rendered, plan.previous.as_deref());
-    let cancel = tokio_util::sync::CancellationToken::new();
+    let _permit = match scheduler {
+        Some((sched, max_c)) => match sched.acquire(url, max_c, &cancel).await {
+            Ok(p) => Some(p),
+            Err(_) => return None,
+        },
+        None => None,
+    };
     let mut rx = chat_stream(ChatRequest {
         url: url.to_string(),
         model,
@@ -263,13 +309,18 @@ pub async fn summarise(
         sampling,
         idle_timeout_ms: Some(120_000),
         stream_usage: false,
-        cancel,
+        cancel: cancel.clone(),
     });
     let mut text = String::new();
     while let Some(item) = rx.recv().await {
-        if let Ok(ChatChunk::Text(t)) = item {
-            text.push_str(&t);
+        match item {
+            Ok(ChatChunk::Text(t)) => text.push_str(&t),
+            Err(_) => return None,
+            _ => {}
         }
+    }
+    if cancel.is_cancelled() {
+        return None;
     }
     let trimmed = text.trim().to_string();
     if trimmed.is_empty() {
@@ -280,4 +331,51 @@ pub async fn summarise(
         covers_through: plan.covers_through,
         replaced: plan.summarise.len() as u64,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::collections::HashMap;
+
+    #[test]
+    fn cut_index_never_splits_multicall_batch() {
+        let mk_call = |id: &str, cid: &str| SessionEvent::ToolCall {
+            id: id.into(),
+            session_id: "s".into(),
+            at: "t".into(),
+            turn_id: "t1".into(),
+            call_id: cid.into(),
+            tool: "read_file".into(),
+            args: HashMap::new(),
+        };
+        let mk_res = |id: &str, cid: &str| SessionEvent::ToolResult {
+            id: id.into(),
+            session_id: "s".into(),
+            at: "t".into(),
+            turn_id: "t1".into(),
+            call_id: cid.into(),
+            tool: "read_file".into(),
+            ok: true,
+            result: serde_json::json!("ok"),
+            synthetic: None,
+        };
+        let events = vec![
+            SessionEvent::UserMessage {
+                id: "u1".into(),
+                session_id: "s".into(),
+                at: "t".into(),
+                turn_id: "t1".into(),
+                text: "hi".into(),
+            },
+            mk_call("cA", "A"),
+            mk_call("cB", "B"),
+            mk_res("rA", "A"),
+            mk_res("rB", "B"),
+        ];
+        // keep = 2 lands at index 3 (rA). Must move back to index 1 (cA) so A is never split!
+        assert_eq!(cut_index(&events, 2), 1);
+        // keep = 3 lands at index 2 (cB). Must also move back to index 1 (cA)!
+        assert_eq!(cut_index(&events, 3), 1);
+    }
 }

@@ -16,7 +16,7 @@ use crate::protocol::{
 };
 use crate::store::bots::{is_bot_id, BotStore};
 use crate::store::memory::MemoryStore;
-use crate::store::sessions::FileSessionStore;
+use crate::store::sessions::{is_session_id, FileSessionStore};
 
 pub const MAX_DELEGATION_DEPTH: usize = 2;
 pub const MAX_ROOM_HOPS: usize = 4;
@@ -188,8 +188,11 @@ impl TeamOrchestrator {
             .ok_or_else(|| "Turn engine not initialized.".to_string())
     }
 
-    pub fn room_memory_for(&self, session_id: &str) -> MemoryStore {
-        MemoryStore::new(self.rooms_root.join(session_id))
+    pub fn room_memory_for(&self, session_id: &str) -> Result<MemoryStore, String> {
+        if !is_session_id(session_id) {
+            return Err(format!("\"{session_id}\" is not a conversation id."));
+        }
+        Ok(MemoryStore::new(self.rooms_root.join(session_id)))
     }
 
     pub async fn create_room(&self, input: CreateRoomInput) -> Result<RoomInfo, String> {
@@ -573,4 +576,29 @@ fn latest_assistant_message(events: &[SessionEvent]) -> Option<(Option<String>, 
         }
     }
     None
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn room_memory_for_rejects_traversal_and_invalid_ids() {
+        let dir = std::env::temp_dir().join(format!("moss-team-test-{}", uuid::Uuid::new_v4()));
+        let store = Arc::new(FileSessionStore::new(dir.join("sessions")));
+        let bots = Arc::new(BotStore::new(dir.join("bots")));
+        let team = TeamOrchestrator::new(
+            store,
+            bots,
+            dir.join("rooms"),
+            dir.join("bots"),
+            Arc::new(|_| {}),
+        );
+
+        assert!(team.room_memory_for("../../../etc").is_err());
+        assert!(team.room_memory_for("not-a-uuid").is_err());
+        assert!(team.room_memory_for("").is_err());
+        let valid = uuid::Uuid::new_v4().to_string();
+        assert!(team.room_memory_for(&valid).is_ok());
+    }
 }

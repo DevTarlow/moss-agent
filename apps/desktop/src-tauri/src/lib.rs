@@ -140,7 +140,21 @@ fn build_menu(app: &tauri::App) -> tauri::Result<tauri::menu::Menu<tauri::Wry>> 
         .close_window()
         .build()?;
 
-    let builder = MenuBuilder::new(app)
+    let mut builder = MenuBuilder::new(app);
+    #[cfg(target_os = "macos")]
+    {
+        let app_menu = SubmenuBuilder::new(app, app.package_info().name.clone())
+            .about(None)
+            .separator()
+            .hide()
+            .hide_others()
+            .show_all()
+            .separator()
+            .quit()
+            .build()?;
+        builder = builder.item(&app_menu);
+    }
+    builder = builder
         .item(&conversations)
         .item(&edit)
         .item(&window_menu);
@@ -159,12 +173,8 @@ pub fn run() {
             let state = AppState::build(app.handle().clone(), data_dir, version, adoption);
 
             if let Some(win) = app.get_webview_window("main") {
-                let settings_clone = state.settings.clone();
-                let win_clone = win.clone();
-                tauri::async_runtime::spawn(async move {
-                    let s = settings_clone.load().await;
-                    apply_theme_to_window(&win_clone, s.theme);
-                });
+                let s = tauri::async_runtime::block_on(state.settings.load());
+                apply_theme_to_window(&win, s.theme);
             }
 
             if let Ok(menu) = build_menu(app) {

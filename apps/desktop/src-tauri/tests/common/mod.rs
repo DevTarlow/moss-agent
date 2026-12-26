@@ -9,7 +9,7 @@
 
 use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex as StdMutex};
 
 use moss_agent_lib::engine::team::TeamOrchestrator;
 use moss_agent_lib::engine::turn::TurnEngine;
@@ -57,18 +57,18 @@ pub struct Harness {
     pub team: Arc<TeamOrchestrator>,
     pub plugins: Arc<PluginHost>,
     pub engine: Arc<TurnEngine>,
-    pub events: Arc<Mutex<Vec<AgentUiEvent>>>,
+    pub events: Arc<StdMutex<Vec<AgentUiEvent>>>,
 }
 
 impl Harness {
     pub async fn new(data_dir: &Path, scripted: bool) -> Self {
-        let events = Arc::new(Mutex::new(Vec::new()));
+        let events = Arc::new(StdMutex::new(Vec::new()));
         let events_sink = events.clone();
         let emit: Arc<dyn Fn(AgentUiEvent) + Send + Sync> = Arc::new(move |ev| {
-            let sink = events_sink.clone();
-            tokio::spawn(async move {
-                sink.lock().await.push(ev);
-            });
+            events_sink
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .push(ev);
         });
 
         let settings = Arc::new(SettingsStore::new(data_dir.to_path_buf()));

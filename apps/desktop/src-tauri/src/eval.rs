@@ -189,7 +189,7 @@ impl TraceSummary {
                 SessionEvent::BotHandoff {
                     to_bot_id, status, ..
                 } => {
-                    handoffs.push((to_bot_id.clone(), status.clone()));
+                    handoffs.push((to_bot_id.clone(), *status));
                 }
                 SessionEvent::TurnCompleted { outcome, .. } => {
                     ended = "turn.completed".to_string();

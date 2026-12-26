@@ -1,4 +1,4 @@
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
@@ -147,6 +147,43 @@ pub fn parse_tool_arguments(raw: &str) -> Result<HashMap<String, Value>, String>
     try_parse(trimmed)
 }
 
+fn canonicalize_value(val: &Value) -> Value {
+    match val {
+        Value::Object(map) => {
+            let mut sorted: BTreeMap<String, Value> = BTreeMap::new();
+            for (k, v) in map {
+                sorted.insert(k.clone(), canonicalize_value(v));
+            }
+            let mut out = serde_json::Map::new();
+            for (k, v) in sorted {
+                out.insert(k, v);
+            }
+            Value::Object(out)
+        }
+        Value::Array(arr) => Value::Array(arr.iter().map(canonicalize_value).collect()),
+        other => other.clone(),
+    }
+}
+
+/// Whether automatic first-person memory capture is allowed for the offered tools
+/// (Invariant 18: a bot without `update_memory` captures nothing).
+pub fn should_capture_personal(offered_tool_names: &[&str]) -> bool {
+    offered_tool_names.contains(&"update_memory")
+}
+
+/// Canonical JSON key for a tool call so differing JSON key insertion orders still trip
+/// the loop breaker (Invariant 21).
+pub fn canonical_tool_key(tool: &str, args: &HashMap<String, Value>) -> String {
+    let mut sorted: BTreeMap<&String, Value> = BTreeMap::new();
+    for (k, v) in args {
+        sorted.insert(k, canonicalize_value(v));
+    }
+    format!(
+        "{tool}:{}",
+        serde_json::to_string(&sorted).unwrap_or_default()
+    )
+}
+
 fn title_for(text: &str) -> String {
     let line = text.split('\n').next().unwrap_or("").trim();
     if line.is_empty() {
@@ -256,6 +293,7 @@ pub struct TurnEngine {
     emit: Arc<dyn Fn(AgentUiEvent) + Send + Sync>,
     active: Mutex<HashMap<String, Arc<ActiveTurn>>>,
     starting: Mutex<HashSet<String>>,
+    pending_steers: Mutex<HashMap<String, Vec<String>>>,
 }
 
 impl TurnEngine {
@@ -289,6 +327,7 @@ impl TurnEngine {
             emit,
             active: Mutex::new(HashMap::new()),
             starting: Mutex::new(HashSet::new()),
+            pending_steers: Mutex::new(HashMap::new()),
         }
     }
 
@@ -296,9 +335,41 @@ impl TurnEngine {
         self.active.lock().await.contains_key(session_id)
     }
 
-    async fn is_busy(&self, session_id: &str) -> bool {
+    pub async fn is_busy(&self, session_id: &str) -> bool {
         self.active.lock().await.contains_key(session_id)
             || self.starting.lock().await.contains(session_id)
+    }
+
+    pub async fn clear_pending_steers(&self, session_id: &str) {
+        self.pending_steers.lock().await.remove(session_id);
+    }
+
+    pub async fn can_capture_personal(
+        &self,
+        bot_id: Option<&str>,
+        mode: TurnMode,
+        space_id: Option<&str>,
+    ) -> bool {
+        let bot = self.bots.resolve_bot(bot_id).await;
+        let current = self.settings.load().await;
+        let root = match workspace_in(&current, space_id) {
+            Some(r) => match fs::metadata(&r).await {
+                Ok(m) if m.is_dir() => Some(r),
+                _ => None,
+            },
+            None => None,
+        };
+        let offered = Self::offered_tools(
+            root.as_deref(),
+            mode,
+            bot.permission_preset,
+            &self.plugins,
+            Some(bot.id.as_str()),
+            Some(&bot.enabled_plugins),
+        )
+        .await;
+        let names: Vec<&str> = offered.iter().map(|t| t.name.as_str()).collect();
+        should_capture_personal(&names)
     }
 
     async fn reserve_starting(&self, session_id: &str) -> Result<(), String> {
@@ -376,33 +447,46 @@ impl TurnEngine {
         let Ok(events) = self.store.read(session_id).await else {
             return;
         };
-        let cheap = estimate_tokens(&render_for_summary(&active_events(&events)));
-        let half_window = (FALLBACK_WINDOW - reserve_for(FALLBACK_WINDOW)) / 2;
-        if cheap < half_window {
-            return;
-        }
         let current = self.settings.load().await;
-        let ep = endpoint_in(&current, None);
+        let bot = self.bots.resolve_bot(bot_of(&events)).await;
+        let ep = endpoint_in(&current, bot.endpoint_id.as_deref());
         let api_key = self.secrets.resolve(ep.auth_ref.as_deref());
         let Some(facts) = self
             .probe_cache
-            .server_facts(&ep.url, api_key.as_deref())
+            .server_facts_for(&ep.url, ep.model.as_deref(), api_key.as_deref())
             .await
         else {
             return;
         };
+        let win = facts.context_tokens.unwrap_or(FALLBACK_WINDOW);
+        let cheap = estimate_tokens(&render_for_summary(&active_events(&events)));
+        let half_window = win.saturating_sub(reserve_for(win)) / 2;
+        if cheap < half_window {
+            return;
+        }
         let over = measure_context_over(
             &events,
             &ep.url,
-            facts.context_tokens,
+            Some(win),
             api_key.as_deref(),
         )
         .await;
         if !over {
             return;
         }
-        let sampling = sampling_for(facts.model.as_deref(), current.sampling_mode.as_deref());
-        let Some(made) = summarise(&events, &ep.url, facts.model, api_key, sampling).await else {
+        let model_name = ep.model.clone().or(facts.model);
+        let sampling = sampling_for(model_name.as_deref(), current.sampling_mode.as_deref());
+        let Some(made) = summarise(
+            &events,
+            &ep.url,
+            model_name,
+            api_key,
+            sampling,
+            CancellationToken::new(),
+            Some((&self.scheduler, ep.max_concurrent)),
+        )
+        .await
+        else {
             return;
         };
         let ev = SessionEvent::Summary {
@@ -646,7 +730,13 @@ impl TurnEngine {
         let budgets = budgets_from(&current_settings);
         let cancel = CancellationToken::new();
         let timed_out = Arc::new(AtomicBool::new(false));
-        let steer_queue_arc = Arc::new(Mutex::new(Vec::new()));
+        let carried_steers = self
+            .pending_steers
+            .lock()
+            .await
+            .remove(&params.session_id)
+            .unwrap_or_default();
+        let steer_queue_arc = Arc::new(Mutex::new(carried_steers));
         let active_turn = Arc::new(ActiveTurn {
             cancel: cancel.clone(),
             steer_queue: steer_queue_arc.clone(),
@@ -670,7 +760,7 @@ impl TurnEngine {
             budgets,
             turn_id: params.turn_id.clone(),
             cancel: cancel.clone(),
-            driver_cancel: CancellationToken::new(),
+            driver_cancel: cancel.child_token(),
             timed_out,
             started_at: Instant::now(),
             steps: 0,
@@ -695,6 +785,18 @@ impl TurnEngine {
 
         timer_handle.abort();
         self.active.lock().await.remove(&params.session_id);
+        let leftover_steers: Vec<String> = {
+            let mut q = steer_queue_arc.lock().await;
+            std::mem::take(&mut *q)
+        };
+        if !leftover_steers.is_empty() {
+            self.pending_steers
+                .lock()
+                .await
+                .entry(params.session_id.clone())
+                .or_default()
+                .extend(leftover_steers);
+        }
     }
 
     async fn invoke(&self, params: &DriveParams, state: &mut TurnState, steer_queue: &Arc<Mutex<Vec<String>>>) {
@@ -710,7 +812,7 @@ impl TurnEngine {
             let (tx, mut rx) = mpsc::channel::<DriverEvent>(128);
             let driver_cancel = state.driver_cancel.clone();
 
-            if self.scripted {
+            let mut driver_handle = if self.scripted {
                 let is_resume = params.is_resume && nudge.is_none();
                 let decs = params.decisions.clone();
                 let txt = params.initial_text.clone();
@@ -720,7 +822,7 @@ impl TurnEngine {
                     } else {
                         run_scripted(txt, tx, driver_cancel).await;
                     }
-                });
+                })
             } else {
                 let hist = if nudge.is_some() {
                     self.store.read(&params.session_id).await.unwrap_or_default()
@@ -738,6 +840,7 @@ impl TurnEngine {
                     params.question_answers.clone()
                 };
                 let remaining_steps = state.budgets.max_steps.saturating_sub(state.steps);
+                let remaining_tool_calls = state.budgets.max_tool_calls.saturating_sub(state.tool_calls);
                 self.spawn_openai_driver(
                     params.session_id.clone(),
                     hist,
@@ -749,24 +852,54 @@ impl TurnEngine {
                     qas,
                     nudge.clone(),
                     remaining_steps,
+                    state.budgets.max_tool_calls,
+                    remaining_tool_calls,
                     steer_queue.clone(),
                     tx,
                     driver_cancel,
-                );
-            }
+                )
+            };
 
-            while let Some(ev) = rx.recv().await {
-                if matches!(ev, DriverEvent::Done) {
-                    break;
+            let mut broke_early = false;
+            loop {
+                tokio::select! {
+                    biased;
+                    _ = state.cancel.cancelled() => {
+                        state.driver_cancel.cancel();
+                        broke_early = true;
+                        break;
+                    }
+                    maybe_ev = rx.recv() => {
+                        let Some(ev) = maybe_ev else {
+                            break;
+                        };
+                        if matches!(ev, DriverEvent::Done) {
+                            break;
+                        }
+                        self.consume(ev, &params.session_id, state).await;
+                        if state.failure.is_some() {
+                            state.driver_cancel.cancel();
+                            broke_early = true;
+                            break;
+                        }
+                        if state.cancel.is_cancelled() {
+                            state.driver_cancel.cancel();
+                            broke_early = true;
+                            break;
+                        }
+                    }
                 }
-                self.consume(ev, &params.session_id, state).await;
-                if state.failure.is_some() {
-                    state.driver_cancel.cancel();
-                    break;
-                }
-                if state.cancel.is_cancelled() {
-                    break;
-                }
+            }
+            drop(rx);
+            if broke_early {
+                state.driver_cancel.cancel();
+            }
+            if !driver_handle.is_finished()
+                && tokio::time::timeout(Duration::from_millis(200), &mut driver_handle)
+                    .await
+                    .is_err()
+            {
+                driver_handle.abort();
             }
 
             if state.timed_out.load(Ordering::SeqCst) {
@@ -790,6 +923,7 @@ impl TurnEngine {
                             &params.session_id,
                             &history,
                             space_id.as_deref(),
+                            turn_mode,
                             state,
                             nudge,
                         )
@@ -812,13 +946,19 @@ impl TurnEngine {
             }
 
             if !state.visible_text {
+                let fresh_history = self
+                    .store
+                    .read(&params.session_id)
+                    .await
+                    .unwrap_or_else(|_| params.history.clone());
                 let rescued = if self.scripted {
                     false
                 } else {
                     self.rescue(
                         &params.session_id,
-                        &params.history,
+                        &fresh_history,
                         space_id.as_deref(),
+                        turn_mode,
                         state,
                     )
                     .await
@@ -886,10 +1026,12 @@ impl TurnEngine {
         question_answers: Vec<(String, String)>,
         nudge: Option<String>,
         remaining_steps: u64,
+        max_tool_calls: u64,
+        remaining_tool_calls: u64,
         steer_queue: Arc<Mutex<Vec<String>>>,
         tx: mpsc::Sender<DriverEvent>,
         cancel: CancellationToken,
-    ) {
+    ) -> tokio::task::JoinHandle<()> {
         let settings = self.settings.clone();
         let bots = self.bots.clone();
         let secrets = self.secrets.clone();
@@ -940,6 +1082,7 @@ impl TurnEngine {
                 mode,
                 preset,
                 &plugins,
+                bot_id.as_deref(),
                 allowed_plugins.as_deref(),
             )
             .await;
@@ -986,7 +1129,10 @@ impl TurnEngine {
                 )
             });
             let room_mem_text = if is_room {
-                team.room_memory_for(&session_id).read().await
+                match team.room_memory_for(&session_id) {
+                    Ok(m) => m.read().await,
+                    Err(_) => String::new(),
+                }
             } else {
                 String::new()
             };
@@ -1040,6 +1186,7 @@ impl TurnEngine {
             let mut unproductive: HashMap<String, (usize, String)> = HashMap::new();
             let mut pending_decisions = Some(decisions);
             let mut pending_qas = Some(question_answers);
+            let mut used_tool_calls: u64 = 0;
 
             let win = resolved.context_tokens.unwrap_or(FALLBACK_WINDOW);
             let usable = win.saturating_sub(reserve_for(win));
@@ -1100,17 +1247,6 @@ impl TurnEngine {
                         let def_opt = offered_by_name.get(&gate_tool).cloned().or_else(|| {
                             all_core_tools().into_iter().find(|t| t.name == gate_tool)
                         });
-                        let Some(def) = def_opt else {
-                            let _ = tx
-                                .send(DriverEvent::ToolResult {
-                                    call_id: gate_cid,
-                                    tool: gate_tool.clone(),
-                                    ok: false,
-                                    result: Value::String(format!("\"{gate_tool}\" cannot run here.")),
-                                })
-                                .await;
-                            continue;
-                        };
                         if !confirmed {
                             let _ = tx
                                 .send(DriverEvent::ToolResult {
@@ -1131,6 +1267,34 @@ impl TurnEngine {
                                 result: Value::String(DECLINED_MSG.to_string()),
                                 synthetic: None,
                             });
+                            continue;
+                        }
+                        let Some(def) = def_opt else {
+                            let msg = format!("\"{gate_tool}\" cannot run here.");
+                            Self::emit_tool_err(
+                                &tx,
+                                &mut working,
+                                &session_id,
+                                &gate_cid,
+                                &gate_tool,
+                                msg,
+                            )
+                            .await;
+                            continue;
+                        };
+                        if root.is_none() && def.requires_workspace {
+                            let msg = format!(
+                                "This conversation's Space is no longer available, so \"{gate_tool}\" cannot run. Pick a Space in the Space panel before trying again."
+                            );
+                            Self::emit_tool_err(
+                                &tx,
+                                &mut working,
+                                &session_id,
+                                &gate_cid,
+                                &gate_tool,
+                                msg,
+                            )
+                            .await;
                             continue;
                         }
 
@@ -1175,10 +1339,28 @@ impl TurnEngine {
                     }
                 }
 
+                let _ = tx.send(DriverEvent::Step).await;
+                if round >= remaining_steps {
+                    return;
+                }
+
                 let steers: Vec<String> = {
                     let mut q = steer_queue.lock().await;
                     std::mem::take(&mut *q)
                 };
+                let Ok(_permit) = scheduler
+                    .acquire(&resolved.url, resolved.max_concurrent, &cancel)
+                    .await
+                else {
+                    if !steers.is_empty() {
+                        let mut q = steer_queue.lock().await;
+                        let mut restored = steers;
+                        restored.append(&mut *q);
+                        *q = restored;
+                    }
+                    return;
+                };
+
                 for steer_text in steers {
                     let _ = tx
                         .send(DriverEvent::UserSteer {
@@ -1194,21 +1376,10 @@ impl TurnEngine {
                     });
                 }
 
-                let _ = tx.send(DriverEvent::Step).await;
-                if round as u64 >= remaining_steps {
-                    return;
-                }
-
                 let wire_msgs = trim_tool_outputs_for_budget(
                     messages_from(&working, &system, bot_id.as_deref()),
                     wire_budget,
                 );
-                let Ok(_permit) = scheduler
-                    .acquire(&resolved.url, resolved.max_concurrent, &cancel)
-                    .await
-                else {
-                    return;
-                };
 
                 let mut stream_rx = chat_stream(ChatRequest {
                     url: resolved.url.clone(),
@@ -1286,6 +1457,32 @@ impl TurnEngine {
                         reasoning: r_opt,
                         reasoning_ms: None,
                     });
+                } else if !reasoning.trim().is_empty() {
+                    if calls.is_empty() {
+                        let _ = tx
+                            .send(DriverEvent::Message {
+                                text: String::new(),
+                                reasoning: Some(reasoning.clone()),
+                            })
+                            .await;
+                    } else {
+                        let _ = tx
+                            .send(DriverEvent::ReasoningMessage {
+                                reasoning: reasoning.clone(),
+                            })
+                            .await;
+                        working.push(SessionEvent::AssistantMessage {
+                            id: format!("working-{}", uuid::Uuid::new_v4()),
+                            session_id: session_id.clone(),
+                            at: Self::now_iso(),
+                            turn_id: String::new(),
+                            author: agent_name.clone(),
+                            bot_id: bot_id.clone(),
+                            text: String::new(),
+                            reasoning: Some(reasoning),
+                            reasoning_ms: None,
+                        });
+                    }
                 }
 
                 if calls.is_empty() {
@@ -1294,6 +1491,20 @@ impl TurnEngine {
                 }
 
                 for (call_idx, call) in calls.into_iter().enumerate() {
+                    if used_tool_calls >= remaining_tool_calls {
+                        let _ = tx
+                            .send(DriverEvent::Error {
+                                message: format!(
+                                    "It ran out of tool calls: this turn made {} and was still working. What it said above is how far it got — ask for a smaller piece, or raise Tool calls in Settings.",
+                                    max_tool_calls
+                                ),
+                                code: Some("tools".to_string()),
+                            })
+                            .await;
+                        return;
+                    }
+                    used_tool_calls += 1;
+
                     let call_id = if !call.id.is_empty() {
                         call.id
                     } else {
@@ -1410,11 +1621,7 @@ impl TurnEngine {
                         PermissionDecision::Allow => {}
                     }
 
-                    let key = format!(
-                        "{}:{}",
-                        call.function.name,
-                        serde_json::to_string(&args).unwrap_or_default()
-                    );
+                    let key = canonical_tool_key(&call.function.name, &args);
                     let attempts = seen_calls.get(&key).copied().unwrap_or(0) + 1;
                     seen_calls.insert(key, attempts);
                     if attempts >= 3 {
@@ -1504,7 +1711,7 @@ impl TurnEngine {
                     code: Some("steps".to_string()),
                 })
                 .await;
-        });
+        })
     }
 
     async fn emit_tool_err(
@@ -1544,6 +1751,15 @@ impl TurnEngine {
         args: HashMap<String, Value>,
         ctx: Arc<ToolContext>,
     ) -> (ToolOutcome, Option<(String, Vec<String>)>) {
+        if def.requires_workspace && ctx.workspace_root.is_empty() {
+            return (
+                ToolOutcome::failed(format!(
+                    "This conversation's Space is no longer available, so \"{}\" cannot run.",
+                    def.name
+                )),
+                None,
+            );
+        }
         let paths = checkpoint_paths_for(&def.name, &args);
         let captured = if !paths.is_empty() && !ctx.workspace_root.is_empty() {
             checkpoints
@@ -1569,10 +1785,13 @@ impl TurnEngine {
         mode: TurnMode,
         preset: PermissionPreset,
         plugins: &PluginHost,
+        bot_id: Option<&str>,
         allowed_plugins: Option<&[String]>,
     ) -> Vec<ToolDefinition> {
         let base = all_core_tools();
-        let plugin_tools = plugins.registered_tools(allowed_plugins).await;
+        let plugin_tools = plugins
+            .registered_tools_for_bot(bot_id, allowed_plugins)
+            .await;
         let mut seen: HashSet<String> = base.iter().map(|t| t.name.clone()).collect();
         let mut combined = base;
         for pt in plugin_tools {
@@ -1606,7 +1825,9 @@ impl TurnEngine {
         let bot = bots.resolve_bot(bot_id).await;
         let ep = endpoint_in(&current, bot.endpoint_id.as_deref());
         let api_key = secrets.resolve(ep.auth_ref.as_deref());
-        let facts = probe_cache.server_facts(&ep.url, api_key.as_deref()).await;
+        let facts = probe_cache
+            .server_facts_for(&ep.url, ep.model.as_deref(), api_key.as_deref())
+            .await;
         let model_name = ep
             .model
             .clone()
@@ -1633,6 +1854,7 @@ impl TurnEngine {
         session_id: &str,
         history: &[SessionEvent],
         space_id: Option<&str>,
+        turn_mode: TurnMode,
         state: &mut TurnState,
     ) -> bool {
         let reasoning = state.silent_reasoning.as_deref().unwrap_or("").trim();
@@ -1649,7 +1871,7 @@ impl TurnEngine {
         } else {
             "Your last reply had no words in it at all. Write the answer now, as prose, without calling a tool.".to_string()
         };
-        self.final_answer(session_id, history, space_id, state, nudge)
+        self.final_answer(session_id, history, space_id, turn_mode, state, nudge)
             .await
     }
 
@@ -1664,6 +1886,7 @@ impl TurnEngine {
         session_id: &str,
         history: &[SessionEvent],
         space_id: Option<&str>,
+        turn_mode: TurnMode,
         state: &mut TurnState,
         nudge: String,
     ) -> bool {
@@ -1682,35 +1905,85 @@ impl TurnEngine {
             return false;
         };
 
+        let Ok(_permit) = self
+            .scheduler
+            .acquire(&resolved.url, resolved.max_concurrent, &state.cancel)
+            .await
+        else {
+            return false;
+        };
+
         let current_settings = self.settings.load().await;
-        let root = workspace_in(&current_settings, space_id);
+        let root = match workspace_in(&current_settings, space_id) {
+            Some(r) => match fs::metadata(&r).await {
+                Ok(m) if m.is_dir() => Some(r),
+                _ => None,
+            },
+            None => None,
+        };
         let bot = self.bots.resolve_bot(state.bot_id.as_deref()).await;
         let user_mem = self.memory.read().await;
+        let bot_mem = self.bots.memory_store_for(&bot.id).ok();
+        let bot_mem_text = match bot_mem {
+            Some(m) => m.read().await,
+            None => String::new(),
+        };
+        let is_room = history.iter().any(|e| {
+            matches!(
+                e,
+                SessionEvent::SessionCreated {
+                    kind: Some(SessionKind::Room),
+                    ..
+                }
+            )
+        });
+        let room_mem_text = if is_room {
+            match self.team.room_memory_for(session_id) {
+                Ok(m) => m.read().await,
+                Err(_) => String::new(),
+            }
+        } else {
+            String::new()
+        };
+        let extensions = self
+            .plugins
+            .prompt_sections(Some(&bot.id), Some(&bot.enabled_plugins))
+            .await;
         let space_notes = match root.as_deref() {
             Some(r) => Some(read_space_notes(r).await),
             None => None,
         };
-        let system = if root.is_some() || !user_mem.is_empty() {
+        let system = if root.is_some()
+            || !user_mem.is_empty()
+            || !bot_mem_text.is_empty()
+            || !room_mem_text.is_empty()
+            || !extensions.is_empty()
+        {
             compose_instruction(&PromptContext {
                 agent_name: &bot.name,
                 bot_role: (!bot.role.is_empty()).then_some(bot.role.as_str()),
                 bot_instructions: (!bot.instructions.is_empty()).then_some(bot.instructions.as_str()),
-                bot_memory: None,
-                room_memory: None,
+                bot_memory: (!bot_mem_text.is_empty()).then_some(bot_mem_text.as_str()),
+                room_memory: (!room_mem_text.is_empty()).then_some(room_mem_text.as_str()),
                 workspace_root: root.as_deref(),
                 memory: (!user_mem.is_empty()).then_some(user_mem.as_str()),
                 space: space_notes.as_ref(),
                 tools: &[],
                 summary: summary_of(history).as_deref(),
-                mode: TurnMode::Normal,
-                extensions: &[],
+                mode: turn_mode,
+                extensions: &extensions,
             })
         } else {
             FALLBACK_SYSTEM.to_string()
         };
 
+        let win = resolved.context_tokens.unwrap_or(FALLBACK_WINDOW);
+        let usable = win.saturating_sub(reserve_for(win));
+        let wire_budget = ((usable as f64 * 0.85) as u64).max(1024);
+
         let mut msgs = messages_from(history, &system, state.bot_id.as_deref());
         msgs.push(ChatMessage::User { content: nudge });
+        let msgs = trim_tool_outputs_for_budget(msgs, wire_budget);
 
         let mut rx = chat_stream(ChatRequest {
             url: resolved.url,
@@ -1725,13 +1998,21 @@ impl TurnEngine {
         });
 
         let mut text = String::new();
+        let mut errored = false;
         while let Some(item) = rx.recv().await {
-            if let Ok(ChatChunk::Text(t)) = item {
-                text.push_str(&t);
+            match item {
+                Ok(ChatChunk::Text(t)) => text.push_str(&t),
+                Err(err) => {
+                    eprintln!("moss-agent: final_answer stream error in {session_id}: {err}");
+                    errored = true;
+                    break;
+                }
+                _ => {}
             }
         }
+        drop(_permit);
         let answer = text.trim().to_string();
-        if state.cancel.is_cancelled() || answer.is_empty() {
+        if errored || state.cancel.is_cancelled() || answer.is_empty() {
             return false;
         }
         let ev = SessionEvent::AssistantMessage {
@@ -1826,6 +2107,27 @@ impl TurnEngine {
                 state.visible_text = true;
                 state.last_said = Some(trimmed);
                 state.called_since_said = false;
+            }
+            DriverEvent::ReasoningMessage { reasoning } => {
+                let r_trimmed = reasoning.trim().to_string();
+                if r_trimmed.is_empty() {
+                    return;
+                }
+                let reasoning_ms = state
+                    .thought_ms
+                    .or_else(|| state.thought_started.map(|s| s.elapsed().as_millis() as u64));
+                let ev = SessionEvent::AssistantMessage {
+                    id: uuid::Uuid::new_v4().to_string(),
+                    session_id: session_id.to_string(),
+                    at: Self::now_iso(),
+                    turn_id: state.turn_id.clone(),
+                    author: state.agent_name.clone(),
+                    bot_id: state.bot_id.clone(),
+                    text: String::new(),
+                    reasoning: Some(r_trimmed),
+                    reasoning_ms,
+                };
+                let _ = self.append(session_id, &[ev]).await;
             }
             DriverEvent::ToolCall {
                 call_id,
@@ -1997,13 +2299,18 @@ impl TurnEngine {
             duration_ms: state.started_at.elapsed().as_millis() as u64,
         };
         match kind {
-            "completed" => closing.push(SessionEvent::TurnCompleted {
-                id: uuid::Uuid::new_v4().to_string(),
-                session_id: session_id.to_string(),
-                at: Self::now_iso(),
-                turn_id: state.turn_id.clone(),
-                outcome: Some(outcome),
-            }),
+            "completed" => {
+                closing.push(SessionEvent::TurnCompleted {
+                    id: uuid::Uuid::new_v4().to_string(),
+                    session_id: session_id.to_string(),
+                    at: Self::now_iso(),
+                    turn_id: state.turn_id.clone(),
+                    outcome: Some(outcome),
+                });
+                if let Some(ref bid) = state.bot_id {
+                    self.team.inbox.drain(bid).await;
+                }
+            }
             "aborted" => closing.push(SessionEvent::TurnAborted {
                 id: uuid::Uuid::new_v4().to_string(),
                 session_id: session_id.to_string(),
@@ -2157,5 +2464,180 @@ mod tests {
     fn repairs_trailing_commas_in_tool_args() {
         let parsed = parse_tool_arguments(r#"{"path": "notes.txt",}"#).unwrap();
         assert_eq!(parsed.get("path").and_then(|v| v.as_str()), Some("notes.txt"));
+    }
+
+    #[test]
+    fn canonical_tool_key_ignores_key_order() {
+        let mut a = HashMap::new();
+        a.insert("first".to_string(), serde_json::json!(1));
+        a.insert("second".to_string(), serde_json::json!({"y": 2, "x": 3}));
+        let mut b = HashMap::new();
+        b.insert("second".to_string(), serde_json::json!({"x": 3, "y": 2}));
+        b.insert("first".to_string(), serde_json::json!(1));
+        assert_eq!(
+            canonical_tool_key("edit_file", &a),
+            canonical_tool_key("edit_file", &b)
+        );
+    }
+
+    #[test]
+    fn should_capture_personal_requires_update_memory_tool() {
+        assert!(!should_capture_personal(&["read_file", "list_dir"]));
+        assert!(should_capture_personal(&["read_file", "update_memory"]));
+    }
+
+    #[tokio::test]
+    async fn timeout_cancels_child_driver_token_and_records_timeout() {
+        let dir = std::env::temp_dir().join(format!("moss-turn-timeout-{}", uuid::Uuid::new_v4()));
+        let settings = Arc::new(SettingsStore::new(dir.clone()));
+        let sessions = Arc::new(FileSessionStore::new(dir.join("sessions")));
+        let memory = Arc::new(MemoryStore::new(dir.clone()));
+        let bots = Arc::new(BotStore::new(dir.join("bots")));
+        let checkpoints = Arc::new(CheckpointStore::new(dir.join("checkpoints")));
+        let secrets = Arc::new(SecretVault::new());
+        let probe_cache = Arc::new(ProbeCache::new());
+        let scheduler = Arc::new(EndpointScheduler::new(1));
+        let emit: Arc<dyn Fn(AgentUiEvent) + Send + Sync> = Arc::new(|_| {});
+        let team = Arc::new(TeamOrchestrator::new(
+            sessions.clone(),
+            bots.clone(),
+            dir.join("rooms"),
+            dir.join("bots"),
+            emit.clone(),
+        ));
+        let plugins = Arc::new(PluginHost::new(
+            dir.join("plugins"),
+            settings.clone(),
+            bots.clone(),
+            team.clone(),
+            secrets.clone(),
+        ));
+        let engine = TurnEngine::new(
+            sessions.clone(),
+            settings,
+            memory,
+            bots,
+            checkpoints,
+            secrets,
+            probe_cache,
+            scheduler,
+            plugins,
+            team,
+            false,
+            emit,
+        );
+
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let server = tokio::spawn(async move {
+            use tokio::io::{AsyncReadExt, AsyncWriteExt};
+            if let Ok((mut s, _)) = listener.accept().await {
+                let mut buf = [0u8; 4096];
+                let _ = s.read(&mut buf).await;
+                let hdr = "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nConnection: close\r\n\r\n";
+                let _ = s.write_all(hdr.as_bytes()).await;
+                let _ = s.flush().await;
+                tokio::time::sleep(Duration::from_secs(30)).await;
+            }
+        });
+
+        let sid = uuid::Uuid::new_v4().to_string();
+        let turn_id = uuid::Uuid::new_v4().to_string();
+        let cancel = CancellationToken::new();
+        let timed_out = Arc::new(AtomicBool::new(false));
+        let mut state = TurnState {
+            budgets: Budgets {
+                max_steps: 4,
+                max_tool_calls: 4,
+                timeout_ms: 150,
+            },
+            turn_id: turn_id.clone(),
+            cancel: cancel.clone(),
+            driver_cancel: cancel.child_token(),
+            timed_out: timed_out.clone(),
+            started_at: Instant::now(),
+            steps: 0,
+            tool_calls: 0,
+            tool_errors: 0,
+            charged: HashSet::new(),
+            calls: HashMap::new(),
+            gates: HashSet::new(),
+            questions: HashSet::new(),
+            agent_name: AGENT_NAME.to_string(),
+            bot_id: Some("moss".to_string()),
+            visible_text: false,
+            last_said: None,
+            called_since_said: false,
+            thought_started: None,
+            thought_ms: None,
+            silent_reasoning: None,
+            failure: None,
+        };
+        let params = DriveParams {
+            session_id: sid.clone(),
+            turn_id,
+            is_resume: false,
+            agent_name: AGENT_NAME.to_string(),
+            bot_id: Some("moss".to_string()),
+            turn_mode: Some(TurnMode::Normal),
+            history: Vec::new(),
+            decisions: Vec::new(),
+            question_answers: Vec::new(),
+            initial_text: "wait".to_string(),
+        };
+        engine
+            .settings
+            .upsert_endpoint(crate::store::settings::UpsertEndpointInput {
+                id: Some("slow".to_string()),
+                name: "Slow".to_string(),
+                url: format!("http://127.0.0.1:{}/v1", addr.port()),
+                model: Some("test-model".to_string()),
+                auth_ref: None,
+                max_concurrent: None,
+                sampling_mode: None,
+            })
+            .await
+            .unwrap();
+        engine.settings.set_default_endpoint("slow").await.unwrap();
+        engine
+            .probe_cache
+            .remember_for(
+                crate::protocol::ModelStatus {
+                    url: format!("http://127.0.0.1:{}/v1", addr.port()),
+                    ok: true,
+                    model: Some("test-model".to_string()),
+                    context_tokens: Some(32768),
+                    context_source: Some("server".to_string()),
+                    tools: Some(true),
+                    sampling: None,
+                    checked_at: "2026-01-01T00:00:00Z".to_string(),
+                    error: None,
+                },
+                format!("http://127.0.0.1:{}/v1", addr.port()),
+                Some("test-model"),
+            )
+            .await;
+
+        let t_flag = timed_out.clone();
+        let t_cancel = cancel.clone();
+        let timer = tokio::spawn(async move {
+            tokio::time::sleep(Duration::from_millis(150)).await;
+            t_flag.store(true, Ordering::SeqCst);
+            t_cancel.cancel();
+        });
+        let steer_q = Arc::new(Mutex::new(Vec::new()));
+        let started = Instant::now();
+        engine.invoke(&params, &mut state, &steer_q).await;
+        timer.abort();
+        server.abort();
+
+        assert!(started.elapsed() < Duration::from_secs(2));
+        assert!(state.driver_cancel.is_cancelled());
+        let events = sessions.read(&sid).await.unwrap();
+        assert!(events.iter().any(|e| matches!(
+            e,
+            SessionEvent::TurnFailed { code: Some(c), .. } if c == "timeout"
+        )));
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

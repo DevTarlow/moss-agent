@@ -1,12 +1,32 @@
+use std::collections::HashSet;
 use std::sync::Arc;
 
 use serde::Serialize;
 use tauri::State;
 
 use crate::model::setup::setup_report;
-use crate::protocol::{ModelStatus, Settings, SetupReport};
+use crate::protocol::{EndpointConfig, ModelStatus, Settings, SetupReport};
 use crate::state::AppState;
 use crate::store::settings::{SettingsPatch, UpsertEndpointInput};
+
+/// Selects which endpoint an upsert just wrote so API keys are never attached to a different
+/// endpoint that merely shares the same display name.
+pub fn pick_upserted_endpoint_id(
+    before_ids: &HashSet<String>,
+    after: &[EndpointConfig],
+    requested_id: Option<&str>,
+    name: &str,
+) -> Option<String> {
+    if let Some(rid) = requested_id {
+        return after.iter().find(|e| e.id == rid).map(|e| e.id.clone());
+    }
+    let trimmed = name.trim();
+    after
+        .iter()
+        .find(|e| !before_ids.contains(&e.id) && e.name == trimmed)
+        .or_else(|| after.iter().find(|e| !before_ids.contains(&e.id)))
+        .map(|e| e.id.clone())
+}
 
 #[derive(Serialize)]
 pub struct SetDefaultEndpointResult {
@@ -58,6 +78,16 @@ pub async fn endpoints_upsert(
     let clean_auth_ref = auth_ref.as_deref().map(str::trim).filter(|s| !s.is_empty()).map(str::to_string);
     let raw_key = api_key.as_deref().map(str::trim).filter(|s| !s.is_empty()).map(str::to_string);
 
+    let before_ids: HashSet<String> = state
+        .settings
+        .load()
+        .await
+        .endpoints
+        .unwrap_or_default()
+        .into_iter()
+        .map(|e| e.id)
+        .collect();
+
     let first_pass = state
         .settings
         .upsert_endpoint(UpsertEndpointInput {
@@ -72,13 +102,12 @@ pub async fn endpoints_upsert(
         .await?;
 
     if let Some(key_plaintext) = raw_key {
-        let ep = first_pass.endpoints.as_deref().unwrap_or(&[]).iter().find(|e| {
-            if let Some(ref rid) = raw_id {
-                &e.id == rid
-            } else {
-                e.name == name.trim()
-            }
-        });
+        let after_eps = first_pass.endpoints.as_deref().unwrap_or(&[]);
+        let target_id =
+            pick_upserted_endpoint_id(&before_ids, after_eps, raw_id.as_deref(), &name);
+        let ep = target_id
+            .as_deref()
+            .and_then(|tid| after_eps.iter().find(|e| e.id == tid));
         if let Some(ep) = ep.cloned() {
             let new_ref = state.secrets.set(&format!("endpoint:{}", ep.id), &key_plaintext)?;
             return state
@@ -127,4 +156,35 @@ pub async fn endpoints_test(
 ) -> Result<ModelStatus, String> {
     let trimmed = id.as_deref().map(str::trim).filter(|s| !s.is_empty());
     Ok(state.model_status(trimmed).await)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn ep(id: &str, name: &str) -> EndpointConfig {
+        EndpointConfig {
+            id: id.to_string(),
+            name: name.to_string(),
+            url: "http://127.0.0.1:8080/v1".to_string(),
+            model: None,
+            auth_ref: None,
+            max_concurrent: None,
+            sampling_mode: None,
+        }
+    }
+
+    #[test]
+    fn duplicate_name_upsert_picks_new_endpoint_id() {
+        let before = HashSet::from(["ep-old".to_string()]);
+        let after = vec![ep("ep-old", "Local"), ep("ep-new", "Local")];
+        assert_eq!(
+            pick_upserted_endpoint_id(&before, &after, None, "Local").as_deref(),
+            Some("ep-new")
+        );
+        assert_eq!(
+            pick_upserted_endpoint_id(&before, &after, Some("ep-old"), "Local").as_deref(),
+            Some("ep-old")
+        );
+    }
 }

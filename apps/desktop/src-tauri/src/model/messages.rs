@@ -17,12 +17,28 @@ pub fn messages_from(
         content: system.to_string(),
     }];
 
+    let mut pending_reasoning: Option<String> = None;
+
     for event in active_events(history) {
         match event {
             SessionEvent::UserMessage { text, .. } => {
+                if let Some(r) = pending_reasoning.take() {
+                    messages.push(ChatMessage::Assistant {
+                        content: String::new(),
+                        reasoning_content: Some(r),
+                        tool_calls: None,
+                    });
+                }
                 messages.push(ChatMessage::User { content: text });
             }
             SessionEvent::UserSteer { text, .. } => {
+                if let Some(r) = pending_reasoning.take() {
+                    messages.push(ChatMessage::Assistant {
+                        content: String::new(),
+                        reasoning_content: Some(r),
+                        tool_calls: None,
+                    });
+                }
                 messages.push(ChatMessage::User {
                     content: format!("[Follow-up while working]: {text}"),
                 });
@@ -38,10 +54,28 @@ pub fn messages_from(
                     && bot_id.is_some()
                     && bot_id.as_deref() != viewer_bot_id;
                 if is_teammate {
+                    if let Some(r) = pending_reasoning.take() {
+                        messages.push(ChatMessage::Assistant {
+                            content: String::new(),
+                            reasoning_content: Some(r),
+                            tool_calls: None,
+                        });
+                    }
                     messages.push(ChatMessage::User {
                         content: format!("[{author}]: {text}"),
                     });
+                } else if text.trim().is_empty() {
+                    if let Some(r) = reasoning.filter(|s| !s.trim().is_empty()) {
+                        pending_reasoning = Some(r);
+                    }
                 } else {
+                    if let Some(r) = pending_reasoning.take() {
+                        messages.push(ChatMessage::Assistant {
+                            content: String::new(),
+                            reasoning_content: Some(r),
+                            tool_calls: None,
+                        });
+                    }
                     messages.push(ChatMessage::Assistant {
                         content: text,
                         reasoning_content: reasoning,
@@ -57,7 +91,7 @@ pub fn messages_from(
             } => {
                 messages.push(ChatMessage::Assistant {
                     content: String::new(),
-                    reasoning_content: None,
+                    reasoning_content: pending_reasoning.take(),
                     tool_calls: Some(vec![OpenAiToolCall {
                         id: call_id,
                         kind: "function".to_string(),
@@ -82,6 +116,14 @@ pub fn messages_from(
             }
             _ => {}
         }
+    }
+
+    if let Some(r) = pending_reasoning.take() {
+        messages.push(ChatMessage::Assistant {
+            content: String::new(),
+            reasoning_content: Some(r),
+            tool_calls: None,
+        });
     }
 
     without_gaps(messages)
@@ -194,4 +236,71 @@ pub fn trim_tool_outputs_for_budget(mut messages: Vec<ChatMessage>, max_tokens: 
         }
     }
     messages
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::collections::HashMap;
+
+    #[test]
+    fn messages_from_folds_reasoning_only_assistant_into_following_tool_call() {
+        let history = vec![
+            SessionEvent::UserMessage {
+                id: "u1".into(),
+                session_id: "s".into(),
+                at: "t".into(),
+                turn_id: "t1".into(),
+                text: "Read a.txt".into(),
+            },
+            SessionEvent::AssistantMessage {
+                id: "a1".into(),
+                session_id: "s".into(),
+                at: "t".into(),
+                turn_id: "t1".into(),
+                author: "Moss".into(),
+                bot_id: Some("moss".into()),
+                text: String::new(),
+                reasoning: Some("I should call read_file first.".into()),
+                reasoning_ms: Some(42),
+            },
+            SessionEvent::ToolCall {
+                id: "c1".into(),
+                session_id: "s".into(),
+                at: "t".into(),
+                turn_id: "t1".into(),
+                call_id: "call_1".into(),
+                tool: "read_file".into(),
+                args: HashMap::new(),
+            },
+            SessionEvent::ToolResult {
+                id: "r1".into(),
+                session_id: "s".into(),
+                at: "t".into(),
+                turn_id: "t1".into(),
+                call_id: "call_1".into(),
+                tool: "read_file".into(),
+                ok: true,
+                result: serde_json::json!("contents"),
+                synthetic: None,
+            },
+        ];
+
+        let msgs = messages_from(&history, "sys", Some("moss"));
+        assert_eq!(msgs.len(), 4); // system, user, assistant(tool_call+reasoning), tool
+        match &msgs[2] {
+            ChatMessage::Assistant {
+                reasoning_content,
+                tool_calls,
+                ..
+            } => {
+                assert_eq!(
+                    reasoning_content.as_deref(),
+                    Some("I should call read_file first.")
+                );
+                assert!(tool_calls.is_some());
+            }
+            _ => panic!("expected assistant tool call message"),
+        }
+    }
 }
