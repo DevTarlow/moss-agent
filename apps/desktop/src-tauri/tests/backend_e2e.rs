@@ -876,7 +876,6 @@ async fn p0_p1_regression_suite_covers_abort_empty_space_reasoning_loops_budgets
     let sid_abort = uuid::Uuid::new_v4().to_string();
     let engine_run = h_slow.engine.clone();
     let sid_clone = sid_abort.clone();
-    let t_start = std::time::Instant::now();
     let turn_task = tokio::spawn(async move {
         engine_run
             .start(StartTurnInput {
@@ -891,7 +890,16 @@ async fn p0_p1_regression_suite_covers_abort_empty_space_reasoning_loops_budgets
             })
             .await
     });
-    tokio::time::sleep(std::time::Duration::from_millis(80)).await;
+    // Wait until the turn leaves `starting` and is registered in `active` (slow CI runners
+    // can spend >80ms on the initial probe + session creation before entering `active`).
+    let ready_deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    while !h_slow.engine.is_running(&sid_abort).await {
+        assert!(
+            std::time::Instant::now() < ready_deadline,
+            "turn never entered active state"
+        );
+        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+    }
     let dup = h_slow
         .engine
         .start(StartTurnInput {
@@ -906,12 +914,13 @@ async fn p0_p1_regression_suite_covers_abort_empty_space_reasoning_loops_budgets
         })
         .await;
     assert!(dup.is_err(), "concurrent start on same session must fail");
+    let t_abort = std::time::Instant::now();
     assert!(h_slow.engine.abort(&sid_abort).await);
     turn_task.await.unwrap().unwrap();
     assert!(
-        t_start.elapsed() < std::time::Duration::from_secs(3),
+        t_abort.elapsed() < std::time::Duration::from_secs(3),
         "abort took too long: {:?}",
-        t_start.elapsed()
+        t_abort.elapsed()
     );
     let aborted = h_slow.engine.transcript(&sid_abort).await.unwrap();
     assert!(aborted
